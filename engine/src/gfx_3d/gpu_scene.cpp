@@ -145,7 +145,8 @@ GpuScene::GpuScene(GpuScene &&other) noexcept
       free_mesh_slots_(std::move(other.free_mesh_slots_)), materials_(std::move(other.materials_)),
       material_alive_(std::move(other.material_alive_)),
       material_versions_(std::move(other.material_versions_)),
-      free_material_slots_(std::move(other.free_material_slots_)), queue_(std::move(other.queue_)) {
+      free_material_slots_(std::move(other.free_material_slots_)), queue_(std::move(other.queue_)),
+      instanced_batches_(std::move(other.instanced_batches_)) {
   other.free_vertex_ranges_.clear();
   other.free_index_ranges_.clear();
   other.pending_vertex_frees_.clear();
@@ -159,6 +160,7 @@ GpuScene::GpuScene(GpuScene &&other) noexcept
   other.material_versions_.clear();
   other.free_material_slots_.clear();
   other.queue_.clear();
+  other.instanced_batches_.clear();
 }
 
 GpuScene &GpuScene::operator=(GpuScene &&other) noexcept {
@@ -185,6 +187,7 @@ GpuScene &GpuScene::operator=(GpuScene &&other) noexcept {
     material_versions_ = std::move(other.material_versions_);
     free_material_slots_ = std::move(other.free_material_slots_);
     queue_ = std::move(other.queue_);
+    instanced_batches_ = std::move(other.instanced_batches_);
     other.free_vertex_ranges_.clear();
     other.free_index_ranges_.clear();
     other.pending_vertex_frees_.clear();
@@ -198,6 +201,7 @@ GpuScene &GpuScene::operator=(GpuScene &&other) noexcept {
     other.material_versions_.clear();
     other.free_material_slots_.clear();
     other.queue_.clear();
+    other.instanced_batches_.clear();
   }
   return *this;
 }
@@ -1386,8 +1390,32 @@ VoidResult GpuScene::DestroyMaterial(MaterialHandle material) {
 
 void GpuScene::Submit(const RenderObject &obj) { queue_.push_back(obj); }
 
+void GpuScene::SubmitInstanced(MeshHandle mesh, MaterialHandle material,
+                               std::span<const glm::mat4> transforms,
+                               std::span<const glm::mat4> prev_transforms,
+                               std::span<const u32> custom_data, u32 layer_mask,
+                               bool casts_shadow) {
+  if (transforms.empty()) {
+    return;
+  }
+  InstancedBatch batch{};
+  batch.mesh = mesh;
+  batch.material = material;
+  batch.transforms.assign(transforms.begin(), transforms.end());
+  if (!prev_transforms.empty()) {
+    batch.prev_transforms.assign(prev_transforms.begin(), prev_transforms.end());
+  }
+  if (!custom_data.empty()) {
+    batch.custom_data.assign(custom_data.begin(), custom_data.end());
+  }
+  batch.layer_mask = layer_mask;
+  batch.casts_shadow = casts_shadow;
+  instanced_batches_.push_back(std::move(batch));
+}
+
 void GpuScene::ClearQueue() {
   queue_.clear();
+  instanced_batches_.clear();
   if (device_ != nullptr) {
     ReclaimPendingRanges(*device_, mega_vb_.handle, pending_vertex_frees_, free_vertex_ranges_,
                          mega_vertex_used_);
@@ -1397,6 +1425,10 @@ void GpuScene::ClearQueue() {
 }
 
 const std::vector<RenderObject> &GpuScene::Queue() const { return queue_; }
+
+const std::vector<InstancedBatch> &GpuScene::InstancedBatches() const noexcept {
+  return instanced_batches_;
+}
 
 const GpuMesh *GpuScene::GetMesh(MeshHandle mesh) const {
   if (mesh.index >= meshes_.size() || mesh_alive_[mesh.index] == 0u ||
@@ -1435,6 +1467,7 @@ void GpuScene::ReleaseRegistries() noexcept {
     free_material_slots_.push_back(static_cast<u32>(i));
   }
   queue_.clear();
+  instanced_batches_.clear();
 }
 
 void GpuScene::DestroyAll(rhi::RhiDevice &device) noexcept {

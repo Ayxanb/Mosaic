@@ -224,14 +224,19 @@ VoidResult DepthVelocityPass::RecordGpuDriven(rhi::RhiDevice &device, rhi::Comma
   const rhi::BufferHandle cnt_buf = cull_pass.DrawCountBuffer();
   const rhi::BufferHandle obj_buf = cull_pass.ObjectsBuffer();
   const u32 obj_slot = cull_pass.ObjectsBindlessSlot();
+  const rhi::BufferHandle inst_buf = cull_pass.InstancesBuffer();
+  const u32 inst_slot = cull_pass.InstancesBindlessSlot();
   const u32 stride = cull_pass.IndirectStride();
 
   if (ind_buf && cnt_buf && obj_buf && obj_slot != 0u && cull_pass.HasCompactedDraws()) {
     (void)enc.UseResource(ind_buf);
     (void)enc.UseResource(cnt_buf);
     (void)enc.UseResource(obj_buf);
+    if (inst_buf) {
+      (void)enc.UseResource(inst_buf);
+    }
 
-    DepthVelocityPush pc{fslot, obj_slot, 0u, 0u, 0u, 0u, 0u, 0u};
+    DepthVelocityPush pc{fslot, obj_slot, 0u, 0u, inst_slot, 0u, 0u, 0u};
     rhi::PipelineHandle bound_pipe{};
     rhi::BufferHandle bound_vb{};
     rhi::BufferHandle bound_ib{};

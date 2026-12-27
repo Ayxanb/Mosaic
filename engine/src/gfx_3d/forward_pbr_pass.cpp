@@ -420,7 +420,8 @@ GpuScene::FrameStats ForwardPbrPass::Record(rhi::CommandEncoder &enc, const GpuS
                                             ForwardPbrInput::DrawSubset subset) const {
   GpuScene::FrameStats stats{};
   const auto &queue = scene.Queue();
-  if (!HasPipelines() || queue.empty()) {
+  const auto &instanced = scene.InstancedBatches();
+  if (!HasPipelines() || (queue.empty() && instanced.empty())) {
     return stats;
   }
 
@@ -595,6 +596,70 @@ GpuScene::FrameStats ForwardPbrPass::Record(rhi::CommandEncoder &enc, const GpuS
   if (subset != ForwardPbrInput::DrawSubset::OpaqueOnly) {
     emit_draws(transparent_draws_);
   }
+
+  /* CPU fallback for instanced batches when GPU culling is not active. */
+  for (const InstancedBatch &batch : instanced) {
+    if ((batch.layer_mask & layer_mask) == 0u || batch.transforms.empty()) {
+      continue;
+    }
+    const GpuMesh *mesh = scene.GetMesh(batch.mesh);
+    if (mesh == nullptr || !mesh->vertex_buffer || !mesh->index_buffer || mesh->index_count == 0u) {
+      continue;
+    }
+    const GpuMaterial *mat = scene.GetMaterial(batch.material);
+    const PipelineVariant variant = select_variant(mat);
+    const bool is_trans = (variant == PipelineVariant::TransparentCullBack ||
+                           variant == PipelineVariant::TransparentDoubleSided ||
+                           variant == PipelineVariant::AdditiveCullBack ||
+                           variant == PipelineVariant::AdditiveDoubleSided);
+    if ((is_trans && subset == ForwardPbrInput::DrawSubset::OpaqueOnly) ||
+        (!is_trans && subset == ForwardPbrInput::DrawSubset::TransparentOnly)) {
+      continue;
+    }
+    DrawItem tmp{};
+    tmp.custom_pipeline = (mat != nullptr) ? mat->custom_pipeline : rhi::PipelineHandle{};
+    tmp.variant = variant;
+    const rhi::PipelineHandle target_pipeline = resolve_pipeline(tmp);
+    if (target_pipeline != bound_pipeline) {
+      if (!enc.BindPipeline(target_pipeline)) {
+        bound_pipeline = rhi::PipelineHandle{};
+        continue;
+      }
+      bound_pipeline = target_pipeline;
+    }
+    if (mesh->vertex_buffer != bound_vb) {
+      (void)enc.UseResource(mesh->vertex_buffer);
+      bound_vb = mesh->vertex_buffer;
+    }
+    if (mesh->index_buffer != bound_ib) {
+      if (!enc.BindIndexBuffer(mesh->index_buffer, rhi::IndexFormat::UINT32, 0u)) {
+        bound_ib = rhi::BufferHandle{};
+        continue;
+      }
+      bound_ib = mesh->index_buffer;
+    }
+    RenderObject stub{};
+    stub.mesh = batch.mesh;
+    stub.material = batch.material;
+    for (const glm::mat4 &xform : batch.transforms) {
+      ++stats.submitted_objects;
+      stub.model = xform;
+      const ForwardDrawPush pc =
+          BuildForwardDrawPush(stub, mat, frame_ubo_slot, mesh->vertex_buffer_slot);
+      if (!has_last_pc || std::memcmp(&pc, &last_pc, sizeof(ForwardDrawPush)) != 0) {
+        if (!gfx::PushConstants(enc, pc)) {
+          has_last_pc = false;
+          continue;
+        }
+        last_pc = pc;
+        has_last_pc = true;
+      }
+      if (enc.DrawIndexed(mesh->index_count, 1u, mesh->first_index, mesh->vertex_offset, 0u)) {
+        ++stats.draw_calls;
+        stats.triangles += mesh->index_count / 3u;
+      }
+    }
+  }
   return stats;
 }
 
@@ -608,6 +673,8 @@ GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
   const rhi::BufferHandle count_buf = cull_pass.DrawCountBuffer();
   const rhi::BufferHandle objects_buf = cull_pass.ObjectsBuffer();
   const u32 objects_slot = cull_pass.ObjectsBindlessSlot();
+  const rhi::BufferHandle instances_buf = cull_pass.InstancesBuffer();
+  const u32 instances_slot = cull_pass.InstancesBindlessSlot();
   const u32 indirect_stride = cull_pass.IndirectStride();
 
   if (!HasPipelines() || !indirect_buf || !count_buf || !objects_buf || objects_slot == 0u ||
@@ -618,6 +685,9 @@ GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
   (void)enc.UseResource(indirect_buf);
   (void)enc.UseResource(count_buf);
   (void)enc.UseResource(objects_buf);
+  if (instances_buf) {
+    (void)enc.UseResource(instances_buf);
+  }
 
   auto resolve_bucket_pipeline = [&](const GpuDrawBucket &b) noexcept -> rhi::PipelineHandle {
     if (b.custom_pipeline) {
@@ -649,7 +719,7 @@ GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
   };
 
   ForwardDrawPush gpu_pc{};
-  gpu_pc.slots0 = glm::uvec4(frame_ubo_slot, objects_slot, 0u, 0u);
+  gpu_pc.slots0 = glm::uvec4(frame_ubo_slot, objects_slot, instances_slot, 0u);
   gpu_pc.slots1 = glm::uvec4(0u, kForwardFlagGpuDriven, 0u, 0u);
 
   rhi::PipelineHandle bound_pipeline{};

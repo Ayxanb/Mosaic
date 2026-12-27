@@ -482,6 +482,81 @@ GpuScene::FrameStats CascadeShadowPass::Record(rhi::CommandEncoder &enc, const G
     }
   }
 
+  /* CPU fallback for instanced shadow casters. */
+  const auto &instanced = scene.InstancedBatches();
+  if (!instanced.empty()) {
+    for (u32 c = 0u; c < 4u; ++c) {
+      const u32 qx = (c & 1u) * cascade_res_;
+      const u32 qy = (c >> 1u) * cascade_res_;
+      (void)enc.SetViewport({static_cast<f32>(qx), static_cast<f32>(qy),
+                             static_cast<f32>(cascade_res_), static_cast<f32>(cascade_res_), 0.0f,
+                             1.0f});
+      (void)enc.SetScissor(
+          {static_cast<i32>(qx), static_cast<i32>(qy), qx + cascade_res_, qy + cascade_res_});
+      for (const InstancedBatch &batch : instanced) {
+        if (!batch.casts_shadow || (batch.layer_mask & layer_mask) == 0u ||
+            batch.transforms.empty()) {
+          continue;
+        }
+        const GpuMesh *mesh = scene.GetMesh(batch.mesh);
+        if (!mesh || !mesh->vertex_buffer || !mesh->index_buffer || mesh->index_count == 0u) {
+          continue;
+        }
+        const GpuMaterial *mat = scene.GetMaterial(batch.material);
+        if (mat != nullptr && (mat->blend_mode == gfx::MaterialBlendMode::AlphaBlend ||
+                               mat->blend_mode == gfx::MaterialBlendMode::Additive)) {
+          continue;
+        }
+        const bool alpha_clip =
+            (mat != nullptr && mat->blend_mode == gfx::MaterialBlendMode::AlphaClip &&
+             mat->alpha_cutoff > 0.0f && mat->albedo_bindless != 0u && mat->sampler_bindless != 0u);
+        rhi::PipelineHandle target_pipe = default_pipeline_;
+        if (custom_pipeline_) {
+          target_pipe = custom_pipeline_;
+        } else if (c < 2u && alpha_clip) {
+          target_pipe = (mat->double_sided && alpha_clip_double_sided_pipeline_)
+                            ? alpha_clip_double_sided_pipeline_
+                            : (alpha_clip_pipeline_ ? alpha_clip_pipeline_ : default_pipeline_);
+        }
+        if (target_pipe != bound_pipeline) {
+          if (!enc.BindPipeline(target_pipe)) {
+            bound_pipeline = rhi::PipelineHandle{};
+            continue;
+          }
+          bound_pipeline = target_pipe;
+        }
+        if (mesh->vertex_buffer != bound_vb) {
+          (void)enc.UseResource(mesh->vertex_buffer);
+          bound_vb = mesh->vertex_buffer;
+        }
+        if (mesh->index_buffer != bound_ib) {
+          if (!enc.BindIndexBuffer(mesh->index_buffer, rhi::IndexFormat::UINT32, 0u)) {
+            bound_ib = rhi::BufferHandle{};
+            continue;
+          }
+          bound_ib = mesh->index_buffer;
+        }
+        for (const glm::mat4 &xform : batch.transforms) {
+          ++stats.submitted_objects;
+          ShadowPush spc{};
+          spc.light_mvp = cascades.light_vp[c] * xform;
+          spc.vertex_buffer_slot = mesh->vertex_buffer_slot;
+          if (target_pipe != default_pipeline_ && alpha_clip && mat != nullptr) {
+            spc.albedo_slot = mat->albedo_bindless;
+            spc.sampler_slot = mat->sampler_bindless;
+            spc.alpha_cutoff = mat->alpha_cutoff;
+            spc.uv_scale = mat->uv_scale;
+          }
+          if (gfx::PushConstants(enc, spc) &&
+              enc.DrawIndexed(mesh->index_count, 1u, mesh->first_index, mesh->vertex_offset, 0u)) {
+            ++stats.draw_calls;
+            stats.triangles += mesh->index_count / 3u;
+          }
+        }
+      }
+    }
+  }
+
   (void)enc.EndRendering();
 
   (void)enc.UseResource(shadow_tex_);
@@ -520,11 +595,16 @@ GpuScene::FrameStats CascadeShadowPass::RecordIndirect(rhi::CommandEncoder &enc,
   const rhi::BufferHandle indirect_buf = shadow_cull.IndirectBuffer();
   const rhi::BufferHandle count_buf = shadow_cull.DrawCountBuffer();
   const u32 objects_slot = shadow_cull.ObjectsBindlessSlot();
+  const rhi::BufferHandle instances_buf = shadow_cull.InstancesBuffer();
+  const u32 instances_slot = shadow_cull.InstancesBindlessSlot();
   const u32 stride = shadow_cull.IndirectStride();
   if (shadow_cull.HasCascadeDraws() && indirect_buf && count_buf && objects_slot != 0u) {
     (void)enc.UseResource(indirect_buf);
     (void)enc.UseResource(count_buf);
     (void)enc.UseResource(shadow_cull.ObjectsBuffer());
+    if (instances_buf) {
+      (void)enc.UseResource(instances_buf);
+    }
 
     const auto &cascade_buckets = shadow_cull.CascadeBuckets();
     rhi::PipelineHandle bound_pipeline{};
@@ -557,6 +637,7 @@ GpuScene::FrameStats CascadeShadowPass::RecordIndirect(rhi::CommandEncoder &enc,
       spc.light_mvp = cascades.light_vp[c];
       spc.object_buffer_slot = objects_slot;
       spc.flags = 1u;
+      spc.instances_slot = instances_slot;
       bool pushed_for_cascade = false;
       u32 pushed_vb_slot = 0u;
 

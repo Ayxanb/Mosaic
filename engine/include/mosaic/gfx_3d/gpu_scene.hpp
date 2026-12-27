@@ -147,6 +147,18 @@ struct RenderObject {
   u8 lod_count = 0u;
 };
 
+/// Batch of identical mesh and material instances rendered with one GpuObjectData and
+/// per-instance transforms in GpuCullPass.
+struct InstancedBatch {
+  MeshHandle mesh{};
+  MaterialHandle material{};
+  std::vector<glm::mat4> transforms{};
+  std::vector<glm::mat4> prev_transforms{};
+  std::vector<u32> custom_data{};
+  u32 layer_mask = 0xFFFFFFFFu;
+  bool casts_shadow = true;
+};
+
 /// Mesh and material registry plus the draw queue. Move-only and not thread-safe. The destructor
 /// releases GPU buffers, so destroy it (or call DestroyAll) before the device.
 class MOSAIC_GFX_3D_API GpuScene {
@@ -245,9 +257,18 @@ public:
   /// executes.
   void Submit(const RenderObject &obj);
 
+  /// Submits an instanced batch sharing one mesh and material. Empty transforms are ignored.
+  /// Persists until ClearQueue.
+  void SubmitInstanced(MeshHandle mesh, MaterialHandle material,
+                       std::span<const glm::mat4> transforms,
+                       std::span<const glm::mat4> prev_transforms = {},
+                       std::span<const u32> custom_data = {}, u32 layer_mask = 0xFFFFFFFFu,
+                       bool casts_shadow = true);
+
   void ClearQueue();
 
   [[nodiscard]] const std::vector<RenderObject> &Queue() const;
+  [[nodiscard]] const std::vector<InstancedBatch> &InstancedBatches() const noexcept;
   /// Null for an invalid or stale handle. The pointer is invalidated by registering another mesh.
   [[nodiscard]] const GpuMesh *GetMesh(MeshHandle mesh) const;
   /// Null for an invalid or stale handle. The pointer is invalidated by creating another material.
@@ -313,6 +334,7 @@ private:
   std::vector<u32> material_versions_;
   std::vector<u32> free_material_slots_;
   std::vector<RenderObject> queue_;
+  std::vector<InstancedBatch> instanced_batches_;
 };
 
 /// The LOD mesh for obj seen from cam_pos with vertical field of view fovy_rad; obj.mesh when there

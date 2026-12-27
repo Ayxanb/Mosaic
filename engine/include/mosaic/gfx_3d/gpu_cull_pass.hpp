@@ -84,6 +84,25 @@ struct alignas(16) GpuObjectData {
 };
 static_assert(sizeof(GpuObjectData) == 208u, "GpuObjectData must match 208-byte shader layout.");
 
+/// Per-instance storage buffer entry read by forward_pbr.slang, depth_velocity.slang, and
+/// shadow_depth.slang (144 bytes, matches GpuInstanceData in vertex_pull.slang).
+struct alignas(16) GpuInstanceData {
+  glm::mat4 model{1.0f};
+  glm::mat4 prev_model{1.0f};
+  u32 object_index = 0u;
+  u32 custom_data = 0u;
+  u32 pad0 = 0u;
+  u32 pad1 = 0u;
+};
+static_assert(sizeof(GpuInstanceData) == 144u,
+              "GpuInstanceData must match 144-byte shader layout in vertex_pull.slang.");
+static_assert(offsetof(GpuInstanceData, model) == 0u);
+static_assert(offsetof(GpuInstanceData, prev_model) == 64u);
+static_assert(offsetof(GpuInstanceData, object_index) == 128u);
+static_assert(offsetof(GpuInstanceData, custom_data) == 132u);
+static_assert(offsetof(GpuInstanceData, pad0) == 136u);
+static_assert(offsetof(GpuInstanceData, pad1) == 140u);
+
 /// Where a bucket's surviving draws go: first element in the indirect buffer and index of its draw
 /// count.
 struct GpuCullBucketInfo {
@@ -256,6 +275,12 @@ public:
   [[nodiscard]] u32 ObjectsBindlessSlot() const noexcept {
     return objects_ring_.BindlessSlot(frame_cursor_);
   }
+  [[nodiscard]] rhi::BufferHandle InstancesBuffer() const noexcept {
+    return instances_ring_.Buffer(frame_cursor_);
+  }
+  [[nodiscard]] u32 InstancesBindlessSlot() const noexcept {
+    return instances_ring_.BindlessSlot(frame_cursor_);
+  }
   [[nodiscard]] rhi::BufferHandle CommandsBuffer() const noexcept {
     return commands_ring_.Buffer(frame_cursor_);
   }
@@ -310,6 +335,7 @@ private:
   rhi::PipelineHandle custom_pipeline_{};
   gfx::UploadStorageRing<GpuCullCommand, kFramesInFlight> commands_ring_{};
   gfx::UploadStorageRing<GpuObjectData, kFramesInFlight> objects_ring_{};
+  gfx::UploadStorageRing<GpuInstanceData, kFramesInFlight> instances_ring_{};
   gfx::UploadStorageRing<GpuCullBucketInfo, kFramesInFlight> buckets_ring_{};
   gfx::UploadStorageRing<GpuHzbCullInfo, kFramesInFlight> hzb_info_ring_{};
   std::array<gfx::MovableHandle<rhi::BufferHandle>, kFramesInFlight> indirect_buffers_{};
@@ -324,25 +350,29 @@ private:
   std::vector<GpuCullCommand> scratch_commands_{};
   std::vector<GpuCullCommand> graph_commands_{};
   std::vector<GpuObjectData> scratch_objects_{};
+  std::vector<GpuInstanceData> scratch_instances_{};
   std::vector<GpuCullBucketInfo> scratch_bucket_infos_{};
   std::vector<GpuDrawBucket> opaque_buckets_{};
   std::vector<GpuDrawBucket> transparent_buckets_{};
   std::array<std::vector<GpuDrawBucket>, 4> cascade_buckets_{};
   struct SortObj {
     u32 obj_idx = 0u, lod_level = 0u;
+    u32 batch_idx = 0u, instance_idx = 0u;
     MeshHandle resolved_mesh{};
     const GpuMesh *mesh = nullptr;
     const GpuMaterial *mat = nullptr;
     rhi::PipelineHandle custom_pipeline{};
     u8 variant = 0u;
-    bool is_transparent = false, alpha_clip = false;
+    bool is_transparent = false, alpha_clip = false, is_instanced = false;
     f32 dist_sq = 0.0f;
   };
   struct ShadowItem {
     u32 obj_idx = 0u;
+    u32 batch_idx = 0u, instance_idx = 0u;
     const GpuMesh *mesh = nullptr;
     const GpuMaterial *mat = nullptr;
     u8 variant = 0u;
+    bool is_instanced = false;
     glm::vec3 world_min{0.0f}, world_max{0.0f};
   };
   struct ShadowBaseBucket {

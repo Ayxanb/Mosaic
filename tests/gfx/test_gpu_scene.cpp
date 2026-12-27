@@ -1351,6 +1351,44 @@ TEST_SUITE("GpuScene") {
     CHECK(dev.Destroy(*buf).has_value());
   }
 
+  TEST_CASE("GpuScene SubmitInstanced stores batches, ignores empty spans, and clears on ClearQueue") {
+    static_assert(sizeof(mosaic::gfx_3d::GpuInstanceData) == 144u);
+    static_assert(sizeof(mosaic::gfx_3d::GpuVertexStreamDesc) == 16u);
+
+    mosaic::gfx_3d::GpuScene scene;
+    const auto mesh =
+        scene.RegisterExternalMesh({.vertex_buffer = mosaic::rhi::BufferHandle::FromBits(0x11u),
+                                    .index_buffer = mosaic::rhi::BufferHandle::FromBits(0x22u),
+                                    .vertex_count = 3u,
+                                    .index_count = 3u,
+                                    .vertex_buffer_slot = 7u,
+                                    .owns_buffers = false});
+    REQUIRE(mesh.has_value());
+    const auto mat = scene.CreateMaterial({});
+    REQUIRE(mat.has_value());
+
+    /* Empty transforms span is ignored cleanly. */
+    scene.SubmitInstanced(*mesh, *mat, {});
+    CHECK(scene.InstancedBatches().empty());
+
+    const std::array<glm::mat4, 3> xforms = {
+        glm::translate(glm::mat4{1.0f}, glm::vec3{0.0f, 0.0f, 0.0f}),
+        glm::translate(glm::mat4{1.0f}, glm::vec3{2.0f, 0.0f, 0.0f}),
+        glm::translate(glm::mat4{1.0f}, glm::vec3{4.0f, 0.0f, 0.0f}),
+    };
+    const std::array<u32, 3> custom = {10u, 20u, 30u};
+    scene.SubmitInstanced(*mesh, *mat, xforms, {}, custom, 0x3u, true);
+    REQUIRE(scene.InstancedBatches().size() == 1u);
+    CHECK(scene.InstancedBatches()[0].transforms.size() == 3u);
+    CHECK(scene.InstancedBatches()[0].custom_data.size() == 3u);
+    CHECK(scene.InstancedBatches()[0].custom_data[2] == 30u);
+    CHECK(scene.InstancedBatches()[0].layer_mask == 0x3u);
+    CHECK(scene.InstancedBatches()[0].casts_shadow);
+
+    scene.ClearQueue();
+    CHECK(scene.InstancedBatches().empty());
+  }
+
 #if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
   TEST_CASE("Unified mega-buffer collapses GPU-driven draws and 4-cascade indirect CSM") {
     auto dev_res = mosaic::rhi::RhiDevice::Create({});
