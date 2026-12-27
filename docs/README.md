@@ -14,7 +14,7 @@ Before writing code or contributing, review the repository's three anchor docume
 
 | I am a... | Start here |
 |---|---|
-| **Newcomer / Evaluator** | [The Mental Model](getting-started/mental-model.md) → [Install & Build](getting-started/install-and-build.md) → [FAQ & Cookbook](guides/faq-and-cookbook.md) |
+| **Newcomer / Evaluator** | [What Mosaic Currently Supports](reference/capabilities.md) → [The Mental Model](getting-started/mental-model.md) → [Install & Build](getting-started/install-and-build.md) → [FAQ & Cookbook](guides/faq-and-cookbook.md) |
 | **3D Game Developer** | [Hello 3D](getting-started/hello-3d.md) → [Runtime & Modules](guides/runtime-and-modules.md) → [ECS & Scene](guides/ecs-and-scene.md) → [Gameplay Subsystems](guides/gameplay-subsystems.md) |
 | **2D / UI Developer** | [Hello 2D](getting-started/hello-2d.md) → [ECS & Scene](guides/ecs-and-scene.md) |
 | **Server / Simulation Engineer** | [Hello Headless](getting-started/hello-headless.md) → [Runtime & Modules](guides/runtime-and-modules.md) |
@@ -50,6 +50,7 @@ flowchart TD
     G --> G9["guides/editor-and-tools-integration.md"]
     G --> G10["guides/maintenance-and-releases.md"]
 
+    R --> R0["reference/capabilities.md"]
     R --> R1["reference/module-catalog.md"]
     R --> R2["reference/ci-baselines.md"]
     R --> R3["../tools/README.md"]
@@ -73,10 +74,11 @@ flowchart TD
 - [Debugging & Profiling](guides/debugging-and-profiling.md) — Logging, crash breadcrumbs, Tracy, `FrameStats`, GPU pass timestamps, RenderDoc, sanitizers, and troubleshooting.
 - [Memory & Threading](guides/memory-and-threading.md) — Allocators, the job system, and a thread-safety table.
 - [FAQ & Cookbook](guides/faq-and-cookbook.md) — Short answers and small recipes.
-- [Editor and Tools Integration](guides/editor-and-tools-integration.md) — Linking the SDK from an external tool, tool modules, offscreen rendering and a UI overlay.
+- [Editor and Tools Integration](guides/editor-and-tools-integration.md) — How the in-repo Mosaic Editor (`editor/`) and external tools link the public SDK, register tool modules, render offscreen, and draw UI overlays.
 - [Maintenance and Releases](guides/maintenance-and-releases.md) — Dependency upgrades, the size budget and the release checklist.
 
 ### Reference
+- [What Mosaic Currently Supports](reference/capabilities.md) — Exhaustive, codebase-verified inventory of all supported engine, editor, tool, sample, and CI capabilities (plus planned vs. out-of-scope).
 - [Module Catalog & Maturity Matrix](reference/module-catalog.md) — Every CMake target, C++ namespace, `MOSAIC_ENABLE_*` toggle, DAG rank, headless safety, and honest maturity tier.
 - [CI Baselines](reference/ci-baselines.md) — Compiler settings, source gates, and what CI runs.
 - [Tools (`mosaic-cook`)](../tools/README.md) — Complete offline CLI reference.

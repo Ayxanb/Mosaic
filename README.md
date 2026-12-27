@@ -1,6 +1,6 @@
 # Mosaic
 
-Mosaic is a modular **C++23** game engine built for predictable performance, clean module boundaries, and zero-overhead composition. It compiles with `-fno-exceptions -fno-rtti`, avoids hidden global singletons, pairs a Vulkan 1.4 bindless renderer with a zero-graphics Null backend for servers, and compiles Slang shaders offline via `mosaic-cook`.
+Mosaic is a modular **C++23** game engine built for predictable performance, clean module boundaries, and zero-overhead composition. It compiles with `-fno-exceptions -fno-rtti`, avoids hidden global singletons, pairs a Vulkan 1.3+ bindless renderer (built with the Vulkan 1.4 SDK) with a zero-graphics Null backend for servers, and compiles Slang shaders offline via `mosaic-cook`.
 
 ## Highlights
 
@@ -61,7 +61,8 @@ All build trees, compiled shaders, caches, and logs stay under the gitignored `b
 
 Start at the **[Documentation Portal](docs/README.md)** for role-based navigation:
 
-- [Getting Started](docs/getting-started/install-and-build.md) — Toolchains, all CMake presets, build options, and SDK setup
+- [What Mosaic Currently Supports](docs/reference/capabilities.md) — Complete verified inventory of supported engine, editor, tool, and CI features (plus planned vs. out-of-scope)
+- [Getting Started](docs/getting-started/install-and-build.md) — Toolchains, all CMake presets, build options, editor setup, and SDK integration
 - [Examples & Controls](examples/README.md) — All 7 samples, quick-run commands, and FPS/TPS keybindings
 - [Architecture](docs/ARCHITECTURE.md) — Acyclic module DAG, runtime stack, RHI, rendering passes, and quality gates
 - [Manifesto](docs/MANIFESTO.md) — The 7 design axioms and 9-word ubiquitous vocabulary

@@ -17,7 +17,7 @@ Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphic
 
 ## Platform and GPU support
 
-CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only, and macOS is not supported. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
+CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. `cmake/Platform.cmake` also defines `macOS` (`AppleClang` 16+) and external/console toolchain overrides (`MOSAIC_PLATFORM_NAME` / `MOSAIC_PLATFORM_DEF`), though macOS and console ports are not yet built or tested in CI. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
 
 A graphical program needs a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, buffer device address, scalar block layout, indirect draw count and multi-draw indirect, shader draw parameters, and descriptor indexing with partially bound, update-after-bind, runtime-sized arrays. The exact list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
 
@@ -79,6 +79,24 @@ python3 scripts/verify.py --preset linux-vulkan-debug
 ```
 
 To build one program while you work, name it: `python scripts/verify.py --build-only --preset win-mingw-debug --target mosaic_hello_2d`.
+
+### Building the Mosaic Editor (`editor/`)
+
+The first-party desktop editor in [`editor/`](../../editor/README.md) links an installed shared Mosaic SDK (`sdk/` at the repository root by default):
+
+```powershell
+# 1. Build and install a shared Mosaic SDK to ./sdk
+python scripts/verify.py --build-only --preset win-mingw-shared-debug
+python scripts/install_sdk.py --preset win-mingw-shared-debug --prefix sdk
+
+# 2. Configure, build, test, and run the editor
+cmake -S editor --preset win-mingw-debug
+cmake --build --preset win-mingw-debug
+ctest --test-dir editor/build/win-mingw-debug --output-on-failure
+./editor/build/win-mingw-debug/bin/mosaic_editor.exe
+```
+
+See [`editor/README.md`](../../editor/README.md) for Linux/macOS editor presets, `CMakeUserPresets.json` overrides, and hot-reloadable game libraries.
 
 ## Key `MOSAIC_ENABLE_*` CMake Options
 
@@ -151,7 +169,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/sdk
 cmake --build build
 ```
 
-Add the modules you use to both lists, for example `world`, `rhi` and `gfx_3d`. The [Module Catalog](../reference/module-catalog.md) lists them. The engine is built with `-fno-exceptions -fno-rtti`; the imported targets do not add those flags to your code, so add them if you want the same rules. For your own Slang shaders the package provides `mosaic_add_slang_shader(NAME ... SOURCE ... OUTPUT_DIR ... STAGES vertex fragment)`.
+Add the modules you use to both lists, for example `scene`, `rhi` and `gfx_3d`. The [Module Catalog](../reference/module-catalog.md) lists them. The engine is built with `-fno-exceptions -fno-rtti`; the imported targets do not add those flags to your code, so add them if you want the same rules. For your own Slang shaders the package provides `mosaic_add_slang_shader(NAME ... SOURCE ... OUTPUT_DIR ... STAGES vertex fragment)`.
 
 ### 3. Mount your content
 

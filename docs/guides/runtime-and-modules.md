@@ -23,7 +23,7 @@ flowchart TD
 `RuntimeHost::Run(cfg, callbacks, argc, argv)` does this:
 
 1. Starts the platform and events, reads the command line (when `cfg.parse_cli` is `true`) and applies the log levels.
-2. `App::Create(cfg.app_config)`: starts logging, opens the session log file, installs the crash handler and provides a `cvar::CVarRegistry`. The registry starts empty: a module or game registers the variables it reads (`examples/dedicated_server` registers two and loads overrides from a JSON file).
+2. `App::Create(cfg.app_config)`: starts logging, opens the session log file, installs the crash handler, initializes the `FrameAllocator`, starts the `mosaic::jobsystem` (when `worker_threads > 0` and not in serial mode), and provides a `cvar::CVarRegistry`. The registry starts empty: a module or game registers the variables it reads (`examples/dedicated_server` registers two and loads overrides from a JSON file).
 3. Opens the window, unless `cfg.headless` is set.
 4. Calls `on_init`.
 5. Runs frames until exit is requested or `cfg.max_frames` is reached.

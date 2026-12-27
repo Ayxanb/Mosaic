@@ -6,9 +6,9 @@ What the build enforces and what `.github/workflows/ci.yml` actually runs.
 
 Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_std_23`).
 
-- **Clang and GCC:** `-Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers -fno-exceptions -fno-rtti`
-- **MSVC:** `/W4 /WX /permissive- /Zc:__cplusplus /utf-8 /EHs-c- /GR-`, with `_HAS_EXCEPTIONS=0`
-- **Definitions:** `MOSAIC_NO_EXCEPTIONS=1`, `MOSAIC_NO_RTTI=1`, `JSON_NOEXCEPTION=1`, `JSON_HAS_FILESYSTEM=0`
+- **Clang and GCC:** `-Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers -fno-exceptions -fno-rtti` (plus `-Wno-c2y-extensions` on Clang where supported)
+- **MSVC:** `/W4 /WX /permissive- /Zc:__cplusplus /Zc:preprocessor /utf-8 /wd4324 /EHs-c- /GR-`, with `_HAS_EXCEPTIONS=0` and `_CRT_SECURE_NO_WARNINGS`
+- **Definitions:** `MOSAIC_NO_EXCEPTIONS=1`, `MOSAIC_NO_RTTI=1`, `JSON_NOEXCEPTION=1`, `JSON_HAS_FILESYSTEM=0`, `JSON_HAS_EXPERIMENTAL_FILESYSTEM=0` (plus `MOSAIC_DEBUG=1` in Debug)
 - **Pinned CI toolchain versions (`.github/workflows/ci.yml`):** `VULKAN_SDK_VERSION=1.4.341.1`, `LLVM_MINGW_TAG=20250402` (Windows UCRT), `g++-14` / `gcc-14` (Linux), `clang++-19` / `clang-19` (Linux sanitizers and libFuzzer).
 
 ## Source gates
@@ -48,11 +48,20 @@ These jobs run on pushes to `main`, on pull requests and when the workflow is st
 | Windows MSVC | builds `mosaic_tests` in `win-msvc-debug`, then the unit entries |
 | Windows shipping | builds `win-mingw-shipping`, inspects the binary with `check_binary.py`, and packages `mosaic_vulkan_sandbox` and `mosaic_fps_sample` with `package_release.py`. The packages are not run |
 
-The SDK consumers are the projects in `tests/sdk_consumers/`: headless, 2D, 3D with a consumer shader, physics and audio. Only those the installed SDK's features allow are built. Before building consumers, `scripts/verify_sdk.py` audits the installed SDK layout to reject `pkgconfig` directories, leaked vendor headers, dissolved legacy libraries, raw `vendor::` targets, and (for SHARED SDKs) private vendor libraries such as Assimp or zlib.
+The SDK consumers are the projects in `tests/sdk_consumers/` (headless, 2D, 3D with a consumer shader, physics, audio) plus `templates/mosaic-starter/` (`mosaic-starter`). Only those the installed SDK's features allow are built. Before building consumers, `scripts/verify_sdk.py` audits the installed SDK layout to reject `pkgconfig` directories, leaked vendor headers, dissolved legacy libraries, raw `vendor::` targets, and (for SHARED SDKs) `include/SDL3`, debug-suffixed duplicate libraries, and private vendor libraries such as Assimp or zlib.
 
 A separate job runs weekly, and on a manual start: it builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds seeded from `tests/fuzz/corpus/<name>/`, and uploads crashing inputs as the `fuzz-artifacts` artifact. A scheduled run runs only this job.
 
 CI does not run `win-mingw-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
+
+## Editor CI
+
+`.github/workflows/editor-ci.yml` runs on pushes to `main` and pull requests touching `editor/`, `engine/`, `cmake/`, `CMakeLists.txt`, `CMakePresets.json`, `VERSION`, or `scripts/install_sdk.py`:
+
+| Job | What it does |
+|---|---|
+| Editor Layer Checks | `ubuntu-24.04`: runs `python3 scripts/check_editor_layers.py` in `editor/` |
+| Editor Windows LLVM-MinGW Build & Tests | `windows-latest`: builds/caches the `win-mingw-shared-debug` SDK via `scripts/install_sdk.py`, configures and builds `editor/` with `win-mingw-debug`, verifies editor layering, and runs `ctest` |
 
 ## Golden frames
 
@@ -64,7 +73,7 @@ Only the Lavapipe job compares rendered images (`mosaic_golden_frames`, with `MO
 | Lavapipe (`llvmpipe`) | `tests/golden/lavapipe/` |
 | Another CPU device | `tests/golden/cpu/` |
 
-A missing reference fails the entry; there is no fallback from one set to another. The Lavapipe set is not committed yet, so the entry fails in the Lavapipe job until it is. To add or refresh it:
+A missing reference fails the entry; there is no fallback from one set to another. The Lavapipe references are committed in `tests/golden/lavapipe/`. To refresh them:
 
 1. Download the `golden-frames` artifact of the Lavapipe job.
 2. Look at `forward3d.png` and `renderer2d.png`. Compare them with `tests/golden/` by eye: the scene, lighting and text must be right.

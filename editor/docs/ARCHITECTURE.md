@@ -17,9 +17,13 @@ The editor is a standalone program built on an installed Mosaic SDK. It shares n
 ```text
 mosaic_editor (src/main.cpp)
   editor::host              main loop, frame composition, module activation
-    editor::viewport  editor::outliner  editor::inspector  editor::assets
-    editor::graphs    editor::profiler  editor::play      editor::shell
+    editor::viewport    editor::outliner   editor::inspector     editor::assets
+    editor::anim_graph  editor::material   editor::ai_debug      editor::profiler
+    editor::play        editor::console    editor::code          editor::theme_studio
+    editor::shell
       editor::scene_view    a GpuScene from a camera into a texture of the frame graph
+      editor::node_graph    shared ImNodes graph canvas
+      editor::shader_tools  mosaic-cook shader compilation helper
       editor::theme         tokens, style, shell passes, fonts
       editor::core          undo, selection, commands, project, scene document (no UI, no GPU)
       editor::ui            UiFrame and UiRegistry, the contract between host and panels
@@ -53,7 +57,11 @@ Every feature is a `mosaic::ModuleDesc` with an id such as `editor.viewport`, de
 | `PlaySession`, `GameLibrary` | `editor.play` | Running the scene, and the project's code |
 | `ProfilerPanel` | `editor.profiler` | The times of the last ten seconds of frames |
 | `ThemeStudio` | `editor.theme_studio` | The window to choose, change, export and add themes |
-| `AnimGraphPanel`, `BehaviorTreePanel` | `editor.graphs` | The open animation graph with its history; the picture of a behavior tree |
+| `AnimGraphPanel` | `editor.anim_graph` | The open animation graph with its independent undo history |
+| `MaterialPanel` | `editor.material` | The Lookdev material graph and live preview |
+| `BehaviorTreePanel` | `editor.ai_debug` | The live behavior tree and blackboard viewer |
+| `ConsolePanel`, `LogStore` | `editor.console` | The filterable log and console panel |
+| `CodeTools`, `CodeEditorService` | `editor.code` | External code editor launching and C++ project/module scaffolding |
 | `Viewport` | `editor.viewport` | The cameras, the gizmo, and the `GpuScene` that holds the edited world's meshes |
 | `gfx_3d::MeshAssets` | `editor.viewport` | The mesh, material and texture files that the world names |
 | `Notifications` | `EditorShell` | Messages shown in a corner |
@@ -108,7 +116,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **Views cache by `SceneDocument::WorldRevision`,** which changes when the world is exchanged. `Generation` changes only when another scene is opened.
 - **Game code** is a hot-reloadable library that `game.json` names. It is never loaded before the user allows it, and never exchanged while the scene plays, because the world set aside holds components that the old build manages.
 - **Building it** runs the commands of `game.json` through `platform::Process`, one after another and polled once a frame, so nothing blocks. It needs the same permission as loading the library. Opening another project or closing the editor ends the running program and all it started. The library is picked up by watching its file, as after a build from outside.
-- **The Output panel** (`output`) is a floating window of `editor_play`, not a panel of the `UiRegistry`: the shell shows only the panels that a workspace names and cannot open or close one.
+- **The Output panel** (`output`) is currently implemented as a floating `NoDocking` window inside `editor_play` rather than a docked `UiRegistry` panel.
 
 ## 8. Profiler
 
@@ -125,7 +133,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **What runs is mapped back exactly:** `CompiledNodes` compiles a copy whose node names are numbers, because `Compile` sorts nodes and copies nested graphs but keeps names. When the running definition has other nodes, the panel says so and shows nothing live.
 - **A material graph shows what `gfx_3d::MaterialAsset` holds,** nothing more: the material node has a pin for each texture slot, a texture node stands for a file, and the values are fields beside the graph. A node that no slot names is kept with the places, not in the file. Saving keeps the keys of the file that the engine does not know.
 - **A material that is being edited is drawn through `MeshAssets::SetMaterial`,** in every frame while it has unsaved changes, because the file may be read again meanwhile. `MeshAssets::Reload` returns to the file once it has none.
-- **The asset browser and the panels meet in `AssetHooks`** (editor.core): thumbnails one way, opening a material the other.
+- **The asset browser and the panels meet in `AssetHooks`** (`editor.core`): thumbnails, opening a material, and `editor.code` hooks for creating C++ files/modules and opening project settings.
 - **ImNodes draws the canvas** and holds the selection while indices stay the same. It has no zoom.
 
 ## 10. Theme studio

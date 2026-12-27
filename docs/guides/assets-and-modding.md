@@ -40,7 +40,7 @@ const std::array<std::string_view, 2> packs = {"content/base", "mods/balance_pat
 MOSAIC_TRY(assets.MountPackSet(packs));
 ```
 
-- All virtual paths are normalized to lowercase POSIX paths with **strict symlink and path-traversal containment** (escaping symlinks and `..` segments return an `Error`).
+- All virtual paths are validated as relative POSIX paths (case-sensitive as far as the backing store is; no leading `/`, `\`, `:`, `.`, `..`, empty segments, or control characters) with **strict symlink and path-traversal containment** (escaping symlinks and `..` segments return an `Error`).
 - `Assets` is thread-safe (`std::shared_mutex`) and supports clean remounting via `ClearMounts()`. `Unmount(pack_id)` removes one pack, for instance to replace its archive.
 - Track which pack served an asset using optional `AssetAttribution *out_attr` on `ReadBytes` / `ReadText`.
 
@@ -188,8 +188,8 @@ Per Axiom #4 (**Standard Formats First**), Mosaic ships and recommends standard 
 | Asset Type | Recommended Standard Format | Loader Header |
 |---|---|---|
 | **3D Meshes & Skeletons** | **`.glb`** / `.gltf` (`.fbx` and `.obj` in development builds only) | `<mosaic/assets/mesh_loader.hpp>` |
-| **Textures** | **`.ktx2`** (preferred GPU-ready BCn), `.dds`, `.png` / `.jpg` (via stb) | `<mosaic/assets/texture_loader.hpp>` |
-| **Audio** | `.ogg`, `.wav` | `<mosaic/audio/audio_runtime.hpp>` |
+| **Textures** | **`.ktx2`** (preferred GPU-ready BCn), `.dds`, `.png`/`.jpg`/`.tga`/`.bmp`/`.psd`/`.gif`/`.hdr`/`.pic` (via stb) | `<mosaic/assets/texture_loader.hpp>` |
+| **Audio** | `.ogg`, `.wav`, `.flac`, `.mp3` (recommended shipping: `.ogg`, `.wav`) | `<mosaic/audio/audio_runtime.hpp>` |
 | **Shaders** | `.slang` → compiled `.spv` + `.spv.json` | [Rendering & Shaders](rendering-and-shaders.md) |
 | **Archives & Data** | `.zip` + `pack.json` + JSON | `<mosaic/assets/zip_pack.hpp>` |
 
@@ -315,7 +315,7 @@ The loader function runs on a worker, so `assets` must outlive the loader. Loads
 ## 5. Offline Validation & Packaging (`mosaic-cook`)
 
 ```powershell
-# Validate pack.json and every referenced RFC 7396 patch file
+# Parse and validate pack.json (syntax and schema; does not check host_api or patch files)
 ./build/win-mingw-debug/bin/mosaic-cook.exe validate-pack content/my_mod
 
 # Bundle into a standard .zip (Store + 4K alignment for binary assets; Deflate for text)
