@@ -70,6 +70,13 @@ public:
                                               u32 width, u32 height, u32 mip, u32 array_layer,
                                               u64 byte_size, std::span<const u8> raw_bytes);
 
+  /// Stages tightly packed texels for a sub-rectangle [x, x+width) x [y, y+height) into dst.
+  /// dst must be in ImageLayout::TransferDestination.
+  [[nodiscard]] VoidResult StageTextureRegionUpload(rhi::CommandEncoder &encoder,
+                                                    rhi::TextureHandle dst, u32 x, u32 y, u32 width,
+                                                    u32 height, u32 mip, u32 array_layer,
+                                                    u64 byte_size, std::span<const u8> raw_bytes);
+
   /// StageTextureUpload of tightly packed RGBA8 texels (or another 4-byte format) into layer 0.
   [[nodiscard]] VoidResult StageTexture2DUpload(rhi::CommandEncoder &encoder,
                                                 rhi::TextureHandle dst, u32 width, u32 height,
@@ -120,9 +127,9 @@ private:
   void CommitAllocation(const RingAllocation &alloc) noexcept;
   [[nodiscard]] Result<rhi::BufferHandle> AllocateOverflowLocked(std::span<const u8> payload);
   [[nodiscard]] VoidResult StageTextureUploadLocked(rhi::CommandEncoder &encoder,
-                                                    rhi::TextureHandle dst, u32 width, u32 height,
-                                                    u32 mip, u32 array_layer, u64 byte_size,
-                                                    std::span<const u8> raw_bytes);
+                                                    rhi::TextureHandle dst, u32 x, u32 y, u32 width,
+                                                    u32 height, u32 mip, u32 array_layer,
+                                                    u64 byte_size, std::span<const u8> raw_bytes);
 
   mutable std::mutex mutex_{};
   rhi::RhiDevice *device_ = nullptr;

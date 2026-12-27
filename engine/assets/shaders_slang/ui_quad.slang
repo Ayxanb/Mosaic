@@ -1,5 +1,5 @@
-/* Screen-space 2D UI quad vertex and fragment shader with optional bindless
- * texture sampling (texture_slot == 0 renders untextured solid color). */
+/* Screen-space 2D UI quad vertex and fragment shader with bindless texture
+ * sampling: solid color, RGBA texture, R8 alpha-mask text, and R8 SDF text. */
 
 #include "common.slang"
 
@@ -8,6 +8,10 @@ struct UiPush
     float2 inv_viewport;
     uint   texture_slot;
     uint   sampler_slot;
+    uint   flags;        /* bits 0..1: 0 = Rgba/Solid, 1 = AlphaMaskR8, 2 = SdfR8 */
+    float  sdf_px_range; /* reserved/optional screen-space SDF range */
+    float  sdf_edge;     /* SDF alpha threshold (default 0.5) */
+    uint   reserved;
 };
 
 MOSAIC_PUSH_CONSTANT ConstantBuffer<UiPush, ScalarDataLayout> push MOSAIC_PUSH_CONSTANT_REGISTER;
@@ -44,10 +48,21 @@ UiVaryings vertexMain(UiVertex input)
 [shader("fragment")]
 float4 fragmentMain(UiVaryings input) : SV_Target0
 {
-    if (push.texture_slot != 0u && push.sampler_slot != 0u) {
-        return sampledImages[NonUniformResourceIndex(push.texture_slot)].Sample(
-                   samplers[NonUniformResourceIndex(push.sampler_slot)], input.uv) *
-               input.color;
+    if (push.texture_slot == 0u || push.sampler_slot == 0u) {
+        return input.color;
     }
-    return input.color;
+
+    float4 texel = sampledImages[NonUniformResourceIndex(push.texture_slot)].Sample(
+        samplers[NonUniformResourceIndex(push.sampler_slot)], input.uv);
+    uint mode = push.flags & 0x3u;
+    if (mode == 1u) {
+        return float4(input.color.rgb, input.color.a * texel.r);
+    }
+    if (mode == 2u) {
+        float edge = (push.sdf_edge > 0.0) ? push.sdf_edge : 0.5;
+        float fw = max(fwidth(texel.r), 1e-4);
+        float alpha = smoothstep(edge - 0.5 * fw, edge + 0.5 * fw, texel.r);
+        return float4(input.color.rgb, input.color.a * alpha);
+    }
+    return texel * input.color;
 }

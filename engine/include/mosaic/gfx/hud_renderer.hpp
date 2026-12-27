@@ -12,8 +12,10 @@ class Assets;
 
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
+#include <mosaic/gfx/font_atlas.hpp>
 #include <mosaic/gfx/render_context.hpp>
 #include <mosaic/gfx/rhi_pass_utils.hpp>
+#include <mosaic/gfx/text_layout.hpp>
 #include <mosaic/math/math.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
@@ -52,7 +54,14 @@ enum class HudBlend : u8 {
   Additive,
 };
 
-/// Contiguous vertex range sharing texture and sampler slots, scissor state and blend mode.
+/// Fragment sampling mode for UI quads (matches ui_quad.slang flags bits 0..1).
+enum class HudDrawMode : u8 {
+  Rgba = 0u,
+  AlphaMaskR8 = 1u,
+  SdfR8 = 2u,
+};
+
+/// Contiguous vertex range sharing texture/sampler slots, scissor, blend, and sampling mode.
 struct HudDrawBatch {
   u32 first_vertex = 0u;
   u32 vertex_count = 0u;
@@ -60,6 +69,9 @@ struct HudDrawBatch {
   u32 sampler_slot = 0u;
   HudScissorRect scissor{};
   HudBlend blend = HudBlend::Alpha;
+  HudDrawMode mode = HudDrawMode::Rgba;
+  f32 sdf_px_range = 0.0f;
+  f32 sdf_edge = 0.5f;
 };
 
 /// A baked ASCII glyph: rectangle in atlas texels, normalized atlas UVs, offset from the pen on the
@@ -135,6 +147,11 @@ struct HudInput {
   GraphHandle target{};
   std::string_view pass_name = "HudOverlay";
   std::string_view after_pass{};
+  /// Optional Unicode FontAtlas + StagingUploader: when attached and dirty, AddToGraph schedules
+  /// font_flush_pass_name before pass_name automatically.
+  FontAtlas *font_atlas = nullptr;
+  StagingUploader *font_uploader = nullptr;
+  std::string_view font_flush_pass_name = "FontAtlasFlush";
 };
 
 /// Immediate-mode 2D batcher with solid and textured quads, 9-slice panels, nested scissoring,
@@ -196,6 +213,12 @@ public:
   /// Extent DrawTextTtf advances over: widest line by line count.
   [[nodiscard]] static glm::vec2 MeasureTextTtf(const HudFontAtlas &font, std::string_view text,
                                                 f32 scale = 1.0f) noexcept;
+  /// Draws a precomputed Unicode TextLayout using R8_UNORM alpha-mask or SDF quads.
+  void DrawTextLayout(const FontAtlas &atlas, const text::TextLayout &layout, f32 x, f32 y,
+                      const glm::vec4 &color, f32 sdf_px_range = 4.0f, f32 sdf_edge = 0.5f);
+  /// Shapes and draws UTF-8 text via FontAtlas and mosaic::gfx::text::LayoutText.
+  void DrawUnicodeText(FontAtlas &atlas, f32 x, f32 y, std::string_view utf8,
+                       const glm::vec4 &color, const text::TextLayoutConfig &cfg = {});
 
   /// Pushes a clip rectangle intersected with the active one; it applies to quads queued until
   /// PopScissor.
@@ -232,7 +255,13 @@ private:
                                    u32 viewport_h);
   [[nodiscard]] VoidResult RebuildPipeline(rhi::RhiDevice &device, rhi::Format output_format);
   void EmitQuad(f32 x, f32 y, f32 w, f32 h, const glm::vec2 &uv_min, const glm::vec2 &uv_max,
-                const glm::vec4 &color, u32 texture_slot, u32 sampler_slot);
+                const glm::vec4 &color, u32 texture_slot, u32 sampler_slot,
+                HudDrawMode mode = HudDrawMode::Rgba, f32 sdf_px_range = 0.0f,
+                f32 sdf_edge = 0.5f);
+  void DrawQuadWithMode(const std::array<glm::vec2, 4> &corners, const glm::vec4 &color,
+                        u32 texture_bindless, u32 sampler_bindless, const glm::vec2 &uv_min,
+                        const glm::vec2 &uv_max, HudDrawMode mode, f32 sdf_px_range,
+                        f32 sdf_edge);
   [[nodiscard]] HudScissorRect CurrentScissor() const noexcept;
 
   rhi::RhiDevice *device_ = nullptr;

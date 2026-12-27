@@ -325,8 +325,12 @@ struct UiPushConstants {
   f32 inv_viewport_y = 0.0f;
   u32 texture_slot = 0u;
   u32 sampler_slot = 0u;
+  u32 flags = 0u;
+  f32 sdf_px_range = 0.0f;
+  f32 sdf_edge = 0.5f;
+  u32 reserved = 0u;
 };
-static_assert(sizeof(UiPushConstants) == 16u, "UiPushConstants must match 16-byte UiPush layout.");
+static_assert(sizeof(UiPushConstants) == 32u, "UiPushConstants must match 32-byte UiPush layout.");
 
 HudRenderer::HudRenderer(HudRenderer &&other) noexcept
     : device_(std::exchange(other.device_, nullptr)), vertices_(std::move(other.vertices_)),
@@ -375,17 +379,26 @@ HudScissorRect HudRenderer::CurrentScissor() const noexcept {
 
 void HudRenderer::EmitQuad(f32 x, f32 y, f32 w, f32 h, const glm::vec2 &uv_min,
                            const glm::vec2 &uv_max, const glm::vec4 &color, u32 texture_slot,
-                           u32 sampler_slot) {
+                           u32 sampler_slot, HudDrawMode mode, f32 sdf_px_range, f32 sdf_edge) {
   if (w <= 0.0f || h <= 0.0f) {
     return;
   }
-  DrawQuad({glm::vec2{x, y}, glm::vec2{x + w, y}, glm::vec2{x + w, y + h}, glm::vec2{x, y + h}},
-           color, texture_slot, sampler_slot, uv_min, uv_max);
+  DrawQuadWithMode(
+      {glm::vec2{x, y}, glm::vec2{x + w, y}, glm::vec2{x + w, y + h}, glm::vec2{x, y + h}}, color,
+      texture_slot, sampler_slot, uv_min, uv_max, mode, sdf_px_range, sdf_edge);
 }
 
 void HudRenderer::DrawQuad(const std::array<glm::vec2, 4> &corners, const glm::vec4 &color,
                            u32 texture_slot, u32 sampler_slot, const glm::vec2 &uv_min,
                            const glm::vec2 &uv_max) {
+  DrawQuadWithMode(corners, color, texture_slot, sampler_slot, uv_min, uv_max, HudDrawMode::Rgba,
+                   0.0f, 0.5f);
+}
+
+void HudRenderer::DrawQuadWithMode(const std::array<glm::vec2, 4> &corners, const glm::vec4 &color,
+                                   u32 texture_slot, u32 sampler_slot, const glm::vec2 &uv_min,
+                                   const glm::vec2 &uv_max, HudDrawMode mode, f32 sdf_px_range,
+                                   f32 sdf_edge) {
   const u32 packed_rgba = PackRGBA8(color);
 
   const HudVertex tl{corners[0].x, corners[0].y, uv_min.x, uv_min.y, packed_rgba};
@@ -396,6 +409,9 @@ void HudRenderer::DrawQuad(const std::array<glm::vec2, 4> &corners, const glm::v
   const u32 first_vertex = static_cast<u32>(vertices_.size());
   const HudScissorRect scissor = CurrentScissor();
   const u32 eff_sampler = (texture_slot != 0u) ? sampler_slot : 0u;
+  const HudDrawMode eff_mode = (texture_slot != 0u) ? mode : HudDrawMode::Rgba;
+  const f32 eff_px_range = (eff_mode == HudDrawMode::SdfR8) ? sdf_px_range : 0.0f;
+  const f32 eff_edge = (eff_mode == HudDrawMode::SdfR8) ? sdf_edge : 0.5f;
 
   /* Two triangles covering the screen-space quad. */
   vertices_.push_back(tl);
@@ -409,7 +425,8 @@ void HudRenderer::DrawQuad(const std::array<glm::vec2, 4> &corners, const glm::v
   if (!batches_.empty()) {
     HudDrawBatch &last = batches_.back();
     if (last.texture_slot == texture_slot && last.sampler_slot == eff_sampler &&
-        last.scissor == scissor && last.blend == blend_ &&
+        last.scissor == scissor && last.blend == blend_ && last.mode == eff_mode &&
+        last.sdf_px_range == eff_px_range && last.sdf_edge == eff_edge &&
         (last.first_vertex + last.vertex_count) == first_vertex) {
       last.vertex_count += 6u;
       return;
@@ -423,6 +440,9 @@ void HudRenderer::DrawQuad(const std::array<glm::vec2, 4> &corners, const glm::v
       .sampler_slot = eff_sampler,
       .scissor = scissor,
       .blend = blend_,
+      .mode = eff_mode,
+      .sdf_px_range = eff_px_range,
+      .sdf_edge = eff_edge,
   });
 }
 
@@ -716,6 +736,9 @@ bool HudRenderer::UploadAndDraw(rhi::RhiDevice &device, rhi::CommandEncoder &enc
   bool custom_scissor_applied = false;
   u32 last_tex_slot = 0xFFFFFFFFu;
   u32 last_samp_slot = 0xFFFFFFFFu;
+  HudDrawMode last_mode = HudDrawMode::Rgba;
+  f32 last_sdf_px_range = -1.0f;
+  f32 last_sdf_edge = -1.0f;
 
   for (const HudDrawBatch &batch : batches_) {
     if (batch.vertex_count == 0u) {
@@ -758,18 +781,27 @@ bool HudRenderer::UploadAndDraw(rhi::RhiDevice &device, rhi::CommandEncoder &enc
       last_tex_slot = 0xFFFFFFFFu;
     }
 
-    if (batch.texture_slot != last_tex_slot || batch.sampler_slot != last_samp_slot) {
+    if (batch.texture_slot != last_tex_slot || batch.sampler_slot != last_samp_slot ||
+        batch.mode != last_mode || batch.sdf_px_range != last_sdf_px_range ||
+        batch.sdf_edge != last_sdf_edge) {
       const UiPushConstants pc{
           .inv_viewport_x = inv_w,
           .inv_viewport_y = inv_h,
           .texture_slot = batch.texture_slot,
           .sampler_slot = batch.sampler_slot,
+          .flags = static_cast<u32>(batch.mode),
+          .sdf_px_range = batch.sdf_px_range,
+          .sdf_edge = batch.sdf_edge,
+          .reserved = 0u,
       };
       if (!PushConstants(enc, pc)) {
         return false;
       }
       last_tex_slot = batch.texture_slot;
       last_samp_slot = batch.sampler_slot;
+      last_mode = batch.mode;
+      last_sdf_px_range = batch.sdf_px_range;
+      last_sdf_edge = batch.sdf_edge;
     }
 
     if (!enc.Draw(batch.vertex_count, 1u, batch.first_vertex, 0u)) {
@@ -931,16 +963,47 @@ VoidResult HudRenderer::ReloadShader(rhi::RhiDevice &device, rhi::ShaderStage st
       Error{ErrorCategory::InvalidArgument, "HudRenderer::ReloadShader: unsupported stage"});
 }
 
+void HudRenderer::DrawTextLayout(const FontAtlas &atlas, const text::TextLayout &layout, f32 x,
+                                 f32 y, const glm::vec4 &color, f32 sdf_px_range, f32 sdf_edge) {
+  const u32 sampler_slot = atlas.SamplerSlot();
+  for (const text::GlyphPlacement &gp : layout.glyphs) {
+    if (!gp.has_bitmap || gp.w <= 0.0f || gp.h <= 0.0f) {
+      continue;
+    }
+    const u32 tex_slot = atlas.PageTextureSlot(gp.page_index);
+    if (tex_slot == 0u || sampler_slot == 0u) {
+      continue;
+    }
+    const HudDrawMode mode = gp.is_sdf ? HudDrawMode::SdfR8 : HudDrawMode::AlphaMaskR8;
+    EmitQuad(x + gp.x, y + gp.y, gp.w, gp.h, glm::vec2{gp.u0, gp.v0}, glm::vec2{gp.u1, gp.v1},
+             color, tex_slot, sampler_slot, mode, sdf_px_range, sdf_edge);
+  }
+}
+
+void HudRenderer::DrawUnicodeText(FontAtlas &atlas, f32 x, f32 y, std::string_view utf8,
+                                  const glm::vec4 &color, const text::TextLayoutConfig &cfg) {
+  const text::TextLayout layout = text::LayoutText(atlas, utf8, cfg);
+  DrawTextLayout(atlas, layout, x, y, color, static_cast<f32>(atlas.Config().sdf_padding), 0.5f);
+}
+
 GraphHandle HudRenderer::AddToGraph(FrameBuilder &frame, const HudInput &input) {
   const GraphHandle target = input.target;
   if (frame.IsSkipped() || !IsValid() || !target.IsValid()) {
     return {};
   }
+  bool flushed = false;
+  if (input.font_atlas != nullptr && input.font_uploader != nullptr &&
+      input.font_atlas->HasDirtyRects()) {
+    flushed = input.font_atlas->AddFlushPass(frame, *input.font_uploader,
+                                             input.font_flush_pass_name, input.after_pass);
+  }
   if (QuadCount() == 0u) {
     return target;
   }
   PassBuilder pass = frame.AddPass(input.pass_name, rhi::QueueType::Graphics);
-  if (!input.after_pass.empty()) {
+  if (flushed) {
+    pass.After(input.font_flush_pass_name);
+  } else if (!input.after_pass.empty()) {
     pass.After(input.after_pass);
   }
   pass.Write(target, rhi::ImageLayout::ColorAttachment, rhi::PipelineStage::ColorOutput)

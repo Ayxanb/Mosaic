@@ -111,6 +111,7 @@ endif()
 if(MOSAIC_ENABLE_GFX)
   mosaic_add_test_sources(gfx
     gfx/test_cli_and_renderdoc.cpp
+    gfx/test_font_atlas_and_text.cpp
     gfx/test_frame_capture.cpp
     gfx/test_frame_graph.cpp
     gfx/test_render_context.cpp

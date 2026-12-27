@@ -1,5 +1,6 @@
 # Core graphics frame graph, render context, shader tooling, and HUD renderer.
 set(_gfx_sources
+  font_atlas.cpp
   frame_capture.cpp
   frame_graph.cpp
   frame_graph_sink.cpp
@@ -8,6 +9,7 @@ set(_gfx_sources
   shader_hot_reload.cpp
   shader_pipeline.cpp
   staging_uploader.cpp
+  text_layout.cpp
   texture_utils.cpp
 )
 

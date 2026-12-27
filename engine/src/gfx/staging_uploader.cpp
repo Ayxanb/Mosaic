@@ -392,8 +392,9 @@ VoidResult StagingUploader::StageBufferUpload(rhi::CommandEncoder &encoder, rhi:
 }
 
 VoidResult StagingUploader::StageTextureUploadLocked(rhi::CommandEncoder &encoder,
-                                                     rhi::TextureHandle dst, u32 width, u32 height,
-                                                     u32 mip, u32 array_layer, u64 byte_size,
+                                                     rhi::TextureHandle dst, u32 x, u32 y,
+                                                     u32 width, u32 height, u32 mip,
+                                                     u32 array_layer, u64 byte_size,
                                                      std::span<const u8> raw_bytes) {
   if (width == 0u || height == 0u || byte_size == 0u) {
     return std::unexpected(Error{
@@ -437,8 +438,8 @@ VoidResult StagingUploader::StageTextureUploadLocked(rhi::CommandEncoder &encode
   copy.texture.aspect = rhi::ImageAspect::Color;
   copy.texture.mip = mip;
   copy.texture.layer = array_layer;
-  copy.texture.x = 0u;
-  copy.texture.y = 0u;
+  copy.texture.x = x;
+  copy.texture.y = y;
   copy.texture.z = 0u;
   copy.texture.width = width;
   copy.texture.height = height;
@@ -481,7 +482,17 @@ VoidResult StagingUploader::StageTextureUpload(rhi::CommandEncoder &encoder, rhi
                                                u32 width, u32 height, u32 mip, u32 array_layer,
                                                u64 byte_size, std::span<const u8> raw_bytes) {
   std::scoped_lock lock(mutex_);
-  return StageTextureUploadLocked(encoder, dst, width, height, mip, array_layer, byte_size,
+  return StageTextureUploadLocked(encoder, dst, 0u, 0u, width, height, mip, array_layer, byte_size,
+                                  raw_bytes);
+}
+
+VoidResult StagingUploader::StageTextureRegionUpload(rhi::CommandEncoder &encoder,
+                                                     rhi::TextureHandle dst, u32 x, u32 y,
+                                                     u32 width, u32 height, u32 mip,
+                                                     u32 array_layer, u64 byte_size,
+                                                     std::span<const u8> raw_bytes) {
+  std::scoped_lock lock(mutex_);
+  return StageTextureUploadLocked(encoder, dst, x, y, width, height, mip, array_layer, byte_size,
                                   raw_bytes);
 }
 
@@ -506,7 +517,7 @@ VoidResult StagingUploader::StageTexture2DUpload(rhi::CommandEncoder &encoder,
   }
 
   std::scoped_lock lock(mutex_);
-  return StageTextureUploadLocked(encoder, dst, width, height, mip, 0u, byte_count, rgba8);
+  return StageTextureUploadLocked(encoder, dst, 0u, 0u, width, height, mip, 0u, byte_count, rgba8);
 }
 
 } /* namespace mosaic::gfx */
