@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Check the tag and extract the release notes
         env:
@@ -21,7 +21,7 @@ jobs:
         run: python3 scripts/package_sdk.py --check-release "$RELEASE_TAG" --notes build/release-notes.md
 
       - name: Upload the release notes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: build/release-notes.md
@@ -37,7 +37,7 @@ jobs:
       VULKAN_SDK_VERSION: "1.4.341.1"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install Ninja
         shell: pwsh
@@ -82,7 +82,7 @@ jobs:
         run: python scripts/package_sdk.py --preset win-mingw-shipping
 
       - name: Upload the archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sdk-windows
           path: build/packages/sdk
@@ -96,7 +96,7 @@ jobs:
       VULKAN_SDK_VERSION: "1.4.341.1"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Install toolchain, Vulkan headers, and Mesa Lavapipe
         run: |
@@ -167,7 +167,7 @@ jobs:
         run: python3 scripts/package_sdk.py --preset linux-vulkan-shipping
 
       - name: Upload the archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sdk-linux
           path: build/packages/sdk
@@ -181,7 +181,7 @@ jobs:
       contents: write
     steps:
       - name: Download the archives and notes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: dist
 

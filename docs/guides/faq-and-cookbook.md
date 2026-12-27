@@ -2,11 +2,15 @@
 
 ## Questions
 
-**Is there an editor, networking or scripting?** No. See [what Mosaic does not do](../getting-started/mental-model.md#what-mosaic-does-not-do).
+**Is there an editor?** Yes. Mosaic includes a first-party desktop editor in [`editor/`](../../editor/README.md) (workspaces, themes and Theme Studio, command palette, 3D viewport with gizmos and picking, outliner, reflection-driven inspector, asset browser, Lookdev material graph, animation graph, behavior tree viewer, profiler, console, Play-in-Editor, and hot-reloadable C++ game code). It builds strictly against the public Mosaic SDK so the core engine library (`engine/`) stays editor-free.
+
+**Is there networking?** Not yet—built-in transport and state replication are planned for a future release (see [Roadmap](../ROADMAP.md)). Today, headless presets (`win-mingw-headless`, `linux-gcc14-headless`) and `examples/dedicated_server` provide the server simulation loop, spatial interest queries, CVars, and hot-reloadable rules while you bring your own transport layer.
+
+**Is there a scripting language?** No, by design. Mosaic is pure C++23 with zero embedded scripting VMs ([Manifesto](../MANIFESTO.md) Axiom #7): gameplay code uses C++23 modules with development hot-reload (`ShadowCopyModuleLoader`), and mods/content use `.zip` packs + `pack.json` + RFC 7396 JSON Merge Patch. For the full inventory of what is supported today vs. planned or out of scope, see [What Mosaic Currently Supports](../reference/capabilities.md) and [what Mosaic does not do](../getting-started/mental-model.md#what-mosaic-does-not-do).
 
 **The program fails with "Failed to locate default engine Pack #0".** `MountEngineDefaults` needs `content/engine/` next to the executable or under the current directory. Pass `argv[0]`, and in your own project copy it after building; see [Install & Build](../getting-started/install-and-build.md#2-your-games-cmakeliststxt).
 
-**The program stops at startup on an older GPU.** The renderer needs Vulkan 1.3 with a specific feature set; see [platform and GPU support](../getting-started/install-and-build.md#platform-and-gpu-support). The log names what failed.
+**The program stops at startup on an older GPU.** Graphical builds require Vulkan 1.4 SDK headers to compile, and at run time the renderer needs a Vulkan 1.3 or newer GPU/driver with a specific feature set (using Vulkan 1.4 features when present); see [platform and GPU support](../getting-started/install-and-build.md#platform-and-gpu-support). The log names what failed.
 
 **Where are the logs?** For `RuntimeHost` programs, `logs/<app_name>.log` in the user data directory: under `%LOCALAPPDATA%` on Windows and `$XDG_DATA_HOME` or `~/.local/share` on Linux.
 

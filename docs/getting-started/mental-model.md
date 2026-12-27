@@ -104,16 +104,16 @@ mosaic::Result<std::string> ReadLevelName(const mosaic::Assets &assets) {
 
 ## What Mosaic does not do
 
-Know this before you build on it.
+Know what is intentionally out of scope versus what is planned for future releases. For everything implemented today, see [What Mosaic Currently Supports](../reference/capabilities.md).
 
-- **No editor inside the engine library.** The engine itself stays editor-free; a separate companion desktop editor built strictly against the public Mosaic SDK lives in [`editor/`](../../editor/README.md).
-- **No networking.** Headless builds suit servers, but transport and replication are yours.
-- **No scripting language.** Gameplay is C++; data packs change data only.
-- **One graphics API.** The renderer runs on Vulkan, plus a Null backend that draws nothing. `mosaic-cook` can emit DXIL and Metal shader code, but no engine backend consumes it.
-- **Windows and Linux only.** There are no console or mobile ports, and macOS is neither built in CI nor supported.
-- **Version 0.2.0, before 1.0.0.** A minor release may break the API; see [Versioning and ABI](../reference/versioning-and-abi.md). Modules must be built with the same toolchain as the host.
+- **No editor code inside `engine/`.** The engine library itself stays editor-free with zero UI-library coupling; Mosaic's first-party desktop editor lives in [`editor/`](../../editor/README.md) in this repository and builds strictly against the public Mosaic SDK.
+- **No built-in networking yet (planned).** Headless builds and `examples/dedicated_server` already provide the server simulation loop, spatial interest queries, CVars, and hot-reloadable rules; built-in transport and state replication are planned for a future release (see [Roadmap](../ROADMAP.md)).
+- **No embedded scripting VM (by design).** Gameplay is pure C++23 with development hot-reload (`ShadowCopyModuleLoader`), while mods and content packs use `.zip` + `pack.json` + RFC 7396 JSON Merge Patch ([Manifesto](../MANIFESTO.md) Axiom #7).
+- **Vulkan + Null RHI today (additional backends planned).** The renderer runs on Vulkan 1.3+ (built with the Vulkan 1.4 SDK) plus a zero-graphics Null backend. `mosaic-cook` already compiles `.slang` shaders to SPIR-V, DXIL, Metal, and HLSL for future backends.
+- **Windows and Linux CI-tested today (macOS & console ports planned).** Windows and Linux are built and verified in CI. `cmake/Platform.cmake` already supports `macOS` (`AppleClang` 16+) and external/console toolchain overrides (`MOSAIC_PLATFORM_NAME` / `MOSAIC_PLATFORM_DEF`), and `editor/` includes macOS presets, though macOS and console ports are not yet built or tested in CI.
+- **Version 0.2.0, before 1.0.0.** A minor release may break the source API; see [Versioning and ABI](../reference/versioning-and-abi.md). Native modules must be built with the same toolchain as the host.
 
-The [module catalog](../reference/module-catalog.md) says which modules are used by the samples and which are only unit-tested.
+The [module catalog](../reference/module-catalog.md) lists every module, target, and maturity tier.
 
 ## Next
 

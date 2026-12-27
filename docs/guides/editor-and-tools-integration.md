@@ -1,8 +1,8 @@
 # Editor and Tools Integration
 
-How a program outside this repository, such as an editor or an asset viewer, builds on Mosaic.
+How the in-repo Mosaic Editor (`editor/`) and external tools (such as asset viewers or custom studio tools) build on Mosaic.
 
-Mosaic has no editor. Editor code, and UI libraries such as Dear ImGui, live in their own repository and depend on an installed SDK. They are not added to this repository. When a tool needs something the public headers do not offer, propose it as a general engine API.
+The core engine library (`engine/`) stays editor-free with zero UI library dependencies. Mosaic's first-party desktop editor lives in [`editor/`](../../editor/README.md) inside this repository and links strictly against an installed Mosaic SDK (`find_package(Mosaic 0.2 CONFIG REQUIRED ...)`), keeping Dear ImGui and other UI libraries isolated under `editor/vendor/`. External tools follow the exact same SDK contract. When the editor or a tool needs something the public headers do not offer, propose it as a general engine API (see [`editor/docs/ENGINE_FEEDBACK_LOG.md`](../../editor/docs/ENGINE_FEEDBACK_LOG.md)).
 
 ## 1. Link the SDK
 
@@ -12,7 +12,7 @@ Install the SDK as described in [Install & Build](../getting-started/install-and
 cmake_minimum_required(VERSION 3.25)
 project(MyEditor LANGUAGES C CXX)
 
-find_package(Mosaic 0.2 CONFIG REQUIRED COMPONENTS app assets ecs world platform rhi gfx gfx_3d modules)
+find_package(Mosaic 0.2 CONFIG REQUIRED COMPONENTS app assets ecs platform rhi gfx gfx_3d modules)
 
 add_executable(my_editor src/main.cpp)
 target_compile_features(my_editor PRIVATE cxx_std_23)

@@ -6,7 +6,9 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
-This section covers what will be 0.2.0. No version has been tagged yet; "changed" and "removed" are relative to the untagged 0.1.0 source tree.
+## [0.2.0] - 2026-12-27
+
+Initial tagged release. "Changed" and "removed" below are relative to the untagged 0.1.0 source tree.
 
 ### Added
 
