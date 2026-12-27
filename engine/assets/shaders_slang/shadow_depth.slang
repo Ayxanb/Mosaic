@@ -3,6 +3,7 @@
    and GPU-driven indirect multi-draw via GpuObjectData SSBO (object_buffer_slot != 0). */
 
 #include "common.slang"
+#include "vertex_pull.slang"
 
 struct GpuObjectData
 {
@@ -24,8 +25,8 @@ struct ShadowPush
     float    uv_scale;
     uint     object_buffer_slot; /* Non-zero enables GPU-driven GpuObjectData fetch. */
     uint     flags;
-    uint     pad0;
-    uint     pad1;
+    uint     vertex_buffer_slot;
+    uint     instances_slot;
 };
 
 MOSAIC_PUSH_CONSTANT ConstantBuffer<ShadowPush, ScalarDataLayout> push MOSAIC_PUSH_CONSTANT_REGISTER;
@@ -39,12 +40,6 @@ StructuredBuffer<GpuObjectData, ScalarDataLayout> g_shadow_objects[] MOSAIC_DXIL
 MOSAIC_VK_BINDING(4, 0)
 SamplerState g_shadow_samplers[] MOSAIC_DXIL_REGISTER(s0, 11);
 
-struct ShadowVertex
-{
-    MOSAIC_VK_LOCATION(0) float3 pos : POSITION;
-    MOSAIC_VK_LOCATION(1) float2 uv  : TEXCOORD0;
-};
-
 struct ShadowVaryings
 {
     float4 clip_pos : SV_Position;
@@ -53,26 +48,51 @@ struct ShadowVaryings
 };
 
 [shader("vertex")]
-ShadowVaryings vertexMain(ShadowVertex input,
+ShadowVaryings vertexMain(uint vid : SV_VulkanVertexID,
                           uint instanceId : SV_InstanceID,
                           uint startInstance : SV_StartInstanceLocation)
 {
     ShadowVaryings o;
+    uint vbSlot = push.vertex_buffer_slot;
     if (push.object_buffer_slot != 0u)
     {
-        uint objIdx = startInstance + instanceId;
-        GpuObjectData obj = g_shadow_objects[push.object_buffer_slot][objIdx];
-        float4 worldPos = mul(obj.model, float4(input.pos, 1.0));
+        uint instIdx = startInstance + instanceId;
+        uint objIdx = instIdx;
+        float4x4 modelMat;
+        GpuObjectData obj;
+        if (push.instances_slot != 0u)
+        {
+            GpuInstanceData inst = g_instances[push.instances_slot][instIdx];
+            objIdx = inst.object_index;
+            obj = g_shadow_objects[push.object_buffer_slot][objIdx];
+            modelMat = inst.model;
+            if (inst.vertex_stream_slot != 0u)
+            {
+                vbSlot = inst.vertex_stream_slot;
+            }
+        }
+        else
+        {
+            obj = g_shadow_objects[push.object_buffer_slot][objIdx];
+            modelMat = obj.model;
+        }
+        float3 pulledPos;
+        float2 pulledUv;
+        PullVertexPosUv(vbSlot, vid, kVtxFmtStandard48, 48u, 0u, pulledPos, pulledUv);
+        float4 worldPos = mul(modelMat, float4(pulledPos, 1.0));
         o.clip_pos = mul(push.light_mvp, worldPos);
         float uvScale = (obj.materialParams.z > 0.0) ? obj.materialParams.z : 1.0;
-        o.uv = input.uv * uvScale;
+        o.uv = pulledUv * uvScale;
         o.object_index = objIdx;
     }
     else
     {
-        o.clip_pos = mul(push.light_mvp, float4(input.pos, 1.0));
+        float3 pulledPos;
+        float2 pulledUv;
+        PullVertexPosUv(vbSlot, vid, kVtxFmtStandard48, 48u, 0u, pulledPos, pulledUv);
+        o.clip_pos = mul(push.light_mvp, float4(pulledPos, 1.0));
         float uvScale = (push.uv_scale > 0.0) ? push.uv_scale : 1.0;
-        o.uv = input.uv * uvScale;
+        o.uv = pulledUv * uvScale;
         o.object_index = 0u;
     }
     return o;

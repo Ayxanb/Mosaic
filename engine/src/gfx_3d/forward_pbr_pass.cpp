@@ -19,7 +19,8 @@ namespace mosaic::gfx_3d {
 namespace {
 
 [[nodiscard]] ForwardDrawPush BuildForwardDrawPush(const RenderObject &obj, const GpuMaterial *mat,
-                                                   u32 frame_ubo_slot) noexcept {
+                                                   u32 frame_ubo_slot,
+                                                   u32 vertex_buffer_slot) noexcept {
   const glm::vec3 albedo = (mat != nullptr) ? glm::vec3(mat->base_color) : glm::vec3{1.0f};
   const f32 base_alpha = (mat != nullptr) ? mat->base_color.a : 1.0f;
   const f32 roughness = (mat != nullptr) ? mat->roughness : 0.5f;
@@ -76,7 +77,8 @@ namespace {
   pc.base_color = glm::vec4(albedo, roughness);
   pc.material = glm::vec4(std::bit_cast<f32>(em_packed), metallic, emissive * em_peak, uv_scale);
   const u32 sampler_and_custom = (sampler_slot & 0xFFFFu) | ((custom_data_slot & 0xFFFFu) << 16u);
-  pc.slots0 = glm::uvec4(frame_ubo_slot, albedo_slot, normal_slot, orm_slot);
+  const u32 orm_and_vb = (orm_slot & 0xFFFFu) | ((vertex_buffer_slot & 0xFFFFu) << 16u);
+  pc.slots0 = glm::uvec4(frame_ubo_slot, albedo_slot, normal_slot, orm_and_vb);
   pc.slots1 = glm::uvec4(sampler_and_custom, flags_packed, std::bit_cast<u32>(normal_scale),
                          emissive_and_cutoff);
   return pc;
@@ -238,18 +240,6 @@ VoidResult ForwardPbrPass::RecreateForFormat(rhi::RhiDevice &device, rhi::Format
 
   const std::array<rhi::Format, 1> color_formats = {color_format};
 
-  rhi::InputLayout layout{};
-  layout.stride = sizeof(assets::MeshVertex);
-  layout.elements = {
-      {.semantic_name = "POSITION", .aligned_offset = 0u, .format = rhi::Format::R32G32B32_FLOAT},
-      {.semantic_name = "NORMAL", .aligned_offset = 12u, .format = rhi::Format::R32G32B32_FLOAT},
-      {.semantic_name = "TEXCOORD0", .aligned_offset = 24u, .format = rhi::Format::R32G32_FLOAT},
-      {.semantic_name = "TANGENT",
-       .aligned_offset = 32u,
-       .format = rhi::Format::R32G32B32A32_FLOAT},
-  };
-  const std::array<u32, 1> strides = {sizeof(assets::MeshVertex)};
-
   const bool has_depth = (depth_format != rhi::Format::UNKNOWN);
 
   VoidResult built{};
@@ -266,8 +256,6 @@ VoidResult ForwardPbrPass::RecreateForFormat(rhi::RhiDevice &device, rhi::Format
     pdesc.color_formats = color_formats;
     pdesc.depth_format = depth_format;
     pdesc.samples = samples;
-    pdesc.input_layout = layout;
-    pdesc.vertex_binding_strides = strides;
     pdesc.rasterizer.cull_mode = cull_mode;
     pdesc.front_face = rhi::FrontFace::CounterClockwise;
     pdesc.depth_stencil.depth_enable = has_depth;
@@ -328,8 +316,6 @@ VoidResult ForwardPbrPass::RecreateForFormat(rhi::RhiDevice &device, rhi::Format
     tdesc.color_formats = color_formats;
     tdesc.depth_format = depth_format;
     tdesc.samples = samples;
-    tdesc.input_layout = layout;
-    tdesc.vertex_binding_strides = strides;
     tdesc.rasterizer.cull_mode = rhi::CullMode::BACK;
     tdesc.front_face = rhi::FrontFace::CounterClockwise;
     tdesc.depth_stencil.depth_enable = has_depth;
@@ -572,10 +558,7 @@ GpuScene::FrameStats ForwardPbrPass::Record(rhi::CommandEncoder &enc, const GpuS
       }
 
       if (mesh->vertex_buffer != bound_vb) {
-        if (!enc.BindVertexBuffer(0u, mesh->vertex_buffer, 0u)) {
-          bound_vb = rhi::BufferHandle{};
-          continue;
-        }
+        (void)enc.UseResource(mesh->vertex_buffer);
         bound_vb = mesh->vertex_buffer;
       }
       if (mesh->index_buffer != bound_ib) {
@@ -587,7 +570,8 @@ GpuScene::FrameStats ForwardPbrPass::Record(rhi::CommandEncoder &enc, const GpuS
       }
 
       const GpuMaterial *mat = scene.GetMaterial(item.material);
-      const ForwardDrawPush pc = BuildForwardDrawPush(obj, mat, frame_ubo_slot);
+      const ForwardDrawPush pc =
+          BuildForwardDrawPush(obj, mat, frame_ubo_slot, mesh->vertex_buffer_slot);
       if (!has_last_pc || std::memcmp(&pc, &last_pc, sizeof(ForwardDrawPush)) != 0) {
         if (!gfx::PushConstants(enc, pc)) {
           has_last_pc = false;
@@ -672,6 +656,7 @@ GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
   rhi::BufferHandle bound_vb{};
   rhi::BufferHandle bound_ib{};
   bool pushed_gpu_pc = false;
+  u32 pushed_vb_slot = 0u;
 
   auto emit_buckets = [&](const std::vector<GpuDrawBucket> &buckets) {
     for (const GpuDrawBucket &b : buckets) {
@@ -689,17 +674,16 @@ GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
         bound_pipeline = target_pipe;
         pushed_gpu_pc = false;
       }
-      if (!pushed_gpu_pc) {
+      if (!pushed_gpu_pc || b.vertex_buffer_slot != pushed_vb_slot) {
+        gpu_pc.slots0.w = b.vertex_buffer_slot;
         if (!gfx::PushConstants(enc, gpu_pc)) {
           continue;
         }
         pushed_gpu_pc = true;
+        pushed_vb_slot = b.vertex_buffer_slot;
       }
       if (b.vertex_buffer != bound_vb) {
-        if (!enc.BindVertexBuffer(0u, b.vertex_buffer, 0u)) {
-          bound_vb = rhi::BufferHandle{};
-          continue;
-        }
+        (void)enc.UseResource(b.vertex_buffer);
         bound_vb = b.vertex_buffer;
       }
       if (b.index_buffer != bound_ib) {

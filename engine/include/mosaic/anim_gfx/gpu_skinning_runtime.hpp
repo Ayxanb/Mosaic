@@ -69,6 +69,8 @@ public:
   /// between frames: draws must rebind it (GpuScene::SetExternalMeshVertexBuffer). The layout is
   /// assets::MeshVertex.
   [[nodiscard]] rhi::BufferHandle SkinnedVertexBuffer() const noexcept { return dst_vbs_[write_]; }
+  /// StorageBuffer slot matching SkinnedVertexBuffer() for bindless vertex fetch.
+  [[nodiscard]] u32 SkinnedVertexBufferSlot() const noexcept { return dst_vb_slots_[write_]; }
   /// StorageBuffer slot holding the previous submitted frame's vertices, for
   /// RenderObject::prev_skinned_vb_slot. Zero until a second frame is skinned.
   [[nodiscard]] u32 PreviousSkinnedVertexSlot() const noexcept { return previous_slot_; }

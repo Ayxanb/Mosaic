@@ -19,8 +19,12 @@ struct DepthVelocityPush {
   u32 object_buffer_slot = 0u;
   u32 flags = 0u;
   u32 base_instance = 0u;
+  u32 instances_slot = 0u;
+  u32 vertex_buffer_slot = 0u;
+  u32 pad0 = 0u;
+  u32 pad1 = 0u;
 };
-static_assert(sizeof(DepthVelocityPush) == 16u);
+static_assert(sizeof(DepthVelocityPush) == 32u);
 
 } /* namespace */
 
@@ -92,13 +96,6 @@ VoidResult DepthVelocityPass::Init(rhi::RhiDevice &device, const Assets &assets)
   }());
 
   const std::array<rhi::Format, 1> color_formats = {kVelocityFormat};
-  rhi::InputLayout layout{};
-  layout.stride = sizeof(assets::MeshVertex);
-  layout.elements = {
-      {.semantic_name = "POSITION", .aligned_offset = 0u, .format = rhi::Format::R32G32B32_FLOAT},
-      {.semantic_name = "TEXCOORD0", .aligned_offset = 24u, .format = rhi::Format::R32G32_FLOAT},
-  };
-  const std::array<u32, 1> strides = {sizeof(assets::MeshVertex)};
 
   auto make_pipe = [&](u32 idx, rhi::CullMode cull, bool write_vel, bool with_fs, bool tess_bias,
                        std::string_view name) -> VoidResult {
@@ -111,8 +108,6 @@ VoidResult DepthVelocityPass::Init(rhi::RhiDevice &device, const Assets &assets)
     pdesc.color_formats =
         write_vel ? std::span<const rhi::Format>{color_formats} : std::span<const rhi::Format>{};
     pdesc.depth_format = rhi::Format::D32_FLOAT;
-    pdesc.input_layout = layout;
-    pdesc.vertex_binding_strides = strides;
     pdesc.rasterizer.cull_mode = cull;
     if (tess_bias) {
       pdesc.rasterizer.depth_bias = -4;
@@ -236,11 +231,12 @@ VoidResult DepthVelocityPass::RecordGpuDriven(rhi::RhiDevice &device, rhi::Comma
     (void)enc.UseResource(cnt_buf);
     (void)enc.UseResource(obj_buf);
 
-    const DepthVelocityPush pc{fslot, obj_slot, 0u, 0u};
+    DepthVelocityPush pc{fslot, obj_slot, 0u, 0u, 0u, 0u, 0u, 0u};
     rhi::PipelineHandle bound_pipe{};
     rhi::BufferHandle bound_vb{};
     rhi::BufferHandle bound_ib{};
     bool pushed_pc = false;
+    u32 pushed_vb_slot = 0u;
 
     for (const GpuDrawBucket &b : cull_pass.OpaqueBuckets()) {
       if (b.max_draws == 0u || !b.vertex_buffer || !b.index_buffer)
@@ -262,17 +258,17 @@ VoidResult DepthVelocityPass::RecordGpuDriven(rhi::RhiDevice &device, rhi::Comma
           continue;
         }
         bound_pipe = target_pipe;
-        if (!pushed_pc) {
-          if (!gfx::PushConstants(enc, pc))
-            continue;
-          pushed_pc = true;
-        }
+        pushed_pc = false;
+      }
+      if (!pushed_pc || b.vertex_buffer_slot != pushed_vb_slot) {
+        pc.vertex_buffer_slot = b.vertex_buffer_slot;
+        if (!gfx::PushConstants(enc, pc))
+          continue;
+        pushed_pc = true;
+        pushed_vb_slot = b.vertex_buffer_slot;
       }
       if (b.vertex_buffer != bound_vb) {
-        if (!enc.BindVertexBuffer(0u, b.vertex_buffer, 0u)) {
-          bound_vb = rhi::BufferHandle{};
-          continue;
-        }
+        (void)enc.UseResource(b.vertex_buffer);
         bound_vb = b.vertex_buffer;
       }
       if (b.index_buffer != bound_ib) {

@@ -1,4 +1,5 @@
 #include "common.slang"
+#include "vertex_pull.slang"
 /* Hardware tessellation & heightmap displacement shader stages (vertex, hull,
    domain) for Mosaic Engine's GPU-driven Forward PBR pipeline.
    Outputs the exact VertexOut interface consumed by forward_pbr.slang's
@@ -92,14 +93,29 @@ struct VertexOut {
 };
 
 [shader("vertex")]
-TessControlPoint vertexMain(VertexIn input,
+TessControlPoint vertexMain(uint vid : SV_VulkanVertexID,
                             uint instance_id : SV_InstanceID,
                             uint start_instance : SV_StartInstanceLocation) {
     bool     gpu_driven = (pc.slots1.y & kFlagGpuDriven) != 0u;
-    uint     obj_idx    = start_instance + instance_id + (gpu_driven ? pc.slots0.z : 0u);
-    float4x4 model_mat  = gpu_driven ? g_objects[pc.slots0.y][obj_idx].model : pc.model;
+    uint     inst_idx   = start_instance + instance_id;
+    uint     obj_idx    = inst_idx;
+    uint     vb_slot    = gpu_driven ? pc.slots0.w : (pc.slots0.w >> 16u);
+    float4x4 model_mat  = pc.model;
+    if (gpu_driven) {
+        if (pc.slots0.z != 0u) {
+            GpuInstanceData inst = g_instances[pc.slots0.z][inst_idx];
+            obj_idx   = inst.object_index;
+            model_mat = inst.model;
+            if (inst.vertex_stream_slot != 0u) {
+                vb_slot = inst.vertex_stream_slot;
+            }
+        } else {
+            model_mat = g_objects[pc.slots0.y][obj_idx].model;
+        }
+    }
+    PulledVertex v = PullVertexFull(vb_slot, vid, kVtxFmtStandard48, 48u, 0u);
 
-    float4   world_p = mul(model_mat, float4(input.pos, 1.0));
+    float4   world_p = mul(model_mat, float4(v.pos, 1.0));
     float3x3 m       = (float3x3)model_mat;
     /* Cofactor normal matrix preserves exact normals under non-uniform scaling. */
     float3x3 cof     = float3x3(
@@ -108,15 +124,15 @@ TessControlPoint vertexMain(VertexIn input,
         cross(m[0], m[1])
     );
 
-    float3 wt_raw = mul(m, input.tangent.xyz);
+    float3 wt_raw = mul(m, v.tangent.xyz);
     float  wt_len = length(wt_raw);
     float3 wt     = (wt_len > 1e-6) ? (wt_raw / wt_len) : float3(0.0, 0.0, 0.0);
 
     TessControlPoint o;
     o.world_pos     = world_p.xyz;
-    o.world_normal  = normalize(mul(cof, input.normal));
-    o.uv            = input.uv;
-    o.world_tangent = float4(wt, input.tangent.w);
+    o.world_normal  = normalize(mul(cof, v.normal));
+    o.uv            = v.uv;
+    o.world_tangent = float4(wt, v.tangent.w);
     o.object_index  = obj_idx;
     return o;
 }

@@ -340,6 +340,7 @@ VoidResult GpuScene::GrowMegaVertexBuffer(rhi::RhiDevice &device, u32 min_capaci
   for (size_t i = 0u; i < meshes_.size(); ++i) {
     if (mesh_alive_[i] != 0u && meshes_[i].in_mega_buffer) {
       meshes_[i].vertex_buffer = mega_vb_.handle;
+      meshes_[i].vertex_buffer_slot = mega_vb_.slot;
     }
   }
   FreeRangeBlock(free_vertex_ranges_, old_cap, new_cap - old_cap);
@@ -631,6 +632,7 @@ Result<MeshHandle> GpuScene::UploadMesh(rhi::RhiDevice &device, const assets::Lo
     gpu_mesh.index_count = i_count;
     gpu_mesh.first_index = *i_off;
     gpu_mesh.vertex_offset = static_cast<i32>(*v_off);
+    gpu_mesh.vertex_buffer_slot = mega_vb_.slot;
     gpu_mesh.aabb_min = aabb_min;
     gpu_mesh.aabb_max = aabb_max;
     gpu_mesh.owns_buffers = false;
@@ -640,10 +642,16 @@ Result<MeshHandle> GpuScene::UploadMesh(rhi::RhiDevice &device, const assets::Lo
   }
 
   auto vb_res = gfx::CreateUploadBuffer(
-      device, rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDestination,
+      device,
+      rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDestination,
       std::as_bytes(std::span{mesh.vertices}));
   if (!vb_res) {
     return std::unexpected(vb_res.error());
+  }
+  auto vb_slot_res = device.GetBindlessIndex(*vb_res, rhi::DescriptorTable::StorageBuffer);
+  if (!vb_slot_res) {
+    (void)device.Destroy(*vb_res);
+    return std::unexpected(vb_slot_res.error());
   }
 
   auto ib_res = gfx::CreateUploadBuffer(
@@ -659,6 +667,7 @@ Result<MeshHandle> GpuScene::UploadMesh(rhi::RhiDevice &device, const assets::Lo
   gpu_mesh.index_buffer = *ib_res;
   gpu_mesh.vertex_count = v_count;
   gpu_mesh.index_count = i_count;
+  gpu_mesh.vertex_buffer_slot = *vb_slot_res;
   gpu_mesh.aabb_min = aabb_min;
   gpu_mesh.aabb_max = aabb_max;
   gpu_mesh.owns_buffers = true;
@@ -766,6 +775,7 @@ Result<MeshHandle> GpuScene::UploadMeshDeviceLocal(rhi::RhiDevice &device,
     gpu_mesh.index_count = i_count;
     gpu_mesh.first_index = *i_off;
     gpu_mesh.vertex_offset = static_cast<i32>(*v_off);
+    gpu_mesh.vertex_buffer_slot = mega_vb_.slot;
     gpu_mesh.aabb_min = aabb_min;
     gpu_mesh.aabb_max = aabb_max;
     gpu_mesh.owns_buffers = false;
@@ -776,13 +786,19 @@ Result<MeshHandle> GpuScene::UploadMeshDeviceLocal(rhi::RhiDevice &device,
 
   rhi::BufferDesc vb_desc{};
   vb_desc.size = vb_bytes;
-  vb_desc.usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDestination;
+  vb_desc.usage =
+      rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDestination;
   vb_desc.memory = rhi::MemoryAccess::Device;
   vb_desc.debug_name = "StaticMeshVB";
 
   auto vb_res = device.CreateBuffer(vb_desc);
   if (!vb_res) {
     return std::unexpected(vb_res.error());
+  }
+  auto vb_slot_res = device.GetBindlessIndex(*vb_res, rhi::DescriptorTable::StorageBuffer);
+  if (!vb_slot_res) {
+    (void)device.Destroy(*vb_res);
+    return std::unexpected(vb_slot_res.error());
   }
 
   rhi::BufferDesc ib_desc{};
@@ -811,7 +827,8 @@ Result<MeshHandle> GpuScene::UploadMeshDeviceLocal(rhi::RhiDevice &device,
   std::array<rhi::BufferBarrier, 2> buf_barriers{};
   buf_barriers[0].buffer = *vb_res;
   buf_barriers[0].before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite};
-  buf_barriers[0].after = {rhi::PipelineStage::VertexInput, rhi::AccessFlags::VertexRead};
+  buf_barriers[0].after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::VertexShader,
+                           rhi::AccessFlags::VertexRead | rhi::AccessFlags::ShaderRead};
   buf_barriers[0].offset = 0u;
   buf_barriers[0].size = rhi::WholeSize;
 
@@ -834,6 +851,7 @@ Result<MeshHandle> GpuScene::UploadMeshDeviceLocal(rhi::RhiDevice &device,
   gpu_mesh.index_buffer = *ib_res;
   gpu_mesh.vertex_count = v_count;
   gpu_mesh.index_count = i_count;
+  gpu_mesh.vertex_buffer_slot = *vb_slot_res;
   gpu_mesh.aabb_min = aabb_min;
   gpu_mesh.aabb_max = aabb_max;
   gpu_mesh.owns_buffers = true;
@@ -858,7 +876,8 @@ Result<MeshHandle> GpuScene::RegisterExternalMesh(const GpuMesh &mesh) {
   return AllocateMeshSlot(entry);
 }
 
-VoidResult GpuScene::SetExternalMeshVertexBuffer(MeshHandle handle, rhi::BufferHandle buffer) {
+VoidResult GpuScene::SetExternalMeshVertexBuffer(MeshHandle handle, rhi::BufferHandle buffer,
+                                                 u32 vb_slot) {
   if (GetMesh(handle) == nullptr || meshes_[handle.index].owns_buffers ||
       meshes_[handle.index].in_mega_buffer || !buffer) {
     return std::unexpected(Error{
@@ -867,6 +886,7 @@ VoidResult GpuScene::SetExternalMeshVertexBuffer(MeshHandle handle, rhi::BufferH
     });
   }
   meshes_[handle.index].vertex_buffer = buffer;
+  meshes_[handle.index].vertex_buffer_slot = vb_slot;
   return {};
 }
 
@@ -946,10 +966,16 @@ VoidResult GpuScene::UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle handle
   }
 
   auto new_vb = gfx::CreateUploadBuffer(
-      device, rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDestination,
+      device,
+      rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDestination,
       std::as_bytes(std::span{vertices}));
   if (!new_vb) {
     return std::unexpected(new_vb.error());
+  }
+  auto new_vb_slot = device.GetBindlessIndex(*new_vb, rhi::DescriptorTable::StorageBuffer);
+  if (!new_vb_slot) {
+    (void)device.Destroy(*new_vb);
+    return std::unexpected(new_vb_slot.error());
   }
 
   auto new_ib = gfx::CreateUploadBuffer(
@@ -983,6 +1009,7 @@ VoidResult GpuScene::UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle handle
   mesh.index_count = static_cast<u32>(indices.size());
   mesh.first_index = 0u;
   mesh.vertex_offset = 0;
+  mesh.vertex_buffer_slot = *new_vb_slot;
   mesh.owns_buffers = true;
   mesh.in_mega_buffer = false;
   device_ = &device;
@@ -1086,6 +1113,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
     dst.index_count = i_count;
     dst.first_index = *i_off;
     dst.vertex_offset = static_cast<i32>(*v_off);
+    dst.vertex_buffer_slot = mega_vb_.slot;
     dst.aabb_min = aabb_min;
     dst.aabb_max = aabb_max;
     dst.owns_buffers = false;
@@ -1175,6 +1203,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
     dst.index_count = i_count;
     dst.first_index = *i_off;
     dst.vertex_offset = static_cast<i32>(*v_off);
+    dst.vertex_buffer_slot = mega_vb_.slot;
     dst.aabb_min = aabb_min;
     dst.aabb_max = aabb_max;
     dst.owns_buffers = false;
@@ -1185,12 +1214,18 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
 
   rhi::BufferDesc vb_desc{};
   vb_desc.size = vb_bytes;
-  vb_desc.usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDestination;
+  vb_desc.usage =
+      rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDestination;
   vb_desc.memory = rhi::MemoryAccess::Device;
   vb_desc.debug_name = "StaticMeshVB";
   auto vb_res = device.CreateBuffer(vb_desc);
   if (!vb_res) {
     return std::unexpected(vb_res.error());
+  }
+  auto vb_slot_res = device.GetBindlessIndex(*vb_res, rhi::DescriptorTable::StorageBuffer);
+  if (!vb_slot_res) {
+    (void)device.Destroy(*vb_res);
+    return std::unexpected(vb_slot_res.error());
   }
 
   rhi::BufferDesc ib_desc{};
@@ -1261,6 +1296,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
   dst.index_count = i_count;
   dst.first_index = 0u;
   dst.vertex_offset = 0;
+  dst.vertex_buffer_slot = *vb_slot_res;
   dst.aabb_min = aabb_min;
   dst.aabb_max = aabb_max;
   dst.owns_buffers = true;

@@ -1,4 +1,5 @@
 #include "common.slang"
+#include "vertex_pull.slang"
 #include "hdr.slang"
 /* Game-agnostic forward PBR shader for Mosaic Engine.
    Uses interleaved MeshVertex (POSITION, NORMAL, TEXCOORD0, TANGENT), a
@@ -110,13 +111,6 @@ SamplerState g_samplers[] MOSAIC_DXIL_REGISTER(s0, 16);
 MOSAIC_VK_BINDING(4, 0)
 SamplerComparisonState g_cmp_samplers[] MOSAIC_DXIL_REGISTER(s0, 17);
 
-struct VertexIn {
-    float3 pos     : POSITION;
-    float3 normal  : NORMAL;
-    float2 uv      : TEXCOORD0;
-    float4 tangent : TANGENT;
-};
-
 struct VertexOut {
     float4 clip_pos      : SV_Position;
     float3 world_pos     : TEXCOORD0;
@@ -131,7 +125,7 @@ struct PushData {
     float4x4 model;
     float4   base_color; /* rgb: albedo tint, a: roughness */
     float4   material;   /* x: reserved (0.0), y: metallic, z: emissive_strength, w: uv_scale */
-    uint4    slots0;     /* x: frame_ubo_slot, y: albedo_bindless, z: normal_bindless, w: orm_bindless */
+    uint4    slots0;     /* GPU-driven: x=frame_ubo, y=objects, z=instances, w=fallback_vb; Direct: x=frame_ubo, y=albedo, z=normal, w=orm|(vb<<16) */
     uint4    slots1;     /* x: sampler_bindless | (custom_data_slot << 16), y: flags | (transparency_unorm16 << 16), z: normal_scale_bits, w: emissive_bindless | (alpha_cutoff_unorm16 << 16) */
 };
 
@@ -139,16 +133,31 @@ MOSAIC_PUSH_CONSTANT
 ConstantBuffer<PushData> pc MOSAIC_PUSH_CONSTANT_REGISTER;
 
 [shader("vertex")]
-VertexOut vertexMain(VertexIn input,
+VertexOut vertexMain(uint vid : SV_VulkanVertexID,
                      uint instance_id : SV_InstanceID,
                      uint start_instance : SV_StartInstanceLocation) {
     FrameUBO f = g_frame_ubos[pc.slots0.x];
 
     bool     gpu_driven = (pc.slots1.y & kFlagGpuDriven) != 0u;
-    uint     obj_idx    = start_instance + instance_id + (gpu_driven ? pc.slots0.z : 0u);
-    float4x4 model_mat  = gpu_driven ? g_objects[pc.slots0.y][obj_idx].model : pc.model;
+    uint     inst_idx   = start_instance + instance_id;
+    uint     obj_idx    = inst_idx;
+    uint     vb_slot    = gpu_driven ? pc.slots0.w : (pc.slots0.w >> 16u);
+    float4x4 model_mat  = pc.model;
+    if (gpu_driven) {
+        if (pc.slots0.z != 0u) {
+            GpuInstanceData inst = g_instances[pc.slots0.z][inst_idx];
+            obj_idx   = inst.object_index;
+            model_mat = inst.model;
+            if (inst.vertex_stream_slot != 0u) {
+                vb_slot = inst.vertex_stream_slot;
+            }
+        } else {
+            model_mat = g_objects[pc.slots0.y][obj_idx].model;
+        }
+    }
+    PulledVertex v = PullVertexFull(vb_slot, vid, kVtxFmtStandard48, 48u, 0u);
 
-    float4   world_p = mul(model_mat, float4(input.pos, 1.0));
+    float4   world_p = mul(model_mat, float4(v.pos, 1.0));
     float3x3 m       = (float3x3)model_mat;
     /* Cofactor normal matrix preserves exact normals under non-uniform scaling. */
     float3x3 cof     = float3x3(
@@ -157,16 +166,16 @@ VertexOut vertexMain(VertexIn input,
         cross(m[0], m[1])
     );
 
-    float3 wt_raw = mul(m, input.tangent.xyz);
+    float3 wt_raw = mul(m, v.tangent.xyz);
     float  wt_len = length(wt_raw);
     float3 wt     = (wt_len > 1e-6) ? (wt_raw / wt_len) : float3(0.0, 0.0, 0.0);
 
     VertexOut o;
     o.clip_pos      = mul(f.view_proj, world_p);
     o.world_pos     = world_p.xyz;
-    o.world_normal  = normalize(mul(cof, input.normal));
-    o.uv            = input.uv;
-    o.world_tangent = float4(wt, input.tangent.w);
+    o.world_normal  = normalize(mul(cof, v.normal));
+    o.uv            = v.uv;
+    o.world_tangent = float4(wt, v.tangent.w);
     o.object_index  = obj_idx;
     o.clip_dist[0]  = (dot(f.clip_plane.xyz, f.clip_plane.xyz) > 0.0 || f.clip_plane.w != 0.0)
                           ? (dot(world_p.xyz, f.clip_plane.xyz) + f.clip_plane.w)
@@ -587,7 +596,7 @@ float4 ShadeForwardPbr(VertexOut input, bool is_front_face, bool allow_discard) 
         albedo_slot         = pc.slots0.y;
         height_slot         = 0u;
         normal_slot         = pc.slots0.z;
-        orm_slot            = pc.slots0.w;
+        orm_slot            = pc.slots0.w & 0xFFFFu;
         emissive_and_cutoff = pc.slots1.w;
         mat_sampler_slot    = pc.slots1.x & 0xFFFFu;
         flags               = pc.slots1.y;

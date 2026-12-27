@@ -20,18 +20,7 @@ constexpr std::string_view kSurfaceFragment = "shaders/scene_view_surface.fragme
                                                         rhi::ShaderHandle vertex,
                                                         rhi::ShaderHandle fragment,
                                                         bool wireframe) {
-  rhi::InputLayout layout{};
-  layout.stride = sizeof(assets::MeshVertex);
-  layout.elements = {
-      {.semantic_name = "POSITION", .aligned_offset = 0u, .format = rhi::Format::R32G32B32_FLOAT},
-      {.semantic_name = "NORMAL", .aligned_offset = 12u, .format = rhi::Format::R32G32B32_FLOAT},
-      {.semantic_name = "TEXCOORD0", .aligned_offset = 24u, .format = rhi::Format::R32G32_FLOAT},
-      {.semantic_name = "TANGENT",
-       .aligned_offset = 32u,
-       .format = rhi::Format::R32G32B32A32_FLOAT},
-  };
   const std::array<rhi::Format, 1> colors{gfx_3d::HdrPostProcessPass::kHdrFormat};
-  const std::array<u32, 1> strides{sizeof(assets::MeshVertex)};
   const std::array<rhi::SpecializationEntry, 1> constants{
       rhi::SpecializationEntry{.constant_id = 0u, .value = wireframe ? 1u : 0u}};
 
@@ -43,8 +32,6 @@ constexpr std::string_view kSurfaceFragment = "shaders/scene_view_surface.fragme
   desc.fragment_specialization = constants;
   desc.color_formats = colors;
   desc.depth_format = rhi::Format::D32_FLOAT;
-  desc.input_layout = layout;
-  desc.vertex_binding_strides = strides;
   desc.rasterizer.cull_mode = rhi::CullMode::NONE;
   desc.rasterizer.fill_mode = wireframe ? rhi::FillMode::WIREFRAME : rhi::FillMode::SOLID;
   desc.depth_stencil.depth_enable = true;

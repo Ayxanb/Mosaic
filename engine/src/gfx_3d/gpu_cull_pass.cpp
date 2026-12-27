@@ -603,6 +603,7 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
         .max_draws = group_count,
         .draw_count_index = bucket_idx,
         .index_count = first.mesh->index_count,
+        .vertex_buffer_slot = first.mesh->vertex_buffer_slot,
         .total_indices = accum_indices,
         .is_transparent = first.is_transparent,
         .has_alpha_clip = bucket_alpha_clip,
@@ -862,6 +863,7 @@ Result<u32> GpuCullPass::DispatchShadowCascades(rhi::RhiDevice &device, rhi::Com
         .indirect_offset = static_cast<u32>(i),
         .max_draws = group_count,
         .index_count = first.mesh->index_count,
+        .vb_slot = first.mesh->vertex_buffer_slot,
         .variant = first.variant,
         .vb = first.mesh->vertex_buffer,
         .ib = first.mesh->index_buffer,
@@ -907,6 +909,7 @@ Result<u32> GpuCullPass::DispatchShadowCascades(rhi::RhiDevice &device, rhi::Com
           .max_draws = bb.max_draws,
           .draw_count_index = cnt_idx,
           .index_count = bb.index_count,
+          .vertex_buffer_slot = bb.vb_slot,
           .total_indices = bb.total_indices,
       });
     }

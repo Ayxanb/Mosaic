@@ -5,6 +5,7 @@
    motion vectors (current_uv - prev_uv) for TAA reprojection. */
 
 #include "common.slang"
+#include "vertex_pull.slang"
 
 static const uint kFlagAlphaClip = 1u << 2u;
 
@@ -41,6 +42,10 @@ struct DepthVelocityPush
     uint objectBufferSlot;
     uint flags;
     uint baseInstance;
+    uint instancesSlot;
+    uint vertexBufferSlot;
+    uint pad0;
+    uint pad1;
 };
 
 MOSAIC_PUSH_CONSTANT
@@ -61,12 +66,6 @@ StructuredBuffer<SkinnedVertexPos, ScalarDataLayout> g_prev_skinned[] MOSAIC_DXI
 MOSAIC_VK_BINDING(4, 0)
 SamplerState g_samplers[] MOSAIC_DXIL_REGISTER(s0, 14);
 
-struct VertexIn
-{
-    MOSAIC_VK_LOCATION(0) float3 pos : POSITION;
-    MOSAIC_VK_LOCATION(1) float2 uv  : TEXCOORD0;
-};
-
 struct VertexOut
 {
     float4 clipPos     : SV_Position;
@@ -78,29 +77,58 @@ struct VertexOut
 };
 
 [shader("vertex")]
-VertexOut vertexMain(VertexIn input,
-                     uint vertexId : SV_VertexID,
+VertexOut vertexMain(uint vid : SV_VulkanVertexID,
+                     uint localVid : SV_VertexID,
                      uint instanceId : SV_InstanceID,
                      uint startInstance : SV_StartInstanceLocation)
 {
-    uint objIdx = startInstance + instanceId + pc.baseInstance;
+    uint instIdx = startInstance + instanceId + pc.baseInstance;
     DepthVelocityFrameData frame = g_dv_frames[pc.frameParamsSlot][0];
-    GpuObjectData obj = g_objects[pc.objectBufferSlot][objIdx];
-
-    float3 prevLocalPos = input.pos;
-    if (obj.meta.w != 0u)
+    uint objIdx = instIdx;
+    uint vbSlot = pc.vertexBufferSlot;
+    float4x4 currModel;
+    float4x4 prevModel;
+    uint prevSkinnedSlot = 0u;
+    GpuObjectData obj;
+    if (pc.instancesSlot != 0u)
     {
-        prevLocalPos = g_prev_skinned[NonUniformResourceIndex(obj.meta.w)][vertexId].position;
+        GpuInstanceData inst = g_instances[pc.instancesSlot][instIdx];
+        objIdx = inst.object_index;
+        obj = g_objects[pc.objectBufferSlot][objIdx];
+        currModel = inst.model;
+        prevModel = inst.prev_model;
+        prevSkinnedSlot = inst.prev_skinned_vb_slot;
+        if (inst.vertex_stream_slot != 0u)
+        {
+            vbSlot = inst.vertex_stream_slot;
+        }
+    }
+    else
+    {
+        obj = g_objects[pc.objectBufferSlot][objIdx];
+        currModel = obj.model;
+        prevModel = obj.prevModel;
+        prevSkinnedSlot = obj.meta.w;
     }
 
-    float4 currWorld = mul(obj.model, float4(input.pos, 1.0));
-    float4 prevWorld = mul(obj.prevModel, float4(prevLocalPos, 1.0));
+    float3 pulledPos;
+    float2 pulledUv;
+    PullVertexPosUv(vbSlot, vid, kVtxFmtStandard48, 48u, 0u, pulledPos, pulledUv);
+
+    float3 prevLocalPos = pulledPos;
+    if (prevSkinnedSlot != 0u)
+    {
+        prevLocalPos = g_prev_skinned[NonUniformResourceIndex(prevSkinnedSlot)][localVid].position;
+    }
+
+    float4 currWorld = mul(currModel, float4(pulledPos, 1.0));
+    float4 prevWorld = mul(prevModel, float4(prevLocalPos, 1.0));
 
     VertexOut o;
-    o.clipPos     = mul(frame.currViewProjJittered, currWorld);
-    o.currClip    = mul(frame.currViewProjUnjittered, currWorld);
-    o.prevClip    = mul(frame.prevViewProjUnjittered, prevWorld);
-    o.uv           = input.uv * obj.materialParams.z;
+    o.clipPos      = mul(frame.currViewProjJittered, currWorld);
+    o.currClip     = mul(frame.currViewProjUnjittered, currWorld);
+    o.prevClip     = mul(frame.prevViewProjUnjittered, prevWorld);
+    o.uv           = pulledUv * obj.materialParams.z;
     o.objectIndex  = objIdx;
     o.clip_dist[0] = (dot(frame.clipPlane.xyz, frame.clipPlane.xyz) > 0.0 || frame.clipPlane.w != 0.0)
                          ? (dot(currWorld.xyz, frame.clipPlane.xyz) + frame.clipPlane.w)

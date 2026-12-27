@@ -690,8 +690,10 @@ TEST_CASE("VulkanPass: GpuSkinningPass deforms geometry and exposes prev VB slot
         anim_gfx::GpuSkinningEntry{.mesh = &skinned, .bone_matrices = palette}};
     const auto reads = skin_pass_res->AddToGraph(*frame, {.entries = entries});
     REQUIRE(reads.size() == 1u);
-    REQUIRE(
-        scene.SetExternalMeshVertexBuffer(*mesh_handle, skinned.SkinnedVertexBuffer()).has_value());
+    REQUIRE(scene
+                .SetExternalMeshVertexBuffer(*mesh_handle, skinned.SkinnedVertexBuffer(),
+                                             skinned.SkinnedVertexBufferSlot())
+                .has_value());
     scene.ClearQueue();
     scene.Submit({.mesh = *mesh_handle,
                   .material = *mat,

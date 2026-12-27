@@ -23,8 +23,8 @@ struct ShadowPush {
   f32 uv_scale = 1.0f;
   u32 object_buffer_slot = 0u;
   u32 flags = 0u;
-  u32 pad0 = 0u;
-  u32 pad1 = 0u;
+  u32 vertex_buffer_slot = 0u;
+  u32 instances_slot = 0u;
 };
 static_assert(sizeof(ShadowPush) == 96u, "ShadowPush must match shadow_depth.slang layout.");
 
@@ -265,20 +265,10 @@ VoidResult CascadeShadowPass::Init(rhi::RhiDevice &device, const Assets &assets,
     return std::unexpected(samp_slot_res.error());
   }
 
-  rhi::InputLayout layout{};
-  layout.stride = sizeof(assets::MeshVertex);
-  layout.elements = {
-      {.semantic_name = "POSITION", .aligned_offset = 0u, .format = rhi::Format::R32G32B32_FLOAT},
-      {.semantic_name = "TEXCOORD0", .aligned_offset = 24u, .format = rhi::Format::R32G32_FLOAT},
-  };
-  const std::array<u32, 1> strides = {sizeof(assets::MeshVertex)};
-
   rhi::GraphicsPipelineDesc pdesc{};
   pdesc.vertex = shadow_vs_;
   pdesc.vertex_entry = "vertexMain";
   pdesc.depth_format = rhi::Format::D32_FLOAT;
-  pdesc.input_layout = layout;
-  pdesc.vertex_binding_strides = strides;
   pdesc.rasterizer.cull_mode = rhi::CullMode::BACK;
   pdesc.rasterizer.depth_bias = -1;
   pdesc.rasterizer.slope_scaled_depth_bias = -1.25f;
@@ -463,10 +453,7 @@ GpuScene::FrameStats CascadeShadowPass::Record(rhi::CommandEncoder &enc, const G
         }
         const GpuMesh *mesh = cand.mesh;
         if (mesh->vertex_buffer != bound_vb) {
-          if (!enc.BindVertexBuffer(0u, mesh->vertex_buffer, 0u)) {
-            bound_vb = rhi::BufferHandle{};
-            continue;
-          }
+          (void)enc.UseResource(mesh->vertex_buffer);
           bound_vb = mesh->vertex_buffer;
         }
         if (mesh->index_buffer != bound_ib) {
@@ -478,6 +465,7 @@ GpuScene::FrameStats CascadeShadowPass::Record(rhi::CommandEncoder &enc, const G
         }
         ShadowPush spc{};
         spc.light_mvp = cascades.light_vp[c] * cand.obj->model;
+        spc.vertex_buffer_slot = mesh->vertex_buffer_slot;
         if (target_pipe != default_pipeline_ && cand.alpha_clip && cand.mat != nullptr) {
           spc.albedo_slot = cand.mat->albedo_bindless;
           spc.sampler_slot = cand.mat->sampler_bindless;
@@ -570,6 +558,7 @@ GpuScene::FrameStats CascadeShadowPass::RecordIndirect(rhi::CommandEncoder &enc,
       spc.object_buffer_slot = objects_slot;
       spc.flags = 1u;
       bool pushed_for_cascade = false;
+      u32 pushed_vb_slot = 0u;
 
       for (const GpuDrawBucket &b : cascade_buckets[c]) {
         if (b.max_draws == 0u || !b.vertex_buffer || !b.index_buffer) {
@@ -585,17 +574,16 @@ GpuScene::FrameStats CascadeShadowPass::RecordIndirect(rhi::CommandEncoder &enc,
           bound_pipeline = target_pipe;
           pushed_for_cascade = false;
         }
-        if (!pushed_for_cascade) {
+        if (!pushed_for_cascade || b.vertex_buffer_slot != pushed_vb_slot) {
+          spc.vertex_buffer_slot = b.vertex_buffer_slot;
           if (!gfx::PushConstants(enc, spc)) {
             continue;
           }
           pushed_for_cascade = true;
+          pushed_vb_slot = b.vertex_buffer_slot;
         }
         if (b.vertex_buffer != bound_vb) {
-          if (!enc.BindVertexBuffer(0u, b.vertex_buffer, 0u)) {
-            bound_vb = rhi::BufferHandle{};
-            continue;
-          }
+          (void)enc.UseResource(b.vertex_buffer);
           bound_vb = b.vertex_buffer;
         }
         if (b.index_buffer != bound_ib) {

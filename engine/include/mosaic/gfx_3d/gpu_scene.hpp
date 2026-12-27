@@ -26,8 +26,17 @@ struct MaterialTag {};
 using MeshHandle = mosaic::Handle<MeshTag>;
 using MaterialHandle = mosaic::Handle<MaterialTag>;
 
-/// A mesh known to GpuScene. Vertices are assets::MeshVertex and indices u32; the bounds are in
-/// local space.
+/// Bindless vertex stream descriptor (16 bytes).
+struct alignas(16) GpuVertexStreamDesc {
+  u32 buffer_slot = 0u;
+  u32 base_byte_offset = 0u;
+  u32 stride_bytes = sizeof(assets::MeshVertex);
+  u32 format_flags = 0u;
+};
+static_assert(sizeof(GpuVertexStreamDesc) == 16u);
+
+/// A mesh known to GpuScene. Vertices are assets::MeshVertex (or a custom vertex_format_id) and
+/// indices u32; the bounds are in local space.
 struct GpuMesh {
   rhi::BufferHandle vertex_buffer{};
   rhi::BufferHandle index_buffer{};
@@ -36,6 +45,8 @@ struct GpuMesh {
   /// first_index and vertex_offset locate the mesh within shared buffers.
   u32 first_index = 0;
   i32 vertex_offset = 0;
+  u32 vertex_buffer_slot = 0u;
+  u32 vertex_format_id = 0u;
   glm::vec3 aabb_min{0.0f};
   glm::vec3 aabb_max{0.0f};
   /// Whether GpuScene destroys the buffers.
@@ -190,7 +201,8 @@ public:
   /// Points an external mesh at another vertex buffer of the same layout and vertex count, such as
   /// this frame's skinned output. Passes read the scene when the graph executes, so call it before
   /// adding this frame's passes and not again until EndFrame returns. The bounds are not updated.
-  [[nodiscard]] VoidResult SetExternalMeshVertexBuffer(MeshHandle mesh, rhi::BufferHandle buffer);
+  [[nodiscard]] VoidResult SetExternalMeshVertexBuffer(MeshHandle mesh, rhi::BufferHandle buffer,
+                                                       u32 vb_slot = 0u);
 
   /// Rewrites a host-visible mesh's vertices in place, after waiting for GPU reads of the buffer,
   /// and updates its vertex count and bounds. Fails for data larger than the buffer, and a pooled

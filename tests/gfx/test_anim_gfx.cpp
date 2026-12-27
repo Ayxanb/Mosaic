@@ -141,8 +141,12 @@ TEST_CASE("GpuSkinningPass alternates the skinned buffers and exposes the previo
                                                     .index_count = 3u,
                                                     .owns_buffers = false});
   REQUIRE(external.has_value());
-  REQUIRE(scene.SetExternalMeshVertexBuffer(*external, mesh.SkinnedVertexBuffer()).has_value());
+  REQUIRE(scene
+              .SetExternalMeshVertexBuffer(*external, mesh.SkinnedVertexBuffer(),
+                                           mesh.SkinnedVertexBufferSlot())
+              .has_value());
   CHECK(scene.GetMesh(*external)->vertex_buffer == second);
+  CHECK(scene.GetMesh(*external)->vertex_buffer_slot == mesh.SkinnedVertexBufferSlot());
   CHECK_FALSE(scene.SetExternalMeshVertexBuffer({}, second).has_value());
 
   ctx.WaitIdle(device);

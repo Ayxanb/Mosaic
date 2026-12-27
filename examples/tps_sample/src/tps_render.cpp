@@ -9,9 +9,10 @@ namespace {
 /* Draws the character from the buffer this frame is skinned into. */
 void BindSkinnedOutput(TpsSampleState &state) {
   const mosaic::rhi::BufferHandle skinned = state.gpu_skinned_mesh.SkinnedVertexBuffer();
-  (void)state.gpu_scene.SetExternalMeshVertexBuffer(state.mixamo_mesh, skinned);
+  const u32 skinned_slot = state.gpu_skinned_mesh.SkinnedVertexBufferSlot();
+  (void)state.gpu_scene.SetExternalMeshVertexBuffer(state.mixamo_mesh, skinned, skinned_slot);
   for (const auto &sub : state.mixamo_submeshes) {
-    (void)state.gpu_scene.SetExternalMeshVertexBuffer(sub.mesh, skinned);
+    (void)state.gpu_scene.SetExternalMeshVertexBuffer(sub.mesh, skinned, skinned_slot);
   }
 }
 #endif

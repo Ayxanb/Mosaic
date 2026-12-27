@@ -120,6 +120,7 @@ struct GpuDrawBucket {
   MeshHandle mesh{};
   rhi::BufferHandle vertex_buffer{};
   rhi::BufferHandle index_buffer{};
+  u32 vertex_buffer_slot = 0u;
   rhi::PipelineHandle custom_pipeline{};
   /// Main view: 0 opaque, 1 opaque double-sided, 2 transparent, 3 transparent double-sided, 4
   /// tessellated, 5 additive, 6 additive double-sided. Shadow cascades: 0 opaque, 1 alpha clip, 2
@@ -345,7 +346,7 @@ private:
     glm::vec3 world_min{0.0f}, world_max{0.0f};
   };
   struct ShadowBaseBucket {
-    u32 indirect_offset = 0u, max_draws = 0u, index_count = 0u;
+    u32 indirect_offset = 0u, max_draws = 0u, index_count = 0u, vb_slot = 0u;
     u8 variant = 0u;
     rhi::BufferHandle vb{}, ib{};
     u64 total_indices = 0ull;
