@@ -163,6 +163,7 @@ foreach(_revision 1 2 3)
     editor_build_flags mosaic::app mosaic::ecs mosaic::modules mosaic::serialize)
 endforeach()
 
+string(REPLACE "\\" "/" _editor_test_prefix_path "${CMAKE_PREFIX_PATH}")
 editor_add_test(play_test SOURCES play_test.cpp
   DEPS editor::play editor::core mosaic::ai mosaic::animation mosaic::physics mosaic::scene)
 target_compile_definitions(play_test PRIVATE
@@ -173,7 +174,7 @@ target_compile_definitions(play_test PRIVATE
   "EDITOR_TEST_CMAKE=\"${CMAKE_COMMAND}\""
   "EDITOR_TEST_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\""
   "EDITOR_TEST_COMPILER=\"${CMAKE_CXX_COMPILER}\""
-  "EDITOR_TEST_PREFIX_PATH=\"${CMAKE_PREFIX_PATH}\""
+  "EDITOR_TEST_PREFIX_PATH=\"${_editor_test_prefix_path}\""
   "EDITOR_TEST_GAME_SOURCE=\"${CMAKE_CURRENT_SOURCE_DIR}/play_game/game.cpp\""
 )
 add_dependencies(play_test play_game_1 play_game_2 play_game_3)

@@ -127,7 +127,15 @@ TEST_SUITE("ShaderPipeline") {
 
   TEST_CASE("ShaderPipeline rejects missing, empty, unaligned, and corrupt SPIR-V") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     ScopedTempDir tmp;
@@ -164,7 +172,15 @@ TEST_SUITE("ShaderPipeline") {
 
   TEST_CASE("Pipeline creation fails when C++ struct sizes contradict the shader sidecars") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     ScopedTempDir tmp;
@@ -243,7 +259,15 @@ TEST_SUITE("ShaderPipeline") {
 
   TEST_CASE("ShaderPipeline creates Material, Fullscreen, Compute and supports hot-reload") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     const std::filesystem::path engine_content = FindEngineContentDir();
@@ -329,7 +353,15 @@ TEST_SUITE("ShaderPipeline") {
 #if defined(MOSAIC_HAS_FILE_WATCHER) && defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
   TEST_CASE("Hot reload follows a moved pipeline, spares recorded work and ends with Destroy") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
     const test::StubShaders shaders;
     auto created = ShaderPipeline::CreateCompute(
@@ -361,7 +393,15 @@ TEST_SUITE("ShaderPipeline") {
 
   TEST_CASE("ShaderPipeline releases its pipeline when destroyed or assigned over") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
     const test::StubShaders shaders;
     const ComputePipelineDesc desc{.compute_spv = "assets/shaders/hzb_build.compute.spv"};

@@ -36,8 +36,10 @@ bool ModuleAllowed(const ExecutionFilter &filter, u16 owner_module) noexcept {
 SystemScheduler::CompiledPhaseDag &SystemScheduler::DomainDags::GetOrCreate(StageId stage) {
   if (stage < kFastPhaseCount) {
     auto &slot = fast[stage];
-    if (!slot.has_value())
-      slot.emplace();
+    if (!slot.has_value()) {
+      CompiledPhaseDag empty;
+      slot.emplace(std::move(empty));
+    }
     return *slot;
   }
   return custom[stage];

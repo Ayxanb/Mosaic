@@ -142,7 +142,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       VULKAN_SDK_VERSION: "1.4.341.1"
-      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -173,6 +172,18 @@ jobs:
             libdrm-dev \
             libgbm-dev \
             pkg-config
+
+      - name: Locate Mesa Lavapipe ICD
+        run: |
+          icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n 1)"
+          if [ -z "$icd" ]; then
+            echo "No Mesa Lavapipe ICD JSON found under /usr/share/vulkan/icd.d/:"
+            ls -la /usr/share/vulkan/icd.d/ || true
+            exit 1
+          fi
+          echo "Using Lavapipe ICD: $icd"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
 
       # The engine needs Vulkan 1.4 headers, which are newer than the distribution's.
       - name: Install Vulkan SDK headers and loader

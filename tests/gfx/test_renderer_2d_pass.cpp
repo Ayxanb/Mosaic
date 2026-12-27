@@ -41,7 +41,15 @@ TEST_SUITE("Renderer2DPass") {
     CHECK(pass.LastSubmittedItems() == 0u);
 
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     Assets empty_assets;

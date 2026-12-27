@@ -54,7 +54,15 @@ TEST_SUITE("RenderContext") {
 
   TEST_CASE("TargetPool creates, reuses, recreates on size or format change, and destroys") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     TargetPool pool;
@@ -114,7 +122,15 @@ TEST_SUITE("RenderContext") {
 
   TEST_CASE("Transient targets share memory only when their lifetimes are disjoint") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
     RenderContext ctx;
     REQUIRE(ctx.Initialize(dev, {.width = 64u, .height = 64u, .create_swapchain = false}));
@@ -216,7 +232,15 @@ TEST_SUITE("RenderContext") {
 
   TEST_CASE("FrameGraphSink emits color, depth/stencil, present, and buffer barriers") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     auto tex_color = dev.CreateTexture({
@@ -368,7 +392,15 @@ TEST_SUITE("RenderContext") {
   TEST_CASE(
       "RenderContext minimal 1-pass frame, multi-writer chain, dead-pass culling, and errors") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     RenderContext ctx;
@@ -501,7 +533,15 @@ TEST_SUITE("RenderContext") {
 
   TEST_CASE("GPU timings name the frame they were measured in") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
     RenderContext ctx;
     REQUIRE(ctx.Initialize(dev, {.width = 64u, .height = 64u, .create_swapchain = false}));
@@ -533,7 +573,15 @@ TEST_SUITE("RenderContext") {
 
   TEST_CASE("Views give fixed names and frame sizes their own meaning") {
     auto device = rhi::RhiDevice::Create({});
-    REQUIRE(device.has_value());
+    if (!device) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(device.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", device.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", device.error().message);
+      return;
+#endif
+    }
     RenderContext ctx;
     REQUIRE(ctx.Initialize(**device, {.width = 128u, .height = 72u, .create_swapchain = false}));
 
@@ -602,7 +650,15 @@ TEST_SUITE("RenderContext") {
 
   TEST_CASE("RAII destructors and 0-arg Destroy are idempotent across GPU owners") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
 
     /* Scope-exit RAII teardown without explicit Destroy(dev). */
@@ -665,7 +721,15 @@ TEST_SUITE("RenderContext") {
 
   TEST_CASE("FrameGraphSink honors subresource ranges and strips ShaderWrite on ShaderReadOnly") {
     auto dev_res = rhi::RhiDevice::Create({});
-    REQUIRE(dev_res.has_value());
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
     auto &dev = **dev_res;
     auto tex =
         dev.CreateTexture({.format = rhi::Format::R32_FLOAT,

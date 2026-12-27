@@ -39,6 +39,8 @@ if(MSVC)
     $<BUILD_INTERFACE:/Zc:__cplusplus>
     $<BUILD_INTERFACE:/Zc:preprocessor>
     $<BUILD_INTERFACE:/utf-8>
+    # Cache-line alignas(64) padding triggers C4324 intentionally.
+    $<BUILD_INTERFACE:/wd4324>
     $<$<COMPILE_LANGUAGE:CXX>:/EHs-c->
     $<$<COMPILE_LANGUAGE:CXX>:/GR->
   )

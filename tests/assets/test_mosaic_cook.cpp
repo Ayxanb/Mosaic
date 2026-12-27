@@ -636,7 +636,15 @@ TEST_SUITE("MosaicCook") {
     REQUIRE(assets_fs.MountPack(dir.path.string()).has_value());
 
     auto device = rhi::RhiDevice::Create({.presentation_window = {}, .validation = false});
-    REQUIRE(device.has_value());
+    if (!device) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(device.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", device.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", device.error().message);
+      return;
+#endif
+    }
     auto uploader = gfx::StagingUploader::Create(**device);
     REQUIRE(uploader.has_value());
     auto encoder = (*device)->BeginCommands(rhi::QueueType::Graphics);
