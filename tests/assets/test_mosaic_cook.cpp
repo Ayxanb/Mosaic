@@ -374,12 +374,15 @@ TEST_SUITE("MosaicCook") {
       }
 
       /* KTXwriter entry follows the descriptor; no supercompression data. */
+      static constexpr char kExpectedKvdBytes[] = "KTXwriter\0mosaic-cook";
+      constexpr std::string_view kExpectedKvd(kExpectedKvdBytes, sizeof(kExpectedKvdBytes));
+      constexpr u32 kExpectedKvdTotal = (4u + static_cast<u32>(kExpectedKvd.size()) + 3u) & ~3u;
       const u32 kvd = Le32(file, 56u);
       CHECK(kvd == dfd + length);
-      CHECK(Le32(file, 60u) == 28u);
-      CHECK(Le32(file, kvd) == 21u);
-      CHECK(std::string_view(reinterpret_cast<const char *>(file.data() + kvd + 4u), 20u) ==
-            std::string_view("KTXwriter\0mosaic-cook", 20u));
+      CHECK(Le32(file, 60u) == kExpectedKvdTotal);
+      CHECK(Le32(file, kvd) == kExpectedKvd.size());
+      CHECK(std::string_view(reinterpret_cast<const char *>(file.data() + kvd + 4u),
+                             kExpectedKvd.size()) == kExpectedKvd);
       CHECK(Le64(file, 64u) == 0u);
       CHECK(Le64(file, 72u) == 0u);
     }
