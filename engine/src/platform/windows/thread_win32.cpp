@@ -16,15 +16,15 @@ using SetThreadDescriptionFn = HRESULT(WINAPI *)(HANDLE, PCWSTR);
 SetThreadDescriptionFn ResolveSetThreadDescription() noexcept {
   HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
   if (kernel32 != nullptr) {
-    auto fn =
-        reinterpret_cast<SetThreadDescriptionFn>(GetProcAddress(kernel32, "SetThreadDescription"));
+    auto fn = reinterpret_cast<SetThreadDescriptionFn>(
+        reinterpret_cast<void *>(GetProcAddress(kernel32, "SetThreadDescription")));
     if (fn != nullptr)
       return fn;
   }
   HMODULE kernelbase = GetModuleHandleW(L"KernelBase.dll");
   if (kernelbase != nullptr) {
     return reinterpret_cast<SetThreadDescriptionFn>(
-        GetProcAddress(kernelbase, "SetThreadDescription"));
+        reinterpret_cast<void *>(GetProcAddress(kernelbase, "SetThreadDescription")));
   }
   return nullptr;
 }

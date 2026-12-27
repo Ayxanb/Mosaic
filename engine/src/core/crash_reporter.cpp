@@ -412,7 +412,7 @@ void PosixSignalHandler(int sig, siginfo_t *info, void *) {
 
   /* Restore default disposition and re-raise so the OS generates the core dump
      and reports the exact terminating signal. */
-  struct sigaction sa{};
+  struct sigaction sa = {};
   sa.sa_handler = SIG_DFL;
   sigemptyset(&sa.sa_mask);
   ::sigaction(sig, &sa, nullptr);
@@ -501,7 +501,7 @@ void Install(const char *app_name) {
 
   InstallThreadStack();
 
-  struct sigaction sa{};
+  struct sigaction sa = {};
   sa.sa_sigaction = PosixSignalHandler;
   sigemptyset(&sa.sa_mask);
   sa.sa_flags = SA_ONSTACK | SA_SIGINFO;
@@ -511,7 +511,7 @@ void Install(const char *app_name) {
     const int sig = kTrackedSignals[i];
     g_sigaction_replaced[i] = false;
 #if MOSAIC_CRASH_UNDER_SANITIZER
-    struct sigaction prev{};
+    struct sigaction prev = {};
     if (::sigaction(sig, nullptr, &prev) == 0 &&
         ((prev.sa_flags & SA_SIGINFO) != 0 ||
          (prev.sa_handler != SIG_DFL && prev.sa_handler != SIG_IGN))) {

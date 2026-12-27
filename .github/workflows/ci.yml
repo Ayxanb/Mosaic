@@ -80,6 +80,7 @@ jobs:
             libxi-dev \
             libxfixes-dev \
             libxss-dev \
+            libxtst-dev \
             libwayland-dev \
             libxkbcommon-dev \
             libdrm-dev \
@@ -166,6 +167,7 @@ jobs:
             libxi-dev \
             libxfixes-dev \
             libxss-dev \
+            libxtst-dev \
             libwayland-dev \
             libxkbcommon-dev \
             libdrm-dev \
@@ -174,10 +176,9 @@ jobs:
 
       # The engine needs Vulkan 1.4 headers, which are newer than the distribution's.
       - name: Install Vulkan SDK headers and loader
-        uses: humbletim/install-vulkan-sdk@v1.3.1
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
-          optional-components: ""
 
       - name: Configure (linux-vulkan-debug)
         run: cmake --preset linux-vulkan-debug
@@ -241,10 +242,9 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.3.1
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
-          optional-components: ""
 
       - name: Configure (win-mingw-debug)
         shell: pwsh
@@ -294,10 +294,9 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.3.1
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
-          optional-components: ""
 
       - name: Build and test
         shell: pwsh
@@ -372,10 +371,9 @@ jobs:
         run: choco install ninja -y --no-progress
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.3.1
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
-          optional-components: ""
 
       - name: Configure (win-msvc-debug)
         shell: pwsh
@@ -418,10 +416,9 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.3.1
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
-          optional-components: ""
 
       # Also inspects the sandbox binary with check_binary.py.
       - name: Build and inspect (win-mingw-shipping)
@@ -466,6 +463,7 @@ jobs:
             libxi-dev \
             libxfixes-dev \
             libxss-dev \
+            libxtst-dev \
             libwayland-dev \
             libxkbcommon-dev \
             libdrm-dev \

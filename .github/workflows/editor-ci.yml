@@ -70,10 +70,9 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.3.1
+        uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
-          optional-components: ""
 
       - name: Restore cached Mosaic SHARED SDK
         id: sdk_cache

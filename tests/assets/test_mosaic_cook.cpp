@@ -377,9 +377,9 @@ TEST_SUITE("MosaicCook") {
       const u32 kvd = Le32(file, 56u);
       CHECK(kvd == dfd + length);
       CHECK(Le32(file, 60u) == 28u);
-      CHECK(Le32(file, kvd) == 21u);
-      CHECK(std::string_view(reinterpret_cast<const char *>(file.data() + kvd + 4u), 20u) ==
-            std::string_view("KTXwriter\0mosaic-cook", 20u));
+      CHECK(Le32(file, kvd) == 22u);
+      CHECK(std::string_view(reinterpret_cast<const char *>(file.data() + kvd + 4u), 21u) ==
+            std::string_view("KTXwriter\0mosaic-cook", 21u));
       CHECK(Le64(file, 64u) == 0u);
       CHECK(Le64(file, 72u) == 0u);
     }

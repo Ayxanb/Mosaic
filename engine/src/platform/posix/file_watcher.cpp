@@ -180,7 +180,7 @@ private:
 
         ssize_t offset = 0;
         while (offset + static_cast<ssize_t>(sizeof(struct inotify_event)) <= len) {
-          struct inotify_event ev{};
+          struct inotify_event ev = {};
           std::memcpy(&ev, buf + offset, sizeof(ev));
           const ssize_t step =
               static_cast<ssize_t>(sizeof(struct inotify_event)) + static_cast<ssize_t>(ev.len);

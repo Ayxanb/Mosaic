@@ -69,9 +69,9 @@ else()
       -frounding-math
     )
   endif()
+  target_compile_options(mosaic_build_config INTERFACE
+    "$<BUILD_INTERFACE:-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.>")
   if(MINGW AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(mosaic_build_config INTERFACE
-      "$<BUILD_INTERFACE:-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.>")
     # Windows LLVM-MinGW UCRT: DWARF in Debug, CodeView + PDB in RelWithDebInfo/Profile, ThinLTO in Release
     target_compile_options(mosaic_build_config INTERFACE
       $<BUILD_INTERFACE:$<$<CONFIG:RelWithDebInfo>:-g>>
