@@ -894,7 +894,7 @@ Result<std::array<u64, 3>> RhiDevice::GetBufferLastUse(BufferHandle handle) cons
     std::array<u64, 3> pending{};
     for (size_t q = 0; q < QueueCount; ++q) {
       if (state_->backend->canonical[q] == QueueType(q))
-        pending[q] = state_->issued[q] + 1u;
+        pending[q] = WholeSize;
     }
     return pending;
   }

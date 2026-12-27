@@ -685,7 +685,8 @@ public:
   /// submitted.
   [[nodiscard]] VoidResult WaitForBufferReuse(BufferHandle);
   /// Non-blocking snapshot of the highest queue timeline values known to use the buffer.
-  /// If an open encoder currently pins the buffer, entries reflect the next submission value.
+  /// If an open encoder currently pins the buffer, canonical queue entries are WholeSize;
+  /// re-query after the encoder is submitted or dropped to obtain concrete fence values.
   [[nodiscard]] Result<std::array<u64, 3>> GetBufferLastUse(BufferHandle) const;
   /// The persistent mapping of an Upload or Readback buffer, valid until it is destroyed; placed
   /// and Device buffers cannot be mapped. Does not synchronize with the GPU.

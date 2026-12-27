@@ -229,6 +229,13 @@ TEST_SUITE("GpuScene") {
     mosaic::gfx_3d::GpuMesh invalid{};
     CHECK_FALSE(renderer.RegisterExternalMesh(invalid).has_value());
 
+    mosaic::gfx_3d::GpuMesh zero_verts{};
+    zero_verts.vertex_buffer = mosaic::rhi::BufferHandle::FromBits(0x101u);
+    zero_verts.index_buffer = mosaic::rhi::BufferHandle::FromBits(0x202u);
+    zero_verts.vertex_count = 0u;
+    zero_verts.index_count = 36u;
+    CHECK_FALSE(renderer.RegisterExternalMesh(zero_verts).has_value());
+
     mosaic::gfx_3d::GpuMesh external{};
     external.vertex_buffer = mosaic::rhi::BufferHandle::FromBits(0x101u);
     external.index_buffer = mosaic::rhi::BufferHandle::FromBits(0x202u);
@@ -237,6 +244,7 @@ TEST_SUITE("GpuScene") {
     external.aabb_min = {-0.5f, -0.5f, -0.5f};
     external.aabb_max = {0.5f, 0.5f, 0.5f};
     external.owns_buffers = true;
+    external.in_mega_buffer = true;
 
     const auto mesh_id_res = renderer.RegisterExternalMesh(external);
     REQUIRE(mesh_id_res.has_value());
@@ -251,6 +259,7 @@ TEST_SUITE("GpuScene") {
     CHECK(stored->vertex_count == 24u);
     CHECK(stored->index_count == 36u);
     CHECK_FALSE(stored->owns_buffers);
+    CHECK_FALSE(stored->in_mega_buffer);
   }
 
   TEST_CASE("RhiDevice BeginTimestamp EndTimestamp and GetLastGpuTimings "
@@ -1153,6 +1162,193 @@ TEST_SUITE("GpuScene") {
     REQUIRE(m4.has_value());
     CHECK(scene.GetMesh(*m4)->vertex_offset == 0);
     CHECK(scene.GetMesh(*m4)->first_index == 0u);
+  }
+
+  TEST_CASE("GpuScene UpdateMeshStaged swaps ranges non-blockingly across all three paths") {
+    auto dev_res = mosaic::rhi::RhiDevice::Create({});
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
+    auto &dev = **dev_res;
+    auto uploader = mosaic::gfx::StagingUploader::Create(dev);
+    REQUIRE(uploader.has_value());
+
+    mosaic::assets::LoadedMesh tri;
+    tri.vertices = {
+        {.px = 0.0f, .py = 0.0f, .pz = 0.0f},
+        {.px = 1.0f, .py = 0.0f, .pz = 0.0f},
+        {.px = 0.0f, .py = 1.0f, .pz = 0.0f},
+    };
+    tri.indices = {0u, 1u, 2u};
+
+    mosaic::assets::LoadedMesh quad;
+    quad.vertices = {
+        {.px = -2.0f, .py = -2.0f, .pz = 0.0f},
+        {.px = 2.0f, .py = -2.0f, .pz = 0.0f},
+        {.px = 2.0f, .py = 2.0f, .pz = 0.0f},
+        {.px = -2.0f, .py = 2.0f, .pz = 0.0f},
+    };
+    quad.indices = {0u, 1u, 2u, 0u, 2u, 3u};
+
+    /* 1. Device mega-buffer copy-on-write path. */
+    {
+      mosaic::gfx_3d::GpuScene scene;
+      REQUIRE(scene
+                  .EnableMegaBuffer(dev, {.initial_vertex_capacity = 16u,
+                                          .initial_index_capacity = 24u,
+                                          .memory = mosaic::rhi::MemoryAccess::Device})
+                  .has_value());
+      auto enc1 = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
+      REQUIRE(enc1.has_value());
+      auto mesh = scene.UploadMeshDeviceLocal(dev, *uploader, *enc1, tri);
+      REQUIRE(mesh.has_value());
+      auto pt1 = uploader->Submit(dev, std::move(*enc1));
+      REQUIRE(pt1.has_value());
+      REQUIRE(dev.Wait(*pt1).has_value());
+
+      auto enc2 = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
+      REQUIRE(enc2.has_value());
+      CHECK_FALSE(scene.UpdateMeshStaged(dev, *uploader, *enc2, mosaic::gfx_3d::MeshHandle{},
+                                         quad.vertices, quad.indices)
+                      .has_value());
+      CHECK_FALSE(scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, {}, quad.indices)
+                      .has_value());
+      CHECK_FALSE(scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, quad.vertices, {})
+                      .has_value());
+      REQUIRE(scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, quad.vertices, quad.indices)
+                  .has_value());
+      const auto *after = scene.GetMesh(*mesh);
+      REQUIRE(after != nullptr);
+      CHECK(after->in_mega_buffer);
+      CHECK_FALSE(after->owns_buffers);
+      CHECK(after->vertex_count == 4u);
+      CHECK(after->index_count == 6u);
+      CHECK(after->vertex_offset == 3);
+      CHECK(after->first_index == 3u);
+      CHECK(after->aabb_min.x == doctest::Approx(-2.0f));
+      CHECK(after->aabb_max.x == doctest::Approx(2.0f));
+
+      auto pt2 = uploader->Submit(dev, std::move(*enc2));
+      REQUIRE(pt2.has_value());
+      REQUIRE(dev.Wait(*pt2).has_value());
+      scene.ClearQueue();
+      CHECK(scene.MegaVertexUsed() == 4u);
+      CHECK(scene.MegaIndexUsed() == 6u);
+      scene.DestroyAll(dev);
+    }
+
+    /* 2. Upload mega-buffer copy-on-write path. */
+    {
+      mosaic::gfx_3d::GpuScene scene;
+      REQUIRE(scene
+                  .EnableMegaBuffer(dev, {.initial_vertex_capacity = 16u,
+                                          .initial_index_capacity = 24u,
+                                          .memory = mosaic::rhi::MemoryAccess::Upload})
+                  .has_value());
+      auto mesh = scene.UploadMesh(dev, tri);
+      REQUIRE(mesh.has_value());
+      auto enc = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
+      REQUIRE(enc.has_value());
+      REQUIRE(scene.UpdateMeshStaged(dev, *uploader, *enc, *mesh, quad.vertices, quad.indices)
+                  .has_value());
+      const auto *after = scene.GetMesh(*mesh);
+      REQUIRE(after != nullptr);
+      CHECK(after->in_mega_buffer);
+      CHECK(after->vertex_count == 4u);
+      CHECK(after->index_count == 6u);
+      CHECK(after->aabb_max.y == doctest::Approx(2.0f));
+      auto pt = dev.Submit(std::move(*enc));
+      REQUIRE(pt.has_value());
+      REQUIRE(dev.Wait(*pt).has_value());
+      scene.ClearQueue();
+      CHECK(scene.MegaVertexUsed() == 4u);
+      CHECK(scene.MegaIndexUsed() == 6u);
+      scene.DestroyAll(dev);
+    }
+
+    /* 3. Non-pooled device-local copy-on-write path. */
+    {
+      mosaic::gfx_3d::GpuScene scene;
+      auto enc1 = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
+      REQUIRE(enc1.has_value());
+      auto mesh = scene.UploadMeshDeviceLocal(dev, *uploader, *enc1, tri);
+      REQUIRE(mesh.has_value());
+      const auto old_vb = scene.GetMesh(*mesh)->vertex_buffer;
+      const auto old_ib = scene.GetMesh(*mesh)->index_buffer;
+      auto pt1 = uploader->Submit(dev, std::move(*enc1));
+      REQUIRE(pt1.has_value());
+      REQUIRE(dev.Wait(*pt1).has_value());
+
+      auto enc2 = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
+      REQUIRE(enc2.has_value());
+      REQUIRE(scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, quad.vertices, quad.indices)
+                  .has_value());
+      const auto *after = scene.GetMesh(*mesh);
+      REQUIRE(after != nullptr);
+      CHECK(after->owns_buffers);
+      CHECK_FALSE(after->in_mega_buffer);
+      CHECK(after->vertex_buffer != old_vb);
+      CHECK(after->index_buffer != old_ib);
+      CHECK(after->vertex_count == 4u);
+      CHECK(after->index_count == 6u);
+      auto pt2 = uploader->Submit(dev, std::move(*enc2));
+      REQUIRE(pt2.has_value());
+      REQUIRE(dev.Wait(*pt2).has_value());
+      scene.DestroyAll(dev);
+    }
+  }
+
+  TEST_CASE("GetBufferLastUse returns WholeSize while pinned even with interleaved encoder") {
+    auto dev_res = mosaic::rhi::RhiDevice::Create({});
+    if (!dev_res) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(dev_res.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", dev_res.error().message);
+#else
+      MESSAGE("Skipping: no RHI device: ", dev_res.error().message);
+      return;
+#endif
+    }
+    auto &dev = **dev_res;
+    auto buf = dev.CreateBuffer({.size = 256u,
+                                 .usage = mosaic::rhi::BufferUsage::Storage,
+                                 .memory = mosaic::rhi::MemoryAccess::Upload});
+    REQUIRE(buf.has_value());
+
+    auto enc1 = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
+    REQUIRE(enc1.has_value());
+    REQUIRE(enc1->UseResource(*buf).has_value());
+
+    const auto while_pinned = dev.GetBufferLastUse(*buf);
+    REQUIRE(while_pinned.has_value());
+    CHECK((*while_pinned)[0] == mosaic::rhi::WholeSize);
+
+    /* Interleaved encoder submits and completes while enc1 still pins buf. */
+    auto enc2 = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
+    REQUIRE(enc2.has_value());
+    auto pt2 = dev.Submit(std::move(*enc2));
+    REQUIRE(pt2.has_value());
+    REQUIRE(dev.Wait(*pt2).has_value());
+
+    const auto still_pinned = dev.GetBufferLastUse(*buf);
+    REQUIRE(still_pinned.has_value());
+    CHECK((*still_pinned)[0] == mosaic::rhi::WholeSize);
+
+    auto pt1 = dev.Submit(std::move(*enc1));
+    REQUIRE(pt1.has_value());
+    REQUIRE(dev.Wait(*pt1).has_value());
+
+    const auto after_submit = dev.GetBufferLastUse(*buf);
+    REQUIRE(after_submit.has_value());
+    CHECK((*after_submit)[0] > 0u);
+    CHECK((*after_submit)[0] != mosaic::rhi::WholeSize);
+    CHECK(dev.Destroy(*buf).has_value());
   }
 
 #if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL

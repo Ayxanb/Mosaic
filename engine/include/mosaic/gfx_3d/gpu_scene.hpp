@@ -184,7 +184,7 @@ public:
 
   /// Registers caller-owned buffers, such as skinned or procedural output; they are never destroyed
   /// by the scene and must outlive the entry. aabb_min and aabb_max are taken as given. Fails with
-  /// InvalidArgument without both buffers and a non-zero index_count.
+  /// InvalidArgument without both buffers and non-zero vertex_count and index_count.
   [[nodiscard]] Result<MeshHandle> RegisterExternalMesh(const GpuMesh &mesh);
 
   /// Points an external mesh at another vertex buffer of the same layout and vertex count, such as
@@ -205,8 +205,19 @@ public:
                                              std::span<const assets::MeshVertex> vertices,
                                              std::span<const u32> indices);
 
-  /// Destroys owned buffers (deferred) and frees the slot. A pooled mesh blocks until the GPU has
-  /// finished reading the mega-buffers, so that its range can be reused.
+  /// Replaces a live mesh's geometry via copy-on-write without blocking on WaitForBufferReuse.
+  /// Device mega-buffer: allocates new ranges, stages uploads with barriers, swaps offsets/bounds,
+  /// and defers old ranges via RecycleMegaRanges. Upload mega-buffer: allocates new ranges, copies
+  /// and flushes on the CPU, swaps, and defers old ranges. Non-pooled: allocates new device-local
+  /// buffers, stages uploads, deferred-destroys old owned buffers, and swaps. Leaves the mesh
+  /// untouched on failure.
+  [[nodiscard]] VoidResult UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUploader &uploader,
+                                            rhi::CommandEncoder &encoder, MeshHandle mesh,
+                                            std::span<const assets::MeshVertex> vertices,
+                                            std::span<const u32> indices);
+
+  /// Destroys owned buffers (deferred) and frees the slot. A pooled mesh defers its mega-buffer
+  /// ranges via RecycleMegaRanges until GPU work reading those buffers completes, without stalling.
   [[nodiscard]] VoidResult DestroyMesh(rhi::RhiDevice &device, MeshHandle mesh);
 
   /// Registers a material, reusing freed slots.
@@ -251,7 +262,8 @@ private:
   [[nodiscard]] static bool TryAllocRange(std::vector<FreeRange> &ranges, u32 count,
                                           u32 &out_offset) noexcept;
   static void FreeRangeBlock(std::vector<FreeRange> &ranges, u32 offset, u32 count);
-  void ReclaimPendingRanges(rhi::RhiDevice &device, std::vector<PendingRange> &pending,
+  void ReclaimPendingRanges(rhi::RhiDevice &device, rhi::BufferHandle buffer,
+                            std::vector<PendingRange> &pending,
                             std::vector<FreeRange> &free_list, u32 &used) noexcept;
   static void FlushPendingRanges(std::vector<PendingRange> &pending,
                                  std::vector<FreeRange> &free_list, u32 &used) noexcept;

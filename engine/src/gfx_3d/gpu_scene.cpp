@@ -49,7 +49,7 @@ void ComputeMeshBounds(std::span<const assets::MeshVertex> vertices, glm::vec3 &
       .buffer = to,
       .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
       .after = {rhi::PipelineStage::Transfer | rhi::PipelineStage::VertexInput |
-                    rhi::PipelineStage::AllGraphics,
+                    rhi::PipelineStage::Compute | rhi::PipelineStage::AllGraphics,
                 rhi::AccessFlags::TransferWrite | read | rhi::AccessFlags::ShaderRead},
       .size = bytes,
   });
@@ -408,13 +408,40 @@ VoidResult GpuScene::GrowMegaIndexBuffer(rhi::RhiDevice &device, u32 min_capacit
   return {};
 }
 
-void GpuScene::ReclaimPendingRanges(rhi::RhiDevice &device, std::vector<PendingRange> &pending,
+void GpuScene::ReclaimPendingRanges(rhi::RhiDevice &device, rhi::BufferHandle buffer,
+                                    std::vector<PendingRange> &pending,
                                     std::vector<FreeRange> &free_list, u32 &used) noexcept {
   if (pending.empty()) {
     return;
   }
+  bool refreshed = false;
+  std::array<u64, 3> latest{};
+  bool have_latest = false;
   std::array<bool, 3> need{};
-  for (const PendingRange &p : pending) {
+  for (PendingRange &p : pending) {
+    const bool is_pinned_sentinel =
+        (p.fences[0] == rhi::WholeSize) || (p.fences[1] == rhi::WholeSize) ||
+        (p.fences[2] == rhi::WholeSize);
+    if (is_pinned_sentinel) {
+      if (!refreshed) {
+        refreshed = true;
+        if (buffer) {
+          if (auto cur_use = device.GetBufferLastUse(buffer)) {
+            latest = *cur_use;
+            have_latest = true;
+          }
+        }
+      }
+      if (have_latest) {
+        p.fences = latest;
+      }
+    }
+    const bool still_pinned =
+        (p.fences[0] == rhi::WholeSize) || (p.fences[1] == rhi::WholeSize) ||
+        (p.fences[2] == rhi::WholeSize);
+    if (still_pinned) {
+      continue;
+    }
     for (size_t q = 0u; q < 3u; ++q) {
       need[q] = need[q] || (p.fences[q] != 0u);
     }
@@ -432,7 +459,7 @@ void GpuScene::ReclaimPendingRanges(rhi::RhiDevice &device, std::vector<PendingR
     const PendingRange &p = pending[i];
     if (p.fences[0] <= completed[0] && p.fences[1] <= completed[1] && p.fences[2] <= completed[2]) {
       FreeRangeBlock(free_list, p.offset, p.count);
-      used -= p.count;
+      used = (used >= p.count) ? (used - p.count) : 0u;
       pending[i] = pending.back();
       pending.pop_back();
     } else {
@@ -445,14 +472,15 @@ void GpuScene::FlushPendingRanges(std::vector<PendingRange> &pending,
                                   std::vector<FreeRange> &free_list, u32 &used) noexcept {
   for (const PendingRange &p : pending) {
     FreeRangeBlock(free_list, p.offset, p.count);
-    used -= p.count;
+    used = (used >= p.count) ? (used - p.count) : 0u;
   }
   pending.clear();
 }
 
 Result<u32> GpuScene::AllocMegaVertices(rhi::RhiDevice &device, u32 count,
                                         rhi::CommandEncoder *encoder) {
-  ReclaimPendingRanges(device, pending_vertex_frees_, free_vertex_ranges_, mega_vertex_used_);
+  ReclaimPendingRanges(device, mega_vb_.handle, pending_vertex_frees_, free_vertex_ranges_,
+                       mega_vertex_used_);
   u32 offset = 0u;
   if (TryAllocRange(free_vertex_ranges_, count, offset)) {
     mega_vertex_used_ += count;
@@ -471,7 +499,8 @@ Result<u32> GpuScene::AllocMegaVertices(rhi::RhiDevice &device, u32 count,
 
 Result<u32> GpuScene::AllocMegaIndices(rhi::RhiDevice &device, u32 count,
                                        rhi::CommandEncoder *encoder) {
-  ReclaimPendingRanges(device, pending_index_frees_, free_index_ranges_, mega_index_used_);
+  ReclaimPendingRanges(device, mega_ib_.handle, pending_index_frees_, free_index_ranges_,
+                       mega_index_used_);
   u32 offset = 0u;
   if (TryAllocRange(free_index_ranges_, count, offset)) {
     mega_index_used_ += count;
@@ -708,13 +737,15 @@ Result<MeshHandle> GpuScene::UploadMeshDeviceLocal(rhi::RhiDevice &device,
     std::array<rhi::BufferBarrier, 2> bars{};
     bars[0] = {.buffer = mega_vb_.handle,
                .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
-               .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::AllGraphics,
+               .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::Compute |
+                             rhi::PipelineStage::AllGraphics,
                          rhi::AccessFlags::VertexRead | rhi::AccessFlags::ShaderRead},
                .offset = vb_off_bytes,
                .size = vb_bytes};
     bars[1] = {.buffer = mega_ib_.handle,
                .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
-               .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::AllGraphics,
+               .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::Compute |
+                             rhi::PipelineStage::AllGraphics,
                          rhi::AccessFlags::IndexRead | rhi::AccessFlags::ShaderRead},
                .offset = ib_off_bytes,
                .size = ib_bytes};
@@ -812,16 +843,18 @@ Result<MeshHandle> GpuScene::UploadMeshDeviceLocal(rhi::RhiDevice &device,
 }
 
 Result<MeshHandle> GpuScene::RegisterExternalMesh(const GpuMesh &mesh) {
-  if (!mesh.vertex_buffer || !mesh.index_buffer || mesh.index_count == 0u) {
+  if (!mesh.vertex_buffer || !mesh.index_buffer || mesh.vertex_count == 0u ||
+      mesh.index_count == 0u) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "GpuScene::RegisterExternalMesh: external mesh must have valid vertex/index buffers and "
-        "non-zero index_count",
+        "non-zero vertex_count and index_count",
     });
   }
 
   GpuMesh entry = mesh;
   entry.owns_buffers = false;
+  entry.in_mega_buffer = false;
   return AllocateMeshSlot(entry);
 }
 
@@ -957,6 +990,285 @@ VoidResult GpuScene::UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle handle
   return {};
 }
 
+VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUploader &uploader,
+                                      rhi::CommandEncoder &encoder, MeshHandle handle,
+                                      std::span<const assets::MeshVertex> vertices,
+                                      std::span<const u32> indices) {
+  if (GetMesh(handle) == nullptr) {
+    return std::unexpected(Error{
+        ErrorCategory::InvalidArgument,
+        "GpuScene::UpdateMeshStaged: invalid or stale mesh handle",
+    });
+  }
+  if (vertices.empty() || indices.empty()) {
+    return std::unexpected(Error{
+        ErrorCategory::InvalidArgument,
+        "GpuScene::UpdateMeshStaged: vertices and indices must be non-empty",
+    });
+  }
+
+  const u32 v_count = static_cast<u32>(vertices.size());
+  const u32 i_count = static_cast<u32>(indices.size());
+  const u64 vb_bytes = static_cast<u64>(v_count) * sizeof(assets::MeshVertex);
+  const u64 ib_bytes = static_cast<u64>(i_count) * sizeof(u32);
+  const auto vb_span = std::as_bytes(vertices);
+  const auto ib_span = std::as_bytes(indices);
+
+  glm::vec3 aabb_min{0.0f};
+  glm::vec3 aabb_max{0.0f};
+  ComputeMeshBounds(vertices, aabb_min, aabb_max);
+
+  if (HasMegaBuffer() && mega_memory_ == rhi::MemoryAccess::Upload) {
+    const auto v_off = AllocMegaVertices(device, v_count, nullptr);
+    if (!v_off) {
+      return std::unexpected(v_off.error());
+    }
+    const auto i_off = AllocMegaIndices(device, i_count, nullptr);
+    if (!i_off) {
+      FreeRangeBlock(free_vertex_ranges_, *v_off, v_count);
+      mega_vertex_used_ = (mega_vertex_used_ >= v_count) ? (mega_vertex_used_ - v_count) : 0u;
+      return std::unexpected(i_off.error());
+    }
+    const auto rollback_ranges = [&]() {
+      FreeRangeBlock(free_vertex_ranges_, *v_off, v_count);
+      FreeRangeBlock(free_index_ranges_, *i_off, i_count);
+      mega_vertex_used_ = (mega_vertex_used_ >= v_count) ? (mega_vertex_used_ - v_count) : 0u;
+      mega_index_used_ = (mega_index_used_ >= i_count) ? (mega_index_used_ - i_count) : 0u;
+    };
+
+    auto vb_map = device.MapBuffer(mega_vb_.handle);
+    if (!vb_map) {
+      rollback_ranges();
+      return std::unexpected(vb_map.error());
+    }
+    auto ib_map = device.MapBuffer(mega_ib_.handle);
+    if (!ib_map) {
+      rollback_ranges();
+      return std::unexpected(ib_map.error());
+    }
+    const u64 vb_off_bytes = static_cast<u64>(*v_off) * sizeof(assets::MeshVertex);
+    const u64 ib_off_bytes = static_cast<u64>(*i_off) * sizeof(u32);
+    if (vb_off_bytes + vb_bytes > vb_map->size() || ib_off_bytes + ib_bytes > ib_map->size()) {
+      rollback_ranges();
+      return std::unexpected(Error{ErrorCategory::OutOfMemory,
+                                   "GpuScene::UpdateMeshStaged: upload mega-buffer out of range"});
+    }
+    std::memcpy(vb_map->data() + vb_off_bytes, vb_span.data(), vb_bytes);
+    std::memcpy(ib_map->data() + ib_off_bytes, ib_span.data(), ib_bytes);
+    if (auto fl = device.FlushMappedBuffer(mega_vb_.handle, vb_off_bytes, vb_bytes); !fl) {
+      rollback_ranges();
+      return fl;
+    }
+    if (auto fl = device.FlushMappedBuffer(mega_ib_.handle, ib_off_bytes, ib_bytes); !fl) {
+      rollback_ranges();
+      return fl;
+    }
+
+    const GpuMesh old_mesh = meshes_[handle.index];
+    if (old_mesh.in_mega_buffer) {
+      if (auto recycled = RecycleMegaRanges(device, old_mesh); !recycled) {
+        rollback_ranges();
+        return recycled;
+      }
+    } else if (old_mesh.owns_buffers) {
+      if (old_mesh.vertex_buffer) {
+        (void)device.Destroy(old_mesh.vertex_buffer);
+      }
+      if (old_mesh.index_buffer) {
+        (void)device.Destroy(old_mesh.index_buffer);
+      }
+    }
+
+    GpuMesh &dst = meshes_[handle.index];
+    dst.vertex_buffer = mega_vb_.handle;
+    dst.index_buffer = mega_ib_.handle;
+    dst.vertex_count = v_count;
+    dst.index_count = i_count;
+    dst.first_index = *i_off;
+    dst.vertex_offset = static_cast<i32>(*v_off);
+    dst.aabb_min = aabb_min;
+    dst.aabb_max = aabb_max;
+    dst.owns_buffers = false;
+    dst.in_mega_buffer = true;
+    device_ = &device;
+    return {};
+  }
+
+  if (HasMegaBuffer() && mega_memory_ == rhi::MemoryAccess::Device) {
+    const auto v_off = AllocMegaVertices(device, v_count, &encoder);
+    if (!v_off) {
+      return std::unexpected(v_off.error());
+    }
+    const auto i_off = AllocMegaIndices(device, i_count, &encoder);
+    if (!i_off) {
+      FreeRangeBlock(free_vertex_ranges_, *v_off, v_count);
+      mega_vertex_used_ = (mega_vertex_used_ >= v_count) ? (mega_vertex_used_ - v_count) : 0u;
+      return std::unexpected(i_off.error());
+    }
+    const auto rollback_ranges = [&]() {
+      FreeRangeBlock(free_vertex_ranges_, *v_off, v_count);
+      FreeRangeBlock(free_index_ranges_, *i_off, i_count);
+      mega_vertex_used_ = (mega_vertex_used_ >= v_count) ? (mega_vertex_used_ - v_count) : 0u;
+      mega_index_used_ = (mega_index_used_ >= i_count) ? (mega_index_used_ - i_count) : 0u;
+    };
+
+    const u64 vb_off_bytes = static_cast<u64>(*v_off) * sizeof(assets::MeshVertex);
+    const u64 ib_off_bytes = static_cast<u64>(*i_off) * sizeof(u32);
+    if (auto sv = uploader.StageBufferUpload(encoder, mega_vb_.handle, vb_off_bytes, vb_span);
+        !sv) {
+      rollback_ranges();
+      return std::unexpected(sv.error());
+    }
+    if (auto si = uploader.StageBufferUpload(encoder, mega_ib_.handle, ib_off_bytes, ib_span);
+        !si) {
+      for (const rhi::BufferHandle written : {mega_vb_.handle, mega_ib_.handle}) {
+        (void)encoder.Barrier(rhi::BufferBarrier{
+            .buffer = written,
+            .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
+            .after = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
+        });
+      }
+      rollback_ranges();
+      return std::unexpected(si.error());
+    }
+    std::array<rhi::BufferBarrier, 2> bars{};
+    bars[0] = {.buffer = mega_vb_.handle,
+               .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
+               .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::Compute |
+                             rhi::PipelineStage::AllGraphics,
+                         rhi::AccessFlags::VertexRead | rhi::AccessFlags::ShaderRead},
+               .offset = vb_off_bytes,
+               .size = vb_bytes};
+    bars[1] = {.buffer = mega_ib_.handle,
+               .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
+               .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::Compute |
+                             rhi::PipelineStage::AllGraphics,
+                         rhi::AccessFlags::IndexRead | rhi::AccessFlags::ShaderRead},
+               .offset = ib_off_bytes,
+               .size = ib_bytes};
+    rhi::Barriers bdesc{};
+    bdesc.buffers = bars;
+    if (auto br = encoder.Barrier(bdesc); !br) {
+      rollback_ranges();
+      return std::unexpected(br.error());
+    }
+
+    const GpuMesh old_mesh = meshes_[handle.index];
+    if (old_mesh.in_mega_buffer) {
+      if (auto recycled = RecycleMegaRanges(device, old_mesh); !recycled) {
+        rollback_ranges();
+        return recycled;
+      }
+    } else if (old_mesh.owns_buffers) {
+      if (old_mesh.vertex_buffer) {
+        (void)device.Destroy(old_mesh.vertex_buffer);
+      }
+      if (old_mesh.index_buffer) {
+        (void)device.Destroy(old_mesh.index_buffer);
+      }
+    }
+
+    GpuMesh &dst = meshes_[handle.index];
+    dst.vertex_buffer = mega_vb_.handle;
+    dst.index_buffer = mega_ib_.handle;
+    dst.vertex_count = v_count;
+    dst.index_count = i_count;
+    dst.first_index = *i_off;
+    dst.vertex_offset = static_cast<i32>(*v_off);
+    dst.aabb_min = aabb_min;
+    dst.aabb_max = aabb_max;
+    dst.owns_buffers = false;
+    dst.in_mega_buffer = true;
+    device_ = &device;
+    return {};
+  }
+
+  rhi::BufferDesc vb_desc{};
+  vb_desc.size = vb_bytes;
+  vb_desc.usage = rhi::BufferUsage::Vertex | rhi::BufferUsage::TransferDestination;
+  vb_desc.memory = rhi::MemoryAccess::Device;
+  vb_desc.debug_name = "StaticMeshVB";
+  auto vb_res = device.CreateBuffer(vb_desc);
+  if (!vb_res) {
+    return std::unexpected(vb_res.error());
+  }
+
+  rhi::BufferDesc ib_desc{};
+  ib_desc.size = ib_bytes;
+  ib_desc.usage = rhi::BufferUsage::Index | rhi::BufferUsage::TransferDestination;
+  ib_desc.memory = rhi::MemoryAccess::Device;
+  ib_desc.debug_name = "StaticMeshIB";
+  auto ib_res = device.CreateBuffer(ib_desc);
+  if (!ib_res) {
+    (void)device.Destroy(*vb_res);
+    return std::unexpected(ib_res.error());
+  }
+
+  if (auto sv = uploader.StageBufferUpload(encoder, *vb_res, 0u, vb_span); !sv) {
+    (void)device.Destroy(*ib_res);
+    (void)device.Destroy(*vb_res);
+    return std::unexpected(sv.error());
+  }
+  if (auto si = uploader.StageBufferUpload(encoder, *ib_res, 0u, ib_span); !si) {
+    (void)device.Destroy(*ib_res);
+    (void)device.Destroy(*vb_res);
+    return std::unexpected(si.error());
+  }
+
+  std::array<rhi::BufferBarrier, 2> buf_barriers{};
+  buf_barriers[0] = {.buffer = *vb_res,
+                     .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
+                     .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::Compute |
+                                   rhi::PipelineStage::AllGraphics,
+                               rhi::AccessFlags::VertexRead | rhi::AccessFlags::ShaderRead},
+                     .offset = 0u,
+                     .size = rhi::WholeSize};
+  buf_barriers[1] = {.buffer = *ib_res,
+                     .before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite},
+                     .after = {rhi::PipelineStage::VertexInput | rhi::PipelineStage::Compute |
+                                   rhi::PipelineStage::AllGraphics,
+                               rhi::AccessFlags::IndexRead | rhi::AccessFlags::ShaderRead},
+                     .offset = 0u,
+                     .size = rhi::WholeSize};
+  rhi::Barriers barriers{};
+  barriers.buffers = buf_barriers;
+  if (auto br = encoder.Barrier(barriers); !br) {
+    (void)device.Destroy(*ib_res);
+    (void)device.Destroy(*vb_res);
+    return std::unexpected(br.error());
+  }
+
+  const GpuMesh old_mesh = meshes_[handle.index];
+  if (old_mesh.in_mega_buffer) {
+    if (auto recycled = RecycleMegaRanges(device, old_mesh); !recycled) {
+      (void)device.Destroy(*ib_res);
+      (void)device.Destroy(*vb_res);
+      return recycled;
+    }
+  } else if (old_mesh.owns_buffers) {
+    if (old_mesh.vertex_buffer) {
+      (void)device.Destroy(old_mesh.vertex_buffer);
+    }
+    if (old_mesh.index_buffer) {
+      (void)device.Destroy(old_mesh.index_buffer);
+    }
+  }
+
+  GpuMesh &dst = meshes_[handle.index];
+  dst.vertex_buffer = *vb_res;
+  dst.index_buffer = *ib_res;
+  dst.vertex_count = v_count;
+  dst.index_count = i_count;
+  dst.first_index = 0u;
+  dst.vertex_offset = 0;
+  dst.aabb_min = aabb_min;
+  dst.aabb_max = aabb_max;
+  dst.owns_buffers = true;
+  dst.in_mega_buffer = false;
+  device_ = &device;
+  return {};
+}
+
 VoidResult GpuScene::RecycleMegaRanges(rhi::RhiDevice &device, const GpuMesh &mesh) {
   const auto vb_use = device.GetBufferLastUse(mega_vb_.handle);
   if (!vb_use) {
@@ -969,8 +1281,10 @@ VoidResult GpuScene::RecycleMegaRanges(rhi::RhiDevice &device, const GpuMesh &me
   pending_vertex_frees_.push_back(
       PendingRange{static_cast<u32>(mesh.vertex_offset), mesh.vertex_count, *vb_use});
   pending_index_frees_.push_back(PendingRange{mesh.first_index, mesh.index_count, *ib_use});
-  ReclaimPendingRanges(device, pending_vertex_frees_, free_vertex_ranges_, mega_vertex_used_);
-  ReclaimPendingRanges(device, pending_index_frees_, free_index_ranges_, mega_index_used_);
+  ReclaimPendingRanges(device, mega_vb_.handle, pending_vertex_frees_, free_vertex_ranges_,
+                       mega_vertex_used_);
+  ReclaimPendingRanges(device, mega_ib_.handle, pending_index_frees_, free_index_ranges_,
+                       mega_index_used_);
   return {};
 }
 
@@ -1039,8 +1353,10 @@ void GpuScene::Submit(const RenderObject &obj) { queue_.push_back(obj); }
 void GpuScene::ClearQueue() {
   queue_.clear();
   if (device_ != nullptr) {
-    ReclaimPendingRanges(*device_, pending_vertex_frees_, free_vertex_ranges_, mega_vertex_used_);
-    ReclaimPendingRanges(*device_, pending_index_frees_, free_index_ranges_, mega_index_used_);
+    ReclaimPendingRanges(*device_, mega_vb_.handle, pending_vertex_frees_, free_vertex_ranges_,
+                         mega_vertex_used_);
+    ReclaimPendingRanges(*device_, mega_ib_.handle, pending_index_frees_, free_index_ranges_,
+                         mega_index_used_);
   }
 }
 
