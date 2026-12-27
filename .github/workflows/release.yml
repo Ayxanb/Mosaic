@@ -21,7 +21,7 @@ jobs:
         run: python3 scripts/package_sdk.py --check-release "$RELEASE_TAG" --notes build/release-notes.md
 
       - name: Upload the release notes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-notes
           path: build/release-notes.md
@@ -69,7 +69,7 @@ jobs:
         run: python scripts/package_sdk.py --preset win-mingw-shipping
 
       - name: Upload the archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sdk-windows
           path: build/packages/sdk
@@ -128,7 +128,7 @@ jobs:
         run: python3 scripts/package_sdk.py --preset linux-vulkan-shipping
 
       - name: Upload the archive
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: sdk-linux
           path: build/packages/sdk
