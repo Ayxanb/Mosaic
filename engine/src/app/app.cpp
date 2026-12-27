@@ -224,10 +224,7 @@ App::App(App &&other) noexcept
 
 App &App::operator=(App &&other) noexcept {
   if (this != &other) {
-    ReleaseJobSystemIfAcquired();
-    DestroyOwnedResources();
-    ReleaseCrashHandlerIfInstalled();
-    ReleaseLoggingIfInitialized();
+    (void)Shutdown();
     worker_threads_ = other.worker_threads_;
     app_root_ = std::move(other.app_root_);
     target_fps_ = other.target_fps_;
@@ -263,12 +260,7 @@ App &App::operator=(App &&other) noexcept {
   return *this;
 }
 
-App::~App() noexcept {
-  ReleaseJobSystemIfAcquired();
-  DestroyOwnedResources();
-  ReleaseCrashHandlerIfInstalled();
-  ReleaseLoggingIfInitialized();
-}
+App::~App() noexcept { (void)Shutdown(); }
 
 void App::ReleaseJobSystemIfAcquired() noexcept {
   if (!jobsystem_acquired_) {
@@ -489,8 +481,7 @@ VoidResult App::Shutdown() noexcept {
   shutdown_ = true;
   LOG_INFO(logcat::LogApp, "Shutting down after {} fixed steps", step_count_);
   ReleaseJobSystemIfAcquired();
-  ResetWorkerFrameArenas(0u);
-  ResetWorkerFrameArenas(1u);
+  ShutdownWorkerFrameArenas();
   DestroyOwnedResources();
   ReleaseCrashHandlerIfInstalled();
   ReleaseLoggingIfInitialized();

@@ -59,8 +59,9 @@ private:
   std::unique_ptr<FrameAllocatorState> state_;
 };
 
-/// Per-thread frame scratch for job system threads, with no atomics on the allocation path. An
-/// arena belongs to its thread; same lifetime as FrameAllocator memory.
+/// Per-thread frame scratch for job system threads, using atomic slot synchronization so
+/// allocations never race with frame-boundary resets or teardown. Memory follows the same lifetime
+/// as FrameAllocator memory.
 struct MOSAIC_CORE_API WorkerFrameArena {
   static constexpr u64 ARENA_BYTES = 256u * 1024u;
   static constexpr u32 ARENA_FRAMES = FrameAllocator::ARENA_FRAMES;
@@ -83,15 +84,29 @@ struct MOSAIC_CORE_API WorkerFrameArena {
     return p ? std::span<T>(::new (p) T[count], static_cast<size_t>(count)) : std::span<T>{};
   }
 
+  /// Committed physical bytes currently held across this worker's double-buffered arenas.
+  [[nodiscard]] u64 CommittedBytes() const noexcept;
+  /// Monotonic generation incremented each time this worker slot is reset or torn down.
+  [[nodiscard]] u64 FrameGeneration() const noexcept;
+
 private:
   friend MOSAIC_CORE_API void ResetWorkerFrameArenas(u64 frame_index) noexcept;
+  friend MOSAIC_CORE_API void ShutdownWorkerFrameArenas() noexcept;
+  friend MOSAIC_CORE_API u64 WorkerFrameArenaCommittedBytes() noexcept;
   friend struct WorkerArenaPool;
   u32 worker_index_ = 0;
 };
 
-/// Rewinds every worker's buffer for `frame_index`. No job may be allocating or still using that
-/// buffer.
+/// Rewinds every worker's buffer for `frame_index` after draining in-flight allocations on each
+/// slot. Concurrent callers arriving during a reset receive nullptr and fall back cleanly.
 MOSAIC_CORE_API void ResetWorkerFrameArenas(u64 frame_index) noexcept;
+
+/// Decommits all worker frame arenas back to the OS via Reset(true) and releases their virtual
+/// memory reservations. Safe to call repeatedly; subsequent allocations re-initialize lazily.
+MOSAIC_CORE_API void ShutdownWorkerFrameArenas() noexcept;
+
+/// Total committed physical bytes currently held across all worker frame arenas.
+[[nodiscard]] MOSAIC_CORE_API u64 WorkerFrameArenaCommittedBytes() noexcept;
 
 /// Function-local array of `count` uninitialized T from the calling worker's frame arena, falling
 /// back to the heap elsewhere or when the arena is full, so callers never handle exhaustion.

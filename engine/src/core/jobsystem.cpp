@@ -14,6 +14,7 @@
 
 #include "chase_lev_deque.hpp"
 #include <mosaic/core/crash_reporter.hpp>
+#include <mosaic/core/frame_allocator.hpp>
 #include <mosaic/core/logging.hpp>
 
 #include "core_log.hpp"
@@ -776,6 +777,7 @@ void Shutdown() {
   g_state.worker_count.store(0u, std::memory_order_release);
   g_main_thread_id.store(std::thread::id{}, std::memory_order_release);
   g_state.pool.Clear();
+  mosaic::ShutdownWorkerFrameArenas();
 
   tl_my_stats = nullptr;
   tl_my_queues = nullptr;

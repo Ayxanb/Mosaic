@@ -1091,6 +1091,40 @@ TEST_CASE("mosaic::App Shutdown is idempotent and moved-from App is safe") {
   CHECK(app2.Shutdown().has_value());
 }
 
+TEST_CASE("mosaic::App destructor and move-assignment decommit WorkerFrameArena pages") {
+  mosaic::AppConfig cfg;
+  cfg.worker_threads = 2u;
+  cfg.install_crash_handler = false;
+
+  /* Destructor without explicit Shutdown() must decommit worker arenas. */
+  {
+    auto app_res = mosaic::App::Create(cfg);
+    REQUIRE(app_res.has_value());
+    app_res->BeginFrame(0u);
+    mosaic::WorkerFrameArena *wa = mosaic::WorkerFrameArena::Get();
+    REQUIRE(wa != nullptr);
+    REQUIRE(wa->Alloc(32u * 1024u, 64u) != nullptr);
+    CHECK(mosaic::WorkerFrameArenaCommittedBytes() > 0u);
+  }
+  CHECK(mosaic::WorkerFrameArenaCommittedBytes() == 0u);
+
+  /* Move-assignment over a live App must shut it down and decommit worker arenas. */
+  auto dst_res = mosaic::App::Create(cfg);
+  auto src_res = mosaic::App::Create(cfg);
+  REQUIRE(dst_res.has_value());
+  REQUIRE(src_res.has_value());
+
+  dst_res->BeginFrame(0u);
+  mosaic::WorkerFrameArena *wa = mosaic::WorkerFrameArena::Get();
+  REQUIRE(wa != nullptr);
+  REQUIRE(wa->Alloc(32u * 1024u, 64u) != nullptr);
+  CHECK(mosaic::WorkerFrameArenaCommittedBytes() > 0u);
+
+  *dst_res = std::move(*src_res);
+  CHECK(mosaic::WorkerFrameArenaCommittedBytes() == 0u);
+  CHECK(dst_res->Shutdown().has_value());
+}
+
 TEST_CASE("App::Shutdown uninstalls crash handler when App installed it") {
   mosaic::crash::Uninstall();
   REQUIRE_FALSE(mosaic::crash::IsInstalled());

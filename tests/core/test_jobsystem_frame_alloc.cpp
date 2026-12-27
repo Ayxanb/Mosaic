@@ -179,3 +179,90 @@ TEST_CASE(
   REQUIRE(p2 != nullptr);
   CHECK(p2 == p0);
 }
+
+TEST_CASE("WorkerFrameArena: ShutdownWorkerFrameArenas decommits pages and re-initializes lazily") {
+  ResetWorkerFrameArenas(0u);
+  WorkerFrameArena *arena = WorkerFrameArena::Get();
+  REQUIRE(arena != nullptr);
+
+  void *p0 = arena->Alloc(32u * 1024u, 64u);
+  REQUIRE(p0 != nullptr);
+  std::memset(p0, 0x3C, 32u * 1024u);
+  CHECK(arena->CommittedBytes() > 0u);
+  CHECK(WorkerFrameArenaCommittedBytes() >= arena->CommittedBytes());
+
+  const u64 gen_before = arena->FrameGeneration();
+  ShutdownWorkerFrameArenas();
+  CHECK(arena->FrameGeneration() > gen_before);
+  CHECK(arena->CommittedBytes() == 0u);
+  CHECK(WorkerFrameArenaCommittedBytes() == 0u);
+
+  /* Repeated shutdown is a safe no-op. */
+  ShutdownWorkerFrameArenas();
+  CHECK(WorkerFrameArenaCommittedBytes() == 0u);
+
+  /* Subsequent allocation lazily re-initializes and commits cleanly. */
+  void *p1 = arena->Alloc(16u * 1024u, 64u);
+  REQUIRE(p1 != nullptr);
+  std::memset(p1, 0x5A, 16u * 1024u);
+  CHECK(arena->CommittedBytes() > 0u);
+
+  ShutdownWorkerFrameArenas();
+  CHECK(WorkerFrameArenaCommittedBytes() == 0u);
+}
+
+TEST_CASE("WorkerFrameArena: concurrent Alloc and ResetWorkerFrameArenas stay race-free") {
+  ResetWorkerFrameArenas(0u);
+  WorkerFrameArena *main_arena = WorkerFrameArena::Get();
+  REQUIRE(main_arena != nullptr);
+
+  std::atomic<bool> stop{false};
+  std::atomic<u32> bad_align{0u};
+  std::atomic<u64> non_null_allocs{0u};
+
+  /* Concurrent allocator threads contend with rapid frame-boundary resets. */
+  std::vector<std::thread> allocators;
+  allocators.reserve(3u);
+  for (u32 t = 0u; t < 3u; ++t) {
+    allocators.emplace_back([&, t] {
+      while (!stop.load(std::memory_order_acquire)) {
+        void *p = main_arena->Alloc(128u, 32u);
+        if (p != nullptr) {
+          if ((reinterpret_cast<std::uintptr_t>(p) % 32u) != 0u) {
+            bad_align.fetch_add(1u, std::memory_order_relaxed);
+          } else {
+            static_cast<u8 *>(p)[0] = static_cast<u8>(t);
+            non_null_allocs.fetch_add(1u, std::memory_order_relaxed);
+          }
+        }
+      }
+    });
+  }
+
+  for (u64 frame = 1u; frame <= 200u; ++frame) {
+    ResetWorkerFrameArenas(frame);
+  }
+  stop.store(true, std::memory_order_release);
+  for (auto &th : allocators) {
+    th.join();
+  }
+
+  CHECK(bad_align.load() == 0u);
+  CHECK(non_null_allocs.load() > 0u);
+
+  /* Also verify Alloc racing with ShutdownWorkerFrameArenas completes without UAF/race. */
+  stop.store(false, std::memory_order_release);
+  std::thread shutdown_racer([&] {
+    while (!stop.load(std::memory_order_acquire)) {
+      (void)main_arena->Alloc(64u, 16u);
+    }
+  });
+  for (u32 i = 0u; i < 40u; ++i) {
+    ShutdownWorkerFrameArenas();
+  }
+  stop.store(true, std::memory_order_release);
+  shutdown_racer.join();
+
+  ShutdownWorkerFrameArenas();
+  CHECK(WorkerFrameArenaCommittedBytes() == 0u);
+}
