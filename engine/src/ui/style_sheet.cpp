@@ -295,7 +295,9 @@ u32 UIStyleSheet::ApplyToWorld(ecs::World &world, bool overwrite_explicit) const
     return 0u;
 
   std::unordered_set<u64> touched;
-  auto mark = [&](ecs::Entity e) { touched.insert(static_cast<u64>(e)); };
+  auto mark = [&](ecs::Entity e) {
+    touched.insert((static_cast<u64>(e.version) << 32) | static_cast<u64>(e.index));
+  };
 
   auto lookup = [&](const std::string &cls) -> const UIStyleRule * {
     if (cls.empty())

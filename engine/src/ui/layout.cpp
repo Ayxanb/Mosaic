@@ -89,7 +89,8 @@ void MeasureLinearContainer(ecs::World &world, ecs::Entity container, bool verti
     world.Add<ecs::UILayoutBoxComponent>(container);
   auto &box = world.Get<ecs::UILayoutBoxComponent>(container);
   const glm::vec2 authored = AuthoredDesiredSize(world, container);
-  const glm::vec2 content = vertical ? glm::vec2{cross_max, main_sum} : glm::vec2{main_sum, cross_max};
+  const glm::vec2 content =
+      vertical ? glm::vec2{cross_max, main_sum} : glm::vec2{main_sum, cross_max};
   box.measured_size.x = (authored.x > 0.0f) ? authored.x : content.x;
   box.measured_size.y = (authored.y > 0.0f) ? authored.y : content.y;
 }
@@ -98,8 +99,7 @@ void MeasureGridContainer(ecs::World &world, ecs::Entity container,
                           const ecs::UIGridBoxComponent &grid) {
   auto children = CollectChildren(world, container);
   const u32 cols = std::max(1u, grid.columns);
-  const u32 rows =
-      children.empty() ? 0u : static_cast<u32>((children.size() + cols - 1u) / cols);
+  const u32 rows = children.empty() ? 0u : static_cast<u32>((children.size() + cols - 1u) / cols);
   f32 max_cell_w = 0.0f;
   f32 max_cell_h = 0.0f;
   for (const auto &c : children) {
@@ -107,13 +107,13 @@ void MeasureGridContainer(ecs::World &world, ecs::Entity container,
     max_cell_h = std::max(max_cell_h, c.desired.y + c.slot.padding.y + c.slot.padding.w);
   }
   const f32 total_w =
-      (rows > 0u) ? (static_cast<f32>(cols) * max_cell_w +
-                     static_cast<f32>(cols - 1u) * grid.h_spacing)
-                  : 0.0f;
+      (rows > 0u)
+          ? (static_cast<f32>(cols) * max_cell_w + static_cast<f32>(cols - 1u) * grid.h_spacing)
+          : 0.0f;
   const f32 total_h =
-      (rows > 0u) ? (static_cast<f32>(rows) * max_cell_h +
-                     static_cast<f32>(rows - 1u) * grid.v_spacing)
-                  : 0.0f;
+      (rows > 0u)
+          ? (static_cast<f32>(rows) * max_cell_h + static_cast<f32>(rows - 1u) * grid.v_spacing)
+          : 0.0f;
   if (!world.Has<ecs::UILayoutBoxComponent>(container))
     world.Add<ecs::UILayoutBoxComponent>(container);
   auto &box = world.Get<ecs::UILayoutBoxComponent>(container);
@@ -150,8 +150,7 @@ void ArrangeLinearContainer(ecs::World &world, ecs::Entity container, bool verti
   if (children.empty())
     return;
 
-  f32 fixed_main =
-      (children.size() > 1u) ? spacing * static_cast<f32>(children.size() - 1u) : 0.0f;
+  f32 fixed_main = (children.size() > 1u) ? spacing * static_cast<f32>(children.size() - 1u) : 0.0f;
   f32 fill_sum = 0.0f;
   for (const auto &c : children) {
     const f32 pad =
@@ -533,11 +532,12 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     if (foc.focused && current_focus == ecs::InvalidEntity)
       current_focus = entity;
   }
-  std::stable_sort(focusables.begin(), focusables.end(), [](const FocusEntry &a, const FocusEntry &b) {
-    if (a.tab_index != b.tab_index)
-      return a.tab_index < b.tab_index;
-    return static_cast<u64>(a.entity) < static_cast<u64>(b.entity);
-  });
+  std::stable_sort(focusables.begin(), focusables.end(),
+                   [](const FocusEntry &a, const FocusEntry &b) {
+                     if (a.tab_index != b.tab_index)
+                       return a.tab_index < b.tab_index;
+                     return a.entity.index < b.entity.index;
+                   });
 
   if (input.mouse_down && !focusables.empty()) {
     ecs::Entity clicked_focus = ecs::InvalidEntity;
@@ -595,7 +595,8 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     glm::vec2 pos{0.0f}, sz{0.0f};
     if (!ResolveRect(world, entity, input.viewport_px, pos, sz)) {
       sz = btn.size_px;
-      pos = AnchoredPos(btn.anchor, btn.pivot, btn.position, sz, glm::vec2{0.0f}, input.viewport_px);
+      pos =
+          AnchoredPos(btn.anchor, btn.pivot, btn.position, sz, glm::vec2{0.0f}, input.viewport_px);
     }
     btn.hovered = HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
     if (btn.hovered || btn.pressed)
