@@ -41,6 +41,7 @@ struct WindowClosed {
 
 struct KeyPressed {
   input::Keys key;
+  bool repeat = false;
 };
 struct KeyReleased {
   input::Keys key;
@@ -61,6 +62,20 @@ struct MouseLeft {
 };
 struct MouseScrolled {
   i32 delta;
+};
+struct MouseHScrolled {
+  i32 delta;
+};
+
+/// Committed UTF-8 text from keyboard or IME.
+struct TextInput {
+  std::string text;
+};
+/// Active IME pre-edit composition string with selection range in characters.
+struct TextEditing {
+  std::string text;
+  i32 start = 0;
+  i32 length = 0;
 };
 
 /// Process-wide id for an event name; the same name yields the same id.

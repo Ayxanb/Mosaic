@@ -38,6 +38,25 @@ MOSAIC_PLATFORM_API bool IsGamepadCaptured();
 MOSAIC_PLATFORM_API std::span<const u32> DrainTextInput();
 MOSAIC_PLATFORM_API void ClearTextInput();
 
+/// Active IME pre-edit composition state (empty and inactive when not composing).
+struct TextComposition {
+  std::string text;
+  i32 start = 0;
+  i32 length = 0;
+  bool active = false;
+};
+MOSAIC_PLATFORM_API const TextComposition &GetTextComposition();
+MOSAIC_PLATFORM_API void ClearTextComposition();
+
+/// Capture-bypassing discrete key event (including OS key repeats) for UI navigation/editing.
+struct RawKeyEvent {
+  Keys key = Keys::MAX_KEYS;
+  bool pressed = false;
+  bool repeat = false;
+};
+MOSAIC_PLATFORM_API std::span<const RawKeyEvent> DrainRawKeyEvents();
+MOSAIC_PLATFORM_API void ClearRawKeyEvents();
+
 enum class CursorShape : u8 {
   Arrow,
   IBeam,
@@ -71,9 +90,35 @@ MOSAIC_INLINE bool IsKeyHeldRaw(Keys key) {
   const u32 idx = static_cast<u32>(key);
   return idx < platform::KEY_COUNT && platform::g_platform_state.input.keys_cur[idx];
 }
+MOSAIC_INLINE bool IsKeyPressedRaw(Keys key) {
+  const u32 idx = static_cast<u32>(key);
+  return idx < platform::KEY_COUNT && platform::g_platform_state.input.keys_cur[idx] &&
+         !platform::g_platform_state.input.keys_prev[idx];
+}
+MOSAIC_INLINE bool IsKeyReleasedRaw(Keys key) {
+  const u32 idx = static_cast<u32>(key);
+  return idx < platform::KEY_COUNT && !platform::g_platform_state.input.keys_cur[idx] &&
+         platform::g_platform_state.input.keys_prev[idx];
+}
 MOSAIC_INLINE bool IsButtonHeldRaw(Buttons b) {
   const u32 idx = static_cast<u32>(b);
   return idx < platform::BUTTON_COUNT && platform::g_platform_state.input.btns_cur[idx];
+}
+MOSAIC_INLINE bool IsButtonPressedRaw(Buttons b) {
+  const u32 idx = static_cast<u32>(b);
+  return idx < platform::BUTTON_COUNT && platform::g_platform_state.input.btns_cur[idx] &&
+         !platform::g_platform_state.input.btns_prev[idx];
+}
+MOSAIC_INLINE bool IsButtonReleasedRaw(Buttons b) {
+  const u32 idx = static_cast<u32>(b);
+  return idx < platform::BUTTON_COUNT && !platform::g_platform_state.input.btns_cur[idx] &&
+         platform::g_platform_state.input.btns_prev[idx];
+}
+MOSAIC_INLINE i32 GetMouseWheelDeltaRaw() {
+  return platform::g_platform_state.input.wheel_delta;
+}
+MOSAIC_INLINE i32 GetMouseHWheelDeltaRaw() {
+  return platform::g_platform_state.input.hwheel_delta;
 }
 
 /// Capture-aware accessors. Return false when keyboard/mouse is captured.
@@ -181,6 +226,8 @@ MOSAIC_PLATFORM_API void ProcessMouseDeltaF(f32 dx, f32 dy);
 MOSAIC_PLATFORM_API void ProcessMouseWheel(i32 delta);
 MOSAIC_PLATFORM_API void ProcessMouseHWheel(i32 delta);
 MOSAIC_PLATFORM_API void ProcessTextInput(u32 codepoint);
+MOSAIC_PLATFORM_API void ProcessTextEditing(std::string_view text, i32 start, i32 length);
+MOSAIC_PLATFORM_API void ProcessRawKeyEvent(Keys key, bool pressed, bool repeat);
 /// Zeroes all key and button state - call on focus loss so held keys don't stay "down" while the
 /// engine window is inactive.
 MOSAIC_PLATFORM_API void ResetState();

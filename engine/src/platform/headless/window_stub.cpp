@@ -72,6 +72,8 @@ bool g_capture_mouse = false;
 bool g_capture_gamepad = false;
 bool g_cursor_locked = false;
 std::vector<u32> g_text_queue;
+TextComposition g_text_composition{};
+std::vector<RawKeyEvent> g_raw_key_events;
 } /* namespace */
 
 void SetCaptureKeyboard(bool capture) { g_capture_keyboard = capture; }
@@ -82,6 +84,10 @@ void SetCaptureGamepad(bool capture) { g_capture_gamepad = capture; }
 bool IsGamepadCaptured() { return g_capture_gamepad; }
 std::span<const u32> DrainTextInput() { return g_text_queue; }
 void ClearTextInput() { g_text_queue.clear(); }
+const TextComposition &GetTextComposition() { return g_text_composition; }
+void ClearTextComposition() { g_text_composition = {}; }
+std::span<const RawKeyEvent> DrainRawKeyEvents() { return g_raw_key_events; }
+void ClearRawKeyEvents() { g_raw_key_events.clear(); }
 void SetCursorVisible(bool) {}
 void SetCursorShape(CursorShape) {}
 void SetCursorLocked(bool locked) { g_cursor_locked = locked; }
@@ -99,6 +105,7 @@ void Update() {
   in.mouse_dy = 0.0f;
   in.wheel_delta = 0;
   in.hwheel_delta = 0;
+  g_raw_key_events.clear();
 }
 
 namespace internal {
@@ -123,6 +130,15 @@ void ProcessMouseDeltaF(f32 dx, f32 dy) {
 void ProcessMouseWheel(i32 delta) { platform::g_platform_state.input.wheel_delta += delta; }
 void ProcessMouseHWheel(i32 delta) { platform::g_platform_state.input.hwheel_delta += delta; }
 void ProcessTextInput(u32 codepoint) { g_text_queue.push_back(codepoint); }
+void ProcessTextEditing(std::string_view text, i32 start, i32 length) {
+  g_text_composition.text.assign(text.data(), text.size());
+  g_text_composition.start = start;
+  g_text_composition.length = length;
+  g_text_composition.active = !g_text_composition.text.empty();
+}
+void ProcessRawKeyEvent(Keys key, bool pressed, bool repeat) {
+  g_raw_key_events.push_back(RawKeyEvent{.key = key, .pressed = pressed, .repeat = repeat});
+}
 void ResetState() {
   platform::InputState &in = platform::g_platform_state.input;
   std::memset(in.keys_cur, 0, sizeof(in.keys_cur));

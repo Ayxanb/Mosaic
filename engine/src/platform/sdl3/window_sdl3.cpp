@@ -675,6 +675,7 @@ void PollEvents() {
         s_locked_mouse_frac_y = 0.0f;
         input::internal::ApplyRelativeMouseLock(s->sdl, false);
         input::internal::ResetState();
+        input::ClearTextComposition();
         events::Dispatch(events::WindowFocusLost{id});
       }
       break;
@@ -683,21 +684,35 @@ void PollEvents() {
     case SDL_EVENT_KEY_DOWN:
     case SDL_EVENT_KEY_UP: {
       const bool pressed = (ev.type == SDL_EVENT_KEY_DOWN);
+      const bool repeat = pressed && ev.key.repeat;
       const input::Keys key = TranslateScancode(ev.key.scancode);
       if (key != input::Keys::MAX_KEYS) {
         input::internal::ProcessKey(key, pressed);
+        input::internal::ProcessRawKeyEvent(key, pressed, repeat);
         UpdateCompositeModifier(key, pressed);
         if (pressed)
-          events::Dispatch(events::KeyPressed{key});
+          events::Dispatch(events::KeyPressed{key, repeat});
         else
           events::Dispatch(events::KeyReleased{key});
       }
       break;
     }
 
-    case SDL_EVENT_TEXT_INPUT:
-      DecodeUtf8ToTextInput(ev.text.text);
+    case SDL_EVENT_TEXT_EDITING: {
+      const std::string_view text = ev.edit.text ? std::string_view(ev.edit.text) : std::string_view{};
+      input::internal::ProcessTextEditing(text, ev.edit.start, ev.edit.length);
+      events::Dispatch(events::TextEditing{std::string(text), ev.edit.start, ev.edit.length});
       break;
+    }
+
+    case SDL_EVENT_TEXT_INPUT: {
+      input::ClearTextComposition();
+      DecodeUtf8ToTextInput(ev.text.text);
+      if (ev.text.text && ev.text.text[0] != '\0') {
+        events::Dispatch(events::TextInput{std::string(ev.text.text)});
+      }
+      break;
+    }
 
     case SDL_EVENT_MOUSE_BUTTON_DOWN:
     case SDL_EVENT_MOUSE_BUTTON_UP: {
@@ -758,6 +773,7 @@ void PollEvents() {
       }
       if (dx != 0) {
         input::internal::ProcessMouseHWheel(dx);
+        events::Dispatch(events::MouseHScrolled{dx});
       }
       break;
     }

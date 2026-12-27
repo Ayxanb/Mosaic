@@ -29,6 +29,7 @@ mosaic_add_test_sources(core
 mosaic_add_test_sources(platform
   core/test_file_watcher.cpp
   core/test_platform_fs.cpp
+  core/test_platform_ime_and_raw_input.cpp
   core/test_process.cpp
 )
 mosaic_add_test_sources(app
