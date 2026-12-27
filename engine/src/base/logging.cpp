@@ -742,6 +742,7 @@ void FlushThreadMain() {
     }
 
     s.consumer_sleeping.store(true, std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     const u64 deq = s.ring.dequeue_pos.load(std::memory_order_relaxed);
     const u64 enq = s.ring.enqueue_pos.load(std::memory_order_acquire);
     if (deq < enq || s.stop_requested.load(std::memory_order_acquire) ||
@@ -762,6 +763,10 @@ void FlushThreadMain() {
 }
 
 void WakeConsumer(LoggerState &s) {
+  /* Dekker fence pairs with ConsumerMain()'s consumer_sleeping store and
+     enqueue_pos re-check so producers cannot miss a sleeping consumer on
+     weakly ordered architectures. */
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   if (s.consumer_sleeping.load(std::memory_order_seq_cst)) {
     std::scoped_lock lk(s.wake_mutex);
     s.wake_cv.notify_one();
@@ -1334,7 +1339,7 @@ bool RateLimitAllow(std::atomic<u64> &last_ms, u32 interval_ms) noexcept {
                                        .count()) +
                   1u;
   u64 prev = last_ms.load(std::memory_order_relaxed);
-  if (prev != 0u && now - prev < interval_ms)
+  if (prev != 0u && (now <= prev || now - prev < interval_ms))
     return false;
   return last_ms.compare_exchange_strong(prev, now, std::memory_order_relaxed);
 }

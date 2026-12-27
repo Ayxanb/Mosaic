@@ -324,6 +324,7 @@ void WaitForActiveCallersToDrain() noexcept {
 
 thread_local u32 tl_worker_index = U32_MAX;
 thread_local u64 tl_init_epoch = 0u;
+thread_local bool tl_is_pool_worker = false;
 thread_local WorkerQueues *tl_my_queues = nullptr;
 thread_local WorkerStats *tl_my_stats = nullptr;
 thread_local u32 tl_rng_state = 0x9E3779B9u;
@@ -336,9 +337,15 @@ MOSAIC_INLINE WorkerQueues *CurrentQueues() noexcept {
   return nullptr;
 }
 
+MOSAIC_INLINE WorkerStats *CurrentStats() noexcept {
+  if (tl_my_stats && tl_init_epoch == g_init_epoch.load(std::memory_order_acquire))
+    return tl_my_stats;
+  return nullptr;
+}
+
 MOSAIC_INLINE void IncOwnStat(std::atomic<u64> WorkerStats::*field) noexcept {
-  if (tl_my_stats) {
-    auto &c = tl_my_stats->*field;
+  if (WorkerStats *ws = CurrentStats()) {
+    auto &c = ws->*field;
     c.store(c.load(std::memory_order_relaxed) + 1u, std::memory_order_relaxed);
   } else {
     (g_state.external_stats.*field).fetch_add(1u, std::memory_order_relaxed);
@@ -410,10 +417,11 @@ Job *StealOrPull() noexcept {
 
     if (n <= 1)
       continue;
+    const u32 self_idx = GetCurrentWorkerIndex();
     const u32 start = NextVictimOffset(n);
     for (u32 i = 0; i < n; ++i) {
       const u32 idx = (start + i) % n;
-      if (idx == tl_worker_index)
+      if (idx == self_idx)
         continue;
       IncOwnStat(&WorkerStats::steal_attempts);
       Job *job = nullptr;
@@ -446,6 +454,7 @@ void WorkerLoop(u32 worker_index) {
 
   tl_worker_index = worker_index;
   tl_init_epoch = g_init_epoch.load(std::memory_order_acquire);
+  tl_is_pool_worker = true;
   tl_my_queues = &g_state.workers_q[worker_index];
   tl_my_stats = &g_state.worker_stats[worker_index];
   tl_rng_state = 0x9E3779B9u ^ (worker_index * 2654435761u + 1u);
@@ -502,6 +511,7 @@ void WorkerLoop(u32 worker_index) {
   }
 
   g_state.pool.FlushThreadLocal();
+  tl_is_pool_worker = false;
   tl_my_stats = nullptr;
   tl_my_queues = nullptr;
   tl_worker_index = U32_MAX;
@@ -514,11 +524,12 @@ void detail::Execute(Job &job) {
      and abs + 1 can never wrap around u32 near U32_MAX. */
   const u64 remaining = job.group_offset < job.group_max ? (job.group_max - job.group_offset) : 0u;
   const u64 count = std::min<u64>(job.group_size, remaining);
+  const u32 worker_idx = GetCurrentWorkerIndex();
   for (u64 i = 0; i < count; ++i) {
     JobArgs args;
     args.group_id = job.group_id;
     args.group_index = static_cast<u32>(i);
-    args.worker_thread = tl_worker_index;
+    args.worker_thread = worker_idx;
     args.is_first_in_grp = (i == 0u);
     args.is_last_in_grp = (i + 1u == count);
     job.fn(args);
@@ -614,69 +625,112 @@ void Counter::Dispatch(u32 work_count, u32 group_size, JobFn fn, Priority priori
   NotifyWorkers(group_count > 1);
 }
 
-void Counter::Wait() {
-  if (!g_state.running.load(std::memory_order_acquire)) {
-    if (g_state.shutting_down.load(std::memory_order_acquire) && IsBusy()) {
-      g_state.external_waiters.fetch_add(1u, std::memory_order_seq_cst);
-      {
-        std::unique_lock lock(g_state.external_wait_mutex);
-        g_state.external_wait_cv.wait(lock, [&]() {
-          return pending.load(std::memory_order_seq_cst) == 0u ||
-                 (!g_state.running.load(std::memory_order_acquire) &&
-                  !g_state.shutting_down.load(std::memory_order_acquire));
-        });
-      }
-      g_state.external_waiters.fetch_sub(1u, std::memory_order_seq_cst);
-    }
-  } else if (g_state.worker_count.load(std::memory_order_acquire) > 0u && CurrentQueues()) {
-    /* Help drain work while waiting so nested waits cannot deadlock the pool.
-       After exhausting the spin budget with empty queues, park on
-       external_wait_cv so FinishJob() wakes us immediately without burning
-       CPU in an infinite yield loop. */
-    u32 empty_spins = 0u;
-    while (IsBusy() && g_state.running.load(std::memory_order_acquire)) {
-      if (Job *job = PopLocal()) {
-        RunPooledJob(job);
-        empty_spins = 0u;
-        continue;
-      }
-      if (Job *job = StealOrPull()) {
-        RunPooledJob(job);
-        empty_spins = 0u;
-        continue;
-      }
-      if (!IsBusy())
-        break;
-      if (empty_spins < kSpinIterations) {
-        const u32 pauses = 1u << std::min<u32>(empty_spins, 4u);
-        for (u32 p = 0u; p < pauses && IsBusy(); ++p) {
-          platform::CpuRelax();
-        }
-        ++empty_spins;
-      } else {
-        g_state.external_waiters.fetch_add(1u, std::memory_order_seq_cst);
-        {
-          std::unique_lock lock(g_state.external_wait_mutex);
-          g_state.external_wait_cv.wait_for(lock, std::chrono::milliseconds(1), [&]() {
-            return pending.load(std::memory_order_seq_cst) == 0u ||
-                   (!g_state.running.load(std::memory_order_acquire) &&
-                    !g_state.shutting_down.load(std::memory_order_acquire));
-          });
-        }
-        g_state.external_waiters.fetch_sub(1u, std::memory_order_seq_cst);
-      }
-    }
-  } else {
-    g_state.external_waiters.fetch_add(1, std::memory_order_seq_cst);
+void Counter::Wait() { WaitInternal(false); }
+
+void Counter::WaitInternal(bool in_shutdown) {
+  if (!IsBusy())
+    return;
+
+  const auto wait_passive = [&](bool timed) {
+    g_state.external_waiters.fetch_add(1u, std::memory_order_seq_cst);
     {
       std::unique_lock lock(g_state.external_wait_mutex);
-      g_state.external_wait_cv.wait(lock, [&]() {
+      const auto pred = [&]() {
         return pending.load(std::memory_order_seq_cst) == 0u ||
                (!g_state.running.load(std::memory_order_acquire) &&
                 !g_state.shutting_down.load(std::memory_order_acquire));
-      });
+      };
+      if (timed) {
+        g_state.external_wait_cv.wait_for(lock, std::chrono::milliseconds(1), pred);
+      } else {
+        g_state.external_wait_cv.wait(lock, pred);
+      }
     }
-    g_state.external_waiters.fetch_sub(1, std::memory_order_seq_cst);
+    g_state.external_waiters.fetch_sub(1u, std::memory_order_seq_cst);
+  };
+
+  /* Pool workers are joined before Shutdown() frees queues/stats/pool, and
+     Shutdown() itself calls WaitInternal(true) while holding lifecycle_mutex,
+     so both can safely help drain work even after shutting_down is set. */
+  if (in_shutdown || tl_is_pool_worker) {
+    if (g_state.running.load(std::memory_order_acquire) &&
+        g_state.worker_count.load(std::memory_order_acquire) > 0u && CurrentQueues() != nullptr) {
+      u32 empty_spins = 0u;
+      while (IsBusy() && g_state.running.load(std::memory_order_acquire)) {
+        if (Job *job = PopLocal()) {
+          RunPooledJob(job);
+          empty_spins = 0u;
+          continue;
+        }
+        if (Job *job = StealOrPull()) {
+          RunPooledJob(job);
+          empty_spins = 0u;
+          continue;
+        }
+        if (!IsBusy())
+          break;
+        if (empty_spins < kSpinIterations) {
+          const u32 pauses = 1u << std::min<u32>(empty_spins, 4u);
+          for (u32 p = 0u; p < pauses && IsBusy(); ++p) {
+            platform::CpuRelax();
+          }
+          ++empty_spins;
+        } else {
+          wait_passive(true);
+        }
+      }
+    } else if (g_state.running.load(std::memory_order_acquire) ||
+               g_state.shutting_down.load(std::memory_order_acquire)) {
+      wait_passive(false);
+    }
+    return;
+  }
+
+  /* Non-worker callers outside Shutdown() must hold ActiveCallerGuard whenever
+     touching queues/stats/pool so Shutdown() cannot free them concurrently. */
+  u32 empty_spins = 0u;
+  while (IsBusy()) {
+    bool can_help = false;
+    {
+      ActiveCallerGuard caller_guard;
+      if (caller_guard.Engaged() && g_state.worker_count.load(std::memory_order_acquire) > 0u &&
+          CurrentQueues() != nullptr) {
+        can_help = true;
+        while (IsBusy() && g_state.running.load(std::memory_order_acquire) &&
+               !g_state.shutting_down.load(std::memory_order_acquire)) {
+          if (Job *job = PopLocal()) {
+            RunPooledJob(job);
+            empty_spins = 0u;
+            continue;
+          }
+          if (Job *job = StealOrPull()) {
+            RunPooledJob(job);
+            empty_spins = 0u;
+            continue;
+          }
+          if (!IsBusy())
+            break;
+          if (empty_spins < kSpinIterations) {
+            const u32 pauses = 1u << std::min<u32>(empty_spins, 4u);
+            for (u32 p = 0u; p < pauses && IsBusy(); ++p) {
+              platform::CpuRelax();
+            }
+            ++empty_spins;
+          } else {
+            break;
+          }
+        }
+      }
+    }
+
+    if (!IsBusy())
+      break;
+    if (!g_state.running.load(std::memory_order_acquire) &&
+        !g_state.shutting_down.load(std::memory_order_acquire)) {
+      break;
+    }
+
+    wait_passive(can_help && !g_state.shutting_down.load(std::memory_order_acquire));
   }
 }
 
@@ -728,7 +782,7 @@ void Shutdown() {
 
   WaitForActiveCallersToDrain();
 
-  g_state.detached_counter.Wait();
+  g_state.detached_counter.WaitInternal(true);
 
   g_state.stop_requested.store(true, std::memory_order_seq_cst);
   {
@@ -752,6 +806,10 @@ void Shutdown() {
 
   (void)DrainMainThread();
   WaitForActiveCallersToDrain();
+
+  /* Invalidate stale thread-local queue/stats/index bindings across all threads
+     before releasing the backing arrays. */
+  g_init_epoch.fetch_add(1u, std::memory_order_acq_rel);
 
   for (auto &ov : g_state.overflow)
     ov.Clear();
@@ -780,7 +838,6 @@ void Shutdown() {
   tl_my_stats = nullptr;
   tl_my_queues = nullptr;
   tl_worker_index = U32_MAX;
-  g_init_epoch.fetch_add(1u, std::memory_order_acq_rel);
   g_state.stop_requested.store(false, std::memory_order_relaxed);
   {
     std::scoped_lock wlock(g_state.external_wait_mutex);
@@ -791,7 +848,11 @@ void Shutdown() {
 
 u32 GetWorkerCount() { return g_state.worker_count.load(std::memory_order_acquire); }
 Counter &DetachedCounter() noexcept { return g_state.detached_counter; }
-u32 GetCurrentWorkerIndex() { return tl_worker_index; }
+u32 GetCurrentWorkerIndex() {
+  if (tl_worker_index != U32_MAX && tl_init_epoch == g_init_epoch.load(std::memory_order_acquire))
+    return tl_worker_index;
+  return U32_MAX;
+}
 bool IsMainThread() noexcept {
   return std::this_thread::get_id() == g_main_thread_id.load(std::memory_order_acquire);
 }
