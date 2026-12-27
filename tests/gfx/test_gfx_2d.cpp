@@ -381,4 +381,115 @@ TEST_SUITE("Gfx2D") {
     atlas.texture = {};
   }
 
+  TEST_CASE("SubmitScene2D renders checkbox, slider, and text input with caret and IME") {
+    World world;
+    const Entity cb = world.Create();
+    world.Add<UICheckboxComponent>(cb, UICheckboxComponent{
+                                           .checked = false,
+                                           .position = {10.0f, 10.0f},
+                                           .size_px = {24.0f, 24.0f},
+                                           .box_color = {0.2f, 0.2f, 0.2f, 1.0f},
+                                           .check_color = {0.2f, 0.8f, 0.3f, 1.0f},
+                                       });
+    HudRenderer hud;
+    CHECK(SubmitScene2D(world, hud, {.viewport_px = {800.0f, 600.0f}}) == 1u);
+    CHECK(hud.QuadCount() == 1u);
+
+    world.Get<UICheckboxComponent>(cb).checked = true;
+    hud.Clear();
+    CHECK(SubmitScene2D(world, hud, {.viewport_px = {800.0f, 600.0f}}) == 1u);
+    CHECK(hud.QuadCount() == 2u);
+
+    World slider_world;
+    const Entity sl = slider_world.Create();
+    slider_world.Add<UISliderComponent>(sl, UISliderComponent{
+                                                .value = 0.5f,
+                                                .min_value = 0.0f,
+                                                .max_value = 1.0f,
+                                                .position = {20.0f, 50.0f},
+                                                .size_px = {200.0f, 20.0f},
+                                                .track_color = {0.2f, 0.2f, 0.2f, 1.0f},
+                                                .fill_color = {0.2f, 0.6f, 0.9f, 1.0f},
+                                                .thumb_color = {1.0f, 1.0f, 1.0f, 1.0f},
+                                            });
+    hud.Clear();
+    CHECK(SubmitScene2D(slider_world, hud, {.viewport_px = {800.0f, 600.0f}}) == 1u);
+    CHECK(hud.QuadCount() == 3u);
+
+    World input_world;
+    const Entity ti = input_world.Create();
+    input_world.Add<UITextInputComponent>(ti, UITextInputComponent{
+                                                  .text = "Hi",
+                                                  .cursor_byte = 2u,
+                                                  .position = {20.0f, 90.0f},
+                                                  .size_px = {180.0f, 28.0f},
+                                                  .bg_color = {0.1f, 0.1f, 0.1f, 1.0f},
+                                                  .text_color = {1.0f, 1.0f, 1.0f, 1.0f},
+                                                  .font_size = 16.0f,
+                                              });
+    hud.Clear();
+    CHECK(SubmitScene2D(input_world, hud, {.viewport_px = {800.0f, 600.0f}}) == 1u);
+    const u32 unfocused_quads = hud.QuadCount();
+    CHECK(unfocused_quads > 1u);
+
+    input_world.Add<UIFocusableComponent>(ti, UIFocusableComponent{.enabled = true, .focused = true});
+    hud.Clear();
+    (void)SubmitScene2D(input_world, hud, {.viewport_px = {800.0f, 600.0f}});
+    const u32 focused_quads = hud.QuadCount();
+    /* Focus adds a 4-quad outline + 1 caret quad. */
+    CHECK(focused_quads == unfocused_quads + 5u);
+
+    auto &ti_comp = input_world.Get<UITextInputComponent>(ti);
+    ti_comp.composing = true;
+    ti_comp.composition_text = "!";
+    hud.Clear();
+    (void)SubmitScene2D(input_world, hud, {.viewport_px = {800.0f, 600.0f}});
+    /* Active IME composition adds composition glyph quads plus the underline bar. */
+    CHECK(hud.QuadCount() > focused_quads);
+  }
+
+  TEST_CASE("SubmitScene2D clips children inside UIScrollBoxComponent to scroll viewport") {
+    World world;
+    const Entity scroll = world.Create();
+    const Entity child = world.Create();
+    world.Add<PanelComponent>(scroll, PanelComponent{.position = {50.0f, 60.0f},
+                                                     .size_px = {200.0f, 100.0f},
+                                                     .bg_color = {0.1f, 0.1f, 0.1f, 1.0f},
+                                                     .layer = 0});
+    world.Add<UIScrollBoxComponent>(scroll);
+    world.Add<UINodeComponent>(scroll, UINodeComponent{.first_child = child, .depth = 0u});
+
+    world.Add<UINodeComponent>(child, UINodeComponent{.parent = scroll, .depth = 1u});
+    world.Add<ButtonComponent>(child, ButtonComponent{.position = {60.0f, 70.0f},
+                                                      .size_px = {120.0f, 30.0f},
+                                                      .normal_color = {0.3f, 0.3f, 0.8f, 1.0f},
+                                                      .layer = 1});
+
+    HudRenderer hud;
+    CHECK(SubmitScene2D(world, hud, {.viewport_px = {800.0f, 600.0f}}) == 2u);
+    bool found_scroll_scissor = false;
+    for (const auto &batch : hud.Batches()) {
+      if (batch.scissor.enabled && batch.scissor.x == 50 && batch.scissor.y == 60 &&
+          batch.scissor.width == 200u && batch.scissor.height == 100u) {
+        found_scroll_scissor = true;
+      }
+    }
+    CHECK(found_scroll_scissor);
+  }
+
+  TEST_CASE("SubmitScene2D routes text through Scene2DDesc::unicode_font when provided") {
+    FontAtlas unicode = FontAtlas::CreateBuiltinFallback();
+    World world;
+    const Entity e = world.Create();
+    world.Add<TextComponent>(e, TextComponent{.text = "AB",
+                                              .color = {1.0f, 1.0f, 1.0f, 1.0f},
+                                              .font_size = 16.0f,
+                                              .position = {10.0f, 20.0f}});
+    HudRenderer hud;
+    Scene2DDesc desc{.viewport_px = {800.0f, 600.0f}, .unicode_font = &unicode, .dpi_scale = 1.0f};
+    CHECK(SubmitScene2D(world, hud, desc) == 1u);
+    CHECK(unicode.CachedGlyphCount() >= 2u);
+    CHECK(unicode.HasDirtyRects());
+  }
+
 } /* TEST_SUITE("Gfx2D") */

@@ -35,6 +35,9 @@ struct Renderer2DInput {
   std::array<f32, 4> clear_color = {0.0f, 0.0f, 0.0f, 1.0f};
   /// A zero viewport_px takes the frame size.
   Scene2DDesc scene{};
+  /// Optional StagingUploader paired with scene.unicode_font; flushes dirty atlas glyphs before
+  /// BeginRendering so newly rasterized characters appear on the same frame.
+  gfx::StagingUploader *font_uploader = nullptr;
   /// Runs during EndFrame after the world is submitted, to add primitives.
   std::function<void(gfx::HudRenderer &)> overlay_hook{};
 };

@@ -40,6 +40,7 @@ gfx::GraphHandle Renderer2DPass::AddToGraph(gfx::FrameBuilder &frame,
       .SideEffect(true)
       .Execute([this, target, world = input.world, clear_target = input.clear_target,
                 clear_color = input.clear_color, scene = input.scene,
+                font_uploader = input.font_uploader,
                 overlay_hook = input.overlay_hook](gfx::RenderPassCtx &ctx) mutable -> VoidResult {
         const rhi::TextureHandle dst_tex = ctx.Texture(target);
         if (!dst_tex) {
@@ -51,6 +52,19 @@ gfx::GraphHandle Renderer2DPass::AddToGraph(gfx::FrameBuilder &frame,
           if (auto r = hud_.SetOutputFormat(ctx.device, dst_fmt); !r) {
             return r;
           }
+        }
+
+        hud_.Clear();
+        if (scene.viewport_px.x <= 0.0f || scene.viewport_px.y <= 0.0f) {
+          scene.viewport_px = {static_cast<f32>(ctx.width), static_cast<f32>(ctx.height)};
+        }
+        last_submitted_items_ = SubmitScene2D(*world, hud_, scene);
+        if (overlay_hook) {
+          overlay_hook(hud_);
+        }
+        if (scene.unicode_font != nullptr && font_uploader != nullptr &&
+            scene.unicode_font->HasDirtyRects()) {
+          MOSAIC_TRY(scene.unicode_font->FlushToGpu(ctx.device, *font_uploader, ctx.encoder));
         }
 
         const rhi::RenderingAttachment att{
@@ -71,14 +85,6 @@ gfx::GraphHandle Renderer2DPass::AddToGraph(gfx::FrameBuilder &frame,
             {0.0f, 0.0f, static_cast<f32>(ctx.width), static_cast<f32>(ctx.height), 0.0f, 1.0f});
         (void)ctx.encoder.SetScissor({0, 0, ctx.width, ctx.height});
 
-        hud_.Clear();
-        if (scene.viewport_px.x <= 0.0f || scene.viewport_px.y <= 0.0f) {
-          scene.viewport_px = {static_cast<f32>(ctx.width), static_cast<f32>(ctx.height)};
-        }
-        last_submitted_items_ = SubmitScene2D(*world, hud_, scene);
-        if (overlay_hook) {
-          overlay_hook(hud_);
-        }
         const bool drawn = hud_.UploadAndDraw(ctx.device, ctx.encoder, ctx.width, ctx.height);
         MOSAIC_TRY(ctx.encoder.EndRendering());
         return drawn ? VoidResult{}

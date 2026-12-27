@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -13,7 +14,6 @@
 namespace mosaic::gfx_2d {
 
 namespace {
-
 
 [[nodiscard]] f32 RandSignedUnit(u32 &state) noexcept {
   if (state == 0u)
@@ -26,14 +26,80 @@ namespace {
   return (static_cast<f32>(x & 0x00FFFFFFu) / 16777215.0f) * 2.0f - 1.0f;
 }
 
-bool PushClip(const ecs::World &world, gfx::HudRenderer &hud, ecs::Entity clip_to, glm::vec2 vp) {
-  glm::vec2 cp{0.0f}, cs{0.0f};
-  if (!ui::ResolveRect(world, clip_to, vp, cp, cs) || cs.x <= 0.0f || cs.y <= 0.0f)
+constexpr u32 kMaxClipWalk = 64u;
+
+void IntersectClipRect(bool &has_clip, glm::vec2 &lo, glm::vec2 &hi, glm::vec2 cp,
+                       glm::vec2 cs) noexcept {
+  const glm::vec2 r_hi = cp + glm::max(cs, glm::vec2{0.0f});
+  if (!has_clip) {
+    has_clip = true;
+    lo = cp;
+    hi = r_hi;
+    return;
+  }
+  lo = glm::max(lo, cp);
+  hi = glm::min(hi, r_hi);
+}
+
+bool PushWidgetClip(const ecs::World &world, gfx::HudRenderer &hud, ecs::Entity entity,
+                    ecs::Entity explicit_clip_to, glm::vec2 vp) {
+  bool has_clip = false;
+  glm::vec2 lo{0.0f}, hi{0.0f};
+
+  if (explicit_clip_to != ecs::InvalidEntity) {
+    glm::vec2 cp{0.0f}, cs{0.0f};
+    if (ui::ResolveRect(world, explicit_clip_to, vp, cp, cs) && cs.x > 0.0f && cs.y > 0.0f) {
+      IntersectClipRect(has_clip, lo, hi, cp, cs);
+    }
+  }
+
+  const auto *node = world.TryGet<ecs::UINodeComponent>(entity);
+  ecs::Entity cur = node ? node->parent : ecs::InvalidEntity;
+  for (u32 steps = 0u; cur != ecs::InvalidEntity && steps < kMaxClipWalk; ++steps) {
+    if (world.TryGet<ecs::UIScrollBoxComponent>(cur) != nullptr) {
+      glm::vec2 cp{0.0f}, cs{0.0f};
+      if (ui::ResolveRect(world, cur, vp, cp, cs) && cs.x > 0.0f && cs.y > 0.0f) {
+        IntersectClipRect(has_clip, lo, hi, cp, cs);
+      }
+    }
+    const auto *parent_node = world.TryGet<ecs::UINodeComponent>(cur);
+    cur = parent_node ? parent_node->parent : ecs::InvalidEntity;
+  }
+
+  if (!has_clip) {
     return false;
-  hud.PushScissor(static_cast<i32>(std::floor(cp.x)), static_cast<i32>(std::floor(cp.y)),
-                  static_cast<u32>(std::max(0.0f, std::ceil(cs.x))),
-                  static_cast<u32>(std::max(0.0f, std::ceil(cs.y))));
+  }
+  const f32 w = std::max(0.0f, hi.x - lo.x);
+  const f32 h = std::max(0.0f, hi.y - lo.y);
+  hud.PushScissor(static_cast<i32>(std::floor(lo.x)), static_cast<i32>(std::floor(lo.y)),
+                  static_cast<u32>(std::ceil(w)), static_cast<u32>(std::ceil(h)));
   return true;
+}
+
+[[nodiscard]] glm::vec4 ModulateStateColor(const glm::vec4 &c, bool hovered,
+                                           bool pressed) noexcept {
+  if (c.a <= 0.0f) {
+    return c;
+  }
+  if (pressed) {
+    return {c.r * 0.82f, c.g * 0.82f, c.b * 0.82f, c.a};
+  }
+  if (hovered) {
+    return {std::min(1.0f, c.r * 1.12f), std::min(1.0f, c.g * 1.12f), std::min(1.0f, c.b * 1.12f),
+            c.a};
+  }
+  return c;
+}
+
+void DrawFocusRingIfFocused(const ecs::World &world, gfx::HudRenderer &hud, ecs::Entity entity,
+                            glm::vec2 pos, glm::vec2 sz, const glm::vec4 &accent) {
+  if (accent.a <= 0.0f || sz.x <= 0.0f || sz.y <= 0.0f) {
+    return;
+  }
+  const auto *focus = world.TryGet<ecs::UIFocusableComponent>(entity);
+  if (focus && focus->enabled && focus->focused) {
+    hud.DrawRectOutline(pos.x, pos.y, sz.x, sz.y, 1.0f, accent);
+  }
 }
 
 [[nodiscard]] glm::vec2 WorldToScreen(const Scene2DDesc &desc, glm::vec2 world) noexcept {
@@ -104,37 +170,71 @@ struct Placement {
   return {};
 }
 
-/* The TTF atlas when one is uploaded, else the 5x7 bitmap font. */
+/* Paged Unicode FontAtlas or legacy HudFontAtlas when available, else the 5x7 bitmap font. */
 struct TextStyle {
   const gfx::HudFontAtlas *atlas = nullptr;
+  gfx::FontAtlas *unicode = nullptr;
   f32 scale = 1.0f;
+  gfx::text::TextLayoutConfig layout_cfg{};
 
-  [[nodiscard]] glm::vec2 Measure(std::string_view text) const noexcept {
+  [[nodiscard]] glm::vec2 Measure(std::string_view text) const {
+    if (unicode) {
+      const gfx::text::TextLayout layout = gfx::text::LayoutText(*unicode, text, layout_cfg);
+      return {layout.width, std::max(layout.height, layout.line_height)};
+    }
     if (atlas)
       return gfx::HudRenderer::MeasureTextTtf(*atlas, text, scale);
     return {static_cast<f32>(text.size()) * 6.0f * scale, 7.0f * scale};
   }
 
+  [[nodiscard]] f32 LineHeight() const noexcept {
+    if (unicode) {
+      return unicode->Metrics(layout_cfg.pixel_size, layout_cfg.dpi_scale).line_height;
+    }
+    if (atlas && atlas->line_height > 0.0f) {
+      return atlas->line_height * scale;
+    }
+    return 7.0f * scale;
+  }
+
+  [[nodiscard]] f32 MeasurePrefixX(std::string_view text, u32 byte_offset) const {
+    const u32 clamped = std::min<u32>(byte_offset, static_cast<u32>(text.size()));
+    if (unicode) {
+      const gfx::text::TextLayout layout = gfx::text::LayoutText(*unicode, text, layout_cfg);
+      return gfx::text::CaretForByteOffset(layout, clamped).x;
+    }
+    return Measure(text.substr(0u, clamped)).x;
+  }
+
   void Draw(gfx::HudRenderer &hud, glm::vec2 at, std::string_view text,
             const glm::vec4 &color) const {
-    if (atlas)
+    if (unicode) {
+      hud.DrawUnicodeText(*unicode, at.x, at.y, text, color, layout_cfg);
+    } else if (atlas) {
       hud.DrawTextTtf(*atlas, at.x, at.y, text, color, scale);
-    else
+    } else {
       hud.DrawText(at.x, at.y, scale, text, color);
+    }
   }
 };
 
 [[nodiscard]] TextStyle StyleText(const Scene2DDesc &desc, const assets::AssetRef &font_path,
                                   f32 font_size) {
   const f32 eff_size = (font_size > 0.0f) ? font_size : 16.0f;
-  const gfx::HudFontAtlas *atlas = nullptr;
+  const gfx::HudFontAtlas *resolved = nullptr;
   if (font_path.IsValid() && desc.resolve_font)
-    atlas = desc.resolve_font(font_path);
-  if (!atlas || !atlas->IsUploaded())
-    atlas = desc.font_atlas;
-  if (atlas && atlas->IsUploaded() && atlas->pixel_height > 0.0f)
-    return {atlas, eff_size / atlas->pixel_height};
-  return {nullptr, std::max(1.0f, eff_size / 8.0f)};
+    resolved = desc.resolve_font(font_path);
+  if (resolved && resolved->IsUploaded() && resolved->pixel_height > 0.0f)
+    return {.atlas = resolved, .scale = eff_size / resolved->pixel_height};
+  if (desc.unicode_font != nullptr) {
+    gfx::text::TextLayoutConfig cfg{};
+    cfg.pixel_size = eff_size;
+    cfg.dpi_scale = (desc.dpi_scale > 0.0f) ? desc.dpi_scale : 1.0f;
+    return {.unicode = desc.unicode_font, .layout_cfg = cfg};
+  }
+  if (desc.font_atlas && desc.font_atlas->IsUploaded() && desc.font_atlas->pixel_height > 0.0f)
+    return {.atlas = desc.font_atlas, .scale = eff_size / desc.font_atlas->pixel_height};
+  return {.scale = std::max(1.0f, eff_size / 8.0f)};
 }
 
 } /* namespace */
@@ -226,11 +326,21 @@ void StepParticles2D(ecs::World &world, f32 dt) {
   }
 }
 
-
 u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DDesc &desc) {
   const glm::vec2 viewport_px = desc.viewport_px;
   const u32 sampler = desc.default_sampler_slot;
-  enum class Kind : u8 { Tilemap, Sprite, Panel, UIRect, Button, Text, Particles };
+  enum class Kind : u8 {
+    Tilemap,
+    Sprite,
+    Panel,
+    UIRect,
+    Button,
+    Checkbox,
+    Slider,
+    TextInput,
+    Text,
+    Particles
+  };
   struct Item {
     i32 layer = 0;
     Kind kind = Kind::Sprite;
@@ -248,6 +358,12 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
     items.push_back({c.layer, Kind::UIRect, e.index, e});
   for (auto [e, c] : world.View<const ecs::ButtonComponent>())
     items.push_back({c.layer, Kind::Button, e.index, e});
+  for (auto [e, c] : world.View<const ecs::UICheckboxComponent>())
+    items.push_back({c.layer, Kind::Checkbox, e.index, e});
+  for (auto [e, c] : world.View<const ecs::UISliderComponent>())
+    items.push_back({c.layer, Kind::Slider, e.index, e});
+  for (auto [e, c] : world.View<const ecs::UITextInputComponent>())
+    items.push_back({c.layer, Kind::TextInput, e.index, e});
   for (auto [e, c] : world.View<const ecs::TextComponent>())
     items.push_back({c.layer, Kind::Text, e.index, e});
   for (auto [e, c] : world.View<const ecs::ParticleEmitterComponent>()) {
@@ -339,6 +455,7 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
         sz = p->size_px;
         pos = ui::AnchoredPos(p->anchor, p->pivot, p->position, sz, glm::vec2{0.0f}, viewport_px);
       }
+      const bool clipped = PushWidgetClip(world, hud, it.entity, ecs::InvalidEntity, viewport_px);
       const Texture2DRef tex = ResolveTextureSlot(desc, p->tex_slot, p->texture_path);
       const glm::vec2 tex_px =
           tex.width != 0u && tex.height != 0u
@@ -353,6 +470,8 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
         hud.DrawRect(pos.x, pos.y, sz.x, sz.y, p->bg_color);
       if (p->border > 0.0f)
         hud.DrawRectOutline(pos.x, pos.y, sz.x, sz.y, p->border, p->border_color);
+      if (clipped)
+        hud.PopScissor();
       ++submitted;
       break;
     }
@@ -369,7 +488,7 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
       const f32 w = sz.x * fill;
       if (w <= 0.0f || sz.y <= 0.0f)
         break;
-      const bool clipped = PushClip(world, hud, r->clip_to, viewport_px);
+      const bool clipped = PushWidgetClip(world, hud, it.entity, r->clip_to, viewport_px);
       const Texture2DRef tex = ResolveTextureSlot(desc, r->tex_slot, r->texture_path);
       if (tex.slot != 0u)
         hud.DrawTexturedRect(pos.x, pos.y, w, sz.y, tex.slot, sampler, r->color, {0.0f, 0.0f},
@@ -391,15 +510,171 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
         pos = ui::AnchoredPos(btn->anchor, btn->pivot, btn->position, sz, glm::vec2{0.0f},
                               viewport_px);
       }
+      const bool clipped = PushWidgetClip(world, hud, it.entity, ecs::InvalidEntity, viewport_px);
       const glm::vec4 col =
           btn->pressed ? btn->press_color : (btn->hovered ? btn->hover_color : btn->normal_color);
       hud.DrawRect(pos.x, pos.y, sz.x, sz.y, col);
+      DrawFocusRingIfFocused(world, hud, it.entity, pos, sz,
+                             btn->hover_color.a > 0.0f ? btn->hover_color : btn->normal_color);
       if (!btn->text.empty()) {
         const TextStyle style = StyleText(desc, btn->font_path, btn->font_size);
         const glm::vec2 extent = style.Measure(btn->text);
         const glm::vec2 at = pos + 0.5f * glm::max(sz - extent, glm::vec2{0.0f});
         style.Draw(hud, at, btn->text, glm::vec4{1.0f});
       }
+      if (clipped)
+        hud.PopScissor();
+      ++submitted;
+      break;
+    }
+    case Kind::Checkbox: {
+      const auto *cb = world.TryGet<ecs::UICheckboxComponent>(it.entity);
+      if (!cb || !cb->active)
+        break;
+      glm::vec2 pos{0.0f}, sz{0.0f};
+      if (!ui::ResolveRect(world, it.entity, viewport_px, pos, sz)) {
+        sz = cb->size_px;
+        pos = ui::AnchoredPos(cb->anchor, cb->pivot, cb->position, sz, glm::vec2{0.0f},
+                              viewport_px);
+      }
+      if (sz.x <= 0.0f || sz.y <= 0.0f)
+        break;
+      const bool clipped = PushWidgetClip(world, hud, it.entity, ecs::InvalidEntity, viewport_px);
+      const f32 side = std::min(sz.x, sz.y);
+      const f32 box_y = pos.y + 0.5f * (sz.y - side);
+      if (cb->box_color.a > 0.0f) {
+        hud.DrawRect(pos.x, box_y, side, side,
+                     ModulateStateColor(cb->box_color, cb->hovered, cb->pressed));
+      }
+      if (cb->checked && cb->check_color.a > 0.0f) {
+        const f32 inset = std::min(side * 0.4f, std::max(2.0f, side * 0.22f));
+        const f32 inner = std::max(0.0f, side - 2.0f * inset);
+        if (inner > 0.0f) {
+          hud.DrawRect(pos.x + inset, box_y + inset, inner, inner, cb->check_color);
+        }
+      }
+      DrawFocusRingIfFocused(world, hud, it.entity, {pos.x, box_y}, {side, side},
+                             cb->check_color.a > 0.0f ? cb->check_color : cb->box_color);
+      if (!cb->label.empty()) {
+        const TextStyle style = StyleText(desc, assets::AssetRef{}, side * 0.8f);
+        const glm::vec2 extent = style.Measure(cb->label);
+        const f32 gap = std::max(4.0f, side * 0.25f);
+        const glm::vec2 at{pos.x + side + gap, pos.y + 0.5f * std::max(0.0f, sz.y - extent.y)};
+        const glm::vec4 label_col =
+            cb->check_color.a > 0.0f ? cb->check_color : glm::vec4{1.0f};
+        style.Draw(hud, at, cb->label, label_col);
+      }
+      if (clipped)
+        hud.PopScissor();
+      ++submitted;
+      break;
+    }
+    case Kind::Slider: {
+      const auto *sl = world.TryGet<ecs::UISliderComponent>(it.entity);
+      if (!sl || !sl->active)
+        break;
+      glm::vec2 pos{0.0f}, sz{0.0f};
+      if (!ui::ResolveRect(world, it.entity, viewport_px, pos, sz)) {
+        sz = sl->size_px;
+        pos = ui::AnchoredPos(sl->anchor, sl->pivot, sl->position, sz, glm::vec2{0.0f},
+                              viewport_px);
+      }
+      if (sz.x <= 0.0f || sz.y <= 0.0f)
+        break;
+      const bool clipped = PushWidgetClip(world, hud, it.entity, ecs::InvalidEntity, viewport_px);
+      const f32 t = (sl->max_value > sl->min_value)
+                        ? std::clamp((sl->value - sl->min_value) / (sl->max_value - sl->min_value),
+                                     0.0f, 1.0f)
+                        : 0.0f;
+      const f32 track_h = std::max(2.0f, sz.y * 0.30f);
+      const f32 track_y = pos.y + 0.5f * (sz.y - track_h);
+      if (sl->track_color.a > 0.0f) {
+        hud.DrawRect(pos.x, track_y, sz.x, track_h, sl->track_color);
+      }
+      if (sl->fill_color.a > 0.0f && t > 0.0f) {
+        hud.DrawRect(pos.x, track_y, sz.x * t, track_h, sl->fill_color);
+      }
+      const f32 thumb_side = std::min(sz.x, sz.y);
+      const f32 thumb_x = pos.x + t * std::max(0.0f, sz.x - thumb_side);
+      const f32 thumb_y = pos.y + 0.5f * (sz.y - thumb_side);
+      if (sl->thumb_color.a > 0.0f) {
+        hud.DrawRect(thumb_x, thumb_y, thumb_side, thumb_side,
+                     ModulateStateColor(sl->thumb_color, sl->hovered, sl->dragging));
+      }
+      DrawFocusRingIfFocused(world, hud, it.entity, pos, sz,
+                             sl->thumb_color.a > 0.0f ? sl->thumb_color : sl->fill_color);
+      if (clipped)
+        hud.PopScissor();
+      ++submitted;
+      break;
+    }
+    case Kind::TextInput: {
+      const auto *ti = world.TryGet<ecs::UITextInputComponent>(it.entity);
+      if (!ti || !ti->active)
+        break;
+      glm::vec2 pos{0.0f}, sz{0.0f};
+      if (!ui::ResolveRect(world, it.entity, viewport_px, pos, sz)) {
+        sz = ti->size_px;
+        pos = ui::AnchoredPos(ti->anchor, ti->pivot, ti->position, sz, glm::vec2{0.0f},
+                              viewport_px);
+      }
+      if (sz.x <= 0.0f || sz.y <= 0.0f)
+        break;
+      const bool clipped = PushWidgetClip(world, hud, it.entity, ecs::InvalidEntity, viewport_px);
+      if (ti->bg_color.a > 0.0f) {
+        hud.DrawRect(pos.x, pos.y, sz.x, sz.y,
+                     ModulateStateColor(ti->bg_color, ti->hovered, false));
+      }
+      DrawFocusRingIfFocused(world, hud, it.entity, pos, sz,
+                             ti->text_color.a > 0.0f ? ti->text_color : ti->bg_color);
+      hud.PushScissor(static_cast<i32>(std::floor(pos.x)), static_cast<i32>(std::floor(pos.y)),
+                      static_cast<u32>(std::ceil(sz.x)), static_cast<u32>(std::ceil(sz.y)));
+      const TextStyle style = StyleText(desc, ti->font_path, ti->font_size);
+      const f32 line_h = std::max(1.0f, style.LineHeight());
+      const f32 pad_x = std::min(6.0f, sz.x * 0.1f);
+      const glm::vec2 text_origin{pos.x + pad_x, pos.y + 0.5f * std::max(0.0f, sz.y - line_h)};
+      const auto *focus = world.TryGet<ecs::UIFocusableComponent>(it.entity);
+      const bool is_focused = focus && focus->enabled && focus->focused;
+      const u32 cursor_clamped = std::min<u32>(ti->cursor_byte, static_cast<u32>(ti->text.size()));
+
+      if (ti->composing && !ti->composition_text.empty()) {
+        std::string composed;
+        composed.reserve(ti->text.size() + ti->composition_text.size());
+        composed.append(ti->text.data(), cursor_clamped);
+        composed.append(ti->composition_text);
+        composed.append(ti->text.data() + cursor_clamped, ti->text.size() - cursor_clamped);
+        if (ti->text_color.a > 0.0f) {
+          style.Draw(hud, text_origin, composed, ti->text_color);
+          const f32 comp_x0 = style.MeasurePrefixX(composed, cursor_clamped);
+          const f32 comp_x1 = style.MeasurePrefixX(
+              composed, cursor_clamped + static_cast<u32>(ti->composition_text.size()));
+          const f32 underline_w = std::max(2.0f, comp_x1 - comp_x0);
+          const f32 underline_h = std::max(1.0f, std::round(line_h * 0.1f));
+          hud.DrawRect(text_origin.x + comp_x0, text_origin.y + line_h + 1.0f, underline_w,
+                       underline_h, ti->text_color);
+          if (is_focused) {
+            const u32 comp_caret = static_cast<u32>(
+                std::clamp(ti->composition_start, 0, static_cast<i32>(ti->composition_text.size())));
+            const f32 caret_x = style.MeasurePrefixX(composed, cursor_clamped + comp_caret);
+            hud.DrawRect(text_origin.x + caret_x, text_origin.y, 1.5f, line_h, ti->text_color);
+          }
+        }
+      } else {
+        if (!ti->text.empty() && ti->text_color.a > 0.0f) {
+          style.Draw(hud, text_origin, ti->text, ti->text_color);
+        } else if (!ti->placeholder.empty() && ti->text_color.a > 0.0f) {
+          const glm::vec4 ph_col{ti->text_color.r, ti->text_color.g, ti->text_color.b,
+                                 ti->text_color.a * 0.5f};
+          style.Draw(hud, text_origin, ti->placeholder, ph_col);
+        }
+        if (is_focused && ti->text_color.a > 0.0f) {
+          const f32 caret_x = style.MeasurePrefixX(ti->text, cursor_clamped);
+          hud.DrawRect(text_origin.x + caret_x, text_origin.y, 1.5f, line_h, ti->text_color);
+        }
+      }
+      hud.PopScissor();
+      if (clipped)
+        hud.PopScissor();
       ++submitted;
       break;
     }
@@ -416,10 +691,10 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
         box_sz = (t->desired_size_px.x > 0.0f && t->desired_size_px.y > 0.0f)
                      ? t->desired_size_px
                      : style.Measure(t->text);
-        pos = ui::AnchoredPos(t->anchor, t->pivot, t->position, box_sz, glm::vec2{0.0f},
-                              viewport_px);
+        pos =
+            ui::AnchoredPos(t->anchor, t->pivot, t->position, box_sz, glm::vec2{0.0f}, viewport_px);
       }
-      const bool clipped = PushClip(world, hud, t->clip_to, viewport_px);
+      const bool clipped = PushWidgetClip(world, hud, it.entity, t->clip_to, viewport_px);
       for (i32 k = 0; t->outline > 0.0f && k < 9; ++k) {
         if (k != 4) /* The eight offsets around the text. */
           style.Draw(hud, pos + t->outline * glm::vec2{k % 3 - 1, k / 3 - 1}, t->text,

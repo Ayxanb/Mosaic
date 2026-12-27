@@ -33,6 +33,12 @@ struct Scene2DDesc {
   u32 default_sampler_slot = 0u;
   /// Font for text whose font_path is empty or unresolved; null selects the built-in bitmap font.
   const gfx::HudFontAtlas *font_atlas = nullptr;
+  /// Optional paged Unicode R8 font atlas used when set (preferred over font_atlas/bitmap when
+  /// no per-widget HudFontAtlas resolves). Must outlive the draw; pair with
+  /// Renderer2DInput::font_uploader so newly rasterized glyphs flush to the GPU automatically.
+  gfx::FontAtlas *unicode_font = nullptr;
+  /// DPI scale factor passed to unicode_font text layout (default 1.0).
+  f32 dpi_scale = 1.0f;
   /// Applies to tilemaps, particles and sprites with screen_space = false. Without it world space
   /// and screen space coincide. UI widgets are always in screen space.
   std::optional<Camera2D> camera{};
@@ -50,9 +56,10 @@ MOSAIC_GFX_2D_API void StepSpriteAnimations(ecs::World &world, f32 dt);
 /// Spawns, integrates and expires ParticleEmitterComponent particles over dt seconds.
 MOSAIC_GFX_2D_API void StepParticles2D(ecs::World &world, f32 dt);
 
-
-/// Collects 2D scene and UI components from world, sorts deterministically by layer (particles are
-/// on layer 0) and appends draw primitives to hud. Sprites and tilemaps take TransformComponent
+/// Collects 2D scene and UI components (including retained UICheckboxComponent, UISliderComponent,
+/// UITextInputComponent with IME composition underline and focus caret, and ancestor
+/// UIScrollBoxComponent scissor clipping) from world, sorts deterministically by layer (particles
+/// are on layer 0) and appends draw primitives to hud. Sprites and tilemaps take TransformComponent
 /// scale and Z rotation about their center (rotation is clockwise on screen). A tilemap starts at
 /// world_offset * pixels_per_unit, and only its tiles near the viewport are drawn (all of them
 /// while viewport_px is zero). Returns the number of submitted component items.
