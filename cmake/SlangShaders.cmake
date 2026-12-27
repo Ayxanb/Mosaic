@@ -239,7 +239,7 @@ function(mosaic_add_engine_slang_shaders)
     list(APPEND _all_outputs ${_prog_outputs})
   endforeach()
 
-  foreach(_prog IN ITEMS sky_dome forward_pbr bloom_downsample bloom_upsample tonemap_post ssao ssao_blur taa_resolve fxaa_cas_post)
+  foreach(_prog IN ITEMS sky_dome forward_pbr bloom_downsample bloom_upsample tonemap_post ssao ssao_blur taa_resolve fxaa_cas_post water_surface decal outline particle_3d)
     if(NOT EXISTS "${_src_dir}/${_prog}.slang")
       message(FATAL_ERROR "Missing Slang shader source: ${_src_dir}/${_prog}.slang")
     endif()
