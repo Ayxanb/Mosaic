@@ -64,6 +64,25 @@ float3 DecodeCubeFaceNormal(uint face_id)
     return float3(0.0, 0.0, -1.0);
 }
 
+/* Pure 32-bit IEEE-754 binary16 decode (avoids SPIR-V Float16/Int16 device capabilities). */
+float UnpackHalf16(uint h)
+{
+    uint sign = (h & 0x8000u) << 16u;
+    uint exp  = (h >> 10u) & 0x1Fu;
+    uint mant = h & 0x03FFu;
+    if (exp == 0u)
+    {
+        if (mant == 0u) return asfloat(sign);
+        float f = float(mant) * exp2(-24.0);
+        return (sign != 0u) ? -f : f;
+    }
+    if (exp == 31u)
+    {
+        return asfloat(sign | 0x7F800000u | (mant << 13u));
+    }
+    return asfloat(sign | ((exp + 112u) << 23u) | (mant << 13u));
+}
+
 /* Branch once on wave-uniform format_flags so Standard48 uses constant immediate offsets. */
 PulledVertex PullVertexFull(uint vb_slot, uint vid, uint format_flags, uint stride_bytes,
                             uint base_offset_bytes)
@@ -92,12 +111,12 @@ PulledVertex PullVertexFull(uint vb_slot, uint vid, uint format_flags, uint stri
     {
         uint addr = base_offset_bytes + vid * 16u;
         uint4 raw = vb.Load4(addr);
-        v.pos     = float3(f16tof32(raw.x & 0xFFFFu), f16tof32(raw.x >> 16u),
-                           f16tof32(raw.y & 0xFFFFu));
+        v.pos     = float3(UnpackHalf16(raw.x & 0xFFFFu), UnpackHalf16(raw.x >> 16u),
+                           UnpackHalf16(raw.y & 0xFFFFu));
         int nx    = int(raw.y << 8u) >> 24;
         int ny    = int(raw.y) >> 24;
         v.normal  = DecodeOctNormal(float2(float(nx) / 127.0, float(ny) / 127.0));
-        v.uv      = float2(f16tof32(raw.z & 0xFFFFu), f16tof32(raw.z >> 16u));
+        v.uv      = float2(UnpackHalf16(raw.z & 0xFFFFu), UnpackHalf16(raw.z >> 16u));
         v.tangent = float4(1.0, 0.0, 0.0, 1.0);
         return v;
     }
