@@ -27,7 +27,7 @@ struct VertexOut {
 [shader("vertex")]
 VertexOut vertexMain(uint vid : SV_VulkanVertexID) {
     FrameUBO f = g_frame_ubos[pc.frame_ubo_slot];
-    PulledVertex v = PullVertexFull(pc.vertex_buffer_slot, vid);
+    PulledVertex v = PullVertexFull(pc.vertex_buffer_slot, vid, kVtxFmtStandard48, 48u, 0u);
 
     float3 n = v.normal;
     float nlen = length(n);
