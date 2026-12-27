@@ -81,7 +81,7 @@ TEST_CASE("Scheduler: resource write->read orders the pair") {
                   std::vector<ecs::ResourceId>{}, std::vector<ecs::ResourceId>{101}))
               .has_value());
   REQUIRE(sched.Build().has_value());
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
 
   CHECK(IndexOf("A_writes") != U32_MAX);
   CHECK(IndexOf("B_reads") != U32_MAX);
@@ -108,7 +108,7 @@ TEST_CASE("Scheduler: resource write->write tie breaks by registration order") {
                   std::vector<ecs::ResourceId>{}, std::vector<ecs::ResourceId>{102}))
               .has_value());
   REQUIRE(sched.Build().has_value());
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
 
   CHECK(IndexOf("W1") < IndexOf("W2")); /* deterministic: registration order */
 }
@@ -133,7 +133,7 @@ TEST_CASE("Scheduler: resource read+read stays independent") {
                   std::vector<ecs::ResourceId>{103}, std::vector<ecs::ResourceId>{}))
               .has_value());
   REQUIRE(sched.Build().has_value());
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
 
   /* Both ran; no ordering constraint between pure readers (either order ok). */
   CHECK(IndexOf("R1") != U32_MAX);
@@ -167,7 +167,7 @@ TEST_CASE("Scheduler: component and resource deps chain in one graph") {
                   std::vector<ecs::ResourceId>{104}, std::vector<ecs::ResourceId>{}))
               .has_value());
   REQUIRE(sched.Build().has_value());
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
 
   CHECK(IndexOf("A") != U32_MAX);
   CHECK(IndexOf("B") != U32_MAX);
@@ -198,7 +198,7 @@ TEST_CASE("Scheduler: component and resource id spaces never cross-match") {
                   std::vector<ecs::ResourceId>{101}, std::vector<ecs::ResourceId>{}))
               .has_value());
   REQUIRE(sched.Build().has_value());
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
 
   CHECK(IndexOf("A") != U32_MAX);
   CHECK(IndexOf("B") != U32_MAX);
@@ -227,12 +227,12 @@ TEST_CASE("Scheduler: domains isolate execution (Render vs Simulation)") {
               .has_value());
   REQUIRE(sched.Build().has_value());
 
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
   CHECK(IndexOf("sim_sys") != U32_MAX);
   CHECK(IndexOf("render_sys") == U32_MAX); /* Render-domain system not ticked */
 
   g_log.clear();
-  sched.Run(ecs::SystemDomain::Render, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Render, ecs::SystemPhase::Update, ctx).has_value());
   CHECK(IndexOf("render_sys") != U32_MAX);
   CHECK(IndexOf("sim_sys") == U32_MAX);
 }
@@ -261,7 +261,7 @@ TEST_CASE("Scheduler: same-phase systems in different domains never conflict") {
               .has_value());
   REQUIRE(sched.Build().has_value());
 
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
   CHECK(IndexOf("sim_writer") != U32_MAX);
   CHECK(IndexOf("render_writer") == U32_MAX);
 }

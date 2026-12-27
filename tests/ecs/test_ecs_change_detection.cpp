@@ -159,20 +159,20 @@ TEST_CASE("ChangeDetection: SystemScheduler supplies automatic per-system "
   ecs::SystemContext ctx{.world = &world, .commands = commands, .resources = resources};
 
   /* Frame 1: last_run_tick == 0 -> sees both initial entities. */
-  scheduler.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(scheduler.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
   REQUIRE(observed_counts.size() == 1u);
   CHECK(observed_counts[0] == 2u);
 
   /* Frame 2: advance tick, no edits -> sees 0 changed entities. */
   world.AdvanceTick();
-  scheduler.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(scheduler.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
   REQUIRE(observed_counts.size() == 2u);
   CHECK(observed_counts[1] == 0u);
 
   /* Frame 3: advance tick, mutate `a` -> sees exactly 1 changed entity. */
   world.AdvanceTick();
   world.Get<CdPos>(a).x = 99.0f;
-  scheduler.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(scheduler.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
   REQUIRE(observed_counts.size() == 3u);
   CHECK(observed_counts[2] == 1u);
 }

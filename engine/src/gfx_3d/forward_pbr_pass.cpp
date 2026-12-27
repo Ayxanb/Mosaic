@@ -709,9 +709,9 @@ GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
       if (enc.DrawIndexedIndirectCount(indirect_buf, ind_offset, count_buf, cnt_offset, b.max_draws,
                                        indirect_stride)) {
         ++stats.draw_calls;
-        stats.triangles += (b.total_indices > 0ull)
-                               ? (b.total_indices / 3ull)
-                               : (static_cast<u64>(b.index_count / 3u) * b.max_draws);
+        stats.triangles += static_cast<u32>(
+            (b.total_indices > 0ull) ? (b.total_indices / 3ull)
+                                     : (static_cast<u64>(b.index_count / 3u) * b.max_draws));
       }
     }
   };

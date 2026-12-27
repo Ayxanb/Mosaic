@@ -318,7 +318,8 @@ private:
         return it->second;
     }
 
-    auto ch = std::make_unique<Channel>(id, sizeof(E), alignof(E));
+    auto ch =
+        std::make_unique<Channel>(id, static_cast<u32>(sizeof(E)), static_cast<u32>(alignof(E)));
     Channel *raw = ch.get();
     owned_channels_.push_back(std::move(ch));
     if (id < kFastSlotCount) {

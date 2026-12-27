@@ -889,7 +889,7 @@ TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::CreateDeferred +
   }
   cmd.ClearForModule(transient_mod);
 
-  const u32 before_count = world.EntityCount();
+  const u64 before_count = world.EntityCount();
   cmd.Flush(world);
   CHECK(world.EntityCount() == before_count + 2u);
 

@@ -452,8 +452,8 @@ InstantiatePrefabRecursive(InstantiationContext &ctx, std::string_view prefab_id
         const std::string prefixed = options.name_prefix + std::string(nc->Get());
         nc->Set(prefixed);
       } else if (!rel_name.empty()) {
-        auto &nc = ctx.world.Add<mosaic::ecs::NameComponent>(entity);
-        nc.Set(options.name_prefix + rel_name);
+        auto &added_nc = ctx.world.Add<mosaic::ecs::NameComponent>(entity);
+        added_nc.Set(options.name_prefix + rel_name);
       }
     }
   }

@@ -120,7 +120,9 @@ TEST_CASE("ecs::SystemScheduler executes the SystemContext contract") {
   REQUIRE(scheduler.Build().has_value());
   const auto entity = world.Create();
   CHECK(world.IsValid(entity));
-  scheduler.Run(mosaic::ecs::SystemDomain::Simulation, mosaic::ecs::SystemPhase::Update, context);
+  REQUIRE(scheduler
+              .Run(mosaic::ecs::SystemDomain::Simulation, mosaic::ecs::SystemPhase::Update, context)
+              .has_value());
 
   CHECK(calls == 1);
 }

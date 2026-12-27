@@ -259,7 +259,7 @@ TEST_CASE("Core hardening: SystemScheduler rejects 3-node cycle and "
   ecs::CommandBuffer commands;
   ecs::ResourceContext resources;
   ecs::SystemContext ctx{&world, commands, resources, 0.016f, 0.016f, 0};
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  CHECK_FALSE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
   CHECK(executed.load(std::memory_order_acquire) == 0u);
 }
 

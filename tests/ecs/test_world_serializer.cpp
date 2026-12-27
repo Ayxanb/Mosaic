@@ -887,7 +887,7 @@ TEST_CASE("A saved and a restored world serialize to identical bytes") {
       previous.push_back(Named(target, "previous"));
     REQUIRE(mosaic::world::TrySetParent(target, previous[1], previous[0]));
     target.Destroy(previous[3]);
-    const u32 before = target.EntityCount();
+    const u64 before = target.EntityCount();
     REQUIRE(mosaic::serialize::LoadWorldFromBlob(target, registry, saved).has_value());
     CHECK(target.Get<HierarchyComponent>(previous[1]).parent == previous[0]);
     check_restored(target);

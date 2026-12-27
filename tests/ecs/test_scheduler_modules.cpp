@@ -71,12 +71,13 @@ TEST_CASE("Scheduler: phases tick independently") {
               .has_value());
   REQUIRE(sched.Build().has_value());
 
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{});
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{})
+              .has_value());
   CHECK(Ran("update_sys"));
   CHECK_FALSE(Ran("fixed_sys"));
 
   g_log.clear();
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx).has_value());
   CHECK(Ran("fixed_sys"));
   CHECK_FALSE(Ran("update_sys"));
 }
@@ -98,8 +99,9 @@ TEST_CASE("Scheduler: UnregisterModule removes only that module's systems") {
               .has_value());
   REQUIRE(sched.Build().has_value());
 
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{});
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{})
+              .has_value());
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx).has_value());
   CHECK(Ran("engine_sys"));
   CHECK(Ran("game_sys_a"));
   CHECK(Ran("game_fixed"));
@@ -108,8 +110,9 @@ TEST_CASE("Scheduler: UnregisterModule removes only that module's systems") {
   REQUIRE(sched.Build().has_value());
   g_log.clear();
 
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{});
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{})
+              .has_value());
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx).has_value());
   CHECK(Ran("engine_sys"));
   CHECK_FALSE(Ran("game_sys_a"));
   CHECK_FALSE(Ran("game_fixed"));
@@ -132,13 +135,15 @@ TEST_CASE("Scheduler: module-systems policy gates module-owned systems only") {
      just applies it. Engine-only == {kEngineModuleId}; empty == everything. */
   ecs::ExecutionFilter module_off;
   module_off.active_modules.push_back(kEngineModuleId);
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, module_off);
+  REQUIRE(
+      sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, module_off).has_value());
   CHECK(Ran("engine_sys"));
   CHECK_FALSE(Ran("game_sys"));
 
   g_log.clear();
   const ecs::ExecutionFilter module_on; /* empty = all modules */
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, module_on);
+  REQUIRE(
+      sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, module_on).has_value());
   CHECK(Ran("game_sys"));
 }
 
@@ -166,7 +171,7 @@ TEST_CASE("Scheduler: write->read dependency still orders within a phase") {
               .has_value());
   REQUIRE(sched.Build().has_value());
 
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrePhysics, ctx).has_value());
   REQUIRE(g_log.size() == 2);
   CHECK(g_log[0] == "writer");
   CHECK(g_log[1] == "reader");
@@ -191,25 +196,26 @@ TEST_CASE("Scheduler: new phases (PreUpdate/PostSimulate/PreRender) are isolated
   REQUIRE(sched.Register(std::make_unique<RecordingSystem>("update_sys")).has_value());
   REQUIRE(sched.Build().has_value());
 
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PreUpdate, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PreUpdate, ctx).has_value());
   CHECK(Ran("pre_update"));
   CHECK_FALSE(Ran("post_sim"));
   CHECK_FALSE(Ran("pre_render"));
   CHECK_FALSE(Ran("update_sys"));
 
   g_log.clear();
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PostPhysics, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PostPhysics, ctx).has_value());
   CHECK(Ran("post_sim"));
   CHECK_FALSE(Ran("pre_render"));
 
   g_log.clear();
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrepareRender, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrepareRender, ctx).has_value());
   CHECK(Ran("pre_render"));
   CHECK_FALSE(Ran("update_sys"));
 
   /* Run(Simulation, Update) executes the Update group set only. */
   g_log.clear();
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{});
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::Update, ctx, ecs::ExecutionFilter{})
+              .has_value());
   CHECK(Ran("update_sys"));
   CHECK_FALSE(Ran("pre_update"));
 }
@@ -260,14 +266,14 @@ TEST_CASE("Scheduler: UnregisterModule drops new-phase systems too") {
           .has_value());
   REQUIRE(sched.Build().has_value());
 
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrepareRender, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrepareRender, ctx).has_value());
   CHECK(Ran("engine_prep"));
   CHECK(Ran("game_prep"));
 
   sched.UnregisterModule(7);
   REQUIRE(sched.Build().has_value());
   g_log.clear();
-  sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrepareRender, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, SystemPhase::PrepareRender, ctx).has_value());
   CHECK(Ran("engine_prep"));
   CHECK_FALSE(Ran("game_prep"));
 }

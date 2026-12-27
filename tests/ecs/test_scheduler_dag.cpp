@@ -123,7 +123,7 @@ TEST_CASE("DAG Scheduler: barrier-free execution lets fast chain finish before "
   CHECK(sched.EdgeCount(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update) >= 2u);
 
   ecs::SystemContext ctx{.world = &world, .commands = commands, .resources = resources};
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
 
   CHECK(seq.load() == 3u);
   CHECK(fast_chain_done.load());
@@ -191,7 +191,7 @@ TEST_CASE("DAG Scheduler: main_thread_only pins execution to calling thread "
   REQUIRE(sched.Build().has_value());
 
   ecs::SystemContext ctx{.world = &world, .commands = commands, .resources = resources};
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx).has_value());
 
   CHECK(step.load() == 3u);
   CHECK(main_pre_ok.load());
@@ -246,7 +246,8 @@ TEST_CASE("DAG Scheduler: ExecutionFilter skips middle node without stalling "
 
   ecs::SystemContext ctx{.world = &world, .commands = commands, .resources = resources};
   ecs::ExecutionFilter only_engine{.active_modules = {0u}};
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx, only_engine);
+  REQUIRE(sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx, only_engine)
+              .has_value());
 
   CHECK(ran_a.load() == 1u);
   CHECK(ran_b.load() == 0u);

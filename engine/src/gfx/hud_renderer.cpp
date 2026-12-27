@@ -230,7 +230,7 @@ Result<HudFontAtlas> HudFontAtlas::BakeFromTtfMemory(std::span<const u8> ttf_byt
   return atlas;
 }
 
-VoidResult HudFontAtlas::Upload(rhi::RhiDevice &device, StagingUploader &uploader,
+VoidResult HudFontAtlas::Upload(rhi::RhiDevice &rhi_device, StagingUploader &uploader,
                                 rhi::CommandEncoder &encoder, rhi::SamplerHandle sampler) {
   const size_t expected_bytes = static_cast<size_t>(atlas_w) * static_cast<size_t>(atlas_h) * 4u;
   if (atlas_w == 0u || atlas_h == 0u || pixels_rgba8.size() != expected_bytes || !sampler) {
@@ -238,22 +238,22 @@ VoidResult HudFontAtlas::Upload(rhi::RhiDevice &device, StagingUploader &uploade
         Error{ErrorCategory::InvalidArgument, "HudFontAtlas::Upload: invalid atlas or sampler"});
   }
 
-  auto samp_slot = device.GetBindlessIndex(sampler, rhi::DescriptorTable::Sampler);
+  auto samp_slot = rhi_device.GetBindlessIndex(sampler, rhi::DescriptorTable::Sampler);
   if (!samp_slot) {
     return std::unexpected(samp_slot.error());
   }
 
-  auto gpu_tex = UploadTexture2D(device, uploader, encoder, atlas_w, atlas_h, pixels_rgba8,
+  auto gpu_tex = UploadTexture2D(rhi_device, uploader, encoder, atlas_w, atlas_h, pixels_rgba8,
                                  rhi::Format::R8G8B8A8_UNORM, false);
   if (!gpu_tex) {
     return std::unexpected(gpu_tex.error());
   }
 
-  Shutdown(device);
+  Shutdown(rhi_device);
   texture = gpu_tex->texture;
   texture_slot = gpu_tex->bindless_slot;
   sampler_slot = *samp_slot;
-  this->device = &device;
+  this->device = &rhi_device;
   return {};
 }
 

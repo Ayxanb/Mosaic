@@ -344,9 +344,7 @@ void SyncJoints(detail::State &state, ecs::World &world) {
     const JPH::Quat rot_a = bi.GetRotation(bid_a);
     const JPH::RVec3 world_anchor_a = pos_a + JPH::RVec3(rot_a * detail::ToJph(jc.anchor_a));
 
-    JPH::RVec3 world_anchor_b(static_cast<double>(jc.anchor_b.x),
-                              static_cast<double>(jc.anchor_b.y),
-                              static_cast<double>(jc.anchor_b.z));
+    JPH::RVec3 world_anchor_b(jc.anchor_b.x, jc.anchor_b.y, jc.anchor_b.z);
     if (has_b) {
       const JPH::RVec3 pos_b = bi.GetPosition(bid_b);
       const JPH::Quat rot_b = bi.GetRotation(bid_b);
@@ -770,8 +768,7 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     glm::vec3 wpos;
     glm::quat wrot;
     if (world::GetWorldPose(world, e, wpos, wrot)) {
-      pos = JPH::RVec3(static_cast<double>(wpos.x), static_cast<double>(wpos.y),
-                       static_cast<double>(wpos.z));
+      pos = JPH::RVec3(wpos.x, wpos.y, wpos.z);
       rot = JPH::Quat(wrot.x, wrot.y, wrot.z, wrot.w);
     }
 
