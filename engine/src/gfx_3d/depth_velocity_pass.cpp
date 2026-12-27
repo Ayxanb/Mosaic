@@ -190,7 +190,7 @@ VoidResult DepthVelocityPass::RecordGpuDriven(rhi::RhiDevice &device, rhi::Comma
   const GpuCullPass &cull_pass = *input.cull_pass;
   const u32 next = (frame_cursor_ + 1u) % kFramesInFlight;
   const DepthVelocityFrameData fd{input.curr_vp_jittered, input.curr_vp_unjittered,
-                                  input.prev_vp_unjittered};
+                                  input.prev_vp_unjittered, input.clip_plane};
   MOSAIC_TRY(
       frame_ring_.WriteSlot(device, next, std::span<const DepthVelocityFrameData, 1>{&fd, 1u}));
   const rhi::BufferHandle fbuf = frame_ring_.Buffer(next);

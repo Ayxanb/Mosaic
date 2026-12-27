@@ -447,6 +447,7 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   caps.sampler_anisotropy = anisotropy;
   caps.max_sampler_anisotropy = anisotropy ? props.properties.limits.maxSamplerAnisotropy : 1.0f;
   caps.depth_clamp = depth_clamp;
+  caps.shader_clip_distance = supported.core.features.shaderClipDistance != 0;
   independent_blend = supported.core.features.independentBlend;
   depth_bias_clamp = supported.core.features.depthBiasClamp;
   caps.depth_resolve_min = (v12.supportedDepthResolveModes & VK_RESOLVE_MODE_MIN_BIT) != 0;
@@ -463,6 +464,7 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   enabled.core.features.samplerAnisotropy = anisotropy;
   enabled.core.features.fillModeNonSolid = fill_non_solid;
   enabled.core.features.depthClamp = depth_clamp;
+  enabled.core.features.shaderClipDistance = caps.shader_clip_distance ? VK_TRUE : VK_FALSE;
   enabled.core.features.independentBlend = independent_blend;
   enabled.core.features.depthBiasClamp = depth_bias_clamp;
   enabled.core.features.textureCompressionBC = supported.core.features.textureCompressionBC;

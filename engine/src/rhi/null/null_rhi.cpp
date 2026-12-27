@@ -182,6 +182,7 @@ NullBackend::NullBackend() {
   caps.sampler_anisotropy = true;
   caps.max_sampler_anisotropy = 16.0f;
   caps.depth_clamp = true;
+  caps.shader_clip_distance = true;
   caps.max_tessellation_patch_size = 32u;
   caps.depth_resolve_min = true;
   caps.depth_resolve_max = true;

@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include <glm/mat4x4.hpp>
+#include <glm/vec4.hpp>
 
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
@@ -115,6 +116,9 @@ struct Forward3DFrameInput {
   /// A default value disables image-based lighting.
   IblInput ibl{};
   std::array<f32, 4> clear_color{0.10f, 0.14f, 0.21f, 1.0f};
+  /// World-space clip plane (xyz: normal, w: offset). All zeros disables. Set here (not in
+  /// edit_uniforms) so DepthVelocityPrePass and the hardware-clip fallback see it.
+  glm::vec4 clip_plane{0.0f};
 
   /// Runs last on the frame uniforms, e.g. to set sky colors. Called during AddToGraph.
   std::function<void(FrameUniforms &)> edit_uniforms{};

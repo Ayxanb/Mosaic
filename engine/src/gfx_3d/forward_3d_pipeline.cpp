@@ -238,7 +238,12 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
     stats_.shadow_cascades = static_cast<u32>(cascades.light_vp.size());
   }
 
-  const bool need_prepass = run_cull && depth_velocity_.IsValid() && !(msaa && !in.ssao);
+  const glm::vec4 clip_plane = in.clip_plane;
+  const bool has_clip_plane =
+      glm::dot(glm::vec3{clip_plane}, glm::vec3{clip_plane}) > 0.0f || clip_plane.w != 0.0f;
+  const bool hw_clip = device_->GetCaps().shader_clip_distance;
+  const bool need_prepass = run_cull && depth_velocity_.IsValid() && !(msaa && !in.ssao) &&
+                            !(has_clip_plane && !hw_clip);
   bool ran_prepass = false;
   bool builds_hzb = false;
   if (need_prepass) {
@@ -249,6 +254,7 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
                                            .curr_vp_jittered = jittered_proj * camera.view,
                                            .curr_vp_unjittered = view_proj,
                                            .prev_vp_unjittered = prev_view_proj,
+                                           .clip_plane = clip_plane,
                                            .write_velocity = taa});
     ran_prepass = true;
     builds_hzb =
@@ -282,6 +288,7 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
       .SetIbl(in.ibl.environment_slot, in.ibl.brdf_lut_slot, in.ibl.environment_mips,
               in.ibl.sampler_slot);
   ubo.inv_view_proj = inv_view_proj;
+  ubo.SetClipPlane(clip_plane);
   if (in.edit_uniforms) {
     in.edit_uniforms(ubo);
   }

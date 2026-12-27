@@ -13,6 +13,7 @@ struct DepthVelocityFrameData
     float4x4 currViewProjJittered;
     float4x4 currViewProjUnjittered;
     float4x4 prevViewProjUnjittered;
+    float4   clipPlane;
 };
 
 struct GpuObjectData
@@ -73,6 +74,7 @@ struct VertexOut
     float4 prevClip    : TEXCOORD1;
     float2 uv          : TEXCOORD2;
     nointerpolation uint objectIndex : TEXCOORD3;
+    float  clip_dist[1] : SV_ClipDistance;
 };
 
 [shader("vertex")]
@@ -98,8 +100,11 @@ VertexOut vertexMain(VertexIn input,
     o.clipPos     = mul(frame.currViewProjJittered, currWorld);
     o.currClip    = mul(frame.currViewProjUnjittered, currWorld);
     o.prevClip    = mul(frame.prevViewProjUnjittered, prevWorld);
-    o.uv          = input.uv * obj.materialParams.z;
-    o.objectIndex = objIdx;
+    o.uv           = input.uv * obj.materialParams.z;
+    o.objectIndex  = objIdx;
+    o.clip_dist[0] = (dot(frame.clipPlane.xyz, frame.clipPlane.xyz) > 0.0 || frame.clipPlane.w != 0.0)
+                         ? (dot(currWorld.xyz, frame.clipPlane.xyz) + frame.clipPlane.w)
+                         : 1.0;
     return o;
 }
 

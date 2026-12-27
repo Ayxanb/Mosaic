@@ -548,8 +548,9 @@ struct alignas(16) DepthVelocityFrameData {
   glm::mat4 curr_vp_jittered{1.0f};
   glm::mat4 curr_vp_unjittered{1.0f};
   glm::mat4 prev_vp_unjittered{1.0f};
+  glm::vec4 clip_plane{0.0f};
 };
-static_assert(sizeof(DepthVelocityFrameData) == 192u);
+static_assert(sizeof(DepthVelocityFrameData) == 208u);
 
 /// Per-frame inputs of DepthVelocityPass. The matrices are world to clip.
 struct DepthVelocityInput {
@@ -560,6 +561,7 @@ struct DepthVelocityInput {
   glm::mat4 curr_vp_jittered{1.0f};
   glm::mat4 curr_vp_unjittered{1.0f};
   glm::mat4 prev_vp_unjittered{1.0f};
+  glm::vec4 clip_plane{0.0f};
   bool write_velocity = true;
 };
 

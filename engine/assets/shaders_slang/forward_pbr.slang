@@ -124,6 +124,7 @@ struct VertexOut {
     float2 uv            : TEXCOORD2;
     float4 world_tangent : TEXCOORD3;
     nointerpolation uint object_index : TEXCOORD4;
+    float  clip_dist[1]  : SV_ClipDistance;
 };
 
 struct PushData {
@@ -167,6 +168,9 @@ VertexOut vertexMain(VertexIn input,
     o.uv            = input.uv;
     o.world_tangent = float4(wt, input.tangent.w);
     o.object_index  = obj_idx;
+    o.clip_dist[0]  = (dot(f.clip_plane.xyz, f.clip_plane.xyz) > 0.0 || f.clip_plane.w != 0.0)
+                          ? (dot(world_p.xyz, f.clip_plane.xyz) + f.clip_plane.w)
+                          : 1.0;
     return o;
 }
 

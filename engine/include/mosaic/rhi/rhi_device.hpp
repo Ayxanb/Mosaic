@@ -225,6 +225,7 @@ struct DeviceCaps {
   bool sampler_anisotropy = false;
   f32 max_sampler_anisotropy = 1.0f;
   bool depth_clamp = false;
+  bool shader_clip_distance = false;
   bool integrated_gpu = false;
   u32 max_tessellation_patch_size = 0u;
   /// MIN / MAX depth resolve (RenderingAttachment::depth_resolve). On formats with a stencil aspect

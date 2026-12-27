@@ -486,6 +486,28 @@ TEST_SUITE("Forward3DPipeline") {
     std::filesystem::remove(path, error);
   }
 
+  TEST_CASE("DeviceCaps exposes shader_clip_distance and hoisted clip_plane seeds uniforms") {
+    static_assert(sizeof(DepthVelocityFrameData) == 208u);
+    Rig rig;
+    CHECK(rig.device->GetCaps().shader_clip_distance);
+    CHECK(Forward3DFrameInput{}.clip_plane == glm::vec4{0.0f});
+    CHECK(DepthVelocityInput{}.clip_plane == glm::vec4{0.0f});
+
+    auto pipeline = Make(rig);
+    REQUIRE(pipeline.has_value());
+
+    const glm::vec4 expected_plane{0.0f, 1.0f, 0.0f, -2.5f};
+    glm::vec4 observed_plane{0.0f};
+    Forward3DFrameInput in = rig.Input();
+    in.clip_plane = expected_plane;
+    in.edit_uniforms = [&](FrameUniforms &ubo) { observed_plane = ubo.clip_plane; };
+
+    const auto passes = rig.Run(*pipeline, in);
+    CHECK(observed_plane == expected_plane);
+    CHECK(Has(passes, "DepthVelocityPrePass"));
+    CHECK(Before(passes, "DepthVelocityPrePass", "ForwardPBR"));
+  }
+
 } /* TEST_SUITE("Forward3DPipeline") */
 
 #endif
