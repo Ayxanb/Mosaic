@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "name": "Frost",
+  "polarity": "light",
+  "backdrop": {
+    "os_effect": "mica",
+    "tint_opacity": 0.6,
+    "gradient_angle_deg": 135.0,
+    "gradient_stops": ["#F1F5FA", "#E3EBF6", "#D9E3F3"],
+    "noise_grain": 0.012,
+    "grey_out_inactive": true
+  },
+  "glass_overlays": {
+    "blur_radius_px": 14.0,
+    "surface_rgba": [250, 252, 255, 0.74],
+    "border_rgba": [15, 23, 42, 0.1]
+  },
+  "geometry": {
+    "content_gap_px": 8.0,
+    "viewport_rounding_px": 10.0,
+    "panel_rounding_px": 8.0,
+    "control_rounding_px": 6.0,
+    "sidebar_expanded_px": 248.0,
+    "sidebar_rail_px": 54.0,
+    "compact_hover_delay_ms": 600
+  },
+  "colors": {
+    "accent": "#2F62C4",
+    "accent_hover": "#2754AC",
+    "text_primary": "#1B2233",
+    "text_muted": "#4A5572",
+    "success": "#2C7145",
+    "warning": "#855608",
+    "danger": "#B02F4C"
+  },
+  "typography": {
+    "ui_font": "fonts/Inter-Regular.ttf",
+    "ui_font_bold": "fonts/Inter-SemiBold.ttf",
+    "mono_font": "fonts/JetBrainsMono-Regular.ttf",
+    "icon_font": "fonts/lucide.ttf",
+    "base_size_px": 14.5
+  }
+}

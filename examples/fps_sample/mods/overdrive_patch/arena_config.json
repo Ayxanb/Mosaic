@@ -1,0 +1,10 @@
+{
+  "title": "Mosaic FPS Tactical Range: Overdrive",
+  "player_move_speed": 9.5,
+  "player_jump_speed": 9.0,
+  "sentinels": {
+    "chase_speed": 6.5,
+    "patrol_color": [1.0, 0.2, 0.9],
+    "alert_color": [1.0, 0.85, 0.1]
+  }
+}

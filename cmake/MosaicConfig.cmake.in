@@ -1,0 +1,126 @@
+@PACKAGE_INIT@
+
+@MOSAIC_SDK_FEATURE_FLAGS@set(MOSAIC_RHI_BACKEND "@MOSAIC_RHI_BACKEND@")
+set(MOSAIC_RHI_IS_VULKAN @MOSAIC_RHI_IS_VULKAN@)
+set(MOSAIC_USE_VOLK "@MOSAIC_SDK_VOLK@")
+set(MOSAIC_LINK_MODE "@MOSAIC_LINK_MODE@")
+
+set(MOSAIC_ENGINE_ROOT "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/mosaic")
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+
+if(NOT MOSAIC_LINK_MODE STREQUAL "SHARED")
+  if("@MOSAIC_SDK_BUNDLED_ZLIB@")
+    if(NOT TARGET mosaic::bundled_zlib)
+      add_library(mosaic::bundled_zlib STATIC IMPORTED)
+      set_target_properties(mosaic::bundled_zlib PROPERTIES
+        IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_LIBDIR@/@MOSAIC_SDK_BUNDLED_ZLIB_FILE@"
+      )
+    endif()
+  endif()
+
+  # External packages are searched only for what the requested COMPONENTS link (all of them when no
+  # component is named). Every compiled module reaches the platform layer, hence SDL3 in a graphical
+  # SDK; only the header-only foundation and the cook tool do not.
+  function(_mosaic_components_need out_var)
+    set(_needed FALSE)
+    if(NOT Mosaic_FIND_COMPONENTS)
+      set(_needed TRUE)
+    endif()
+    foreach(_component IN LISTS Mosaic_FIND_COMPONENTS)
+      if(_component IN_LIST ARGN)
+        set(_needed TRUE)
+      endif()
+    endforeach()
+    set(${out_var} ${_needed} PARENT_SCOPE)
+  endfunction()
+  set(_mosaic_platform_free base math spatial build_config cook)
+  set(_mosaic_need_platform FALSE)
+  if(NOT Mosaic_FIND_COMPONENTS)
+    set(_mosaic_need_platform TRUE)
+  endif()
+  foreach(_mosaic_comp IN LISTS Mosaic_FIND_COMPONENTS)
+    if(NOT _mosaic_comp IN_LIST _mosaic_platform_free)
+      set(_mosaic_need_platform TRUE)
+    endif()
+  endforeach()
+  _mosaic_components_need(_mosaic_need_assets
+    assets animation audio physics gfx gfx_2d gfx_3d anim_gfx)
+  _mosaic_components_need(_mosaic_need_rhi rhi gfx gfx_2d gfx_3d anim_gfx)
+
+  # MosaicTargets.cmake rejects the whole package when a target it names is missing, even one that no
+  # requested component links. Such a target may be an empty stand-in.
+  macro(_mosaic_unneeded_dependency package target)
+    if(NOT TARGET ${target})
+      find_package(${package} CONFIG QUIET)
+    endif()
+    if(NOT TARGET ${target})
+      add_library(${target} INTERFACE IMPORTED)
+    endif()
+  endmacro()
+
+  if(_mosaic_need_assets AND NOT "@MOSAIC_SDK_BUNDLED_ZLIB@")
+    find_dependency(ZLIB)
+  elseif(NOT "@MOSAIC_SDK_BUNDLED_ZLIB@")
+    _mosaic_unneeded_dependency(ZLIB ZLIB::ZLIB)
+  endif()
+
+  if("@MOSAIC_SDK_BUNDLED_ASSIMP@")
+    if(NOT TARGET mosaic::bundled_assimp)
+      add_library(mosaic::bundled_assimp STATIC IMPORTED)
+      if("@MOSAIC_SDK_BUNDLED_ZLIB@")
+        set(_mosaic_assimp_zlib mosaic::bundled_zlib)
+      else()
+        set(_mosaic_assimp_zlib ZLIB::ZLIB)
+      endif()
+      set_target_properties(mosaic::bundled_assimp PROPERTIES
+        IMPORTED_LOCATION "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_LIBDIR@/@MOSAIC_SDK_BUNDLED_ASSIMP_FILE@"
+        INTERFACE_LINK_LIBRARIES "${_mosaic_assimp_zlib}"
+      )
+    endif()
+  elseif(MOSAIC_ENABLE_IMPORTERS)
+    if(_mosaic_need_assets)
+      find_dependency(assimp CONFIG)
+    else()
+      _mosaic_unneeded_dependency(assimp assimp::assimp)
+    endif()
+  endif()
+
+  if(_mosaic_need_rhi AND MOSAIC_RHI_IS_VULKAN)
+    if(MOSAIC_USE_VOLK)
+      if("@MOSAIC_SDK_SYSTEM_VOLK@")
+        find_dependency(volk CONFIG)
+      endif()
+    else()
+      find_dependency(Vulkan)
+    endif()
+  elseif(MOSAIC_RHI_IS_VULKAN)
+    if(MOSAIC_USE_VOLK AND "@MOSAIC_SDK_SYSTEM_VOLK@")
+      _mosaic_unneeded_dependency(volk volk::volk)
+    elseif(NOT MOSAIC_USE_VOLK)
+      _mosaic_unneeded_dependency(Vulkan Vulkan::Vulkan)
+    endif()
+  endif()
+
+  if(_mosaic_need_platform AND MOSAIC_ENABLE_GFX)
+    find_dependency(SDL3 CONFIG)
+  elseif(MOSAIC_ENABLE_GFX)
+    _mosaic_unneeded_dependency(SDL3 SDL3::SDL3-static)
+  endif()
+endif()
+
+include("${CMAKE_CURRENT_LIST_DIR}/MosaicTargets.cmake")
+if(TARGET mosaic::cook AND NOT TARGET mosaic_cook)
+  add_executable(mosaic_cook ALIAS mosaic::cook)
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/SlangShaders.cmake")
+
+foreach(_mosaic_comp IN LISTS Mosaic_FIND_COMPONENTS)
+  if(TARGET "mosaic::${_mosaic_comp}")
+    set(Mosaic_${_mosaic_comp}_FOUND TRUE)
+  else()
+    set(Mosaic_${_mosaic_comp}_FOUND FALSE)
+  endif()
+endforeach()
+
+check_required_components(Mosaic)

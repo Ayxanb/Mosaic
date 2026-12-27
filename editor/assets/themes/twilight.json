@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "name": "Twilight",
+  "polarity": "dark",
+  "backdrop": {
+    "os_effect": "acrylic",
+    "tint_opacity": 0.48,
+    "gradient_angle_deg": 135.0,
+    "gradient_stops": ["#181A24", "#22273A", "#292642"],
+    "noise_grain": 0.015,
+    "grey_out_inactive": true
+  },
+  "glass_overlays": {
+    "blur_radius_px": 14.0,
+    "surface_rgba": [19, 21, 31, 0.84],
+    "border_rgba": [255, 255, 255, 0.12]
+  },
+  "geometry": {
+    "content_gap_px": 8.0,
+    "viewport_rounding_px": 10.0,
+    "panel_rounding_px": 8.0,
+    "control_rounding_px": 6.0,
+    "sidebar_expanded_px": 248.0,
+    "sidebar_rail_px": 54.0,
+    "compact_hover_delay_ms": 600
+  },
+  "colors": {
+    "accent": "#7AA2F7",
+    "accent_hover": "#89B4FA",
+    "text_primary": "#ECEFF4",
+    "text_muted": "#9AA5CE",
+    "success": "#9ECE6A",
+    "warning": "#E0AF68",
+    "danger": "#F7768E"
+  },
+  "typography": {
+    "ui_font": "fonts/Inter-Regular.ttf",
+    "ui_font_bold": "fonts/Inter-SemiBold.ttf",
+    "mono_font": "fonts/JetBrainsMono-Regular.ttf",
+    "icon_font": "fonts/lucide.ttf",
+    "base_size_px": 14.5
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "deps": [
+    "engine"
+  ],
+  "host_api": "^0.2.0",
+  "id": "rollball",
+  "load_order": 0,
+  "version": "0.1.0"
+}

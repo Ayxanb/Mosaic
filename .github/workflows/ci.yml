@@ -1,0 +1,513 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+# A scheduled run must not cancel a push run of the same branch.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  repo-checks:
+    name: Repo Checks & Script Tests
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install check tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-format python3 g++-14
+
+      - name: Run repository verification checks
+        env:
+          CXX: g++-14
+        run: python3 scripts/verify.py --checks-only
+
+      - name: Run script unit tests
+        run: python3 -m unittest discover -s scripts/tests -v
+
+  linux-null-rhi:
+    name: Linux Null RHI (${{ matrix.preset }})
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - preset: linux-gcc14-debug
+            cxx: g++-14
+            cc: gcc-14
+            verify_shared: true
+          - preset: linux-clang-asan-ubsan
+            cxx: clang++
+            cc: clang
+            verify_shared: false
+          - preset: linux-clang-tsan
+            cxx: clang++
+            cc: clang
+            verify_shared: false
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            g++-14 \
+            gcc-14 \
+            clang \
+            lld \
+            zlib1g-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxfixes-dev \
+            libxss-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libdrm-dev \
+            libgbm-dev \
+            pkg-config
+
+      - name: Configure (${{ matrix.preset }})
+        env:
+          CC: ${{ matrix.cc }}
+          CXX: ${{ matrix.cxx }}
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_C_COMPILER=${{ matrix.cc }} -DCMAKE_CXX_COMPILER=${{ matrix.cxx }}
+
+      - name: Build (${{ matrix.preset }})
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test (${{ matrix.preset }})
+        run: ctest --preset ${{ matrix.preset }} --output-on-failure
+
+      - name: Test consumers against a relocated SDK
+        if: matrix.verify_shared
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: python3 scripts/verify_sdk.py --preset ${{ matrix.preset }}
+
+      - name: Build and test the SHARED link mode
+        if: matrix.verify_shared
+        run: python3 scripts/verify.py --skip-checks --preset linux-gcc14-shared-debug
+
+      - name: Test consumers against a relocated SHARED SDK
+        if: matrix.verify_shared
+        env:
+          CXX: ${{ matrix.cxx }}
+        run: python3 scripts/verify_sdk.py --preset linux-gcc14-shared-debug
+
+  linux-headless:
+    name: Linux Headless (no graphics or window-system packages)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends cmake ninja-build g++-14 gcc-14 zlib1g-dev
+
+      - name: Build, test, and inspect the headless binary
+        run: python3 scripts/verify.py --skip-checks --preset linux-gcc14-headless
+
+      - name: Test consumers against a relocated headless SDK
+        env:
+          CXX: g++-14
+        run: python3 scripts/verify_sdk.py --preset linux-gcc14-headless
+
+  linux-vulkan-lavapipe:
+    name: Linux Vulkan Software ICD (Mesa Lavapipe)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-24.04
+    env:
+      VULKAN_SDK_VERSION: "1.4.309.0"
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain, Vulkan headers, and Mesa Lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            g++-14 \
+            gcc-14 \
+            vulkan-tools \
+            vulkan-validationlayers \
+            mesa-vulkan-drivers \
+            xvfb \
+            zlib1g-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxfixes-dev \
+            libxss-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libdrm-dev \
+            libgbm-dev \
+            pkg-config
+
+      # The engine needs Vulkan 1.4 headers, which are newer than the distribution's.
+      - name: Install Vulkan SDK headers and loader
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      - name: Configure (linux-vulkan-debug)
+        run: cmake --preset linux-vulkan-debug
+
+      - name: Build engine, shaders, tests, and every sample
+        id: build
+        run: cmake --build --preset linux-vulkan-debug
+
+      - name: Run CTest on Lavapipe
+        env:
+          MOSAIC_GOLDEN_STRICT: "1"
+        run: |
+          vulkaninfo --summary || true
+          xvfb-run -a ctest --preset linux-vulkan-debug --output-on-failure
+
+      - name: Upload the rendered golden frames
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: golden-frames
+          path: build/linux-vulkan-debug/**/golden-output/*.png
+          if-no-files-found: ignore
+
+      # These run even when a test failed, such as a golden frame without a reference.
+      - name: Smoke run every sample
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          for sample in mosaic_vulkan_sandbox mosaic_hello_2d mosaic_hello_3d mosaic_fps_sample mosaic_tps_sample; do
+            xvfb-run -a python3 scripts/smoke_run.py --preset linux-vulkan-debug --target "$sample" --frames 30
+          done
+
+      - name: Test consumers against a relocated graphical SDK
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 scripts/verify_sdk.py --preset linux-vulkan-debug
+
+  windows-llvm-mingw:
+    name: Windows LLVM-MinGW + Vulkan SDK
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    env:
+      LLVM_MINGW_TAG: "20250402"
+      LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
+      VULKAN_SDK_VERSION: "1.4.309.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+
+      - name: Install LLVM-MinGW UCRT
+        shell: pwsh
+        run: |
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_TAG/$env:LLVM_MINGW_ARCHIVE"
+          $zip = "$env:RUNNER_TEMP\$env:LLVM_MINGW_ARCHIVE"
+          $dest = "$env:RUNNER_TEMP\llvm-mingw"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $binDir = (Get-ChildItem -Path $dest -Directory | Select-Object -First 1).FullName + "\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      - name: Configure (win-mingw-debug)
+        shell: pwsh
+        run: cmake --preset win-mingw-debug
+
+      - name: Build engine, shaders, tests, and every sample
+        shell: pwsh
+        run: cmake --build --preset win-mingw-debug
+
+      - name: Run CTest (win-mingw-debug)
+        shell: pwsh
+        run: ctest --preset win-mingw-debug --output-on-failure
+
+      - name: Test consumers against a relocated graphical SDK
+        shell: pwsh
+        run: python scripts/verify_sdk.py --preset win-mingw-debug
+
+  windows-llvm-mingw-variants:
+    name: Windows LLVM-MinGW (${{ matrix.preset }})
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [win-mingw-shared-debug, win-mingw-null-debug]
+    env:
+      LLVM_MINGW_TAG: "20250402"
+      LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
+      VULKAN_SDK_VERSION: "1.4.309.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+
+      - name: Install LLVM-MinGW UCRT
+        shell: pwsh
+        run: |
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_TAG/$env:LLVM_MINGW_ARCHIVE"
+          $zip = "$env:RUNNER_TEMP\$env:LLVM_MINGW_ARCHIVE"
+          $dest = "$env:RUNNER_TEMP\llvm-mingw"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $binDir = (Get-ChildItem -Path $dest -Directory | Select-Object -First 1).FullName + "\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      - name: Build and test
+        shell: pwsh
+        run: python scripts/verify.py --skip-checks --preset ${{ matrix.preset }}
+
+      - name: Test consumers against a relocated SHARED SDK
+        if: matrix.preset == 'win-mingw-shared-debug'
+        shell: pwsh
+        run: python scripts/verify_sdk.py --preset win-mingw-shared-debug
+
+  win-mingw-headless:
+    name: Windows LLVM-MinGW Headless (Null RHI)
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    env:
+      LLVM_MINGW_TAG: "20250402"
+      LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+
+      - name: Install LLVM-MinGW UCRT
+        shell: pwsh
+        run: |
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_TAG/$env:LLVM_MINGW_ARCHIVE"
+          $zip = "$env:RUNNER_TEMP\$env:LLVM_MINGW_ARCHIVE"
+          $dest = "$env:RUNNER_TEMP\llvm-mingw"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $binDir = (Get-ChildItem -Path $dest -Directory | Select-Object -First 1).FullName + "\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+
+      - name: Configure (win-mingw-headless)
+        shell: pwsh
+        run: cmake --preset win-mingw-headless
+
+      - name: Build (win-mingw-headless)
+        shell: pwsh
+        run: cmake --build --preset win-mingw-headless
+
+      - name: Run CTest (win-mingw-headless)
+        shell: pwsh
+        run: ctest --preset win-mingw-headless --output-on-failure
+
+      - name: Inspect the headless binary
+        shell: pwsh
+        run: python scripts/check_binary.py headless build/win-mingw-headless/bin/mosaic_headless.exe
+
+      - name: Test consumers against a relocated headless SDK
+        shell: pwsh
+        run: python scripts/verify_sdk.py --preset win-mingw-headless
+
+  win-msvc-debug:
+    name: Windows MSVC Debug
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    env:
+      VULKAN_SDK_VERSION: "1.4.309.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      - name: Configure (win-msvc-debug)
+        shell: pwsh
+        run: cmake --preset win-msvc-debug
+
+      - name: Build mosaic_tests (win-msvc-debug)
+        shell: pwsh
+        run: cmake --build --preset win-msvc-debug --target mosaic_tests
+
+      - name: Run CTest (win-msvc-debug)
+        shell: pwsh
+        # Only mosaic_tests is built here, so run only the entries that use it.
+        run: ctest --preset win-msvc-debug -L unit --output-on-failure
+
+  windows-llvm-mingw-shipping:
+    name: Windows LLVM-MinGW Shipping
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    env:
+      LLVM_MINGW_TAG: "20250402"
+      LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
+      VULKAN_SDK_VERSION: "1.4.309.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+
+      - name: Install LLVM-MinGW UCRT
+        shell: pwsh
+        run: |
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_TAG/$env:LLVM_MINGW_ARCHIVE"
+          $zip = "$env:RUNNER_TEMP\$env:LLVM_MINGW_ARCHIVE"
+          $dest = "$env:RUNNER_TEMP\llvm-mingw"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $binDir = (Get-ChildItem -Path $dest -Directory | Select-Object -First 1).FullName + "\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      # Also inspects the sandbox binary with check_binary.py.
+      - name: Build and inspect (win-mingw-shipping)
+        shell: pwsh
+        run: python scripts/verify.py --skip-checks --preset win-mingw-shipping
+
+      - name: Package samples
+        shell: pwsh
+        run: |
+          foreach ($sample in "mosaic_vulkan_sandbox", "mosaic_fps_sample") {
+            python scripts/package_release.py --preset win-mingw-shipping --target $sample --no-build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+  linux-libfuzzer:
+    name: Linux libFuzzer (Clang, ASan)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    env:
+      BUILD_DIR: build/linux-clang-asan-ubsan
+      SECONDS_PER_HARNESS: "300"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain and dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            g++-14 \
+            gcc-14 \
+            clang \
+            lld \
+            zlib1g-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxfixes-dev \
+            libxss-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libdrm-dev \
+            libgbm-dev \
+            pkg-config
+
+      - name: Configure with libFuzzer
+        run: >
+          cmake --preset linux-clang-asan-ubsan -DMOSAIC_BUILD_LIBFUZZERS=ON
+          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+
+      - name: Build and run every harness
+        run: |
+          set -u
+          targets=$(ninja -C "$BUILD_DIR" -t targets all |
+            sed -n 's/^\(mosaic_fuzz_[a-z0-9_]*\): phony$/\1/p' | grep -v '_smoke$' | sort -u)
+          if [ -z "$targets" ]; then
+            echo "no libFuzzer targets in $BUILD_DIR" >&2
+            exit 1
+          fi
+          cmake --build "$BUILD_DIR" --parallel 3 --target $targets
+          status=0
+          for target in $targets; do
+            seed_name="${target#mosaic_fuzz_}"
+            seed_dir="tests/fuzz/corpus/$seed_name"
+            corpus_args=("build/fuzz/corpus/$target")
+            if [ -d "$seed_dir" ]; then
+              corpus_args+=("$seed_dir")
+            fi
+            mkdir -p "build/fuzz/corpus/$target" build/fuzz/artifacts
+            echo "::group::$target"
+            "$BUILD_DIR/bin/$target" -max_total_time="$SECONDS_PER_HARNESS" -timeout=25 \
+              -rss_limit_mb=4096 -artifact_prefix="build/fuzz/artifacts/$target-" \
+              "${corpus_args[@]}" || { echo "::error::$target failed"; status=1; }
+            echo "::endgroup::"
+          done
+          exit $status
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts
+          path: build/fuzz/artifacts
+          if-no-files-found: ignore

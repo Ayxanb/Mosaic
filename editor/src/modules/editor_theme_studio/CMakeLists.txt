@@ -1,0 +1,23 @@
+editor_add_library(theme_studio
+  SOURCES
+    theme_colors.cpp
+    theme_library.cpp
+    theme_studio.cpp
+    theme_studio_module.cpp
+  HEADERS
+    theme_colors.hpp
+    theme_library.hpp
+    theme_studio.hpp
+    theme_studio_module.hpp
+  PUBLIC_DEPS
+    editor::theme
+    mosaic::assets
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::core
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::app
+    mosaic::platform
+)

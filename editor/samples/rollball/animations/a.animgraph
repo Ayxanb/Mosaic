@@ -1,0 +1,50 @@
+{
+  "masks": [],
+  "nodes": [
+    {
+      "chain_joints": [],
+      "clip": "",
+      "default_state": 0,
+      "fabrik_iterations": 10,
+      "fabrik_tolerance": 0.004999999888241291,
+      "foot_lock_distance": 0.15000000596046448,
+      "foot_unlock_speed": 8.0,
+      "inputs": [],
+      "joint_a": "",
+      "joint_a2": "",
+      "joint_b": "",
+      "joint_b2": "",
+      "joint_c": "",
+      "joint_c2": "",
+      "kind": 0,
+      "layers": [],
+      "look_axis": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "look_max_angle_rad": 3.1415927410125732,
+      "loop": true,
+      "mask": "",
+      "name": "",
+      "pole_var": "",
+      "rate_var": "",
+      "root_motion": false,
+      "samples_1d": [],
+      "samples_2d": [],
+      "speed": 1.0,
+      "states": [],
+      "sync_group": "",
+      "target_var": "",
+      "target_var2": "",
+      "transitions": [],
+      "weight_var": "",
+      "x_var": "",
+      "y_var": ""
+    }
+  ],
+  "result_node": 0,
+  "sub_graphs": [],
+  "variables": [],
+  "version": 2
+}

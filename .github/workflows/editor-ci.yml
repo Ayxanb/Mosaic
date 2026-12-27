@@ -1,0 +1,136 @@
+name: Editor CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "editor/**"
+      - "engine/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - "VERSION"
+      - "scripts/install_sdk.py"
+      - ".github/workflows/editor-ci.yml"
+  pull_request:
+    paths:
+      - "editor/**"
+      - "engine/**"
+      - "cmake/**"
+      - "CMakeLists.txt"
+      - "CMakePresets.json"
+      - "VERSION"
+      - "scripts/install_sdk.py"
+      - ".github/workflows/editor-ci.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  layer-checks:
+    name: Editor Layer Checks
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Mosaic
+        uses: actions/checkout@v4
+
+      - name: Check editor module layering
+        working-directory: editor
+        run: python3 scripts/check_editor_layers.py
+
+  windows-mingw:
+    name: Editor Windows LLVM-MinGW Build & Tests
+    runs-on: windows-latest
+    env:
+      LLVM_MINGW_TAG: ${{ vars.LLVM_MINGW_TAG || '20250402' }}
+      VULKAN_SDK_VERSION: "1.4.309.0"
+    steps:
+      - name: Checkout Mosaic
+        uses: actions/checkout@v4
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+
+      - name: Install LLVM-MinGW UCRT
+        shell: pwsh
+        run: |
+          $archive = "llvm-mingw-$env:LLVM_MINGW_TAG-ucrt-x86_64.zip"
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_TAG/$archive"
+          $zip = "$env:RUNNER_TEMP\$archive"
+          $dest = "$env:RUNNER_TEMP\llvm-mingw"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $binDir = (Get-ChildItem -Path $dest -Directory | Select-Object -First 1).FullName + "\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      - name: Restore cached Mosaic SHARED SDK
+        id: sdk_cache
+        uses: actions/cache@v4
+        with:
+          path: sdk
+          key: mosaic-sdk-win-mingw-shared-debug-${{ env.LLVM_MINGW_TAG }}-${{ hashFiles('VERSION', 'CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'engine/**', 'scripts/install_sdk.py') }}
+
+      - name: Build and install Mosaic SHARED SDK
+        if: steps.sdk_cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          cmake --preset win-mingw-shared-debug
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build --preset win-mingw-shared-debug --parallel 2
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/install_sdk.py --preset win-mingw-shared-debug --prefix "$env:GITHUB_WORKSPACE\sdk"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Locate slangc
+        shell: pwsh
+        run: |
+          $candidates = @(
+            "$env:GITHUB_WORKSPACE\sdk\bin\slangc.exe"
+          ) + (Get-ChildItem -Path "$env:GITHUB_WORKSPACE\build\win-mingw-shared-debug\_deps" -Recurse -Filter "slangc.exe" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName })
+          $found = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if ($found) {
+            Add-Content -Path $env:GITHUB_PATH -Value (Split-Path -Parent $found)
+          } elseif (-not (Get-Command slangc -ErrorAction SilentlyContinue)) {
+            Write-Warning "slangc not found in SDK, build tree, or PATH"
+          }
+
+      - name: Configure editor
+        working-directory: editor
+        shell: pwsh
+        run: cmake --preset win-mingw-debug "-DCMAKE_PREFIX_PATH=$env:GITHUB_WORKSPACE\sdk"
+
+      - name: Build editor
+        working-directory: editor
+        shell: pwsh
+        run: cmake --build --preset win-mingw-debug --parallel 2
+
+      - name: Check editor module layering
+        working-directory: editor
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: python scripts/check_editor_layers.py
+
+      - name: Run editor tests
+        working-directory: editor
+        shell: pwsh
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+          LOCALAPPDATA: ${{ runner.temp }}\mosaic-editor-appdata
+        run: |
+          New-Item -ItemType Directory -Force -Path $env:LOCALAPPDATA | Out-Null
+          ctest --preset win-mingw-debug --output-on-failure

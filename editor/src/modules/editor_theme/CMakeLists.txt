@@ -1,0 +1,29 @@
+editor_add_library(theme
+  SOURCES
+    imgui_style.cpp
+    search_field.cpp
+    shell_passes.cpp
+    theme_choice.cpp
+    theme_service.cpp
+    theme_tokens.cpp
+    ui_motion.cpp
+  HEADERS
+    imgui_style.hpp
+    search_field.hpp
+    shell_passes.hpp
+    theme_choice.hpp
+    theme_service.hpp
+    theme_tokens.hpp
+    ui_motion.hpp
+  PUBLIC_DEPS
+    mosaic::assets
+    mosaic::core
+    mosaic::gfx
+    mosaic::rhi
+    editor_vendor::imgui
+  PRIVATE_DEPS
+    editor::rhi_imgui
+    mosaic::platform
+    editor_vendor::icons
+)
+add_dependencies(editor_theme editor_shaders)

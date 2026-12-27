@@ -1,0 +1,9 @@
+{
+  "id": "street_lantern",
+  "post_height": 3.4,
+  "post_radius": 0.11,
+  "lamp_radius": 0.24,
+  "light_color": [1.0, 0.72, 0.38],
+  "light_intensity": 14.0,
+  "light_range": 13.5
+}

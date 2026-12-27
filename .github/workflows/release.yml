@@ -1,0 +1,165 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Tag, VERSION and changelog agree
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Check the tag and extract the release notes
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: python3 scripts/package_sdk.py --check-release "$RELEASE_TAG" --notes build/release-notes.md
+
+      - name: Upload the release notes
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: build/release-notes.md
+          if-no-files-found: error
+
+  windows-sdk:
+    name: Windows SDK
+    needs: check
+    runs-on: windows-latest
+    env:
+      LLVM_MINGW_TAG: "20250402"
+      LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
+      VULKAN_SDK_VERSION: "1.4.309.0"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ninja
+        shell: pwsh
+        run: choco install ninja -y --no-progress
+
+      - name: Install LLVM-MinGW UCRT
+        shell: pwsh
+        run: |
+          $url = "https://github.com/mstorsjo/llvm-mingw/releases/download/$env:LLVM_MINGW_TAG/$env:LLVM_MINGW_ARCHIVE"
+          $zip = "$env:RUNNER_TEMP\$env:LLVM_MINGW_ARCHIVE"
+          $dest = "$env:RUNNER_TEMP\llvm-mingw"
+          Invoke-WebRequest -Uri $url -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dest -Force
+          $binDir = (Get-ChildItem -Path $dest -Directory | Select-Object -First 1).FullName + "\bin"
+          Add-Content -Path $env:GITHUB_PATH -Value $binDir
+
+      - name: Install Vulkan SDK
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      - name: Build (win-mingw-shipping)
+        shell: pwsh
+        run: python scripts/verify.py --skip-checks --preset win-mingw-shipping
+
+      - name: Package and verify the SDK
+        shell: pwsh
+        run: python scripts/package_sdk.py --preset win-mingw-shipping
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-windows
+          path: build/packages/sdk
+          if-no-files-found: error
+
+  linux-sdk:
+    name: Linux SDK
+    needs: check
+    runs-on: ubuntu-24.04
+    env:
+      VULKAN_SDK_VERSION: "1.4.309.0"
+      VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain, Vulkan headers, and Mesa Lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            g++-14 \
+            gcc-14 \
+            vulkan-tools \
+            vulkan-validationlayers \
+            mesa-vulkan-drivers \
+            xvfb \
+            zlib1g-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxfixes-dev \
+            libxss-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libdrm-dev \
+            libgbm-dev \
+            pkg-config
+
+      # The engine needs Vulkan 1.4 headers, which are newer than the distribution's.
+      - name: Install Vulkan SDK headers and loader
+        uses: humbletim/install-vulkan-sdk@v1.3.1
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+          optional-components: ""
+
+      - name: Build (linux-vulkan-shipping)
+        run: |
+          cmake --preset linux-vulkan-shipping
+          cmake --build --preset linux-vulkan-shipping
+
+      - name: Package and verify the SDK
+        run: python3 scripts/package_sdk.py --preset linux-vulkan-shipping
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: sdk-linux
+          path: build/packages/sdk
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    needs: [windows-sdk, linux-sdk]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the archives and notes
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+
+      - name: Merge and check the checksums
+        working-directory: dist
+        run: |
+          mkdir release
+          cat sdk-windows/SHA256SUMS.txt sdk-linux/SHA256SUMS.txt > release/SHA256SUMS.txt
+          mv sdk-windows/mosaic-sdk-*.zip sdk-linux/mosaic-sdk-*.tar.gz release/
+          cd release
+          sha256sum --strict -c SHA256SUMS.txt
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: >
+          gh release create "$RELEASE_TAG" dist/release/* --verify-tag --title "Mosaic $RELEASE_TAG"
+          --notes-file dist/release-notes/release-notes.md

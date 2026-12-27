@@ -1,0 +1,59 @@
+# Build and packaging outputs
+/out/
+/build/
+/build-*/
+/dist/
+
+# Python caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/
+
+# Compiler, linker, shader, and runtime artifacts
+*.log
+*.o
+*.obj
+*.d
+*.pdb
+*.ilk
+*.exp
+*.dmp
+*.stackdump
+*.tracy
+
+# In-source CMake / Ninja accidents and user-local presets
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CMakeUserPresets.json
+.ninja_log
+.ninja_deps
+compile_commands.json
+
+# Local editor, IDE, agent, and OS files
+/.claude/
+/.cursor/
+/.gemini/
+/Microsoft/
+.clangd
+.cache/
+.vs/
+.vscode/
+.idea/
+.env
+.env.*
+*.tmp
+*.user
+*.suo
+*.swp
+*~
+Thumbs.db
+.DS_Store
+
+# Assimp sources and prebuilt libraries (built locally via engine/vendor/assimp/build.bat)
+engine/vendor/assimp/src/
+engine/vendor/assimp/lib/
+
+*_trace.json

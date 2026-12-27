@@ -1,0 +1,20 @@
+editor_add_library(inspector
+  SOURCES
+    inspector_model.cpp
+    inspector_module.cpp
+    inspector_panel.cpp
+  HEADERS
+    inspector_model.hpp
+    inspector_module.hpp
+    inspector_panel.hpp
+  PUBLIC_DEPS
+    editor::core
+    mosaic::app
+    mosaic::modules
+    mosaic::serialize
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::imgui
+    editor_vendor::icons
+)

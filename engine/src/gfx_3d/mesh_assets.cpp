@@ -1,0 +1,748 @@
+#include <mosaic/gfx_3d/mesh_assets.hpp>
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <optional>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+#include <mosaic/assets/assets.hpp>
+#include <mosaic/assets/async_asset_loader.hpp>
+#include <mosaic/assets/mesh_loader.hpp>
+#include <mosaic/assets/procedural_mesh.hpp>
+#include <mosaic/assets/texture_loader.hpp>
+#include <mosaic/base/hash.hpp>
+#include <mosaic/gfx_3d/ecs_render_sync.hpp>
+#include <mosaic/gfx/staging_uploader.hpp>
+#include <mosaic/gfx/texture_utils.hpp>
+
+#include "gfx_3d_log.hpp"
+
+namespace mosaic::gfx_3d {
+
+namespace {
+
+constexpr std::string_view kShapePrefix = "shape:";
+
+/* What a worker makes of a mesh file: one mesh for each submesh, and textures with their mips, so
+   that the main thread only has to copy. */
+struct DecodedMaterial {
+  GpuMaterial values{};
+  std::optional<assets::DecodedTexture> albedo{};
+  std::optional<assets::DecodedTexture> normal{};
+  std::optional<assets::DecodedTexture> orm{};
+};
+
+struct DecodedModel {
+  std::vector<assets::LoadedMesh> parts{};
+  std::vector<u32> part_materials{};
+  std::vector<DecodedMaterial> materials{};
+};
+
+[[nodiscard]] assets::DecodedTexture WithMips(assets::DecodedImage image, bool srgb) {
+  assets::DecodedTexture texture{.width = image.width,
+                                 .height = image.height,
+                                 .format = srgb ? assets::TextureFormat::Rgba8Srgb
+                                                : assets::TextureFormat::Rgba8Unorm};
+  for (assets::MipLevel &mip : assets::GenerateMipChainRgba8(image, srgb)) {
+    texture.mips.push_back({mip.width, mip.height, std::move(mip.pixels)});
+  }
+  return texture;
+}
+
+[[nodiscard]] Result<assets::DecodedTexture> DecodeTexture(const Assets &assets,
+                                                           std::string_view path, bool srgb) {
+  MOSAIC_TRY_ASSIGN(const std::vector<u8> bytes, assets.ReadBytes(path));
+  auto texture = assets::DecodeTextureFromMemory(bytes, srgb);
+  if (!texture) {
+    return std::unexpected(std::move(texture).error().WithContext(path));
+  }
+  const bool rgba8 = texture->format == assets::TextureFormat::Rgba8Unorm ||
+                     texture->format == assets::TextureFormat::Rgba8Srgb;
+  if (rgba8 && texture->mips.size() == 1u && texture->layers == 1u && texture->faces == 1u) {
+    return WithMips({.width = texture->width,
+                     .height = texture->height,
+                     .pixels = std::move(texture->mips[0].data)},
+                    texture->format == assets::TextureFormat::Rgba8Srgb);
+  }
+  return texture;
+}
+
+[[nodiscard]] u64 ByteSize(const assets::DecodedTexture &texture) noexcept {
+  u64 bytes = 0u;
+  for (const assets::TextureMipLevel &mip : texture.mips) {
+    bytes += mip.data.size();
+  }
+  return bytes;
+}
+
+[[nodiscard]] Result<assets::LoadedMesh> MakeShape(std::string_view name) {
+  if (name == "box") {
+    return assets::MakeBoxMesh();
+  }
+  if (name == "sphere") {
+    return assets::MakeSphereMesh();
+  }
+  if (name == "cylinder") {
+    return assets::MakeCylinderMesh();
+  }
+  if (name == "plane") {
+    return assets::MakePlaneMesh(1.0f, 1.0f);
+  }
+  return std::unexpected(
+      Error{ErrorCategory::InvalidArgument, "Unknown shape: " + std::string(name)});
+}
+
+/* The vertices and indices of one submesh, without the vertices that only others use. */
+[[nodiscard]] Result<assets::LoadedMesh> ExtractSubMesh(const assets::LoadedMesh &mesh,
+                                                        const assets::SubMesh &sub) {
+  const u64 end = static_cast<u64>(sub.first_index) + sub.index_count;
+  if (sub.index_count == 0u || end > mesh.indices.size()) {
+    return std::unexpected(Error{ErrorCategory::ParseFailure, "Submesh without triangles"});
+  }
+  constexpr u32 kUnused = std::numeric_limits<u32>::max();
+  assets::LoadedMesh part;
+  part.indices.reserve(sub.index_count);
+  std::vector<u32> remap(mesh.vertices.size(), kUnused);
+  for (u64 i = sub.first_index; i < end; ++i) {
+    const u32 vertex = mesh.indices[i];
+    if (vertex >= remap.size()) {
+      return std::unexpected(Error{ErrorCategory::ParseFailure, "Index past the vertices"});
+    }
+    if (remap[vertex] == kUnused) {
+      remap[vertex] = static_cast<u32>(part.vertices.size());
+      part.vertices.push_back(mesh.vertices[vertex]);
+    }
+    part.indices.push_back(remap[vertex]);
+  }
+  return part;
+}
+
+[[nodiscard]] Result<std::unique_ptr<DecodedModel>> DecodeModel(const Assets &assets,
+                                                                std::string_view path) {
+  auto model = std::make_unique<DecodedModel>();
+  if (path.starts_with(kShapePrefix)) {
+    MOSAIC_TRY_ASSIGN(assets::LoadedMesh shape, MakeShape(path.substr(kShapePrefix.size())));
+    model->parts.push_back(std::move(shape));
+    model->part_materials.push_back(0u);
+    model->materials.emplace_back();
+    return model;
+  }
+
+  MOSAIC_TRY_ASSIGN(assets::LoadedMesh mesh, assets::LoadMesh(assets, path));
+  for (assets::ImportedMaterial &imported : mesh.materials) {
+    DecodedMaterial &material = model->materials.emplace_back();
+    const std::array<f32, 4> &color = imported.base_color_factor;
+    const std::array<f32, 3> &emissive = imported.emissive_factor;
+    material.values.base_color = {color[0], color[1], color[2], color[3]};
+    material.values.metallic = imported.metallic_factor;
+    material.values.roughness = imported.roughness_factor;
+    material.values.emissive_color = {emissive[0], emissive[1], emissive[2]};
+    material.values.emissive_strength =
+        std::ranges::any_of(emissive, [](f32 value) { return value > 0.0f; }) ? 1.0f : 0.0f;
+    if (imported.albedo_image) {
+      material.albedo = WithMips(std::move(*imported.albedo_image), true);
+    }
+    if (imported.normal_image) {
+      material.normal = WithMips(std::move(*imported.normal_image), false);
+    }
+    if (imported.orm_image) {
+      material.orm = WithMips(std::move(*imported.orm_image), false);
+    }
+  }
+  if (model->materials.empty()) {
+    model->materials.emplace_back();
+  }
+
+  if (mesh.submeshes.empty()) {
+    model->part_materials.push_back(0u);
+    model->parts.push_back(std::move(mesh));
+    return model;
+  }
+  for (const assets::SubMesh &sub : mesh.submeshes) {
+    auto part = ExtractSubMesh(mesh, sub);
+    if (!part) {
+      return std::unexpected(std::move(part).error().WithContext(path));
+    }
+    model->parts.push_back(std::move(*part));
+    model->part_materials.push_back(
+        sub.material_index < model->materials.size() ? sub.material_index : 0u);
+  }
+  return model;
+}
+
+/* One texture file in one color space. */
+struct TextureKey {
+  std::string path{};
+  bool srgb = true;
+  bool operator==(const TextureKey &) const = default;
+};
+
+struct TextureKeyHash {
+  [[nodiscard]] size_t operator()(const TextureKey &key) const noexcept {
+    return base::TransparentStringHash{}(key.path) * 2u + (key.srgb ? 1u : 0u);
+  }
+};
+
+/* State of a file: loading while request is set. A failed reload keeps what was there before. */
+struct FileState {
+  assets::AsyncRequestId request = assets::kInvalidAsyncRequest;
+  std::optional<Error> error{};
+};
+
+struct TextureEntry {
+  FileState state{};
+  gfx::GpuTexture2D texture{};
+};
+
+struct MaterialEntry {
+  FileState state{};
+  MaterialAsset asset{};
+  MaterialHandle handle{};
+};
+
+struct ModelEntry {
+  FileState state{};
+  std::vector<MeshHandle> parts{};
+  std::vector<u32> part_materials{};
+  std::vector<MaterialHandle> materials{};
+  std::vector<gfx::GpuTexture2D> textures{};
+
+  [[nodiscard]] bool Loaded() const noexcept { return !parts.empty(); }
+};
+
+/* The textures a material names, with the color space each is read in. */
+[[nodiscard]] std::array<TextureKey, 5> TextureKeys(const MaterialAsset &material) {
+  return {TextureKey{material.albedo_map, true}, TextureKey{material.normal_map, false},
+          TextureKey{material.orm_map, false}, TextureKey{material.emissive_map, true},
+          TextureKey{material.height_map, false}};
+}
+
+} /* namespace */
+
+struct MeshAssets::Impl {
+  /* Whose mesh a GpuScene slot holds, so that an entity that is already bound is recognized without
+     a lookup by name. Pointers are to map nodes, which do not move. */
+  struct MeshOwner {
+    MeshHandle handle{};
+    const std::string *path = nullptr;
+    const ModelEntry *model = nullptr;
+    u32 submesh = 0u;
+  };
+
+  struct Binding {
+    MeshHandle mesh{};
+    MaterialHandle material{};
+  };
+
+  Impl(rhi::RhiDevice &gpu, GpuScene &target, const Assets &content, MeshAssetsConfig limits)
+      : device(gpu), scene(target), assets(content), config(limits) {}
+  Impl(const Impl &) = delete;
+  Impl &operator=(const Impl &) = delete;
+  ~Impl() {
+    Clear();
+    if (sampler) {
+      (void)device.Destroy(sampler);
+    }
+  }
+
+  /* Runs `record` with an encoder of its own, so that what one file fails to record is dropped
+     without the others. */
+  template <typename RecordFn> [[nodiscard]] VoidResult Upload(RecordFn &&record) {
+    MOSAIC_TRY_ASSIGN(rhi::CommandEncoder encoder, device.BeginCommands(rhi::QueueType::Graphics));
+    MOSAIC_TRY(record(encoder));
+    MOSAIC_TRY(uploader.Submit(device, std::move(encoder)));
+    return {};
+  }
+
+  void Fail(FileState &state, std::string_view path, Error error) {
+    LOG_ERROR(logcat::LogRender3D, "'{}' did not load: {}", path, error.message);
+    state.error = std::move(error);
+  }
+
+  /* Drops a load under way, whose callback then does not run. */
+  void Cancel(FileState &state) {
+    if (state.request != assets::kInvalidAsyncRequest) {
+      (void)loader.Cancel(state.request);
+    }
+    state = {};
+  }
+
+  /* The loader joins requests for a path whose payload can be copied, and a reload must not join
+     the read it replaces. So every payload here is a unique_ptr. */
+
+  void RequestModel(const std::string &path, ModelEntry &entry) {
+    Cancel(entry.state);
+    entry.state.request = loader.RequestTyped<std::unique_ptr<DecodedModel>>(
+        path, [this](std::string_view file) { return DecodeModel(assets, file); },
+        [this, &path, &entry](std::string_view, Result<std::unique_ptr<DecodedModel>> model) {
+          entry.state.request = assets::kInvalidAsyncRequest;
+          if (!model) {
+            Fail(entry.state, path, std::move(model).error());
+            return;
+          }
+          if (auto uploaded = UploadModel(path, entry, **model); !uploaded) {
+            Fail(entry.state, path, std::move(uploaded).error());
+          }
+        });
+    CheckAccepted(entry.state, path);
+  }
+
+  void RequestMaterial(const std::string &path, MaterialEntry &entry) {
+    Cancel(entry.state);
+    entry.state.request = loader.RequestTyped<std::unique_ptr<MaterialAsset>>(
+        path,
+        [this](std::string_view file) -> Result<std::unique_ptr<MaterialAsset>> {
+          MOSAIC_TRY_ASSIGN(MaterialAsset material, LoadMaterialAsset(assets, file));
+          return std::make_unique<MaterialAsset>(std::move(material));
+        },
+        [this, &path, &entry](std::string_view, Result<std::unique_ptr<MaterialAsset>> material) {
+          entry.state.request = assets::kInvalidAsyncRequest;
+          if (!material) {
+            Fail(entry.state, path, std::move(material).error());
+            return;
+          }
+          entry.asset = std::move(**material);
+          ApplyMaterial(entry);
+        });
+    CheckAccepted(entry.state, path);
+  }
+
+  void RequestTexture(const TextureKey &key, TextureEntry &entry) {
+    Cancel(entry.state);
+    entry.state.request = loader.RequestTyped<std::unique_ptr<assets::DecodedTexture>>(
+        key.path,
+        [this, srgb = key.srgb](
+            std::string_view file) -> Result<std::unique_ptr<assets::DecodedTexture>> {
+          MOSAIC_TRY_ASSIGN(assets::DecodedTexture texture, DecodeTexture(assets, file, srgb));
+          return std::make_unique<assets::DecodedTexture>(std::move(texture));
+        },
+        [this, &key, &entry](std::string_view,
+                             Result<std::unique_ptr<assets::DecodedTexture>> decoded) {
+          entry.state.request = assets::kInvalidAsyncRequest;
+          if (!decoded) {
+            Fail(entry.state, key.path, std::move(decoded).error());
+            return;
+          }
+          gfx::GpuTexture2D texture{};
+          const auto uploaded = Upload([&](rhi::CommandEncoder &encoder) -> VoidResult {
+            MOSAIC_TRY_ASSIGN(texture,
+                              gfx::UploadDecodedTexture2D(device, uploader, encoder, **decoded));
+            return {};
+          });
+          uploaded_bytes += ByteSize(**decoded);
+          if (!uploaded) {
+            gfx::DestroyTexture2D(device, texture);
+            Fail(entry.state, key.path, uploaded.error());
+            return;
+          }
+          gfx::DestroyTexture2D(device, entry.texture);
+          entry.texture = texture;
+          for (auto &[path, material] : materials) {
+            if (std::ranges::contains(TextureKeys(material.asset), key)) {
+              ApplyMaterial(material);
+            }
+          }
+        });
+    CheckAccepted(entry.state, key.path);
+  }
+
+  void CheckAccepted(FileState &state, std::string_view path) {
+    if (state.request == assets::kInvalidAsyncRequest && !state.error) {
+      Fail(state, path, Error{ErrorCategory::OutOfMemory, "Too many files are being loaded"});
+    }
+  }
+
+  [[nodiscard]] VoidResult UploadModel(const std::string &path, ModelEntry &entry,
+                                       const DecodedModel &decoded) {
+    ModelEntry fresh;
+    /* Submitted even when a mesh fails, because the ones before it may have moved the shared
+       buffers of the scene with this encoder. */
+    std::optional<Error> failed;
+    auto uploaded = Upload([&](rhi::CommandEncoder &encoder) -> VoidResult {
+      for (const assets::LoadedMesh &part : decoded.parts) {
+        auto mesh = scene.UploadMeshDeviceLocal(device, uploader, encoder, part);
+        if (!mesh) {
+          failed = std::move(mesh).error();
+          break;
+        }
+        fresh.parts.push_back(*mesh);
+        uploaded_bytes +=
+            part.vertices.size() * sizeof(assets::MeshVertex) + part.indices.size() * sizeof(u32);
+      }
+      return {};
+    });
+    if (uploaded && failed) {
+      uploaded = std::unexpected(std::move(*failed));
+    }
+    if (uploaded) {
+      uploaded = UploadMaterials(fresh, decoded);
+    }
+    if (!uploaded) {
+      Release(fresh);
+      return uploaded;
+    }
+    fresh.part_materials = decoded.part_materials;
+    Release(entry);
+    entry.parts = std::move(fresh.parts);
+    entry.part_materials = std::move(fresh.part_materials);
+    entry.materials = std::move(fresh.materials);
+    entry.textures = std::move(fresh.textures);
+    for (u32 i = 0u; i < entry.parts.size(); ++i) {
+      const MeshHandle handle = entry.parts[i];
+      if (mesh_owners.size() <= handle.index) {
+        mesh_owners.resize(handle.index + 1u);
+      }
+      mesh_owners[handle.index] = {handle, &path, &entry, i};
+    }
+    return {};
+  }
+
+  [[nodiscard]] VoidResult UploadMaterials(ModelEntry &fresh, const DecodedModel &decoded) {
+    return Upload([&](rhi::CommandEncoder &encoder) -> VoidResult {
+      const auto slot = [&](const std::optional<assets::DecodedTexture> &texture) -> Result<u32> {
+        if (!texture) {
+          return 0u;
+        }
+        MOSAIC_TRY_ASSIGN(const gfx::GpuTexture2D gpu,
+                          gfx::UploadDecodedTexture2D(device, uploader, encoder, *texture));
+        fresh.textures.push_back(gpu);
+        uploaded_bytes += ByteSize(*texture);
+        return gpu.bindless_slot;
+      };
+      for (const DecodedMaterial &material : decoded.materials) {
+        GpuMaterial values = material.values;
+        MOSAIC_TRY_ASSIGN(values.albedo_bindless, slot(material.albedo));
+        MOSAIC_TRY_ASSIGN(values.normal_bindless, slot(material.normal));
+        MOSAIC_TRY_ASSIGN(values.orm_bindless, slot(material.orm));
+        values.sampler_bindless = sampler_slot;
+        MOSAIC_TRY_ASSIGN(const MaterialHandle handle, scene.CreateMaterial(values));
+        fresh.materials.push_back(handle);
+      }
+      return {};
+    });
+  }
+
+  void Release(ModelEntry &entry) {
+    for (const MeshHandle mesh : entry.parts) {
+      if (mesh.index < mesh_owners.size() && mesh_owners[mesh.index].handle == mesh) {
+        mesh_owners[mesh.index] = {};
+      }
+      (void)scene.DestroyMesh(device, mesh);
+    }
+    for (const MaterialHandle material : entry.materials) {
+      (void)scene.DestroyMaterial(material);
+    }
+    for (gfx::GpuTexture2D &texture : entry.textures) {
+      gfx::DestroyTexture2D(device, texture);
+    }
+    entry.parts.clear();
+    entry.part_materials.clear();
+    entry.materials.clear();
+    entry.textures.clear();
+  }
+
+  /* Slot of a texture, 0 until it has been loaded. */
+  [[nodiscard]] u32 TextureSlot(TextureKey key) {
+    if (key.path.empty()) {
+      return 0u;
+    }
+    const auto [it, added] = textures.try_emplace(std::move(key));
+    if (added) {
+      RequestTexture(it->first, it->second);
+    }
+    return it->second.texture.bindless_slot;
+  }
+
+  void ApplyMaterial(MaterialEntry &entry) {
+    const MaterialAsset &asset = entry.asset;
+    const std::array<TextureKey, 5> keys = TextureKeys(asset);
+    const GpuMaterial values{
+        .base_color = asset.base_color,
+        .metallic = asset.metallic,
+        .roughness = asset.roughness,
+        .albedo_bindless = TextureSlot(keys[0]),
+        .normal_bindless = TextureSlot(keys[1]),
+        .emissive_strength = asset.emissive_strength,
+        .receive_shadows = asset.receive_shadows,
+        .apply_fog = asset.apply_fog,
+        .orm_bindless = TextureSlot(keys[2]),
+        .sampler_bindless = sampler_slot,
+        .normal_scale = asset.normal_scale,
+        .uv_scale = asset.uv_scale,
+        .blend_mode = asset.blend_mode,
+        .alpha_cutoff = asset.alpha_cutoff,
+        .double_sided = asset.double_sided,
+        .emissive_color = asset.emissive_color,
+        .emissive_bindless = TextureSlot(keys[3]),
+        .height_bindless = TextureSlot(keys[4]),
+        .displacement_scale = asset.displacement_scale,
+        .tessellation_factor = asset.tessellation_factor,
+        .parallax_scale = asset.parallax_scale,
+    };
+    (void)scene.UpdateMaterial(entry.handle, values);
+  }
+
+  /* The entry of a material file; until it is loaded it draws with default values. */
+  [[nodiscard]] Result<MaterialEntry *> FindOrAddMaterial(std::string_view path, bool load) {
+    if (const auto it = materials.find(path); it != materials.end()) {
+      return &it->second;
+    }
+    MOSAIC_TRY_ASSIGN(const MaterialHandle handle,
+                      scene.CreateMaterial({.sampler_bindless = sampler_slot}));
+    const auto it = materials.try_emplace(std::string(path)).first;
+    it->second.handle = handle;
+    if (load) {
+      RequestMaterial(it->first, it->second);
+    }
+    return &it->second;
+  }
+
+  [[nodiscard]] const MeshOwner *OwnerOf(MeshHandle mesh) const noexcept {
+    if (mesh.index >= mesh_owners.size() || mesh_owners[mesh.index].handle != mesh ||
+        !mesh.IsValid()) {
+      return nullptr;
+    }
+    return &mesh_owners[mesh.index];
+  }
+
+  /* What an entity is drawn with now. Loading is told apart from a failure by `pending`. */
+  [[nodiscard]] Result<std::optional<Binding>> Resolve(const ecs::MeshAssetComponent &component,
+                                                       MeshHandle bound, bool &pending) {
+    const std::string &path = component.mesh.path;
+    const ModelEntry *model = nullptr;
+    const MeshOwner *owner = OwnerOf(bound);
+    if (owner != nullptr && owner->submesh == component.submesh && *owner->path == path) {
+      model = owner->model;
+    } else if (!path.empty()) {
+      const auto [it, added] = models.try_emplace(path);
+      if (added) {
+        RequestModel(it->first, it->second);
+      }
+      model = &it->second;
+    }
+    if (model == nullptr) {
+      return std::nullopt;
+    }
+    if (!model->Loaded()) {
+      pending = model->state.request != assets::kInvalidAsyncRequest;
+      return std::nullopt;
+    }
+    if (component.submesh >= model->parts.size()) {
+      if (reported.insert(path + '#' + std::to_string(component.submesh)).second) {
+        LOG_ERROR(logcat::LogRender3D, "'{}' has no submesh {}, it has {}", path, component.submesh,
+                  model->parts.size());
+      }
+      return std::nullopt;
+    }
+    Binding binding{.mesh = model->parts[component.submesh],
+                    .material = model->materials[model->part_materials[component.submesh]]};
+    if (!component.material.path.empty()) {
+      MOSAIC_TRY_ASSIGN(const MaterialEntry *material,
+                        FindOrAddMaterial(component.material.path, true));
+      binding.material = material->handle;
+    }
+    return binding;
+  }
+
+  [[nodiscard]] VoidResult Bind(ecs::World &world) {
+    std::vector<std::pair<ecs::Entity, ecs::RenderMeshRefComponent>> changed;
+    std::vector<ecs::Entity> removed;
+    const ecs::World &view = world;
+    for (auto [entity, component] : view.View<const ecs::MeshAssetComponent>()) {
+      const auto *current = world.TryGetConst<ecs::RenderMeshRefComponent>(entity);
+      bool pending = false;
+      MOSAIC_TRY_ASSIGN(
+          const std::optional<Binding> binding,
+          Resolve(component, current != nullptr ? current->mesh : MeshHandle{}, pending));
+      if (!binding) {
+        /* While another mesh loads, the previous one stays in place. */
+        if (current != nullptr && !pending) {
+          removed.push_back(entity);
+        }
+        continue;
+      }
+      const ecs::RenderMeshRefComponent wanted{.mesh = binding->mesh,
+                                               .material = binding->material,
+                                               .visible = component.visible,
+                                               .casts_shadow = component.casts_shadow,
+                                               .layer_mask = component.layer_mask};
+      if (current == nullptr || current->mesh != wanted.mesh ||
+          current->material != wanted.material || current->visible != wanted.visible ||
+          current->casts_shadow != wanted.casts_shadow ||
+          current->layer_mask != wanted.layer_mask) {
+        changed.emplace_back(entity, wanted);
+      }
+    }
+    for (auto [entity, reference] :
+         view.View<const ecs::RenderMeshRefComponent, ecs::Without<ecs::MeshAssetComponent>>()) {
+      if (OwnerOf(reference.mesh) != nullptr) {
+        removed.push_back(entity);
+      }
+    }
+    for (const ecs::Entity entity : removed) {
+      world.Remove<ecs::RenderMeshRefComponent>(entity);
+    }
+    for (const auto &[entity, reference] : changed) {
+      if (auto *current = world.TryGet<ecs::RenderMeshRefComponent>(entity)) {
+        *current = reference;
+      } else {
+        world.Add<ecs::RenderMeshRefComponent>(entity, reference);
+      }
+    }
+    return {};
+  }
+
+  void Clear() {
+    /* Waits for running loads, which read `assets`; no callback runs after it. */
+    loader.Shutdown();
+    for (auto &[path, model] : models) {
+      Release(model);
+    }
+    for (auto &[path, material] : materials) {
+      (void)scene.DestroyMaterial(material.handle);
+    }
+    for (auto &[key, texture] : textures) {
+      gfx::DestroyTexture2D(device, texture.texture);
+    }
+    models.clear();
+    materials.clear();
+    textures.clear();
+    mesh_owners.clear();
+    reported.clear();
+  }
+
+  rhi::RhiDevice &device;
+  GpuScene &scene;
+  const Assets &assets;
+  MeshAssetsConfig config;
+  gfx::StagingUploader uploader{};
+  rhi::SamplerHandle sampler{};
+  u32 sampler_slot = 0u;
+  u64 uploaded_bytes = 0u; /* since the start of this Update */
+
+  base::StringMap<ModelEntry> models{};
+  base::StringMap<MaterialEntry> materials{};
+  std::unordered_map<TextureKey, TextureEntry, TextureKeyHash> textures{};
+  std::vector<MeshOwner> mesh_owners{}; /* by handle index */
+  std::unordered_set<std::string> reported{};
+  assets::AsyncAssetLoader loader{};
+};
+
+MeshAssets::MeshAssets(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
+MeshAssets::MeshAssets(MeshAssets &&) noexcept = default;
+MeshAssets &MeshAssets::operator=(MeshAssets &&) noexcept = default;
+MeshAssets::~MeshAssets() = default;
+
+Result<MeshAssets> MeshAssets::Create(rhi::RhiDevice &device, GpuScene &scene, const Assets &assets,
+                                      MeshAssetsConfig config) {
+  auto impl = std::make_unique<Impl>(device, scene, assets, config);
+  MOSAIC_TRY_ASSIGN(impl->uploader, gfx::StagingUploader::Create(device));
+  MOSAIC_TRY_ASSIGN(impl->sampler, gfx::CreateLinearRepeatSampler(device));
+  MOSAIC_TRY_ASSIGN(impl->sampler_slot, device.GetBindlessIndex(impl->sampler));
+  return MeshAssets(std::move(impl));
+}
+
+VoidResult MeshAssets::Update(ecs::World &world) {
+  /* Does nothing unless this is the first Update, or the first after Clear. */
+  impl_->loader.Initialize(impl_->config.max_concurrent_loads);
+  impl_->uploader.Reclaim(impl_->device);
+  impl_->uploaded_bytes = 0u;
+  while (impl_->uploaded_bytes < impl_->config.upload_bytes_per_update &&
+         impl_->loader.PollCompletions(1u) > 0u) {
+  }
+  return impl_->Bind(world);
+}
+
+u32 MeshAssets::PendingCount() const noexcept {
+  const auto pending = [](const auto &entry) {
+    return entry.second.state.request != assets::kInvalidAsyncRequest;
+  };
+  return static_cast<u32>(std::ranges::count_if(impl_->models, pending) +
+                          std::ranges::count_if(impl_->materials, pending) +
+                          std::ranges::count_if(impl_->textures, pending));
+}
+
+const Error *MeshAssets::LoadError(std::string_view path) const {
+  if (const auto it = impl_->models.find(path);
+      it != impl_->models.end() && it->second.state.error) {
+    return &*it->second.state.error;
+  }
+  if (const auto it = impl_->materials.find(path);
+      it != impl_->materials.end() && it->second.state.error) {
+    return &*it->second.state.error;
+  }
+  for (const bool srgb : {true, false}) {
+    const auto it = impl_->textures.find(TextureKey{std::string(path), srgb});
+    if (it != impl_->textures.end() && it->second.state.error) {
+      return &*it->second.state.error;
+    }
+  }
+  return nullptr;
+}
+
+void MeshAssets::Reload(std::string_view path) {
+  if (const auto it = impl_->models.find(path); it != impl_->models.end()) {
+    impl_->RequestModel(it->first, it->second);
+  }
+  if (const auto it = impl_->materials.find(path); it != impl_->materials.end()) {
+    impl_->RequestMaterial(it->first, it->second);
+  }
+  for (const bool srgb : {true, false}) {
+    const auto it = impl_->textures.find(TextureKey{std::string(path), srgb});
+    if (it != impl_->textures.end()) {
+      impl_->RequestTexture(it->first, it->second);
+    }
+  }
+}
+
+VoidResult MeshAssets::SetMaterial(std::string_view path, const MaterialAsset &material) {
+  MOSAIC_TRY_ASSIGN(MaterialEntry * entry, impl_->FindOrAddMaterial(path, false));
+  impl_->Cancel(entry->state);
+  entry->asset = material;
+  impl_->ApplyMaterial(*entry);
+  return {};
+}
+
+void MeshAssets::Unload(const ecs::World &world) {
+  std::unordered_set<std::string_view> meshes;
+  std::unordered_set<std::string_view> named;
+  for (auto [entity, component] : world.View<const ecs::MeshAssetComponent>()) {
+    meshes.insert(component.mesh.path);
+    named.insert(component.material.path);
+  }
+  std::erase_if(impl_->models, [&](auto &item) {
+    if (meshes.contains(item.first)) {
+      return false;
+    }
+    impl_->Cancel(item.second.state);
+    impl_->Release(item.second);
+    return true;
+  });
+  std::unordered_set<TextureKey, TextureKeyHash> used;
+  std::erase_if(impl_->materials, [&](auto &item) {
+    if (named.contains(item.first)) {
+      used.insert_range(TextureKeys(item.second.asset));
+      return false;
+    }
+    impl_->Cancel(item.second.state);
+    (void)impl_->scene.DestroyMaterial(item.second.handle);
+    return true;
+  });
+  std::erase_if(impl_->textures, [&](auto &item) {
+    if (used.contains(item.first)) {
+      return false;
+    }
+    impl_->Cancel(item.second.state);
+    gfx::DestroyTexture2D(impl_->device, item.second.texture);
+    return true;
+  });
+}
+
+void MeshAssets::Clear() { impl_->Clear(); }
+
+} // namespace mosaic::gfx_3d

@@ -1,0 +1,129 @@
+#pragma once
+
+// ECS-to-GpuScene synchronization bridge: submits visible mesh references to
+// GpuScene, extracts clustered point/spot lights and directional sunlight, and
+// resolves the active Reverse-Z camera.
+
+#include <unordered_map>
+#include <vector>
+
+#include <mosaic/base/defines.hpp>
+#include <mosaic/base/reflect.hpp>
+#include <mosaic/ecs/world.hpp>
+#include <mosaic/gfx_3d/clustered_lighting.hpp>
+#include <mosaic/gfx_3d/components.hpp>
+#include <mosaic/gfx_3d/gpu_scene.hpp>
+
+namespace mosaic::ecs {
+
+/// Binds an entity to GpuScene mesh and material handles. Serialized as {index, version} pairs,
+/// which resolve only in a GpuScene populated in the same order as the one that was saved.
+struct RenderMeshRefComponent {
+  gfx_3d::MeshHandle mesh{};
+  gfx_3d::MaterialHandle material{};
+  bool visible = true;
+  bool casts_shadow = true;
+  u32 layer_mask = 0xFFFFFFFFu;
+};
+
+} // namespace mosaic::ecs
+
+REFLECT_BEGIN(::mosaic::ecs::RenderMeshRefComponent)
+REFLECT_FIELD(mesh)
+REFLECT_FIELD(material)
+REFLECT_FIELD(visible)
+REFLECT_FIELD(casts_shadow)
+REFLECT_FIELD(layer_mask)
+REFLECT_END()
+
+namespace mosaic::gfx_3d {
+
+/// Camera for one frame: unjittered Reverse-Z projection.
+struct RenderCameraDesc {
+  glm::mat4 view{1.0f};
+  glm::mat4 proj{1.0f};
+  glm::vec3 position{0.0f};
+  /// Vertical field of view in radians.
+  f32 fovy_rad = 1.04719755f;
+  f32 near_z = 0.1f;
+  f32 far_z = 250.0f;
+};
+
+/// The directional light of a frame.
+struct DirectionalSunDesc {
+  /// World space, pointing toward the sun.
+  glm::vec3 direction{0.45f, 0.72f, 0.52f};
+  /// Linear RGB.
+  glm::vec3 color{1.0f, 0.95f, 0.88f};
+  f32 intensity = 3.2f;
+};
+
+/// Camera, sun and lights filled by EcsRenderSync::SyncFrame.
+struct EcsFrameInputs {
+  RenderCameraDesc camera{};
+  DirectionalSunDesc sun{};
+  /// Views the out_lights vector passed to SyncFrame; valid until it is modified.
+  std::span<const GpuLight> lights{};
+};
+
+/// Counters returned by EcsRenderSync::SyncFrame.
+struct EcsSyncStats {
+  u32 renderables_submitted = 0u;
+  u32 lights_extracted = 0u;
+  bool camera_found = false;
+};
+
+/// Last frame's world matrices, keyed by packed (index, version) entity id, from which motion
+/// vectors are derived. Owned by the caller; pass it once per frame, and Clear it when switching
+/// worlds.
+struct PrevTransformCache {
+  std::unordered_map<u64, glm::mat4> prev_models{};
+  std::unordered_map<u64, glm::mat4> curr_models{};
+
+  void Clear() noexcept {
+    prev_models.clear();
+    curr_models.clear();
+  }
+};
+
+/// Stateless bridge from ECS components to GpuScene and per-frame render inputs. World matrices
+/// come from WorldTransformComponent, else TransformComponent, else identity.
+class MOSAIC_GFX_3D_API EcsRenderSync {
+public:
+  /// Submits every visible RenderMeshRefComponent with valid handles to scene, clearing the queue
+  /// first unless clear_queue is false, and returns the number submitted. With prev_cache, fills
+  /// prev_model and records this frame's matrices for the next call.
+  static u32 SubmitRenderables(ecs::World &world, GpuScene &scene, bool clear_queue = true,
+                               PrevTransformCache *prev_cache = nullptr);
+
+  /// Appends a world-space GpuLight for every enabled point and spot light with positive intensity
+  /// and range, and returns how many.
+  static u32 ExtractLights(ecs::World &world, std::vector<GpuLight> &out_lights,
+                           bool clear_output = true);
+
+  /// Takes color and intensity from the first enabled directional light with positive intensity,
+  /// and direction from its transform if it has one. Returns false and leaves out_sun unchanged
+  /// when there is none.
+  static bool ExtractDirectionalSun(ecs::World &world, DirectionalSunDesc &out_sun);
+
+  /// ExtractLights and ExtractDirectionalSun in one pass over the lights; returns the number of
+  /// point and spot lights.
+  static u32 ExtractLightsAndSun(ecs::World &world, std::vector<GpuLight> &out_lights,
+                                 DirectionalSunDesc &out_sun, bool clear_output = true);
+
+  /// Fills out_camera from the primary camera. An entity with a transform is viewed from it
+  /// (CameraComponent position, yaw and pitch are then ignored), otherwise from the component's
+  /// pose. A non-positive aspect is treated as 16:9. Returns false and leaves out_camera unchanged
+  /// when no camera is active.
+  static bool ExtractActiveCamera(ecs::World &world, f32 aspect, RenderCameraDesc &out_camera);
+
+  /// SubmitRenderables (clearing the queue), ExtractLightsAndSun (clearing out_lights) and
+  /// ExtractActiveCamera in one call. Without a sun or camera the corresponding out_frame member
+  /// keeps its previous value.
+  static EcsSyncStats SyncFrame(ecs::World &world, GpuScene &scene,
+                                std::vector<GpuLight> &out_lights, f32 aspect,
+                                EcsFrameInputs &out_frame,
+                                PrevTransformCache *prev_cache = nullptr);
+};
+
+} // namespace mosaic::gfx_3d

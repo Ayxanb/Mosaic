@@ -1,0 +1,32 @@
+editor_add_library(anim_graph
+  SOURCES
+    anim_graph_module.cpp
+    anim_graph_panel.cpp
+    graph_document.cpp
+    graph_fields.cpp
+    graph_layout.cpp
+    graph_live.cpp
+    graph_model.cpp
+  HEADERS
+    anim_graph_module.hpp
+    anim_graph_panel.hpp
+    graph_document.hpp
+    graph_fields.hpp
+    graph_layout.hpp
+    graph_live.hpp
+    graph_model.hpp
+  PUBLIC_DEPS
+    editor::core
+    editor::node_graph
+    mosaic::animation
+    mosaic::app
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::assets
+    mosaic::ecs
+    mosaic::platform
+)

@@ -1,0 +1,31 @@
+editor_add_library(shell
+  SOURCES
+    command_palette.cpp
+    dock_layout.cpp
+    editor_shell.cpp
+    hit_test.cpp
+    notice_view.cpp
+    shell_widgets.cpp
+    sidebar.cpp
+    spring.cpp
+    status_bar.cpp
+    title_bar.cpp
+    unsaved_dialog.cpp
+    user_state.cpp
+    workspace.cpp
+  HEADERS
+    editor_shell.hpp
+    spring.hpp
+    status_bar.hpp
+    workspace.hpp
+  PUBLIC_DEPS
+    editor::theme
+    mosaic::app
+    mosaic::assets
+    mosaic::platform
+  PRIVATE_DEPS
+    editor::core
+    editor::ui
+    editor_vendor::imgui
+    editor_vendor::icons
+)

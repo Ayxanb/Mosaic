@@ -1,0 +1,1 @@
+{"packs":[{"id":"base","version":"1.0.0"}],"entities":[{"name":"root","components":{"name":{"version":1,"data":{"name":"root"}},"transform":{"version":1,"data":{"position":[1.0,2.0,3.0]}}}},{"name":"child","parent":"root","components":{"transform":{"position":[0,1,0]}}}]}

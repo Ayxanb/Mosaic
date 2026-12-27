@@ -1,0 +1,17 @@
+editor_add_library(console
+  SOURCES
+    console_module.cpp
+    console_panel.cpp
+  HEADERS
+    console_module.hpp
+    console_panel.hpp
+  PUBLIC_DEPS
+    editor::core
+    mosaic::app
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+)

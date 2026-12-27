@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "name": "Obsidian",
+  "polarity": "dark",
+  "backdrop": {
+    "os_effect": "mica",
+    "tint_opacity": 0.6,
+    "gradient_angle_deg": 135.0,
+    "gradient_stops": ["#08090B", "#0E1014", "#14171D"],
+    "noise_grain": 0.01,
+    "grey_out_inactive": true
+  },
+  "glass_overlays": {
+    "blur_radius_px": 14.0,
+    "surface_rgba": [18, 20, 24, 0.86],
+    "border_rgba": [255, 255, 255, 0.11]
+  },
+  "geometry": {
+    "content_gap_px": 8.0,
+    "viewport_rounding_px": 10.0,
+    "panel_rounding_px": 8.0,
+    "control_rounding_px": 6.0,
+    "sidebar_expanded_px": 248.0,
+    "sidebar_rail_px": 54.0,
+    "compact_hover_delay_ms": 600
+  },
+  "colors": {
+    "accent": "#6EA8FE",
+    "accent_hover": "#8EC0FF",
+    "text_primary": "#F0F2F5",
+    "text_muted": "#8E95A2",
+    "success": "#7FD692",
+    "warning": "#E3B866",
+    "danger": "#E87D8A"
+  },
+  "typography": {
+    "ui_font": "fonts/Inter-Regular.ttf",
+    "ui_font_bold": "fonts/Inter-SemiBold.ttf",
+    "mono_font": "fonts/JetBrainsMono-Regular.ttf",
+    "icon_font": "fonts/lucide.ttf",
+    "base_size_px": 14.5
+  }
+}

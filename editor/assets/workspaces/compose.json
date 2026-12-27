@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "order": 1,
+  "name": "Compose",
+  "icon": "\ue529",
+  "sidebar": "expanded",
+  "sidebar_panels": ["outliner", "assets"],
+  "center": ["viewport"],
+  "right": { "panels": ["inspector"], "size_px": 300 },
+  "bottom": { "panels": [] },
+  "gradient": ["#181A24", "#22273A", "#292642"]
+}

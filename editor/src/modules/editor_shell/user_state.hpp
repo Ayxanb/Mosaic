@@ -1,0 +1,40 @@
+#pragma once
+
+#include <map>
+#include <string>
+#include <string_view>
+
+#include <mosaic/base/defines.hpp>
+#include <mosaic/base/error.hpp>
+
+#include "modules/editor_shell/workspace.hpp"
+
+namespace mosaic::editor {
+
+/// How a workspace was left.
+struct WorkspaceState {
+  SidebarMode sidebar = SidebarMode::Expanded;
+  /// ImGui's ini text; empty for a workspace whose layout was never drawn.
+  std::string layout{};
+  /// What the layout was made from. A layout with another key is outdated.
+  std::string layout_key{};
+  /// User-resized dimensions of compacted edge drawers at UI scale 1 (0 = default).
+  f32 compact_left_px = 0.0f;
+  f32 compact_right_px = 0.0f;
+  f32 compact_bottom_px = 0.0f;
+  bool operator==(const WorkspaceState &) const = default;
+};
+
+struct UserState {
+  std::string active{};
+  std::map<std::string, WorkspaceState, std::less<>> workspaces{};
+  bool operator==(const UserState &) const = default;
+};
+
+/// Reads the state file. A missing file is an empty state. Fails on a file that cannot be read, is
+/// not JSON, has another schema_version or a value of the wrong type.
+[[nodiscard]] Result<UserState> LoadUserState(std::string_view file);
+/// Replaces the file atomically, creating its directory.
+[[nodiscard]] VoidResult SaveUserState(std::string_view file, const UserState &state);
+
+} // namespace mosaic::editor

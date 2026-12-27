@@ -1,0 +1,1 @@
+{"id":"mod.a","version":"2.3.4","deps":[{"id":"base","version":">=1.0.0"}],"conflicts":["mod.b"]}

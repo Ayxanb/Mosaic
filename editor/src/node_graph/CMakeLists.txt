@@ -1,0 +1,19 @@
+editor_add_library(node_graph
+  SOURCES
+    document_files.cpp
+    graph_canvas.cpp
+    graph_widgets.cpp
+  HEADERS
+    document_files.hpp
+    graph_canvas.hpp
+    graph_widgets.hpp
+    snapshot_step.hpp
+  PUBLIC_DEPS
+    editor::core
+    editor::theme
+    editor_vendor::imgui
+  PRIVATE_DEPS
+    editor_vendor::icons
+    editor_vendor::imnodes
+    mosaic::platform
+)

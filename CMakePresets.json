@@ -1,0 +1,387 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 25,
+    "patch": 0
+  },
+  "configurePresets": [
+    {
+      "name": "win-mingw-debug",
+      "displayName": "Windows LLVM-MinGW UCRT Debug (DWARF, Static)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win-mingw-profile",
+      "displayName": "Windows LLVM-MinGW UCRT Profile (CodeView + PDB)",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "MOSAIC_LINK_MODE": "STATIC"
+      }
+    },
+    {
+      "name": "win-mingw-shipping",
+      "displayName": "Windows LLVM-MinGW UCRT Shipping (Static ThinLTO)",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_ENABLE_IMPORTERS": "OFF",
+        "MOSAIC_ENABLE_FILE_WATCHER": "OFF",
+        "MOSAIC_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "win-mingw-shared-debug",
+      "displayName": "Windows LLVM-MinGW UCRT Debug (engine DLLs)",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": {
+        "MOSAIC_LINK_MODE": "SHARED"
+      }
+    },
+    {
+      "name": "win-mingw-null-debug",
+      "displayName": "Windows LLVM-MinGW UCRT Debug (Null RHI with graphics modules)",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": {
+        "MOSAIC_RHI_BACKEND": "null"
+      }
+    },
+    {
+      "name": "win-mingw-headless",
+      "displayName": "Windows LLVM-MinGW UCRT Headless (Null RHI)",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": {
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_RHI_BACKEND": "null",
+        "MOSAIC_ENABLE_GFX": "OFF",
+        "MOSAIC_ENABLE_IMPORTERS": "OFF",
+        "MOSAIC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "linux-gcc14-debug",
+      "displayName": "Linux GCC 14 Debug (Null RHI + -fno-exceptions -fno-rtti)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc-14",
+        "CMAKE_CXX_COMPILER": "g++-14",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_RHI_BACKEND": "null",
+        "MOSAIC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "linux-gcc14-headless",
+      "displayName": "Linux GCC 14 Headless (no graphics modules, SDL3, or X11/Wayland)",
+      "inherits": "linux-gcc14-debug",
+      "cacheVariables": {
+        "MOSAIC_ENABLE_GFX": "OFF",
+        "MOSAIC_ENABLE_IMPORTERS": "OFF"
+      }
+    },
+    {
+      "name": "linux-gcc14-shared-debug",
+      "displayName": "Linux GCC 14 Debug (Null RHI, engine shared objects)",
+      "inherits": "linux-gcc14-debug",
+      "cacheVariables": {
+        "MOSAIC_LINK_MODE": "SHARED"
+      }
+    },
+    {
+      "name": "linux-vulkan-debug",
+      "displayName": "Linux GCC 14 Debug (Vulkan RHI + -fno-exceptions -fno-rtti)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc-14",
+        "CMAKE_CXX_COMPILER": "g++-14",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_RHI_BACKEND": "vulkan",
+        "MOSAIC_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "linux-vulkan-shared-debug",
+      "displayName": "Linux GCC 14 Debug (Vulkan RHI, engine shared objects)",
+      "inherits": "linux-vulkan-debug",
+      "cacheVariables": {
+        "MOSAIC_LINK_MODE": "SHARED"
+      }
+    },
+    {
+      "name": "linux-vulkan-shipping",
+      "displayName": "Linux GCC 14 Shipping (Vulkan RHI, Static Release)",
+      "inherits": "linux-vulkan-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_ENABLE_IMPORTERS": "OFF",
+        "MOSAIC_ENABLE_FILE_WATCHER": "OFF",
+        "MOSAIC_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "linux-clang-asan-ubsan",
+      "displayName": "Linux Clang ASan+LSan+UBSan",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_RHI_BACKEND": "null",
+        "MOSAIC_SANITIZE": "address,undefined",
+        "MOSAIC_BUILD_TESTS": "ON",
+        "MOSAIC_ENABLE_SLANG_SHADERS": "OFF",
+        "SDL_UNIX_CONSOLE_BUILD": "ON"
+      }
+    },
+    {
+      "name": "linux-clang-tsan",
+      "displayName": "Linux Clang TSan (Isolated)",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_RHI_BACKEND": "null",
+        "MOSAIC_SANITIZE": "thread",
+        "MOSAIC_BUILD_TESTS": "ON",
+        "MOSAIC_ENABLE_SLANG_SHADERS": "OFF",
+        "SDL_UNIX_CONSOLE_BUILD": "ON"
+      }
+    },
+    {
+      "name": "win-msvc-debug",
+      "displayName": "Windows MSVC 19.40+ Secondary CI Lane",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "cl",
+        "CMAKE_CXX_COMPILER": "cl",
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
+        "MOSAIC_LINK_MODE": "STATIC",
+        "MOSAIC_BUILD_TESTS": "ON"
+      }
+    }
+  ],
+  "buildPresets": [
+    {
+      "name": "win-mingw-debug",
+      "configurePreset": "win-mingw-debug"
+    },
+    {
+      "name": "win-mingw-profile",
+      "configurePreset": "win-mingw-profile"
+    },
+    {
+      "name": "win-mingw-shipping",
+      "configurePreset": "win-mingw-shipping"
+    },
+    {
+      "name": "win-mingw-shared-debug",
+      "configurePreset": "win-mingw-shared-debug"
+    },
+    {
+      "name": "win-mingw-null-debug",
+      "configurePreset": "win-mingw-null-debug"
+    },
+    {
+      "name": "win-mingw-headless",
+      "configurePreset": "win-mingw-headless"
+    },
+    {
+      "name": "linux-gcc14-debug",
+      "configurePreset": "linux-gcc14-debug"
+    },
+    {
+      "name": "linux-gcc14-headless",
+      "configurePreset": "linux-gcc14-headless"
+    },
+    {
+      "name": "linux-gcc14-shared-debug",
+      "configurePreset": "linux-gcc14-shared-debug"
+    },
+    {
+      "name": "linux-vulkan-debug",
+      "configurePreset": "linux-vulkan-debug"
+    },
+    {
+      "name": "linux-vulkan-shared-debug",
+      "configurePreset": "linux-vulkan-shared-debug"
+    },
+    {
+      "name": "linux-vulkan-shipping",
+      "configurePreset": "linux-vulkan-shipping"
+    },
+    {
+      "name": "linux-clang-asan-ubsan",
+      "configurePreset": "linux-clang-asan-ubsan"
+    },
+    {
+      "name": "linux-clang-tsan",
+      "configurePreset": "linux-clang-tsan"
+    },
+    {
+      "name": "win-msvc-debug",
+      "configurePreset": "win-msvc-debug"
+    }
+  ],
+  "testPresets": [
+    {
+      "name": "win-mingw-debug",
+      "configurePreset": "win-mingw-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-mingw-profile",
+      "configurePreset": "win-mingw-profile",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-mingw-shipping",
+      "configurePreset": "win-mingw-shipping",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-mingw-shared-debug",
+      "configurePreset": "win-mingw-shared-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-mingw-null-debug",
+      "configurePreset": "win-mingw-null-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-mingw-headless",
+      "configurePreset": "win-mingw-headless",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-gcc14-debug",
+      "configurePreset": "linux-gcc14-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-gcc14-headless",
+      "configurePreset": "linux-gcc14-headless",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-gcc14-shared-debug",
+      "configurePreset": "linux-gcc14-shared-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-vulkan-debug",
+      "configurePreset": "linux-vulkan-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-vulkan-shared-debug",
+      "configurePreset": "linux-vulkan-shared-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-vulkan-shipping",
+      "configurePreset": "linux-vulkan-shipping",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-clang-asan-ubsan",
+      "configurePreset": "linux-clang-asan-ubsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-clang-tsan",
+      "configurePreset": "linux-clang-tsan",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-msvc-debug",
+      "configurePreset": "win-msvc-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    }
+  ]
+}

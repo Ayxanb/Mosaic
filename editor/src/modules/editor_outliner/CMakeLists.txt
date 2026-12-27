@@ -1,0 +1,19 @@
+editor_add_library(outliner
+  SOURCES
+    outliner_model.cpp
+    outliner_module.cpp
+    outliner_panel.cpp
+  HEADERS
+    outliner_model.hpp
+    outliner_module.hpp
+    outliner_panel.hpp
+  PUBLIC_DEPS
+    editor::core
+    mosaic::app
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::imgui
+    editor_vendor::icons
+)

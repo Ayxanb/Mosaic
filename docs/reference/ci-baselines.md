@@ -1,0 +1,76 @@
+# Mosaic CI Baselines
+
+What the build enforces and what `.github/workflows/ci.yml` actually runs.
+
+## Compiler settings
+
+Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_std_23`).
+
+- **Clang and GCC:** `-Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers -fno-exceptions -fno-rtti`
+- **MSVC:** `/W4 /WX /permissive- /Zc:__cplusplus /utf-8 /EHs-c- /GR-`, with `_HAS_EXCEPTIONS=0`
+- **Definitions:** `MOSAIC_NO_EXCEPTIONS=1`, `MOSAIC_NO_RTTI=1`, `JSON_NOEXCEPTION=1`, `JSON_HAS_FILESYSTEM=0`
+
+## Source gates
+
+`python scripts/verify.py --checks-only` runs all eight:
+
+| Gate | Script | Target |
+|---|---|---|
+| Formatting | `check_format.py` | `.clang-format`; skipped with a warning when `clang-format` is not installed |
+| Module DAG | `check_layering.py --strict all` | no upward or undeclared edges, no `<engine/...>` includes |
+| Comments | `check_comments.py` | no banned markers in C++ and `.slang` comments |
+| Documentation | `check_docs.py` | no broken links, C++23 lock, `ARCHITECTURE.md` under 400 lines, real `<mosaic/...>` headers and preset names, excerpts match `examples/` |
+| Tree hygiene | `check_tree_hygiene.py` | no stray files, empty directories, orphan shaders or unregistered sources; first-party engine at most `75,000` source lines |
+| Code hygiene | `check_code_hygiene.py` | no duplicate includes, private hash constants, unsafe `fopen`, `throw` or `const_cast` |
+| Script tests | `unittest` over `scripts/tests` | all pass |
+| Public header firewall | `check_header_firewall.py` | every public header compiles alone without exceptions or RTTI and pulls in no vendor or OS header |
+
+## CTest entries
+
+All unit tests link into one `mosaic_tests` executable. `tests/CMakeLists.txt` groups the source files by module (`mosaic_add_test_sources`), and each group is one entry that selects its files with doctest's `--source-file` filter: `mosaic_unit_core`, `mosaic_unit_ecs`, `mosaic_unit_gfx_3d`, and so on, plus `mosaic_rhi_smoke`. `mosaic_unit_coverage` runs `scripts/check_test_coverage.py`, which fails unless every test case is in exactly one group. These entries carry the label `unit`.
+
+Each harness in `tests/fuzz/` is an entry `mosaic_fuzz_<name>_smoke` (label `fuzz`) that runs a fixed, deterministic corpus. With Clang, `-DMOSAIC_BUILD_LIBFUZZERS=ON` also builds libFuzzer binaries `mosaic_fuzz_<name>`; add `-DMOSAIC_SANITIZE=address` to detect memory errors. CI runs them weekly (see below).
+
+## What CI runs
+
+These jobs run on pushes to `main`, on pull requests and when the workflow is started by hand.
+
+| Job | What it does |
+|---|---|
+| Repo checks | the source gates and script tests |
+| Linux Null RHI | build and CTest for `linux-gcc14-debug`, `linux-clang-asan-ubsan`, `linux-clang-tsan`; on GCC also the relocated SDK consumers (`verify_sdk.py`) then the same build, tests and consumers for `linux-gcc14-shared-debug` (`MOSAIC_LINK_MODE=SHARED`) |
+| Linux headless | `linux-gcc14-headless` build, tests, binary inspection and the SDK consumers |
+| Linux Lavapipe | `linux-vulkan-debug`: builds everything including shaders and samples, runs CTest, uploads the golden frames, smoke runs each sample for 30 frames under Xvfb, and runs the SDK consumers. The last two also run when a test failed |
+| Windows LLVM-MinGW | builds everything in `win-mingw-debug`, then CTest and the SDK consumers |
+| Windows LLVM-MinGW variants | the same for `win-mingw-shared-debug` (`MOSAIC_LINK_MODE=SHARED`), and build and CTest for `win-mingw-null-debug`, which runs the render pass tests that need the Null RHI |
+| Windows headless | `win-mingw-headless` build, CTest, binary inspection and the SDK consumers |
+| Windows MSVC | builds `mosaic_tests` in `win-msvc-debug`, then the unit entries |
+| Windows shipping | builds `win-mingw-shipping`, inspects the binary with `check_binary.py`, and packages `mosaic_vulkan_sandbox` and `mosaic_fps_sample` with `package_release.py`. The packages are not run |
+
+The SDK consumers are the projects in `tests/sdk_consumers/`: headless, 2D, 3D with a consumer shader, physics and audio. Only those the installed SDK's features allow are built. Before building consumers, `scripts/verify_sdk.py` audits the installed SDK layout to reject `pkgconfig` directories, leaked vendor headers, dissolved legacy libraries, raw `vendor::` targets, and (for SHARED SDKs) private vendor libraries such as Assimp or zlib.
+
+A separate job runs weekly, and on a manual start: it builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds seeded from `tests/fuzz/corpus/<name>/`, and uploads crashing inputs as the `fuzz-artifacts` artifact. A scheduled run runs only this job.
+
+CI does not run `win-mingw-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
+
+## Golden frames
+
+Only the Lavapipe job compares rendered images (`mosaic_golden_frames`, with `MOSAIC_GOLDEN_STRICT=1` so skipping fails the job); CI runners without a Vulkan device skip the entry. `scripts/golden_frames.py` picks the references by the device the tests log (`--strict` or `MOSAIC_GOLDEN_STRICT=1` turns a skip into a failure):
+
+| Renderer | References |
+|---|---|
+| A hardware GPU | `tests/golden/`, rendered on an Intel Iris Xe |
+| Lavapipe (`llvmpipe`) | `tests/golden/lavapipe/` |
+| Another CPU device | `tests/golden/cpu/` |
+
+A missing reference fails the entry; there is no fallback from one set to another. The Lavapipe set is not committed yet, so the entry fails in the Lavapipe job until it is. To add or refresh it:
+
+1. Download the `golden-frames` artifact of the Lavapipe job.
+2. Look at `forward3d.png` and `renderer2d.png`. Compare them with `tests/golden/` by eye: the scene, lighting and text must be right.
+3. Copy both to `tests/golden/lavapipe/` and commit them with the change that altered the image, if any.
+
+A later Mesa or LLVM upgrade on the runner can change the images. Check the difference before replacing a reference.
+
+## Releases
+
+`.github/workflows/release.yml` runs on tags `v*.*.*`. It fails unless the tag is `v` plus `VERSION` and `CHANGELOG.md` has a section for that version. It then builds and packages the SDK with `package_sdk.py` for `win-mingw-shipping` and `linux-vulkan-shipping`, and publishes the archives, `SHA256SUMS.txt` and the changelog section as a GitHub release. Only the publishing job can write to the repository. It does not run the test suite; tag a commit whose CI run passed.

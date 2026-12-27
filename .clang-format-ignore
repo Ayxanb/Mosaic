@@ -1,0 +1,6 @@
+# X-macro manifest tables (REGISTER_COMPONENT/REGISTER_SYSTEM lists) are
+# hand-aligned columns; formatting destroys the table layout.
+*.inl
+
+# Third-party code is never reformatted.
+engine/vendor/*

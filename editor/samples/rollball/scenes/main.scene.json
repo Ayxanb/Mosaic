@@ -1,0 +1,162 @@
+{
+  "entities": [
+    {
+      "components": {
+        "mesh": {
+          "data": {
+            "casts_shadow": true,
+            "layer_mask": 4294967295,
+            "material": {
+              "guid": "00000000000000000000000000000000",
+              "path": ""
+            },
+            "mesh": {
+              "guid": "00000000000000000000000000000000",
+              "path": "shape:plane"
+            },
+            "submesh": 0,
+            "visible": true
+          },
+          "version": 1
+        },
+        "name": {
+          "data": {
+            "name": "Plane"
+          },
+          "version": 1
+        },
+        "transform": {
+          "data": {
+            "position": [
+              0.0,
+              0.0,
+              0.0
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              10.0,
+              1.0,
+              10.0
+            ],
+            "use_local_matrix": false
+          },
+          "version": 1
+        }
+      },
+      "parent": null
+    },
+    {
+      "components": {
+        "game.player": {
+          "data": {
+            "half_size": 4.5,
+            "speed": 7.136000156402588
+          },
+          "version": 1
+        },
+        "mesh": {
+          "data": {
+            "casts_shadow": true,
+            "layer_mask": 4294967295,
+            "material": {
+              "guid": "00000000000000000000000000000000",
+              "path": "materials/ball.mat.json"
+            },
+            "mesh": {
+              "guid": "00000000000000000000000000000000",
+              "path": "shape:sphere"
+            },
+            "submesh": 0,
+            "visible": true
+          },
+          "version": 1
+        },
+        "name": {
+          "data": {
+            "name": "Sphere"
+          },
+          "version": 1
+        },
+        "transform": {
+          "data": {
+            "position": [
+              0.0,
+              0.5,
+              0.0
+            ],
+            "rotation": [
+              1.0,
+              0.0,
+              0.0,
+              0.0
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "use_local_matrix": false
+          },
+          "version": 1
+        }
+      },
+      "parent": null
+    },
+    {
+      "components": {
+        "light": {
+          "data": {
+            "color": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "enabled": true,
+            "inner_cone_angle": 0.2617993950843811,
+            "intensity": 3.200000047683716,
+            "outer_cone_angle": 0.5235987901687622,
+            "range": 10.0,
+            "type": "DIRECTIONAL"
+          },
+          "version": 1
+        },
+        "name": {
+          "data": {
+            "name": "Sun"
+          },
+          "version": 1
+        },
+        "transform": {
+          "data": {
+            "position": [
+              0.0,
+              0.5,
+              0.0
+            ],
+            "rotation": [
+              0.8637741804122925,
+              -0.38457703590393066,
+              0.29742127656936646,
+              0.13242049515247345
+            ],
+            "scale": [
+              1.0,
+              1.0,
+              1.0
+            ],
+            "use_local_matrix": false
+          },
+          "version": 1
+        }
+      },
+      "parent": null
+    }
+  ],
+  "packs": [],
+  "schema_version": 1
+}

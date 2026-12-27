@@ -1,0 +1,5 @@
+{
+  "id": "target_pedestal",
+  "core_radius": 0.3,
+  "core_emissive": [1.0, 0.38, 0.2]
+}

@@ -1,0 +1,93 @@
+# Mosaic Editor
+
+A desktop editor for the Mosaic game engine, built against an installed Mosaic SDK. It currently has the
+window with its workspaces, themes and command palette, the 3D viewport, the outliner, the inspector,
+the asset browser, play mode, the profiler, the graph editors and the theme studio (`Ctrl+K`, "Theme Studio").
+
+Materials (`*.mat.json`) are edited as a graph in the Lookdev workspace: double-click one in the asset
+browser, or use "New Material" or "Edit Material" (`Ctrl+K`). Drag textures from the asset browser onto
+the slots; the scene shows every change before it is saved.
+
+## Prerequisites
+
+- Windows 11 with LLVM-MinGW (UCRT) Clang 22, the toolchain the SDK was built with
+- CMake 3.25 or newer, Ninja, and `slangc` on `PATH`
+- A Mosaic SDK from `main` (0.2+) with the Vulkan backend, importers and file watcher, static or shared. A shared one
+  (`win-mingw-shared-debug` on Windows, `linux-vulkan-shared-debug` on Linux) lets a game library link the same engine as the editor
+
+## SDK location
+
+The preset `win-mingw-debug` expects the SDK in `../sdk`, next to this checkout. To use another one,
+add a git-ignored `CMakeUserPresets.json` that inherits it and overrides `CMAKE_PREFIX_PATH`. For a
+copy in `.sdk/` inside the checkout:
+
+```json
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "dev",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": { "CMAKE_PREFIX_PATH": "${sourceDir}/.sdk" }
+    }
+  ],
+  "buildPresets": [{ "name": "dev", "configurePreset": "dev", "jobs": 2 }],
+  "testPresets": [{ "name": "dev", "configurePreset": "dev" }]
+}
+```
+
+## Build, run and test
+
+With the `dev` preset above (use `win-mingw-debug` in its place for `../sdk`):
+
+```sh
+cmake --preset dev
+cmake --build --preset dev
+ctest --preset dev --output-on-failure
+build/dev/bin/mosaic_editor.exe
+```
+
+The executable finds its content in `bin/content` and the DLLs of a shared SDK in `bin`, so it can be
+started from any directory. For an automated check, `--max-frames <n>` exits after `n` frames and
+`--screenshot <file.png>` writes the frame chosen by `--screenshot-frame <n>` (60 by default).
+
+## 3D models
+
+"Create Cube", "Sphere", "Cylinder" and "Plane" add unit shapes. A mesh file (`.glb`, `.gltf`,
+`.obj`, `.fbx`) dragged from the asset browser onto a view becomes an entity where the pointer meets
+the scene, with a child for each submesh when it has several. A material file (`*.mat.json`) dragged
+onto a mesh assigns it. Changed files are reloaded.
+
+"Mesh Collider from Mesh" and "Convex Collider from Mesh" (`Ctrl+K`) let the selected entity collide
+as its mesh. The first follows every triangle and is for things that stand still; the second also
+works for bodies that move. An entity without a Rigidbody gets one that stands still. The geometry, up
+to 20,000 triangles, is copied into the scene, so run the command again after the mesh file changes.
+
+## Game code
+
+A project can name a hot-reloadable library in `game.json` next to its `pack.json`:
+
+```json
+{
+  "library": "build/dev/game.dll",
+  "build": [["cmake", "--preset", "dev"], ["cmake", "--build", "build/dev", "--target", "game"]]
+}
+```
+
+The library's path is relative to the project. The library exports `mosaic_hot_reload_query` and registers its
+components and systems in `on_load`, as `tests/play_game/game.cpp` does. It links the shared engine
+libraries of the same SDK. The editor loads it again whenever the file changes.
+
+`build` is optional: commands, each a program and its arguments, that "Build Game" (`Ctrl+B`) runs in
+order in the project directory, up to the first that fails. Running it again stops the build. No
+shell is involved, so batch files do not work as programs. The output is shown in the "Output" panel
+("Show Output"), which opens by itself when a build fails.
+
+The editor asks once, in every run, before it loads a project's library or runs its build commands.
+
+## Layout
+
+- `src/`: the executable and the editor libraries (`editor_add_library`)
+- `assets/`: the `mosaic.editor.base` content pack and `shaders_slang/` (`editor_add_shader`)
+- `tests/`: doctest tests run by CTest (`editor_add_test`)
+- `vendor/`: pinned third-party sources, listed in `vendor/README.md`

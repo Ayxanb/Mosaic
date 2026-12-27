@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<AutoVisualizer xmlns="http://schemas.microsoft.com/vstudio/debugger/natvis/2010">
+
+  <Type Name="mosaic::ecs::Entity">
+    <DisplayString Condition="index == 0xffffffff">Invalid</DisplayString>
+    <DisplayString>Entity({index} v{version})</DisplayString>
+    <Expand>
+      <Item Name="[valid]">index != 0xffffffff</Item>
+      <Item Name="[index]">index</Item>
+      <Item Name="[version]">version</Item>
+    </Expand>
+  </Type>
+
+  <Type Name="Handle&lt;*&gt;">
+    <DisplayString Condition="handle == 0xffffffff">Invalid</DisplayString>
+    <DisplayString>Handle({handle})</DisplayString>
+    <Expand>
+      <Item Name="[valid]">handle != 0xffffffff</Item>
+      <Item Name="[handle]">handle</Item>
+    </Expand>
+  </Type>
+
+  <Type Name="mosaic::assets::AssetHandle&lt;*&gt;">
+    <DisplayString Condition="slot == 0xffffffff">Invalid</DisplayString>
+    <DisplayString>AssetHandle({slot} v{version})</DisplayString>
+    <Expand>
+      <Item Name="[valid]">slot != 0xffffffff</Item>
+      <Item Name="[slot]">slot</Item>
+      <Item Name="[version]">version</Item>
+    </Expand>
+  </Type>
+
+  <Type Name="mosaic::Error">
+    <DisplayString>[{category}] {message}</DisplayString>
+    <Expand>
+      <Item Name="[category]">category</Item>
+      <Item Name="[message]">message</Item>
+    </Expand>
+  </Type>
+
+  <Type Name="mosaic::InplaceFunction&lt;*&gt;">
+    <DisplayString Condition="invoke == nullptr">Empty</DisplayString>
+    <DisplayString Condition="copy != nullptr">Bound (copyable, invoke={invoke})</DisplayString>
+    <DisplayString>Bound (move-only, invoke={invoke})</DisplayString>
+    <Expand>
+      <Item Name="[bound]">invoke != nullptr</Item>
+      <Item Name="[copyable]">copy != nullptr</Item>
+      <Item Name="[invoke]">invoke</Item>
+      <Item Name="[copy]">copy</Item>
+      <Item Name="[move]">move</Item>
+      <Item Name="[destroy]">destroy</Item>
+      <Item Name="[storage]">storage</Item>
+    </Expand>
+  </Type>
+
+  <Type Name="mosaic::assets::AssetLease&lt;*&gt;">
+    <DisplayString Condition="ptr_ == nullptr">Empty</DisplayString>
+    <DisplayString>{ptr_}</DisplayString>
+    <Expand>
+      <Item Name="[valid]">ptr_ != nullptr</Item>
+      <ExpandedItem>ptr_</ExpandedItem>
+    </Expand>
+  </Type>
+
+</AutoVisualizer>

@@ -1,0 +1,33 @@
+# Normalize all text to LF in the repo and in working copies (the toolchain —
+# clang, make, glslc, python — is fine with LF on Windows; mixed endings were
+# causing per-file CRLF warnings on every git operation).
+* text=auto eol=lf
+
+# Windows batch files must stay CRLF (cmd mishandles LF in some constructs).
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary assets — never normalize.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.tga binary
+*.exr binary
+*.hdr binary
+*.ttf binary
+*.otf binary
+*.ico binary
+*.spv binary
+*.a binary
+*.lib binary
+*.dll binary
+*.exe binary
+*.gpak binary
+*.gmesh binary
+*.gtex binary
+*.vox binary
+*.glb binary
+*.fbx binary
+*.wav binary
+*.ogg binary
+*.mp3 binary

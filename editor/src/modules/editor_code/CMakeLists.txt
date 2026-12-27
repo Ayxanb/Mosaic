@@ -1,0 +1,18 @@
+editor_add_library(code
+  SOURCES
+    code_module.cpp
+    code_tools.cpp
+  HEADERS
+    code_module.hpp
+    code_tools.hpp
+  PUBLIC_DEPS
+    editor::core
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::app
+    mosaic::platform
+)

@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "order": 3,
+  "name": "Motion",
+  "icon": "\ue038",
+  "sidebar": "rail",
+  "sidebar_panels": [],
+  "center": ["viewport"],
+  "right": { "panels": ["inspector"], "size_px": 300 },
+  "bottom": { "panels": ["anim_graph"], "fraction": 0.6 },
+  "gradient": ["#152020", "#1C2E2E", "#203632"]
+}

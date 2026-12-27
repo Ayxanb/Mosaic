@@ -1,0 +1,61 @@
+#pragma once
+
+#include <string>
+#include <string_view>
+
+#include <imgui.h>
+
+#include <mosaic/base/defines.hpp>
+
+#include "modules/editor_theme/theme_tokens.hpp"
+
+namespace mosaic {
+class App;
+} // namespace mosaic
+
+namespace mosaic::editor {
+
+class CommandRegistry;
+class Notifications;
+class UiRegistry;
+struct CommandDesc;
+
+/// Which viewport edge a compacted panel drawer docks against.
+enum class CompactEdge : u8 { Right, Bottom };
+
+/// What the parts of the shell draw with. Lives for one frame.
+struct ShellContext {
+  App &app;
+  CommandRegistry &commands;
+  UiRegistry &panels;
+  Notifications &notices;
+  const ThemeTokens &theme;
+  f32 scale = 1.0f;
+
+  /// A length of the theme or of the shell, given at a UI scale of 1, in pixels.
+  [[nodiscard]] f32 Px(f32 at_scale_one) const noexcept { return at_scale_one * scale; }
+};
+
+/// Runs a command that exists and is enabled; a failure is posted as an error notice.
+void RunCommand(const ShellContext &context, std::string_view id);
+
+/// "Ctrl+K" of a command, empty without a shortcut.
+[[nodiscard]] std::string ShortcutText(const CommandDesc *command);
+
+/// A theme color with the style's alpha, so that faded and disabled items fade.
+[[nodiscard]] ImU32 Color(const glm::vec4 &color, f32 alpha = 1.0f);
+
+struct ButtonLook {
+  bool on = false;     ///< The state the button switches is on.
+  bool filled = false; ///< A resting button has a background.
+};
+
+/// A rounded button with one centered glyph, at the cursor.
+bool IconButton(const ShellContext &context, const char *id, const char *icon, ImVec2 size,
+                ButtonLook look = {});
+
+/// `text` centered in the rectangle.
+void CenteredText(ImDrawList &draw_list, ImVec2 min, ImVec2 max, ImU32 color,
+                  std::string_view text);
+
+} // namespace mosaic::editor

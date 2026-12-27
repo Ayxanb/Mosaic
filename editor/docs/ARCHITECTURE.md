@@ -1,0 +1,141 @@
+# Mosaic Editor Architecture
+
+The editor is a standalone program built on an installed Mosaic SDK. It shares no source with the engine and uses only `find_package(Mosaic 0.2 CONFIG REQUIRED)` and the public `<mosaic/...>` headers.
+
+## 1. Rules
+
+- **Only public SDK headers.** No relative include into an engine checkout, no private engine header.
+- **No graphics API or windowing headers.** `vulkan/`, `SDL3/` and `windows.h` are not included anywhere in first-party code. Rendering goes through `mosaic::rhi` and `mosaic::gfx`, windows and input through `mosaic::window` and `mosaic::input`.
+- **A missing engine feature is an engine change.** When the SDK lacks something, record it in [ENGINE_FEEDBACK_LOG.md](ENGINE_FEEDBACK_LOG.md) and build the part that does not need it. No workaround through a private handle, and no stub.
+- **C++23, no exceptions, no RTTI.** Recoverable failures are `mosaic::Result<T>` or `mosaic::VoidResult`. `MOSAIC_ASSERT` is for programmer errors.
+- **No globals.** State lives in objects owned by the host or registered as `mosaic::App` resources.
+- **Third-party code stays in `vendor/`,** as static targets with system includes. Only targets that need a library link it.
+- **Comments** are ASCII and state contracts, units, lifetimes or non-obvious reasons.
+
+## 2. Layers
+
+```text
+mosaic_editor (src/main.cpp)
+  editor::host              main loop, frame composition, module activation
+    editor::viewport  editor::outliner  editor::inspector  editor::assets
+    editor::graphs    editor::profiler  editor::play      editor::shell
+      editor::scene_view    a GpuScene from a camera into a texture of the frame graph
+      editor::theme         tokens, style, shell passes, fonts
+      editor::core          undo, selection, commands, project, scene document (no UI, no GPU)
+      editor::ui            UiFrame and UiRegistry, the contract between host and panels
+      editor::rhi_imgui     Dear ImGui on mosaic::rhi and mosaic::window
+        mosaic::*            the SDK
+```
+
+A library includes only from its own row or lower rows. `editor::core` links no graphics target and no ImGui, so its tests run headless. Feature modules do not include each other; they meet through `editor::core` services and `UiRegistry`.
+
+## 3. Modules and services
+
+Every feature is a `mosaic::ModuleDesc` with an id such as `editor.viewport`, declared dependencies and an `activate` / `deactivate` pair. `activate` registers resources on the `App`, panels in `UiRegistry` and commands in `CommandRegistry`; `deactivate` removes exactly those. A failed `activate` undoes its own work.
+
+| Resource on the `App` | Owner | Purpose |
+|---|---|---|
+| `EditorContent` | host | Engine pack, `mosaic.editor.base` and theme mods |
+| `GraphicsServices` | host | `RhiDevice`, `RenderContext`, `ShaderHotReloader` |
+| `UiRegistry` | host | Panels and overlays |
+| `CommandRegistry`, `UndoStack`, `EntityDirectory`, `SelectionService` | `editor.core` | Editing |
+| `SceneDocument` | `editor.core` | The edited world |
+| `ProjectManager` | host | The open project |
+| `ecs::EcsRuntime` | `editor.core` | The document's; engine modules and game code register systems in it |
+| `FileDialogs` | host | The system's open and save dialogs |
+| `EditorPaths`, `EditorFonts` | host | Where the program and its user files are; the fonts |
+| `FileActions`, `UnsavedChanges` | `editor.core` | Opening and saving scenes and projects; what asks before changes are lost |
+| `AssetPreview` | `editor.core` | The asset to show in the preview |
+| `AssetList` | `editor.core` | The project's files, filled in by `editor.assets` |
+| `AssetServices` | `editor.assets` | The asset library, thumbnails, shader compiler and preview |
+| `serialize::TypeRegistry` | `editor.core` | Component types; game modules register here |
+| `ThemeService` | `editor.theme` | Active tokens |
+| `PlaySession`, `GameLibrary` | `editor.play` | Running the scene, and the project's code |
+| `ProfilerPanel` | `editor.profiler` | The times of the last ten seconds of frames |
+| `ThemeStudio` | `editor.theme_studio` | The window to choose, change, export and add themes |
+| `AnimGraphPanel`, `BehaviorTreePanel` | `editor.graphs` | The open animation graph with its history; the picture of a behavior tree |
+| `Viewport` | `editor.viewport` | The cameras, the gizmo, and the `GpuScene` that holds the edited world's meshes |
+| `gfx_3d::MeshAssets` | `editor.viewport` | The mesh, material and texture files that the world names |
+| `Notifications` | `EditorShell` | Messages shown in a corner |
+
+The project's packs are mounted in the `Assets` owned by `ProjectManager`, apart from `EditorContent`, so a project can never override the editor's own files.
+
+## 4. One frame
+
+`RuntimeHost` drives the loop. Work that is not drawing runs as systems in the `FrameUpdate` stage. `on_render` then does the following, all between `BeginFrame` and `EndFrame`:
+
+1. `RenderContext::BeginFrame`. A skipped frame (minimized) stops here and builds no UI.
+2. `ImGuiPlatform::NewFrame`, `ImGui::NewFrame`, then the shell draws the title bar, the sidebar, each visible panel and each overlay. They receive a `UiFrame`.
+3. A panel that shows rendered content adds its passes to `UiFrame::Graph()` while it draws, sized to the space it has this frame, and draws the result with `UiFrame::Texture(handle)`.
+4. `ImGui::Render`, then the host adds the composition passes and calls `EndFrame`.
+
+The UI is built while the frame graph is open. This is what lets a viewport follow its panel without a frame of lag, and lets `ImTextureID` be the bindless slot itself.
+
+### Composition
+
+Glass surfaces blur what is below them, including other panels. A surface asks for that by drawing with `kBackdropTexture`. The first draw command that uses it splits the draw data in two:
+
+```text
+no glass     backdrop -> screen, all UI -> screen
+with glass   backdrop -> base, UI below the split -> base, blur(base) -> blurred,
+             copy base -> screen, UI from the split on -> screen, sampling blurred
+```
+
+`base` and `blurred` are transient targets of the frame graph. Frames without glass pay for neither.
+
+### Color
+
+Every UI color, theme token and gradient is sRGB-encoded and blended in that encoding. UI shaders write premultiplied alpha. For an `_SRGB` target the shader converts to linear just before output.
+
+## 5. Editing model
+
+- **`EditId` names an entity across its deaths.** Undoing a deletion or leaving play mode recreates entities with new `ecs::Entity` handles. Commands and the selection therefore store an `EditId` and resolve it through `EntityDirectory` when they run.
+- **Every change to the edited world is an `EditCommand`.** A drag produces many commands with one `MergeKey`; `UndoStack` folds them into one step until `Seal()`.
+- **A command changes the world only in `Apply` and `Revert`.** `Record` is for a change that already happened live, such as a gizmo drag.
+
+## 6. Asset browser
+
+- **The disk is read on jobs.** `AssetLibrary` lists the project's packs in the background and publishes an immutable `AssetSnapshot`. File changes start a new scan, and the old snapshot stays until the new one is complete. The panel and the command palette read snapshots only.
+- **A preview never blocks a frame.** Decoding, mesh import and JSON comparison run on jobs. Shaders are compiled by the `mosaic-cook` that lies next to the program, into a cache in the user directory.
+- **Every pack stays visible.** The index keeps all packs that have a file, so the browser can tell an overridden file from a JSON document that several packs patch.
+
+- **Models are named, not stored.** A scene keeps `ecs::MeshAssetComponent`; `gfx_3d::MeshAssets`, a resource of `editor.viewport`, loads the files and gives entities the `RenderMeshRefComponent`, which is never registered and so never saved or part of an undo step. Its reads and those of dropped files run on workers, so `ProjectManager::SetBeforeRemount` stops them before the project's content changes. Changed files reach it through `AssetList`, which `editor.assets` fills in.
+
+## 7. Play mode
+
+- **The scene plays on a copy.** `SceneDocument::BeginPlay` sets the edited world and its undo history aside and continues on an exact clone. `EndPlay` puts them back, so stopping cannot fail or lose anything. Saving, opening and closing call it first.
+- **Systems are always registered and only attached while playing.** The engine's modules are active from the start, so the inspector knows their components. `EcsRuntime::AttachTo` starts the clock and `Detach` stops it, which is also what pausing does.
+- **Views cache by `SceneDocument::WorldRevision`,** which changes when the world is exchanged. `Generation` changes only when another scene is opened.
+- **Game code** is a hot-reloadable library that `game.json` names. It is never loaded before the user allows it, and never exchanged while the scene plays, because the world set aside holds components that the old build manages.
+- **Building it** runs the commands of `game.json` through `platform::Process`, one after another and polled once a frame, so nothing blocks. It needs the same permission as loading the library. Opening another project or closing the editor ends the running program and all it started. The library is picked up by watching its file, as after a build from outside.
+- **The Output panel** (`output`) is a floating window of `editor_play`, not a panel of the `UiRegistry`: the shell shows only the panels that a workspace names and cannot open or close one.
+
+## 8. Profiler
+
+- **Recording always runs,** in an overlay, into buffers of fixed size and without allocating, so the history is there when the panel opens.
+- **The host measures the frame** (`GraphicsServices::times`), because only it knows how long `BeginFrame` waited. It also passes a RenderDoc hook on to `EndFrame` when `GraphicsServices::capture` is set.
+- **The frame graph is read in the `FrameUpdate` stage,** since `BeginFrame` empties it before the UI is drawn.
+
+## 9. Graphs
+
+- **An animation graph has an undo history of its own.** The scene's `UndoStack` says whether the scene is saved and is set aside while the game plays; a graph is another file and can be edited meanwhile. Closing a graph ends its history, so no step can refer to a graph that is gone.
+- **The panel with the focus answers the commands of editing.** `CommandRegistry::SetFocused` replaces what undo, delete, save and the like do while a graph has the focus, and the panel takes it back when it loses it or is no longer drawn.
+- **Edits are functions on `GraphContent`** (`graph_model.hpp`) without any UI. They keep the engine's indices right; `GraphDocument` makes each a step that holds the graph before and after.
+- **Places are not part of the engine's format.** They are in `.editor/graphs/<virtual path>.json` of the project, and what does not fit the graph is arranged anew.
+- **What runs is mapped back exactly:** `CompiledNodes` compiles a copy whose node names are numbers, because `Compile` sorts nodes and copies nested graphs but keeps names. When the running definition has other nodes, the panel says so and shows nothing live.
+- **A material graph shows what `gfx_3d::MaterialAsset` holds,** nothing more: the material node has a pin for each texture slot, a texture node stands for a file, and the values are fields beside the graph. A node that no slot names is kept with the places, not in the file. Saving keeps the keys of the file that the engine does not know.
+- **A material that is being edited is drawn through `MeshAssets::SetMaterial`,** in every frame while it has unsaved changes, because the file may be read again meanwhile. `MeshAssets::Reload` returns to the file once it has none.
+- **The asset browser and the panels meet in `AssetHooks`** (editor.core): thumbnails one way, opening a material the other.
+- **ImNodes draws the canvas** and holds the selection while indices stay the same. It has no zoom.
+
+## 10. Theme studio
+
+- **A draft is a preview of `ThemeService`,** so the whole editor follows it at once. It is an unsaved document like a scene, and stays in effect while the window is closed.
+- **A theme made here is a directory in the user's `theme_mods`,** a pack with a complete `themes/<id>.json`. A mounted `.zip` cannot be written over. Export writes the same pack as a `.zip`; adding one copies it to that directory and mounts it.
+- **A shipped theme is never changed:** its first edit makes another theme of it.
+- **`backdrop.workspace_gradients`** says whether a dark theme gives way to the gradients of the workspaces. Files without it do, and changing the gradient in the studio switches it off.
+- **The chosen theme** is in `theme.json` of the user's directory. `--theme` goes before it, and a theme that no longer loads falls back to the default one.
+
+## 11. Content
+
+`assets/` is the pack `mosaic.editor.base`. Themes are JSON files in `themes/`. A theme mod is a pack that depends on `mosaic.editor.base` and carries a file with the same path; `Assets::ResolvePatchedJson` merges it as an RFC 7396 patch. Shaders in `assets/shaders_slang/` are compiled by `mosaic-cook` into the pack's `shaders/`.

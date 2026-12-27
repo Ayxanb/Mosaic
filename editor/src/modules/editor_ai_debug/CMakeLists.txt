@@ -1,0 +1,21 @@
+editor_add_library(ai_debug
+  SOURCES
+    ai_debug_module.cpp
+    behavior_tree_panel.cpp
+    tree_picture.cpp
+  HEADERS
+    ai_debug_module.hpp
+    behavior_tree_panel.hpp
+    tree_picture.hpp
+  PUBLIC_DEPS
+    editor::core
+    mosaic::ai
+    mosaic::app
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::ecs
+)

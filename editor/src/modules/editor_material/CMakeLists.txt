@@ -1,0 +1,26 @@
+editor_add_library(material
+  SOURCES
+    material_document.cpp
+    material_model.cpp
+    material_module.cpp
+    material_panel.cpp
+  HEADERS
+    material_document.hpp
+    material_model.hpp
+    material_module.hpp
+    material_panel.hpp
+  PUBLIC_DEPS
+    editor::core
+    editor::node_graph
+    mosaic::app
+    mosaic::gfx_3d
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::assets
+    mosaic::ecs
+    mosaic::platform
+)

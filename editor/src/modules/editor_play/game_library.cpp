@@ -1,0 +1,226 @@
+#include "modules/editor_play/game_library.hpp"
+
+#include <system_error>
+#include <utility>
+
+#include <mosaic/app/app.hpp>
+#include <mosaic/base/json.hpp>
+#include <mosaic/base/path_arg.hpp>
+#include <mosaic/ecs/ecs_runtime.hpp>
+#include <mosaic/platform/filesystem.hpp>
+#include <mosaic/serialize/hot_reload_binding.hpp>
+#include <mosaic/serialize/type_registry.hpp>
+
+#include "modules/editor_core/notifications.hpp"
+#include "modules/editor_core/project.hpp"
+#include "modules/editor_core/scene_document.hpp"
+
+namespace mosaic::editor {
+
+namespace {
+
+namespace fs = std::filesystem;
+
+constexpr const char *kFile = "game.json";
+constexpr const char *kNotice = "game";
+constexpr f32 kLookSeconds = 0.5f;
+
+[[nodiscard]] Error Invalid(std::string message) {
+  return Error{ErrorCategory::ParseFailure, std::move(message)};
+}
+
+} // namespace
+
+namespace {
+
+[[nodiscard]] Result<GameCommand> ParseCommand(JsonView view) {
+  constexpr const char *kForm = "each command of \"build\" must be a list of strings that starts "
+                                "with a program";
+  if (!view.IsArray() || view.Size() == 0u) {
+    return std::unexpected(Invalid(kForm));
+  }
+  GameCommand command;
+  for (u64 i = 0u; i < view.Size(); ++i) {
+    const auto text = view.At(i).AsString();
+    if (!text || (i == 0u && text->empty())) {
+      return std::unexpected(Invalid(kForm));
+    }
+    command.emplace_back(*text);
+  }
+  return command;
+}
+
+} // namespace
+
+Result<GameFile> ParseGameFile(std::string_view json_text) {
+  MOSAIC_TRY_ASSIGN(const JsonValue document, JsonValue::Parse(json_text));
+  const std::optional<JsonView> library = document.Find("library");
+  if (!library) {
+    return std::unexpected(Invalid("\"library\" is missing"));
+  }
+  MOSAIC_TRY_ASSIGN(const std::string_view path, library->AsString());
+  if (path.empty() || PathFromUtf8<fs::path>(path).is_absolute()) {
+    return std::unexpected(Invalid("\"library\" must be a path relative to the project"));
+  }
+  GameFile file{.library = std::string(path)};
+  if (const std::optional<JsonView> build = document.Find("build")) {
+    if (!build->IsArray()) {
+      return std::unexpected(Invalid("\"build\" must be a list of commands"));
+    }
+    for (u64 i = 0u; i < build->Size(); ++i) {
+      MOSAIC_TRY_ASSIGN(GameCommand command, ParseCommand(build->At(i)));
+      file.build.push_back(std::move(command));
+    }
+  }
+  return file;
+}
+
+std::string GameLibrary::Path() const {
+  const auto text = path_.u8string();
+  return std::string(text.begin(), text.end());
+}
+
+std::optional<GameLibrary::Stamp> GameLibrary::StampOf(const fs::path &file) {
+  std::error_code ec;
+  const fs::file_time_type time = fs::last_write_time(file, ec);
+  if (ec) {
+    return std::nullopt;
+  }
+  const std::uintmax_t size = fs::file_size(file, ec);
+  if (ec) {
+    return std::nullopt;
+  }
+  return Stamp{time, size};
+}
+
+std::optional<GameLibrary::Stamp> GameLibrary::FileStamp() const { return StampOf(path_); }
+
+bool GameLibrary::NeedsAnswer() const noexcept {
+  return IsNamed() && !answered_ && (seen_.has_value() || asked_);
+}
+
+void GameLibrary::Answer(bool allowed) {
+  answered_ = true;
+  if (!allowed) {
+    return;
+  }
+  allowed_.insert(PermissionKey());
+  if (FileStamp()) {
+    Report(Load());
+  }
+}
+
+void GameLibrary::Report(const VoidResult &loaded) {
+  auto *notices = app_.Query<Notifications>();
+  if (notices == nullptr) {
+    return;
+  }
+  if (loaded) {
+    notices->Post(kNotice, NoticeLevel::Success, "Game code loaded");
+  } else {
+    notices->Post(kNotice, NoticeLevel::Error, "The game code cannot be loaded",
+                  loaded.error().message);
+  }
+}
+
+void GameLibrary::FollowProject() {
+  Unload();
+  path_.clear();
+  root_.clear();
+  build_.clear();
+  answered_ = false;
+  asked_ = false;
+  seen_.reset();
+  tried_.reset();
+  until_look_ = 0.0f;
+  const ProjectManager &project = *app_.Query<ProjectManager>();
+  const fs::path root = PathFromUtf8<fs::path>(project.Root());
+  game_file_stamp_ = project.IsOpen() ? StampOf(root / kFile) : std::nullopt;
+  if (!project.IsOpen() || !game_file_stamp_) {
+    return;
+  }
+  std::string text;
+  const auto read = [&]() -> Result<GameFile> {
+    MOSAIC_TRY(platform::fs::ReadTextFile(root / kFile, &text));
+    return ParseGameFile(text);
+  }();
+  if (!read) {
+    if (auto *notices = app_.Query<Notifications>()) {
+      notices->Post(kNotice, NoticeLevel::Error, "game.json cannot be read", read.error().message);
+    }
+    return;
+  }
+  path_ = (root / PathFromUtf8<fs::path>(read->library)).lexically_normal();
+  path_.make_preferred();
+  root_ = project.Root();
+  build_ = read->build;
+  answered_ = IsAllowed();
+}
+
+void GameLibrary::Update(f32 delta_seconds) {
+  const ProjectManager &project = *app_.Query<ProjectManager>();
+  if (const u64 now = project.Generation(); now != project_) {
+    project_ = now;
+    FollowProject();
+  }
+  if (!project.IsOpen()) {
+    return;
+  }
+  until_look_ -= delta_seconds;
+  if (until_look_ > 0.0f) {
+    return;
+  }
+  until_look_ = kLookSeconds;
+  const std::optional<Stamp> game_stamp = StampOf(PathFromUtf8<fs::path>(project.Root()) / kFile);
+  if (game_stamp != game_file_stamp_) {
+    FollowProject();
+  }
+  if (!IsNamed()) {
+    return;
+  }
+  const std::optional<Stamp> now = FileStamp();
+  // A linker writes for a while, so a file counts once it has stayed the same between two looks.
+  const bool settled = now.has_value() && now == seen_;
+  seen_ = now;
+  if (settled && now != tried_ && IsAllowed() &&
+      app_.Query<SceneDocument>()->Play() == PlayMode::Editing) {
+    Report(Load());
+  }
+}
+
+VoidResult GameLibrary::Load() {
+  if (!IsNamed()) {
+    return std::unexpected(
+        Error{ErrorCategory::InvalidArgument, "the project has no game.json that names a library"});
+  }
+  answered_ = true;
+  allowed_.insert(PermissionKey());
+  SceneDocument &document = *app_.Query<SceneDocument>();
+  document.EndPlay(); // the world set aside has components that the old build's code manages
+  if (!bound_) {
+    MOSAIC_TRY(serialize::BindEcsHotReload(loader_, document.Runtime(),
+                                           *app_.Query<serialize::TypeRegistry>(),
+                                           app_.AllocateModuleId()));
+    bound_ = true;
+  }
+  tried_ = FileStamp();
+  if (!tried_) {
+    return std::unexpected(Error{ErrorCategory::FileNotFound,
+                                 "'" + Path() + "' does not exist; build the game first"});
+  }
+  VoidResult loaded = loader_.LoadOrReload(Path(), &app_);
+  document.TypesChanged();
+  return loaded;
+}
+
+void GameLibrary::Unload() {
+  if (!loader_.IsLoaded()) {
+    return;
+  }
+  SceneDocument &document = *app_.Query<SceneDocument>();
+  document.EndPlay();
+  loader_.Unload(&app_);
+  document.TypesChanged();
+}
+
+} // namespace mosaic::editor

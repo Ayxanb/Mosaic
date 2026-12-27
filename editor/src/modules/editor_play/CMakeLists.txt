@@ -1,0 +1,30 @@
+editor_add_library(play
+  SOURCES
+    game_build.cpp
+    game_library.cpp
+    output_log.cpp
+    output_window.cpp
+    play_module.cpp
+    play_session.cpp
+  HEADERS
+    game_build.hpp
+    game_library.hpp
+    output_log.hpp
+    play_module.hpp
+    play_session.hpp
+  PUBLIC_DEPS
+    editor::core
+    mosaic::app
+    mosaic::modules
+    mosaic::platform
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::assets
+    mosaic::audio
+    mosaic::ecs
+    mosaic::physics
+    mosaic::scene
+)

@@ -1,0 +1,152 @@
+{
+  "version": 6,
+  "cmakeMinimumRequired": { "major": 3, "minor": 25, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": {
+        "CMAKE_PREFIX_PATH": "${sourceDir}/../sdk"
+      }
+    },
+    {
+      "name": "win-mingw-debug",
+      "displayName": "Windows LLVM-MinGW Debug",
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "win-mingw-relwithdebinfo",
+      "displayName": "Windows LLVM-MinGW RelWithDebInfo",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "win-mingw-release",
+      "displayName": "Windows LLVM-MinGW Release",
+      "inherits": "win-mingw-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "linux-gcc14-debug",
+      "displayName": "Linux GCC 14 Debug",
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "gcc-14",
+        "CMAKE_CXX_COMPILER": "g++-14",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-gcc14-relwithdebinfo",
+      "displayName": "Linux GCC 14 RelWithDebInfo",
+      "inherits": "linux-gcc14-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
+      "name": "linux-gcc14-release",
+      "displayName": "Linux GCC 14 Release",
+      "inherits": "linux-gcc14-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    },
+    {
+      "name": "macos-clang-debug",
+      "displayName": "macOS Clang Debug",
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "macos-clang-release",
+      "displayName": "macOS Clang Release",
+      "inherits": "macos-clang-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "win-mingw-debug", "configurePreset": "win-mingw-debug" },
+    { "name": "win-mingw-relwithdebinfo", "configurePreset": "win-mingw-relwithdebinfo" },
+    { "name": "win-mingw-release", "configurePreset": "win-mingw-release" },
+    { "name": "linux-gcc14-debug", "configurePreset": "linux-gcc14-debug" },
+    { "name": "linux-gcc14-relwithdebinfo", "configurePreset": "linux-gcc14-relwithdebinfo" },
+    { "name": "linux-gcc14-release", "configurePreset": "linux-gcc14-release" },
+    { "name": "macos-clang-debug", "configurePreset": "macos-clang-debug" },
+    { "name": "macos-clang-release", "configurePreset": "macos-clang-release" }
+  ],
+  "testPresets": [
+    {
+      "name": "win-mingw-debug",
+      "configurePreset": "win-mingw-debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "win-mingw-relwithdebinfo",
+      "configurePreset": "win-mingw-relwithdebinfo",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "win-mingw-release",
+      "configurePreset": "win-mingw-release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "linux-gcc14-debug",
+      "configurePreset": "linux-gcc14-debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "linux-gcc14-relwithdebinfo",
+      "configurePreset": "linux-gcc14-relwithdebinfo",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "linux-gcc14-release",
+      "configurePreset": "linux-gcc14-release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "macos-clang-debug",
+      "configurePreset": "macos-clang-debug",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "macos-clang-release",
+      "configurePreset": "macos-clang-release",
+      "output": { "outputOnFailure": true }
+    }
+  ]
+}

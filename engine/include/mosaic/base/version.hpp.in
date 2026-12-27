@@ -1,0 +1,35 @@
+#pragma once
+
+#include <string_view>
+
+#include <mosaic/base/defines.hpp>
+#include <mosaic/base/export.hpp>
+
+// Engine version these headers belong to, generated from the VERSION file.
+#define MOSAIC_VERSION_MAJOR @PROJECT_VERSION_MAJOR@
+#define MOSAIC_VERSION_MINOR @PROJECT_VERSION_MINOR@
+#define MOSAIC_VERSION_PATCH @PROJECT_VERSION_PATCH@
+#define MOSAIC_VERSION_STRING "@PROJECT_VERSION@"
+
+namespace mosaic {
+
+/// An engine version. The views refer to string literals.
+struct EngineVersion {
+  u32 major = 0u;
+  u32 minor = 0u;
+  u32 patch = 0u;
+  /// Short git hash of the build, "unknown" outside a checkout; empty for header versions.
+  std::string_view git_sha{};
+  /// "MAJOR.MINOR.PATCH".
+  std::string_view string{};
+};
+
+/// Runtime version of the linked mosaic::base library (detects header/DLL skew).
+[[nodiscard]] MOSAIC_BASE_API EngineVersion GetEngineVersion() noexcept;
+
+/// Version of the headers the caller was compiled against.
+[[nodiscard]] constexpr EngineVersion GetHeaderVersion() noexcept {
+  return {MOSAIC_VERSION_MAJOR, MOSAIC_VERSION_MINOR, MOSAIC_VERSION_PATCH, "", MOSAIC_VERSION_STRING};
+}
+
+} // namespace mosaic

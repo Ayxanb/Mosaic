@@ -1,0 +1,116 @@
+# Changelog
+
+All notable changes to Mosaic are documented in this file.
+
+The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/) and the project follows the versioning rules in [Versioning and ABI](docs/reference/versioning-and-abi.md).
+
+## [Unreleased]
+
+This section covers what will be 0.2.0. No version has been tagged yet; "changed" and "removed" are relative to the untagged 0.1.0 source tree.
+
+### Added
+
+- `platform::Process` and `platform::ShowInFileManager` in `<mosaic/platform/process.hpp>`: start a program without a shell, capture its output, and end it together with everything it started. `mosaic-cook` starts `slangc` this way, so a `.bat` or `.cmd` can no longer stand in for it.
+- A root `VERSION` file as the only version source, and `<mosaic/base/version.hpp>` with `MOSAIC_VERSION_MAJOR`, `MOSAIC_VERSION_MINOR`, `MOSAIC_VERSION_PATCH`, `MOSAIC_VERSION_STRING`, `mosaic::GetEngineVersion()` and `mosaic::GetHeaderVersion()` to detect a header and library mismatch.
+- `mosaic::kHostApiVersion` and `mosaic::HostApiRange()` in `<mosaic/modules/semver.hpp>`.
+- `MOSAIC_LINK_MODE=SHARED`, which builds one DLL or shared object per module.
+- Relocatable SDK consumers that are built and run against an installed package: headless, 2D, 3D with a consumer shader, physics and audio.
+- Runtime glTF (`.glb`, `.gltf`) loading in every build, with external URIs resolved through `Assets`.
+- `AssetReader` for chunked reads, and `gfx::LoadTexture2D`.
+- `mosaic-cook cook-mesh`, and in `cook-shader` DXIL output, hull and domain stages, `--depfile` and `--slang-reflect`.
+- RHI texture views, `CommandEncoder::FillBuffer`, separate stencil load and store, `MIN`/`MAX` depth resolve, `DeviceCaps::integrated_gpu` and `VK_EXT_device_fault` logging.
+- Transient render target aliasing, frame capture with `--screenshot` in the samples, and `ShaderHotReloader` subscriptions with recompilation through `slangc`.
+- Window hooks for custom title bars: `Flags::Transparent`, `SetBackdropEffect` (Mica and Acrylic on Windows 11 22H2), `SetHitTestCallback`, `GetContentScale` and `IsTransparent`, and `RuntimeHostConfig::window_flags`.
+- One swapchain per window from one device (`SwapchainDesc::window`, `RenderContextConfig::window`), and `rhi::CompositeAlpha` with `RhiDevice::GetSwapchainCompositeAlpha`.
+- Several `Forward3DPipeline` instances in one frame, each at the size of its output (`Forward3DFrameInput::target_prefix`, `FrameBuilder::BeginView`).
+- `FieldMeta` and `REFLECT_FIELD_META`: hint, label, tooltip, unit, range and step of a reflected field, in `ComponentFieldDesc::meta`, with the names of an enum field in `ComponentFieldDesc::enumerators`. The engine's components carry them.
+- A source radius parameter on point and spot lights.
+- ECS state is carried across a module hot reload (`ReloadHooks`, `scene::BindEcsHotReload`).
+- `examples/dedicated_server`: a headless server with streamed and cached zone data, CVar settings, spatial interest queries, checkpoint replay and hot-reloadable rules.
+- `assets::AssetRef` component fields are serializable, so `Sprite`, `Tilemap` and the other components that hold one can be registered in a `TypeRegistry`.
+- `gfx_3d::EntityPicker`, which returns the rendered entity under a viewport position.
+- `ecs::MeshAssetComponent` and `gfx_3d::MeshAssets`: entities name their mesh and material by virtual path, so scenes and world blobs keep them, and files are loaded in the background and can be reloaded. `gfx_3d::MaterialAsset` is the JSON material file, and `gfx::UploadDecodedTexture2D` uploads a texture decoded elsewhere.
+- `events::MouseLeft`, sent when the pointer leaves a window and part of `RuntimeEvent`, and `window::SetTextInput` and `SetTextInputArea` for input methods and on-screen keyboards.
+- `RuntimeHostConfig::minimized_fps`, 60 by default: the frame limit while the window is minimized.
+- For tools: `FrameGraph::Resources` and `Passes`, `RenderContext::LastGpuTimingsFrame` and `LastPresentMs`, `ComponentFieldDesc::default_element`, the enumerators of lists of enums, `FieldMeta::asset`, `ecs::World::CopyHooks`, names for behavior tree nodes, and `ai::Blackboard::Values` and `IsChildRunning`.
+- `Assets::Unmount` removes one pack. On Windows its archive can then be replaced.
+- `audio::MakeAudioModuleDesc(false)` leaves the output device closed until `Runtime::Initialize`.
+- A warning that counts, by kind, the RHI resources that are alive when their device is destroyed.
+- Imported `.obj` files read their `.mtl`, and imported materials the texture files beside the model.
+- Audio: voice handles, occlusion filtering, chunked streaming and Ogg Vorbis decoding.
+- Input: name-based binding files, several gamepads and pad capture.
+- Fuzz harnesses for packs, manifests, JSON patches, glTF, KTX2, scenes, world binaries and SPIR-V reflection.
+- `scripts/package_sdk.py`, which builds a relocatable SDK archive and tests the extracted copy, and a workflow that publishes checked archives for a version tag.
+- Notices in `THIRD_PARTY_LICENSES.md` for the fetched libraries that are redistributed: Assimp with its bundled libraries, SDL3, volk and zlib.
+- Guides, tutorials, security and support policies, and an API reference generator (`scripts/gen_api_docs.py`).
+
+### Changed
+
+- **Breaking:** the host API version that modules and packs are checked against is now the engine version (`0.2.0`), not a fixed `1.0.0`. See [Migrating to 0.2.0](#migrating-to-020).
+- **Breaking:** `find_package(Mosaic)` compatibility is `SameMinorVersion` while the version is 0.x.
+- **Breaking:** `MOSAIC_API` and `MOSAIC_EXPORT` are replaced by one `MOSAIC_<MODULE>_API` macro per library.
+- **Breaking:** namespaces of `gfx`, `gfx_3d` and `rhi` code match their CMake targets. `core/json_view.hpp` is now `core/json_reflect.hpp`.
+- **Breaking:** runtime components use `-Z` forward and radians. Physics component schema 2 migrates the old degree fields.
+- **Breaking:** physics, input, CVar and filesystem I/O functions return `Result` types; some getters lose their `Get` prefix.
+- **Breaking:** scenes, prefabs and binary worlds are driven by one application-owned `serialize::TypeRegistry`.
+- **Breaking:** schedule stages have a cadence (frame begin, fixed, frame, render) that `RuntimeHost` steps, and modules own their services and systems.
+- **Breaking:** sounds are virtual paths read through `Assets`; one-shot sounds return a `VoiceHandle` and no longer expire after 30 seconds.
+- **Breaking:** `GpuSkinningPipeline` is replaced by `GpuSkinningPass`, `ShaderHotReloader::RegisterShader` by `Subscribe`, and `SetPreUnloadHook` by `SetHooks`.
+- **Breaking:** input binding files are versioned JSON with names. Files in the earlier numeric layout are rejected.
+- **Breaking:** scene files store `LightComponent::type` and `CameraComponent::projection` by name. A file that still has a number is rejected with an error that names the field; replace 0, 1 and 2 with `"DIRECTIONAL"`, `"POINT"` and `"SPOT"`, and 0 and 1 with `"Perspective"` and `"Orthographic"`. World blobs load unchanged: an enum field saved before its enum had a `REFLECT_ENUM` keeps its value.
+- `DynamicBvh` and `SpatialHash3D` share one set of query functions.
+- Scene files keep `ecs::Entity` fields and registered relations, as indices into the document's `entities`, for scenes and prefabs. `SerializeScene` logs what it cannot keep: component types without a JSON form, and references to entities that are not saved.
+- World blobs are deterministic: saving twice, or saving after a restore into an empty or cleared world, gives the same bytes.
+- The animation module registers `AnimatorComponent` and `AnimationGraphComponent` with their reflected fields, so scenes and world blobs keep them.
+- Assimp (`.fbx`, `.obj`) is used only when `MOSAIC_ENABLE_IMPORTERS` is on.
+- The HDR scene format is `R11G11B10_FLOAT`, and forward shading, shadows, culling and post-processing shaders were revised.
+- The Null RHI backend always validates.
+
+### Removed
+
+- The process-wide `FrameAllocator` instance, the layered navigation grid, task board, standalone IK system and animation driver, and other unused allocator, ECS, CVar and stats interfaces.
+- The `patches` list in `pack.json`. A file at the same virtual path as a lower pack's file is the patch.
+- `SetPathResolver` and `PlaySoundAsync` in audio.
+- `rhi::ResidencyGroupHandle`, which no function created or accepted.
+- The procedural PBR surface map generators in `graphics/texture_utils.hpp`; the samples carry their own.
+- `GpuMaterial::detail_scale` and the unused light shadow settings. Shadow distance and cascade split are frame inputs.
+
+### Fixed
+
+- A `Parallel` that fails before it reaches a child that was running aborts that child too.
+- Source-format models and clips loaded from a path read only files in their own directory, and an `.obj` height map is no longer used as a normal map.
+- Change detection reports changes made after a system ran in the same step, and old change ticks no longer wrap round to look new.
+- Command buffer flush re-entrancy, scheduler recompilation after systems change, and resource lookup racing with registration.
+- Mesh buffer growth and failed mesh uploads are synchronized with the copies around them; staged bytes are flushed before the submit that uses them.
+- Reading a transform from JSON replaces the one the entity has instead of aborting.
+- Scenes and world blobs keep the geometry of `MeshColliderComponent`. Older files load as before, without it.
+- Ambient occlusion at half resolution, the default, no longer bands flat ground.
+- Sun shadows no longer draw a faint pattern of rings on lit surfaces at an angle to the sun.
+- Shadows and the CPU draw path use the same level of detail as the main view; additive materials use additive blending.
+- Aliased transient targets are synchronized, and a color output wait was added after an MSAA depth resolve.
+- Asset, zip, shader, mod and hot-reload paths are treated as UTF-8.
+- Animation keeps variables and montages set before the first evaluation and ends montages whose clip is missing or reversed.
+- JSON is saved atomically, and scene documents with another `schema_version` are rejected.
+- Loading a world blob into a cleared world no longer numbers its entities in another order than they were saved in.
+- A completion callback of `AsyncAssetLoader` can cancel another of the same poll or shut the loader down, and a reload listener removed during a dispatch is not called.
+- A windowed window opens with the requested size in pixels on displays scaled above 100 %, instead of smaller.
+
+### Migrating to 0.2.0
+
+Packs and modules that accept only `[1.0.0, 2.0.0)` no longer mount or activate.
+
+In each `pack.json`, change `host_api`:
+
+```json
+"host_api": "^0.2.0"
+```
+
+`^0.2.0` means `[0.2.0, 0.3.0)`. The `version` of your pack and the version ranges in `deps` describe packs, not the engine, and stay as they are.
+
+In each native module, change the `ModuleDesc` range and rebuild it against the 0.2.0 SDK. `mosaic::HostApiRange()` accepts `[0.2.0, 0.3.0)` when built against 0.2.x:
+
+```cpp
+desc.host_api = mosaic::HostApiRange();
+```
+
+A program that passes its own `host_api` argument to `MountPack`, `MountPackSet`, `MountEngineDefaults` or `ActivateModules` should pass `mosaic::kHostApiVersion` or drop the argument.

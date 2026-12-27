@@ -1,0 +1,13 @@
+{
+  "settings.title": "Settings",
+  "settings.close": "Close",
+  "settings.audio.title": "Audio",
+  "settings.audio.master": "Master Volume",
+  "settings.audio.music": "Music Volume",
+  "settings.audio.sfx": "SFX Volume",
+  "settings.audio.ui": "UI Volume",
+  "settings.audio.mute": "Mute",
+  "settings.controls.title": "Controls",
+  "settings.controls.rebind_prompt": "Press a key…",
+  "settings.controls.rebind": "Rebind"
+}

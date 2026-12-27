@@ -1,0 +1,4 @@
+{
+  "server.checkpoint_ticks": "90",
+  "server.interest_radius": "12"
+}

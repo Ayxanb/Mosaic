@@ -1,0 +1,368 @@
+#include <mosaic/gfx_3d/forward_3d_pipeline.hpp>
+
+#include <algorithm>
+#include <string>
+#include <utility>
+
+#include <glm/gtc/matrix_inverse.hpp>
+
+#include <mosaic/assets/assets.hpp>
+
+namespace mosaic::gfx_3d {
+
+namespace {
+
+/* Replaces out with the created pass, or returns its error. */
+template <typename T> [[nodiscard]] VoidResult Adopt(T &out, Result<T> created) {
+  if (!created) {
+    return std::unexpected(created.error());
+  }
+  out = std::move(*created);
+  return {};
+}
+
+} /* namespace */
+
+Forward3DPipeline::Forward3DPipeline(Forward3DPipeline &&other) noexcept {
+  *this = std::move(other);
+}
+
+Forward3DPipeline &Forward3DPipeline::operator=(Forward3DPipeline &&other) noexcept {
+  if (this != &other) {
+    Destroy();
+    device_ = std::exchange(other.device_, nullptr);
+    config_ = other.config_;
+    uniforms_ = std::move(other.uniforms_);
+    pbr_ = std::move(other.pbr_);
+    sky_ = std::move(other.sky_);
+    shadows_ = std::move(other.shadows_);
+    clustered_ = std::move(other.clustered_);
+    cull_ = std::move(other.cull_);
+    shadow_cull_ = std::move(other.shadow_cull_);
+    depth_velocity_ = std::move(other.depth_velocity_);
+    hzb_ = std::move(other.hzb_);
+    ssao_ = std::move(other.ssao_);
+    post_ = std::move(other.post_);
+    debug_ = std::move(other.debug_);
+    hud_ = std::move(other.hud_);
+    stats_ = other.stats_;
+    prev_view_proj_ = other.prev_view_proj_;
+    has_history_ = std::exchange(other.has_history_, false);
+    hzb_built_ = std::exchange(other.hzb_built_, false);
+    jitter_index_ = other.jitter_index_;
+    width_ = other.width_;
+    height_ = other.height_;
+  }
+  return *this;
+}
+
+Forward3DPipeline::~Forward3DPipeline() noexcept { Destroy(); }
+
+Result<Forward3DPipeline> Forward3DPipeline::Create(rhi::RhiDevice &device, const Assets &assets,
+                                                    const Forward3DConfig &cfg) {
+  if (cfg.ssao && !cfg.gpu_culling) {
+    return std::unexpected(
+        Error{ErrorCategory::InvalidArgument, "Forward3DPipeline::Create: ssao needs gpu_culling"});
+  }
+  Forward3DPipeline pipeline;
+  if (auto r = pipeline.Init(device, assets, cfg); !r) {
+    return std::unexpected(r.error());
+  }
+  return pipeline;
+}
+
+VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
+                                   const Forward3DConfig &cfg) {
+  device_ = &device;
+  config_ = cfg;
+  const rhi::Format scene_format =
+      cfg.hdr_post ? HdrPostProcessPass::kHdrFormat : HdrPostProcessDesc{}.output_format;
+
+  MOSAIC_TRY(Adopt(uniforms_, FrameUniformBuffer::Create(device)));
+  MOSAIC_TRY(Adopt(pbr_, ForwardPbrPass::Create(device, assets, {.color_format = scene_format})));
+  if (cfg.sky) {
+    MOSAIC_TRY(Adopt(sky_, SkyDomePass::Create(device, assets, {.color_format = scene_format})));
+  }
+  if (cfg.shadows) {
+    MOSAIC_TRY(Adopt(shadows_, CascadeShadowPass::Create(
+                                   device, assets, {.cascade_resolution = cfg.csm_resolution})));
+  }
+  if (cfg.clustered_lights) {
+    MOSAIC_TRY(Adopt(clustered_, ClusteredLightingPass::Create(device, assets)));
+  }
+  if (cfg.gpu_culling) {
+    MOSAIC_TRY(Adopt(cull_, GpuCullPass::Create(device, assets)));
+    if (cfg.shadows) {
+      MOSAIC_TRY(Adopt(shadow_cull_, GpuCullPass::Create(device, assets)));
+    }
+    MOSAIC_TRY(Adopt(depth_velocity_, DepthVelocityPass::Create(device, assets)));
+    MOSAIC_TRY(Adopt(hzb_, HzbPyramidPass::Create(device, assets)));
+  }
+  if (cfg.ssao) {
+    MOSAIC_TRY(Adopt(ssao_, SsaoPass::Create(device, assets)));
+  }
+  if (cfg.hdr_post) {
+    MOSAIC_TRY(Adopt(post_, HdrPostProcessPass::Create(device, assets)));
+  }
+  if (cfg.debug_draw) {
+    MOSAIC_TRY(Adopt(debug_, DebugDraw::Create(device, assets, {.color_format = scene_format})));
+  }
+  if (cfg.hud) {
+    MOSAIC_TRY(Adopt(hud_, gfx::HudRenderer::Create(device, assets)));
+  }
+  return {};
+}
+
+void Forward3DPipeline::Destroy() noexcept {
+  hud_.Destroy();
+  debug_.Destroy();
+  post_.Destroy();
+  ssao_.Destroy();
+  hzb_.Destroy();
+  depth_velocity_.Destroy();
+  shadow_cull_.Destroy();
+  cull_.Destroy();
+  clustered_.Destroy();
+  shadows_.Destroy();
+  sky_.Destroy();
+  pbr_.Destroy();
+  uniforms_.Destroy();
+  stats_ = {};
+  has_history_ = false;
+  hzb_built_ = false;
+  jitter_index_ = 0u;
+  width_ = 0u;
+  height_ = 0u;
+  device_ = nullptr;
+}
+
+Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
+                                                       const Forward3DFrameInput &in) {
+  if (!IsValid() || in.scene == nullptr) {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 "Forward3DPipeline::AddToGraph: needs a live pipeline and scene"});
+  }
+  if (frame.IsSkipped()) {
+    return gfx::GraphHandle{};
+  }
+
+  Forward3DTargets targets{};
+  targets.output = in.output.IsValid() ? in.output : frame.ImportSwapchain();
+  if (!targets.output.IsValid()) {
+    return std::unexpected(
+        Error{ErrorCategory::InvalidArgument, "Forward3DPipeline::AddToGraph: no output target"});
+  }
+  const auto [width, height] = frame.Extent(targets.output);
+  const auto view = frame.BeginView(in.target_prefix, width, height);
+  if (frame.WasResized() || in.reset_history || width != width_ || height != height_) {
+    has_history_ = false;
+    hzb_built_ = false;
+    jitter_index_ = 0u;
+    width_ = width;
+    height_ = height;
+  }
+
+  const RenderCameraDesc &camera = in.camera;
+  const bool hdr = post_.IsValid();
+  const AntiAliasingMode aa = hdr ? in.aa_mode.value_or(config_.aa_mode) : AntiAliasingMode::None;
+  const bool msaa = aa == AntiAliasingMode::Msaa4x;
+  const bool taa = aa == AntiAliasingMode::Taa && post_.HasTaa();
+  const bool fxaa = aa == AntiAliasingMode::Fxaa && post_.HasFxaa();
+  const bool run_clustered = in.clustered_lights && clustered_.IsValid();
+  const bool run_cull = in.gpu_culling && cull_.IsValid();
+  const bool run_shadows = in.shadows && shadows_.IsValid() && in.sun.intensity > 1e-4f;
+  const bool run_sky = in.sky && sky_.IsValid();
+
+  targets.color = hdr ? frame.Target("HdrColor", HdrPostProcessPass::kHdrFormat) : targets.output;
+  targets.depth = frame.Target("SceneDepth", rhi::Format::D32_FLOAT);
+  gfx::GraphHandle msaa_color{};
+  gfx::GraphHandle msaa_depth{};
+  if (msaa) {
+    msaa_color = frame.Target("MsaaColor4x", HdrPostProcessPass::kHdrFormat, width, height,
+                              rhi::TextureUsage::ColorAttachment, 4u);
+    msaa_depth = frame.Target("MsaaDepth4x", rhi::Format::D32_FLOAT, width, height,
+                              rhi::TextureUsage::DepthStencilAttachment, 4u);
+  }
+
+  const glm::mat4 view_proj = camera.proj * camera.view;
+  const glm::mat4 inv_view_proj = glm::inverse(view_proj);
+  glm::mat4 jittered_proj = camera.proj;
+  glm::vec2 jitter{0.0f, 0.0f};
+  if (taa) {
+    jitter = ComputeTaaJitterNdc(jitter_index_, width, height);
+    jittered_proj = ApplyTaaJitter(camera.proj, jitter);
+  }
+  const glm::mat4 prev_view_proj = has_history_ ? prev_view_proj_ : view_proj;
+  const glm::vec3 sun_dir = glm::normalize(in.sun.direction);
+
+  stats_ = {};
+  stats_.objects_considered = static_cast<u32>(in.scene->Queue().size());
+  stats_.gpu_driven = run_cull;
+
+  gfx::GraphHandle light_grid{};
+  if (run_clustered) {
+    light_grid = clustered_.AddToGraph(frame, {.lights = in.lights,
+                                               .view = camera.view,
+                                               .proj = camera.proj,
+                                               .near_z = camera.near_z,
+                                               .far_z = camera.far_z});
+    stats_.lights = static_cast<u32>(in.lights.size());
+  }
+
+  gfx::GraphHandle indirect{};
+  if (run_cull) {
+    indirect =
+        cull_.AddToGraph(frame, {.scene = in.scene,
+                                 .view_proj = view_proj,
+                                 .camera_pos = camera.position,
+                                 .fovy_rad = camera.fovy_rad,
+                                 .hzb = hzb_.BuildCullInput(frame, prev_view_proj_, hzb_built_),
+                                 .layer_mask = in.layer_mask,
+                                 .reads = in.geometry_reads,
+                                 .out_submitted = &stats_.cull_submitted});
+  }
+
+  CascadeShadowData cascades{};
+  if (run_shadows) {
+    const f32 aspect = static_cast<f32>(width) / static_cast<f32>(std::max(height, 1u));
+    cascades = ComputeCascadeMatrices(camera.view, camera.fovy_rad, aspect, camera.near_z,
+                                      in.shadow_distance, -sun_dir, shadows_.CascadeResolution(),
+                                      in.cascade_lambda);
+    targets.shadow_map = shadows_.AddToGraph(
+        frame, {.scene = in.scene,
+                .cascades = cascades,
+                .layer_mask = in.shadow_layer_mask,
+                .cull = (run_cull && shadow_cull_.IsValid()) ? &shadow_cull_ : nullptr,
+                .reads = in.geometry_reads,
+                .out_stats = &stats_.shadow});
+    stats_.shadow_cascades = static_cast<u32>(cascades.light_vp.size());
+  }
+
+  const bool need_prepass = run_cull && depth_velocity_.IsValid() && !(msaa && !in.ssao);
+  bool ran_prepass = false;
+  bool builds_hzb = false;
+  if (need_prepass) {
+    targets.velocity =
+        depth_velocity_.AddToGraph(frame, {.cull_pass = &cull_,
+                                           .cull_indirect = indirect,
+                                           .depth_target = targets.depth,
+                                           .curr_vp_jittered = jittered_proj * camera.view,
+                                           .curr_vp_unjittered = view_proj,
+                                           .prev_vp_unjittered = prev_view_proj,
+                                           .write_velocity = taa});
+    ran_prepass = true;
+    builds_hzb =
+        hzb_.AddToGraph(frame, {.depth = targets.depth, .after_pass = "DepthVelocityPrePass"})
+            .IsValid();
+    if (in.ssao && ssao_.IsValid()) {
+      targets.ambient_occlusion = ssao_.AddToGraph(frame, {.depth = targets.depth,
+                                                           .proj = camera.proj,
+                                                           .settings = in.ssao_settings,
+                                                           .pass_name = "SsaoPreForward",
+                                                           .after_pass = "DepthVelocityPrePass"});
+    }
+  }
+
+  FrameUniforms ubo{};
+  ubo.SetCamera(camera.view, jittered_proj, camera.position, in.fog_density)
+      .SetSun(sun_dir, in.sun.color, in.sun.intensity)
+      .SetExposure(in.exposure)
+      .SetShadows(cascades, run_shadows ? shadows_.ShadowTextureBindless() : 0u,
+                  run_shadows ? shadows_.ShadowSamplerBindless() : 0u,
+                  run_shadows ? shadows_.AtlasResolution() : 2048u,
+                  run_shadows ? kShadowModeCsm4 : kShadowModeNone)
+      .SetOutputMode(frame.TextureFormat(targets.output), hdr)
+      .SetClustered(camera.near_z, camera.far_z, width, height,
+                    run_clustered ? clustered_.LightsBufferSlot() : 0u,
+                    run_clustered ? clustered_.GridBufferSlot() : 0u,
+                    run_clustered ? clustered_.IndicesBufferSlot() : 0u, run_clustered)
+      .SetSsao(targets.ambient_occlusion.IsValid() ? ssao_.OutputBindlessSlot() : 0u,
+               ssao_.IsValid() ? ssao_.SamplerSlot() : 0u, in.ssao_strength)
+      .SetVelocitySlot(targets.velocity.IsValid() ? depth_velocity_.VelocityBindlessSlot() : 0u)
+      .SetIbl(in.ibl.environment_slot, in.ibl.brdf_lut_slot, in.ibl.environment_mips,
+              in.ibl.sampler_slot);
+  ubo.inv_view_proj = inv_view_proj;
+  if (in.edit_uniforms) {
+    in.edit_uniforms(ubo);
+  }
+  MOSAIC_TRY(uniforms_.Update(frame, ubo));
+
+  const bool prepass = ran_prepass && !msaa;
+  (void)pbr_.AddToGraph(frame, {.scene = in.scene,
+                                .cull_pass = run_cull ? &cull_ : nullptr,
+                                .cull_indirect = indirect,
+                                .frame_ubo = uniforms_.Current(),
+                                .camera_pos = camera.position,
+                                .fovy_rad = camera.fovy_rad,
+                                .layer_mask = in.layer_mask,
+                                .color_target = targets.color,
+                                .depth_target = targets.depth,
+                                .msaa_color_target = msaa_color,
+                                .msaa_depth_target = msaa_depth,
+                                .shadow_map = targets.shadow_map,
+                                .light_grid = light_grid,
+                                .ambient_occlusion = targets.ambient_occlusion,
+                                .ibl = in.ibl,
+                                .load_existing_depth = prepass,
+                                .depth_prepass_active = prepass,
+                                .clear_color = in.clear_color,
+                                .out_stats = &stats_.forward});
+  targets.last_scene_pass = "ForwardPBR";
+  if (run_cull && !need_prepass) {
+    builds_hzb =
+        hzb_.AddToGraph(frame, {.depth = targets.depth, .after_pass = "ForwardPBR"}).IsValid();
+  }
+
+  if (run_sky) {
+    (void)sky_.AddToGraph(frame, {.color_target = targets.color,
+                                  .depth_target = targets.depth,
+                                  .frame_ubo = uniforms_.Current(),
+                                  .after_pass = "ForwardPBR"});
+    targets.last_scene_pass = "SkyDome";
+  }
+  if (debug_.IsValid() && debug_.LineCount() > 0u) {
+    (void)debug_.AddToGraph(frame, {.color_target = targets.color,
+                                    .depth_target = targets.depth,
+                                    .view_proj = taa ? (jittered_proj * camera.view) : view_proj,
+                                    .after_pass = targets.last_scene_pass});
+    targets.last_scene_pass = "DebugDraw";
+  }
+  if (in.before_post) {
+    in.before_post(frame, targets);
+  }
+
+  std::string_view hud_after = targets.last_scene_pass;
+  if (hdr) {
+    HdrPostProcessSettings post = in.post;
+    post.exposure = in.exposure;
+    post.taa_enabled = taa;
+    post.taa_reset_history = !has_history_;
+    post.taa_jitter_current = jitter;
+    post.taa_reproj_matrix = has_history_ ? (prev_view_proj_ * inv_view_proj) : glm::mat4{1.0f};
+    post.fxaa_enabled = fxaa;
+    (void)post_.AddToGraph(frame, {.hdr_color = targets.color,
+                                   .destination = targets.output,
+                                   .depth = targets.depth,
+                                   .velocity = targets.velocity,
+                                   .settings = post});
+    hud_after = "HdrPostProcess";
+  }
+  if (in.before_hud) {
+    in.before_hud(frame, targets);
+  }
+  if (in.hud && hud_.IsValid()) {
+    (void)hud_.AddToGraph(frame, {.target = targets.output, .after_pass = hud_after});
+  }
+
+  frame.OnSubmitted([this, view_proj, taa, builds_hzb](rhi::TimelinePoint) {
+    prev_view_proj_ = view_proj;
+    has_history_ = true;
+    hzb_built_ = builds_hzb;
+    if (taa) {
+      ++jitter_index_;
+    }
+  });
+  return targets.output;
+}
+
+} /* namespace mosaic::gfx_3d */

@@ -1,0 +1,7 @@
+{
+  "library": "build/dev/game.dll",
+  "build": [
+    ["cmake", "--preset", "dev"],
+    ["cmake", "--build", "--preset", "dev"]
+  ]
+}

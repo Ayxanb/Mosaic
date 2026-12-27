@@ -1,0 +1,6 @@
+{
+  "id": "fps_sample",
+  "version": "1.0.0",
+  "host_api": "^0.2.0",
+  "load_order": 1
+}

@@ -1,0 +1,14 @@
+{
+  "title": "Mosaic FPS Tactical Range",
+  "player_move_speed": 6.5,
+  "player_sprint_speed": 11.0,
+  "player_jump_speed": 6.2,
+  "sentinels": {
+    "count": 6,
+    "patrol_speed": 2.6,
+    "chase_speed": 4.6,
+    "standoff": 3.2,
+    "patrol_color": [0.14, 0.88, 0.96],
+    "alert_color": [0.98, 0.14, 0.2]
+  }
+}

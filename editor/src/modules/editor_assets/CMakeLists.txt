@@ -1,0 +1,41 @@
+editor_add_library(assets
+  SOURCES
+    asset_index.cpp
+    asset_library.cpp
+    asset_ops.cpp
+    assets_module.cpp
+    assets_panel.cpp
+    json_compare.cpp
+    mesh_view.cpp
+    picture.cpp
+    preview.cpp
+    shader_service.cpp
+    thumbnails.cpp
+  HEADERS
+    asset_index.hpp
+    asset_library.hpp
+    asset_ops.hpp
+    assets_module.hpp
+    byte_cache.hpp
+    json_compare.hpp
+  PUBLIC_DEPS
+    editor::core
+    editor::shader_tools
+    mosaic::assets
+    mosaic::modules
+    mosaic::rhi
+  PRIVATE_DEPS
+    editor::scene_view
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::app
+    mosaic::audio
+    mosaic::gfx
+    mosaic::gfx_3d
+    mosaic::platform
+)
+
+editor_add_shader(asset_view STAGES vertex fragment)
+add_dependencies(editor_assets editor_shaders)

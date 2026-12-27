@@ -1,0 +1,22 @@
+editor_add_library(profiler
+  SOURCES
+    frame_history.cpp
+    profiler_module.cpp
+    profiler_panel.cpp
+  HEADERS
+    frame_history.hpp
+    profiler_module.hpp
+    profiler_panel.hpp
+  PUBLIC_DEPS
+    mosaic::modules
+    mosaic::rhi
+  PRIVATE_DEPS
+    editor::core
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    editor_vendor::implot
+    mosaic::app
+    mosaic::gfx
+)

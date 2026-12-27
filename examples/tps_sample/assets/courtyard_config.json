@@ -1,0 +1,11 @@
+{
+  "title": "Mosaic Sunlit Architectural Courtyard",
+  "gravity": -22.0,
+  "walk_speed": 3.8,
+  "run_speed": 7.6,
+  "jump_speed": 8.4,
+  "camera_distance": 4.2,
+  "camera_height": 1.55,
+  "default_tod_preset": 2,
+  "default_tonemap": "agx"
+}
