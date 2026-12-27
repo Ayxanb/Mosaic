@@ -136,6 +136,7 @@ if(MOSAIC_ENABLE_GFX_3D)
     gfx/test_ecs_render_sync.cpp
     gfx/test_mesh_assets.cpp
     gfx/test_engine_limits.cpp
+    gfx/test_world_passes.cpp
   )
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::gfx_3d

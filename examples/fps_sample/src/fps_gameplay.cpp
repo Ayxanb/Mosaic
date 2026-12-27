@@ -115,6 +115,9 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
   if (mosaic::input::IsKeyPressed(mosaic::input::Keys::F6)) {
     shadows_enabled = !shadows_enabled;
   }
+  if (mosaic::input::IsKeyPressed(mosaic::input::Keys::F7)) {
+    world_fx_enabled = !world_fx_enabled;
+  }
   if (mosaic::input::IsKeyPressed(mosaic::input::Keys::F8) && tessellation_supported) {
     tessellation_enabled = !tessellation_enabled;
   }

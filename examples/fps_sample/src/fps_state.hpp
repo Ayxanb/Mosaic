@@ -270,13 +270,15 @@ struct FpsSampleState {
   f32 boost_zone_timer = 0.0f;
   bool player_in_boost_zone = false;
 
-  /* Live render feature toggles (F1-F6, F8-F10) */
+  /* Live render feature toggles (F1-F10) */
   bool debug_draw_enabled = false;
   bool bloom_enabled = true;
   bool clustered_lights_enabled = true;
   bool ssao_enabled = true;
   bool gpu_culling_enabled = true;
   bool shadows_enabled = true;
+  bool world_fx_enabled = false;
+  f32 world_fx_time_sec = 0.0f;
   bool tessellation_supported = false;
   bool tessellation_enabled = false;
   mosaic::gfx_3d::AntiAliasingMode aa_mode = mosaic::gfx_3d::AntiAliasingMode::Taa;

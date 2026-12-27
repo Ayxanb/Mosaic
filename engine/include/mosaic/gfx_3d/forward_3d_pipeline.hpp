@@ -14,14 +14,18 @@
 #include <mosaic/base/export.hpp>
 #include <mosaic/gfx_3d/clustered_lighting.hpp>
 #include <mosaic/gfx_3d/debug_draw.hpp>
+#include <mosaic/gfx_3d/decal_pass.hpp>
 #include <mosaic/gfx_3d/ecs_render_sync.hpp>
 #include <mosaic/gfx_3d/gpu_cull_pass.hpp>
 #include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/gfx/hud_renderer.hpp>
+#include <mosaic/gfx_3d/outline_pass.hpp>
+#include <mosaic/gfx_3d/particle_3d_pass.hpp>
 #include <mosaic/gfx_3d/post_process_pass.hpp>
 #include <mosaic/gfx/render_context.hpp>
 #include <mosaic/gfx_3d/render_passes.hpp>
 #include <mosaic/gfx_3d/ssao_pass.hpp>
+#include <mosaic/gfx_3d/water_surface_pass.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace mosaic {
@@ -46,6 +50,11 @@ struct Forward3DConfig {
   bool sky = true;
   bool debug_draw = true;
   bool hud = true;
+  /// Opt-in Phase 3 world passes (default off; zero GPU resources when disabled).
+  bool enable_water = false;
+  bool enable_decals = false;
+  bool enable_outlines = false;
+  bool enable_particles_3d = false;
   /// Width and height in texels of one shadow cascade; the atlas is twice as large on each side.
   u32 csm_resolution = 1024u;
   /// Taa and Fxaa are also skipped if their shaders were not available at Create.
@@ -65,9 +74,11 @@ struct Forward3DTargets {
   gfx::GraphHandle shadow_map{};
   gfx::GraphHandle velocity{};
   gfx::GraphHandle ambient_occlusion{};
-  /// Post-opaque + sky scene snapshots; invalid unless capture_scene_snapshot && hdr_post && !msaa.
+  /// Post-opaque + sky scene snapshots; invalid unless snapshot is active (hdr_post && !msaa).
   gfx::GraphHandle color_snapshot{};
   gfx::GraphHandle depth_snapshot{};
+  /// Planar reflection color texture when water reflection ran this frame.
+  gfx::GraphHandle planar_reflection{};
   /// Name of the last pass that wrote the scene color, for PassBuilder::After.
   std::string_view last_scene_pass{};
 };
@@ -132,6 +143,15 @@ struct Forward3DFrameInput {
   /// Adds passes over the output, after post and before the HUD.
   Forward3DHook before_hud{};
 
+  /// Opt-in Phase 3 world passes (empty spans incur zero GPU work).
+  std::span<const WaterSurfaceInstance> water_surfaces{};
+  std::span<const GpuDecalData> decals{};
+  std::span<const OutlineObject> outline_targets{};
+  std::span<const GpuParticle3D> particles_3d{};
+  Particle3DBlendMode particles_3d_blend = Particle3DBlendMode::Alpha;
+  bool water_planar_reflection = true;
+  f32 time_sec = 0.0f;
+
   /// Splits ForwardPBR around a SkyDome + SceneSnapshot copy so transparent/water passes can
   /// sample opaque + sky color and depth. Ignored without hdr_post or with MSAA (0 allocations when off).
   bool capture_scene_snapshot = false;
@@ -156,7 +176,13 @@ struct Forward3DStats {
   /// Lights passed in, before the clustered pass caps them.
   u32 lights = 0u;
   u32 shadow_cascades = 0u;
+  u32 water_surfaces = 0u;
+  u32 decals = 0u;
+  u32 outline_targets = 0u;
+  u32 particles_3d = 0u;
   bool gpu_driven = false;
+  bool scene_snapshot_captured = false;
+  bool planar_reflection_rendered = false;
 
   /// Objects handed to the GPU cull, or to the CPU path. Not a visibility count: the CPU does not
   /// learn how many survive culling.
@@ -217,6 +243,14 @@ public:
   [[nodiscard]] GpuCullPass *Cull() noexcept { return cull_.IsValid() ? &cull_ : nullptr; }
   [[nodiscard]] SsaoPass *Ssao() noexcept { return ssao_.IsValid() ? &ssao_ : nullptr; }
   [[nodiscard]] HdrPostProcessPass *Post() noexcept { return post_.IsValid() ? &post_ : nullptr; }
+  [[nodiscard]] WaterSurfacePass *Water() noexcept { return water_.IsValid() ? &water_ : nullptr; }
+  [[nodiscard]] DecalPass *Decals() noexcept { return decals_.IsValid() ? &decals_ : nullptr; }
+  [[nodiscard]] OutlinePass *Outlines() noexcept {
+    return outlines_.IsValid() ? &outlines_ : nullptr;
+  }
+  [[nodiscard]] Particle3DPass *Particles3D() noexcept {
+    return particles_3d_.IsValid() ? &particles_3d_ : nullptr;
+  }
 
 private:
   [[nodiscard]] VoidResult Init(rhi::RhiDevice &device, const Assets &assets,
@@ -226,6 +260,7 @@ private:
   Forward3DConfig config_{};
 
   FrameUniformBuffer uniforms_{};
+  FrameUniformBuffer reflection_uniforms_{};
   ForwardPbrPass pbr_{};
   SkyDomePass sky_{};
   CascadeShadowPass shadows_{};
@@ -235,6 +270,10 @@ private:
   DepthVelocityPass depth_velocity_{};
   HzbPyramidPass hzb_{};
   SsaoPass ssao_{};
+  WaterSurfacePass water_{};
+  DecalPass decals_{};
+  OutlinePass outlines_{};
+  Particle3DPass particles_3d_{};
   HdrPostProcessPass post_{};
   DebugDraw debug_{};
   gfx::HudRenderer hud_{};

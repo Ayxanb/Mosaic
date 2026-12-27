@@ -33,6 +33,7 @@ Forward3DPipeline &Forward3DPipeline::operator=(Forward3DPipeline &&other) noexc
     device_ = std::exchange(other.device_, nullptr);
     config_ = other.config_;
     uniforms_ = std::move(other.uniforms_);
+    reflection_uniforms_ = std::move(other.reflection_uniforms_);
     pbr_ = std::move(other.pbr_);
     sky_ = std::move(other.sky_);
     shadows_ = std::move(other.shadows_);
@@ -42,6 +43,10 @@ Forward3DPipeline &Forward3DPipeline::operator=(Forward3DPipeline &&other) noexc
     depth_velocity_ = std::move(other.depth_velocity_);
     hzb_ = std::move(other.hzb_);
     ssao_ = std::move(other.ssao_);
+    water_ = std::move(other.water_);
+    decals_ = std::move(other.decals_);
+    outlines_ = std::move(other.outlines_);
+    particles_3d_ = std::move(other.particles_3d_);
     post_ = std::move(other.post_);
     debug_ = std::move(other.debug_);
     hud_ = std::move(other.hud_);
@@ -101,6 +106,19 @@ VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
   if (cfg.ssao) {
     MOSAIC_TRY(Adopt(ssao_, SsaoPass::Create(device, assets)));
   }
+  if (cfg.enable_water) {
+    MOSAIC_TRY(Adopt(reflection_uniforms_, FrameUniformBuffer::Create(device)));
+    MOSAIC_TRY(Adopt(water_, WaterSurfacePass::Create(device, assets, {.color_format = scene_format})));
+  }
+  if (cfg.enable_decals) {
+    MOSAIC_TRY(Adopt(decals_, DecalPass::Create(device, assets, scene_format)));
+  }
+  if (cfg.enable_outlines) {
+    MOSAIC_TRY(Adopt(outlines_, OutlinePass::Create(device, assets, scene_format)));
+  }
+  if (cfg.enable_particles_3d) {
+    MOSAIC_TRY(Adopt(particles_3d_, Particle3DPass::Create(device, assets, scene_format)));
+  }
   if (cfg.hdr_post) {
     MOSAIC_TRY(Adopt(post_, HdrPostProcessPass::Create(device, assets)));
   }
@@ -117,6 +135,10 @@ void Forward3DPipeline::Destroy() noexcept {
   hud_.Destroy();
   debug_.Destroy();
   post_.Destroy();
+  particles_3d_.Destroy();
+  outlines_.Destroy();
+  decals_.Destroy();
+  water_.Destroy();
   ssao_.Destroy();
   hzb_.Destroy();
   depth_velocity_.Destroy();
@@ -126,6 +148,7 @@ void Forward3DPipeline::Destroy() noexcept {
   shadows_.Destroy();
   sky_.Destroy();
   pbr_.Destroy();
+  reflection_uniforms_.Destroy();
   uniforms_.Destroy();
   stats_ = {};
   has_history_ = false;
@@ -172,7 +195,12 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
   const bool run_cull = in.gpu_culling && cull_.IsValid();
   const bool run_shadows = in.shadows && shadows_.IsValid() && in.sun.intensity > 1e-4f;
   const bool run_sky = in.sky && sky_.IsValid();
-  const bool snapshot = in.capture_scene_snapshot && hdr && !msaa;
+  const bool run_water = water_.IsValid() && !in.water_surfaces.empty();
+  const bool run_decals = decals_.IsValid() && !in.decals.empty();
+  const bool run_outlines = outlines_.IsValid() && !in.outline_targets.empty();
+  const bool run_particles = particles_3d_.IsValid() && !in.particles_3d.empty();
+  const bool snapshot =
+      (in.capture_scene_snapshot || run_water || run_decals || run_particles) && hdr && !msaa;
 
   const rhi::TextureUsage color_usage =
       snapshot ? (rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
@@ -313,6 +341,47 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
   }
   MOSAIC_TRY(uniforms_.Update(frame, ubo));
 
+  if (run_water && in.water_planar_reflection && in.water_surfaces[0].reflection_enabled &&
+      reflection_uniforms_.IsValid() && hdr && !msaa) {
+    const auto refl_targets = water_.AcquireReflectionTargets(frame, width, height,
+                                                              in.water_surfaces[0],
+                                                              HdrPostProcessPass::kHdrFormat);
+    if (refl_targets.color.IsValid() && refl_targets.depth.IsValid()) {
+      const PlanarReflectionCamera refl_cam = ComputePlanarReflectionViewProj(
+          camera.view, camera.proj, camera.position, in.water_surfaces[0].plane_height);
+      FrameUniforms refl_ubo = ubo;
+      refl_ubo.SetCamera(refl_cam.view, camera.proj, refl_cam.position, in.fog_density);
+      refl_ubo.inv_view_proj = glm::inverse(refl_cam.view_proj);
+      refl_ubo.SetClipPlane(refl_cam.clip_plane);
+      MOSAIC_TRY(reflection_uniforms_.Update(frame, refl_ubo));
+
+      (void)pbr_.AddToGraph(frame, {.scene = in.scene,
+                                    .cull_pass = nullptr,
+                                    .frame_ubo = reflection_uniforms_.Current(),
+                                    .camera_pos = refl_cam.position,
+                                    .fovy_rad = camera.fovy_rad,
+                                    .layer_mask = in.layer_mask,
+                                    .color_target = refl_targets.color,
+                                    .depth_target = refl_targets.depth,
+                                    .shadow_map = targets.shadow_map,
+                                    .ibl = in.ibl,
+                                    .subset = ForwardPbrInput::DrawSubset::OpaqueOnly,
+                                    .load_existing_depth = false,
+                                    .depth_prepass_active = false,
+                                    .clear_color = in.clear_color,
+                                    .pass_name = "PlanarReflectionPBR"});
+      if (run_sky) {
+        (void)sky_.AddToGraph(frame, {.color_target = refl_targets.color,
+                                      .depth_target = refl_targets.depth,
+                                      .frame_ubo = reflection_uniforms_.Current(),
+                                      .pass_name = "PlanarReflectionSky",
+                                      .after_pass = "PlanarReflectionPBR"});
+      }
+      targets.planar_reflection = refl_targets.color;
+      stats_.planar_reflection_rendered = true;
+    }
+  }
+
   const bool prepass = ran_prepass && !msaa;
   (void)pbr_.AddToGraph(
       frame, {.scene = in.scene,
@@ -379,6 +448,39 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
               rhi::ImageLayout::TransferDestination, depth_region, depth_region);
         });
     targets.last_scene_pass = "SceneSnapshot";
+    stats_.scene_snapshot_captured = true;
+
+    if (run_decals) {
+      (void)decals_.AddToGraph(frame, {.color_target = targets.color,
+                                       .depth_snapshot = targets.depth_snapshot,
+                                       .frame_ubo = uniforms_.Current(),
+                                       .decals = in.decals,
+                                       .after_pass = targets.last_scene_pass});
+      targets.last_scene_pass = "DecalPass";
+      stats_.decals = static_cast<u32>(in.decals.size());
+    }
+    if (run_water) {
+      static constexpr std::array<std::string_view, 8> kWaterPassNames = {
+          "WaterSurface",   "WaterSurface_1", "WaterSurface_2", "WaterSurface_3",
+          "WaterSurface_4", "WaterSurface_5", "WaterSurface_6", "WaterSurface_7"};
+      const size_t water_count = std::min(in.water_surfaces.size(), kWaterPassNames.size());
+      for (size_t i = 0u; i < water_count; ++i) {
+        const std::string_view pass_name = kWaterPassNames[i];
+        (void)water_.AddToGraph(
+            frame, {.color_target = targets.color,
+                    .depth_target = targets.depth,
+                    .color_snapshot = targets.color_snapshot,
+                    .depth_snapshot = targets.depth_snapshot,
+                    .reflection_color = (i == 0u) ? targets.planar_reflection : gfx::GraphHandle{},
+                    .frame_ubo = uniforms_.Current(),
+                    .surface = &in.water_surfaces[i],
+                    .time_sec = in.time_sec,
+                    .pass_name = pass_name,
+                    .after_pass = targets.last_scene_pass});
+        targets.last_scene_pass = pass_name;
+      }
+      stats_.water_surfaces = static_cast<u32>(water_count);
+    }
 
     const std::array<gfx::GraphHandle, 2> snapshot_reads{targets.color_snapshot,
                                                          targets.depth_snapshot};
@@ -400,11 +502,32 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
                                   .load_existing_depth = true,
                                   .depth_prepass_active = false,
                                   .extra_reads = snapshot_reads,
-                                  .after_pass = "SceneSnapshot",
+                                  .after_pass = targets.last_scene_pass,
                                   .clear_color = in.clear_color,
                                   .out_stats = &stats_.forward_transparent,
                                   .pass_name = "ForwardPBRTransparent"});
     targets.last_scene_pass = "ForwardPBRTransparent";
+  }
+  if (run_particles) {
+    (void)particles_3d_.AddToGraph(frame, {.color_target = targets.color,
+                                           .depth_snapshot = targets.depth_snapshot,
+                                           .depth_target = targets.depth,
+                                           .frame_ubo = uniforms_.Current(),
+                                           .blend_mode = in.particles_3d_blend,
+                                           .particles = in.particles_3d,
+                                           .after_pass = targets.last_scene_pass});
+    targets.last_scene_pass = "Particle3DPass";
+    stats_.particles_3d = static_cast<u32>(in.particles_3d.size());
+  }
+  if (run_outlines) {
+    (void)outlines_.AddToGraph(frame, {.scene = in.scene,
+                                       .color_target = targets.color,
+                                       .depth_target = targets.depth,
+                                       .frame_ubo = uniforms_.Current(),
+                                       .objects = in.outline_targets,
+                                       .after_pass = targets.last_scene_pass});
+    targets.last_scene_pass = "OutlinePass";
+    stats_.outline_targets = static_cast<u32>(in.outline_targets.size());
   }
   if (debug_.IsValid() && debug_.LineCount() > 0u) {
     (void)debug_.AddToGraph(frame, {.color_target = targets.color,

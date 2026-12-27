@@ -1,5 +1,7 @@
 #include "fps_state.hpp"
 
+#include <bit>
+
 namespace fps_sample {
 
 void FpsSampleState::OnResize(mosaic::RuntimeHost &, u32 width, u32 height) {
@@ -203,12 +205,13 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
       text_y += 20.0f;
 
       char status_line[256];
-      std::snprintf(status_line, sizeof(status_line),
-                    "%s  BLM:%s  LGT:%u  SSAO:%s  TESS(F8):%s  AA(F9):%s  SHP(F10):%.2f  POM(M):%s",
-                    cursor_locked ? "LOCKED" : "CLICK PLAY", bloom_enabled ? "ON" : "OFF",
-                    last_active_lights, ssao_enabled ? "ON" : "OFF",
-                    !tessellation_supported ? "N/A" : (tessellation_enabled ? "ON" : "OFF"),
-                    AaModeName(aa_mode), sharpen_strength, parallax_enabled ? "ON" : "OFF");
+      std::snprintf(
+          status_line, sizeof(status_line),
+          "%s  BLM:%s  LGT:%u  SSAO:%s  FX(F7):%s  TESS(F8):%s  AA(F9):%s  SHP(F10):%.2f  POM(M):%s",
+          cursor_locked ? "LOCKED" : "CLICK PLAY", bloom_enabled ? "ON" : "OFF",
+          last_active_lights, ssao_enabled ? "ON" : "OFF", world_fx_enabled ? "ON" : "OFF",
+          !tessellation_supported ? "N/A" : (tessellation_enabled ? "ON" : "OFF"),
+          AaModeName(aa_mode), sharpen_strength, parallax_enabled ? "ON" : "OFF");
       hud.DrawText(text_x, text_y, 1.4f, status_line,
                    cursor_locked ? glm::vec4{0.35f, 0.95f, 1.0f, 1.0f}
                                  : glm::vec4{1.0f, 0.78f, 0.28f, 1.0f});
@@ -438,6 +441,45 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
     }
     auto &fg_frame = *frame_res;
     if (!fg_frame.IsSkipped()) {
+      world_fx_time_sec += static_cast<f32>(frame.frame_dt);
+      std::array<mosaic::gfx_3d::WaterSurfaceInstance, 1> water_pool{};
+      std::array<mosaic::gfx_3d::GpuDecalData, 2> fx_decals{};
+      std::array<mosaic::gfx_3d::OutlineObject, 1> fx_outlines{};
+      std::array<mosaic::gfx_3d::GpuParticle3D, 12> fx_particles{};
+      if (world_fx_enabled) {
+        water_pool[0].plane_height = 0.06f;
+        water_pool[0].center_xz = glm::vec2(0.0f, -6.0f);
+        water_pool[0].half_extents = glm::vec2(7.0f, 5.0f);
+        water_pool[0].reflection_enabled = true;
+
+        const glm::mat4 d0 = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(-4.0f, 0.05f, 3.0f)),
+                                        glm::vec3(2.4f, 0.6f, 2.4f));
+        fx_decals[0].inv_model = glm::inverse(d0);
+        fx_decals[0].albedo_tint = glm::vec4(0.95f, 0.35f, 0.12f, 0.85f);
+        fx_decals[0].params = glm::vec4(0.6f, 0.0f, 0.18f, 0.85f);
+
+        const glm::mat4 d1 = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(4.0f, 0.05f, 3.0f)),
+                                        glm::vec3(2.4f, 0.6f, 2.4f));
+        fx_decals[1].inv_model = glm::inverse(d1);
+        fx_decals[1].albedo_tint = glm::vec4(0.15f, 0.78f, 0.95f, 0.85f);
+        fx_decals[1].params = glm::vec4(0.4f, 0.0f, 0.18f, 0.85f);
+
+        fx_outlines[0].mesh = box_mesh;
+        fx_outlines[0].model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+        fx_outlines[0].color = glm::vec4(1.0f, 0.65f, 0.10f, 1.0f);
+        fx_outlines[0].thickness = 0.045f;
+
+        for (size_t i = 0u; i < fx_particles.size(); ++i) {
+          const f32 angle = world_fx_time_sec * 0.75f + static_cast<f32>(i) * 0.5235988f;
+          const f32 radius = 3.2f + 0.6f * std::sin(world_fx_time_sec + static_cast<f32>(i));
+          const f32 py = 0.65f + 0.45f * std::sin(world_fx_time_sec * 1.4f + static_cast<f32>(i));
+          fx_particles[i].pos_size =
+              glm::vec4(std::cos(angle) * radius, py, -6.0f + std::sin(angle) * radius, 0.38f);
+          fx_particles[i].color = glm::vec4(0.35f, 0.88f, 1.0f, 0.85f);
+          fx_particles[i].meta = glm::uvec4(std::bit_cast<u32>(angle), std::bit_cast<u32>(0.5f), 0u, 0u);
+        }
+      }
+
       const mosaic::gfx_3d::Forward3DFrameInput input{
           .scene = &gpu_scene,
           .camera = {.view = view,
@@ -476,6 +518,19 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
                 ubo.sky_horizon = glm::vec4(0.58f, 0.73f, 0.88f, 0.16f);
                 ubo.ground_col = glm::vec4(0.16f, 0.14f, 0.13f, 10.0f);
               },
+          .water_surfaces = world_fx_enabled
+                                ? std::span<const mosaic::gfx_3d::WaterSurfaceInstance>(water_pool)
+                                : std::span<const mosaic::gfx_3d::WaterSurfaceInstance>{},
+          .decals = world_fx_enabled ? std::span<const mosaic::gfx_3d::GpuDecalData>(fx_decals)
+                                     : std::span<const mosaic::gfx_3d::GpuDecalData>{},
+          .outline_targets = world_fx_enabled
+                                 ? std::span<const mosaic::gfx_3d::OutlineObject>(fx_outlines)
+                                 : std::span<const mosaic::gfx_3d::OutlineObject>{},
+          .particles_3d = world_fx_enabled
+                              ? std::span<const mosaic::gfx_3d::GpuParticle3D>(fx_particles)
+                              : std::span<const mosaic::gfx_3d::GpuParticle3D>{},
+          .particles_3d_blend = mosaic::gfx_3d::Particle3DBlendMode::Additive,
+          .time_sec = world_fx_time_sec,
           .reset_history = std::exchange(reset_taa_next_frame, false),
       };
       if (auto r = pipeline.AddToGraph(fg_frame, input); !r) {
@@ -512,10 +567,11 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
       char title[256];
       std::snprintf(title, sizeof(title),
                     "Mosaic FPS Arena | %.0f FPS | Crates: %u | Proj: %u | "
-                    "Blm(F2):%s | Lgt(F3):%u | SSAO(F4):%s | Shd(F6):%s | "
+                    "Blm(F2):%s | Lgt(F3):%u | SSAO(F4):%s | Shd(F6):%s | FX(F7):%s | "
                     "Tess(F8):%s | AA(F9):%s | Shp(F10):%.2f | %s",
                     smoothed_fps, crate_count, projectile_count, bloom_enabled ? "ON" : "OFF",
                     last_active_lights, ssao_enabled ? "ON" : "OFF", shadows_enabled ? "ON" : "OFF",
+                    world_fx_enabled ? "ON" : "OFF",
                     !tessellation_supported ? "N/A" : (tessellation_enabled ? "ON" : "OFF"),
                     AaModeName(aa_mode), sharpen_strength,
                     cursor_locked ? "ESC Unlock" : "Click to Lock");

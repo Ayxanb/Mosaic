@@ -19,7 +19,7 @@
 namespace mosaic::test {
 
 /* Every SPIR-V path a built-in render pass loads. */
-inline constexpr std::array<std::string_view, 34> kBuiltinShaderPaths = {
+inline constexpr std::array<std::string_view, 42> kBuiltinShaderPaths = {
     "assets/shaders/bloom_downsample.fragment.spv",
     "assets/shaders/bloom_downsample.vertex.spv",
     "assets/shaders/bloom_upsample.fragment.spv",
@@ -28,6 +28,8 @@ inline constexpr std::array<std::string_view, 34> kBuiltinShaderPaths = {
     "assets/shaders/cull.compute.spv",
     "assets/shaders/debug_line.fragment.spv",
     "assets/shaders/debug_line.vertex.spv",
+    "assets/shaders/decal.fragment.spv",
+    "assets/shaders/decal.vertex.spv",
     "assets/shaders/depth_velocity.fragment.spv",
     "assets/shaders/depth_velocity.vertex.spv",
     "assets/shaders/forward_pbr.fragment.spv",
@@ -39,6 +41,10 @@ inline constexpr std::array<std::string_view, 34> kBuiltinShaderPaths = {
     "assets/shaders/fxaa_cas_post.fragment.spv",
     "assets/shaders/fxaa_cas_post.vertex.spv",
     "assets/shaders/hzb_build.compute.spv",
+    "assets/shaders/outline.fragment.spv",
+    "assets/shaders/outline.vertex.spv",
+    "assets/shaders/particle_3d.fragment.spv",
+    "assets/shaders/particle_3d.vertex.spv",
     "assets/shaders/shadow_depth.fragment.spv",
     "assets/shaders/shadow_depth.vertex.spv",
     "assets/shaders/skinning.compute.spv",
@@ -53,7 +59,9 @@ inline constexpr std::array<std::string_view, 34> kBuiltinShaderPaths = {
     "assets/shaders/tonemap_post.fragment.spv",
     "assets/shaders/tonemap_post.vertex.spv",
     "assets/shaders/ui_quad.fragment.spv",
-    "assets/shaders/ui_quad.vertex.spv"};
+    "assets/shaders/ui_quad.vertex.spv",
+    "assets/shaders/water_surface.fragment.spv",
+    "assets/shaders/water_surface.vertex.spv"};
 
 /* An Assets mount holding a header-only SPIR-V stub at each built-in shader path, which is enough
  * for the Null RHI to create pipelines. */
