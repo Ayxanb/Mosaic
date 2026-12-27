@@ -562,28 +562,28 @@ struct Archetype {
     UpdateMaxChangedTick(max_changed_tick_, tick);
   }
 
-  /// Returns the column index for `id`, or U32_MAX if absent.
+  /// Returns the column index for `comp_id`, or U32_MAX if absent.
   /// Linear scan over compact sorted u32s stays in 1 cache line for typical
   /// sizes.
-  [[nodiscard]] MOSAIC_INLINE u32 FindColumn(ComponentId id) const noexcept {
+  [[nodiscard]] MOSAIC_INLINE u32 FindColumn(ComponentId comp_id) const noexcept {
     const u32 n = static_cast<u32>(types.size());
     if (n <= 16u) {
       for (u32 i = 0; i < n; ++i) {
-        if (types[i] == id)
+        if (types[i] == comp_id)
           return i;
-        if (types[i] > id)
+        if (types[i] > comp_id)
           return U32_MAX;
       }
       return U32_MAX;
     }
-    const auto it = std::lower_bound(types.begin(), types.end(), id);
-    if (it != types.end() && *it == id)
+    const auto it = std::lower_bound(types.begin(), types.end(), comp_id);
+    if (it != types.end() && *it == comp_id)
       return static_cast<u32>(it - types.begin());
     return U32_MAX;
   }
 
-  [[nodiscard]] MOSAIC_INLINE bool Has(ComponentId id) const noexcept {
-    return FindColumn(id) != U32_MAX;
+  [[nodiscard]] MOSAIC_INLINE bool Has(ComponentId comp_id) const noexcept {
+    return FindColumn(comp_id) != U32_MAX;
   }
 };
 
