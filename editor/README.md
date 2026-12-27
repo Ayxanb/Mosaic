@@ -2,7 +2,8 @@
 
 A desktop editor for the Mosaic game engine, built against an installed Mosaic SDK. It currently has the
 window with its workspaces, themes and command palette, the 3D viewport, the outliner, the inspector,
-the asset browser, play mode, the profiler, the graph editors and the theme studio (`Ctrl+K`, "Theme Studio").
+the asset browser, the console, play mode, the profiler, the graph editors (material, animation, and
+behavior tree), external C++ code/module tools, and the theme studio (`Ctrl+K`, "Theme Studio").
 
 Materials (`*.mat.json`) are edited as a graph in the Lookdev workspace: double-click one in the asset
 browser, or use "New Material" or "Edit Material" (`Ctrl+K`). Drag textures from the asset browser onto
@@ -10,16 +11,16 @@ the slots; the scene shows every change before it is saved.
 
 ## Prerequisites
 
-- Windows 11 with LLVM-MinGW (UCRT), matching the toolchain used to build the SDK (see [`../.github/SUPPORT.md`](../.github/SUPPORT.md) for the CI-pinned release)
+- A C++23 toolchain matching the installed Mosaic SDK: Windows 11 with LLVM-MinGW (UCRT, CI-tested; see [`../.github/SUPPORT.md`](../.github/SUPPORT.md)), Linux with GCC 14 (`linux-gcc14-*` presets), or macOS with Clang (`macos-clang-*` presets; not yet CI-tested)
 - CMake 3.25 or newer, Ninja, and `slangc` on `PATH`
 - A Mosaic SDK (0.2+) with the Vulkan backend, importers and file watcher, static or shared. A shared one
   (`win-mingw-shared-debug` on Windows, `linux-vulkan-shared-debug` on Linux) lets a game library link the same engine as the editor
 
 ## SDK location
 
-The preset `win-mingw-debug` expects the SDK in `../sdk`, next to this checkout. To use another one,
-add a git-ignored `CMakeUserPresets.json` that inherits it and overrides `CMAKE_PREFIX_PATH`. For a
-copy in `.sdk/` inside the checkout:
+The presets in `editor/CMakePresets.json` (`win-mingw-{debug,relwithdebinfo,release}`, `linux-gcc14-{debug,relwithdebinfo,release}`, `macos-clang-{debug,release}`) expect the SDK in `../sdk` (i.e., `sdk/` at the repository root, installed via `python scripts/install_sdk.py --preset win-mingw-shared-debug --prefix sdk`). To use another location,
+add a git-ignored `CMakeUserPresets.json` that inherits a preset and overrides `CMAKE_PREFIX_PATH`. For a
+copy in `.sdk/` inside `editor/`:
 
 ```json
 {
@@ -89,6 +90,8 @@ The editor asks once, in every run, before it loads a project's library or runs 
 
 - `src/`: the executable and the editor libraries (`editor_add_library`)
 - `assets/`: the `mosaic.editor.base` content pack and `shaders_slang/` (`editor_add_shader`)
+- `samples/`: sample editor project (`rollball/`)
+- `scripts/`: editor verification scripts (`check_editor_layers.py`)
 - `tests/`: doctest tests run by CTest (`editor_add_test`)
 - `vendor/`: pinned third-party sources, listed in `vendor/README.md`
 - `docs/`: editor architecture ([`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)), feedback log ([`docs/ENGINE_FEEDBACK_LOG.md`](docs/ENGINE_FEEDBACK_LOG.md)), and known limits ([`docs/KNOWN_LIMITS.md`](docs/KNOWN_LIMITS.md))

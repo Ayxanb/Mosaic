@@ -14,7 +14,7 @@ Repository quality gates and verification runners aligned with [`docs/MANIFESTO.
 - `scripts/smoke_run.py` — runs a graphical sample for a fixed number of frames and scans its log for errors; `--screenshot <png>` also captures a frame.
 - `scripts/golden_frames.py` — renders the golden frames and compares them with the references for the renderer (`tests/golden/`, or `tests/golden/lavapipe/` on Lavapipe); `--update` rewrites them.
 - `scripts/compare_images.py` — compares two PNG files within a tolerance.
-- `scripts/verify_sdk.py` — installs a built preset, moves the prefix, and builds and runs the consumer projects in `tests/sdk_consumers/` against it (`--consumer <name>` for one). `--prefix <dir>` verifies an installed SDK where it is.
+- `scripts/verify_sdk.py` — installs a built preset, moves the prefix, and builds and runs the consumer projects in `tests/sdk_consumers/` and `templates/mosaic-starter/` against it (`--consumer <name>` for one). `--prefix <dir>` verifies an installed SDK where it is.
 - `scripts/install_sdk.py` — cleanly installs a built preset into a target prefix without leaving stale libraries behind (`--verify` runs `verify_sdk.py` afterwards).
 - `scripts/package_sdk.py` — packages the SDK of a built preset under `build/packages/sdk/` with `SHA256SUMS.txt`, after verifying the extracted archive; `--check-release <tag>` checks a release tag against `VERSION` and the changelog.
 - `scripts/worktree.py` — manages isolated Git worktrees under `out/worktrees/`.
@@ -22,6 +22,7 @@ Repository quality gates and verification runners aligned with [`docs/MANIFESTO.
 - `scripts/gen_third_party_licenses.py` — regenerates `THIRD_PARTY_LICENSES.md` from `engine/vendor/` and the fetched sources under `build/*/_deps`.
 - `scripts/gen_api_docs.py`: generates the API reference of the public headers under `build/docs/api/` from `docs/Doxyfile`. Needs Doxygen; the output is not committed.
 - `scripts/check_test_coverage.py` — run by CTest as `mosaic_unit_coverage`; fails unless every test case in `mosaic_tests` belongs to exactly one module entry.
+- `scripts/setup.ps1` — Windows first-time setup script (invoked by `setup.bat`) installing Git, CMake, Ninja, Python, LLVM-MinGW, and Vulkan SDK via `winget` (`-Preset`, `-SkipBuild`).
 
 ## Focused test runs
 

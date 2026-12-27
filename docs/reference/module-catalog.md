@@ -14,7 +14,7 @@ Authoritative map of every Mosaic module: CMake target, C++ namespace, feature t
 
 | CMake Target | C++ Namespace | `MOSAIC_ENABLE_*` | Rank | Headless Safe | Maturity | Key Public Headers |
 |---|---|---|---|---|---|---|
-| `mosaic::base` | `mosaic::` | Always ON | 0 | Yes | **Production** | `base/error.hpp`, `base/allocator.hpp`, `base/hash.hpp`, `base/reflect.hpp`, `base/logging.hpp`, `base/json.hpp` (compiled: logging, checks, console) |
+| `mosaic::base` | `mosaic::` | Always ON | 0 | Yes | **Production** | `base/error.hpp`, `base/allocator.hpp`, `base/hash.hpp`, `base/reflect.hpp`, `base/logging.hpp`, `base/json.hpp`, `base/export.hpp`, `base/check.hpp`, `base/version.hpp` (generated) |
 | `mosaic::math` | `mosaic::` / `glm::` | Always ON | 0 | Yes | **Production** | `math/math.hpp`, `math/aabb.hpp` |
 | `mosaic::spatial` | `mosaic::spatial::` | Always ON | 0 | Yes | **Production** | `spatial/bvh.hpp` (used by `gfx_3d` picking and `examples/dedicated_server`), `spatial/spatial_hash_3d.hpp` (used by `ai` navmesh) |
 | `mosaic::platform` | `mosaic::platform::`, `mosaic::window::`, `mosaic::input::` | Always ON | 0 | Yes | **Production** | `platform/platform.hpp`, `platform/window.hpp`, `platform/input.hpp`, `platform/filesystem.hpp` |
@@ -22,7 +22,7 @@ Authoritative map of every Mosaic module: CMake target, C++ namespace, feature t
 | `mosaic::stats` | `mosaic::stats::` | `STATS` | 1 | Yes | **Production** | `stats/frame_stats.hpp` |
 | `mosaic::rhi` | `mosaic::rhi::` | `RHI` | 1 | Null RHI | **Production** | `rhi/rhi_device.hpp`, `rhi/types.hpp`, `rhi/renderdoc_hook.hpp` |
 | `mosaic::modules` | `mosaic::` | Always ON | 2 | Yes | **Production** | `modules/module.hpp`, `modules/abi_hash.hpp`, `modules/semver.hpp`, `modules/hot_reload.hpp` |
-| `mosaic::assets` | `mosaic::`, `mosaic::assets::` | Always ON | 2 | Yes | **Production** | `assets/assets.hpp`, `assets/zip_pack.hpp`, `assets/pack_manifest.hpp`, `assets/mesh_loader.hpp`, `assets/texture_loader.hpp`, `assets/procedural_mesh.hpp`, `assets/asset_cache.hpp`, `assets/async_asset_loader.hpp` |
+| `mosaic::assets` | `mosaic::`, `mosaic::assets::` | Always ON (`IMPORTERS`, `FILE_WATCHER` optional) | 2 | Yes | **Production** | `assets/assets.hpp`, `assets/zip_pack.hpp`, `assets/pack_manifest.hpp`, `assets/mesh_loader.hpp`, `assets/texture_loader.hpp`, `assets/procedural_mesh.hpp`, `assets/asset_cache.hpp`, `assets/async_asset_loader.hpp` |
 | `mosaic::app` | `mosaic::` | Always ON | 2 | Yes | **Production** | `app/app.hpp`, `app/runtime_host.hpp`, `app/schedule.hpp` |
 | `mosaic::ecs` | `mosaic::ecs::` | `ECS` | 3 | Yes | **Production** | `ecs/world.hpp`, `ecs/query.hpp`, `ecs/ecs_runtime.hpp`, `ecs/components_core.hpp`, `ecs/command_buffer.hpp`, `ecs/transforms.hpp`, `ecs/world_hierarchy.hpp` |
 | `mosaic::input` | `mosaic::input::` | `INPUT` | 3 | Yes | **Production** | `input/actions.hpp`, `input/module.hpp` |

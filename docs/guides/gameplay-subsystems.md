@@ -25,7 +25,7 @@ Do one or the other for a subsystem, not both, or it is stepped twice.
 
 ## 1. Physics (`mosaic::physics` — Jolt Physics)
 
-Headers: `<mosaic/physics/scene.hpp>`, `<mosaic/physics/components.hpp>`, `<mosaic/physics/physics_events.hpp>`.  
+Headers: `<mosaic/physics/scene.hpp>`, `<mosaic/physics/components.hpp>`, `<mosaic/physics/physics_events.hpp>`, `<mosaic/physics/interpolation.hpp>`, `<mosaic/physics/physics_system.hpp>`, `<mosaic/physics/module.hpp>`.  
 **Headless-safe:** Yes (zero graphics dependencies).
 
 Activate `mosaic::physics::MakePhysicsModuleDesc()` to have the host create, step, and interpolate the scene. To drive it by hand:
@@ -105,7 +105,7 @@ mosaic::VoidResult DropCrate() {
 
 ## 2. Spatial Audio (`mosaic::audio` — miniaudio)
 
-Headers: `<mosaic/audio/audio_runtime.hpp>`, `<mosaic/audio/components.hpp>`.  
+Headers: `<mosaic/audio/audio_runtime.hpp>`, `<mosaic/audio/components.hpp>`, `<mosaic/audio/audio_settings.hpp>`, `<mosaic/audio/audio_system.hpp>`, `<mosaic/audio/module.hpp>`.  
 **Headless-safe:** `Initialize()` returns a `DeviceFailure` error when no audio device exists, and the runtime stays usable in silent mode.
 
 ```cpp
@@ -155,7 +155,7 @@ sequenceDiagram
 
 ## 3. Input Action Mapping (`mosaic::input`)
 
-Headers: `<mosaic/input/actions.hpp>`, `<mosaic/platform/input.hpp>`, `<mosaic/input/module.hpp>`.
+Headers: `<mosaic/input/actions.hpp>`, `<mosaic/platform/input.hpp>`, `<mosaic/platform/gamepad.hpp>`, `<mosaic/input/module.hpp>`.
 
 Game code asks about named actions ("Jump") and axes ("MoveX"). An `ActionMap` binds those names to keys, mouse and gamepads.
 
@@ -236,10 +236,10 @@ The flags are global and stay set until you clear them. The UI can still read th
 
 ## 4. Skeletal Animation & GPU Skinning (`mosaic::animation`, `mosaic::anim_gfx`)
 
-Headers: `<mosaic/animation/anim_graph.hpp>`, `<mosaic/animation/locomotion.hpp>`, `<mosaic/animation/ik.hpp>`, `<mosaic/animation/montage.hpp>`, `<mosaic/anim_gfx/gpu_skinning_runtime.hpp>`.
+Headers: `<mosaic/animation/anim_graph.hpp>`, `<mosaic/animation/anim_graph_builder.hpp>`, `<mosaic/animation/locomotion.hpp>`, `<mosaic/animation/ik.hpp>`, `<mosaic/animation/inertialization.hpp>`, `<mosaic/animation/montage.hpp>`, `<mosaic/animation/root_motion.hpp>`, `<mosaic/animation/components.hpp>`, `<mosaic/animation/module.hpp>`, `<mosaic/anim_gfx/gpu_skinning_runtime.hpp>`.
 
-- **`mosaic::animation`** is **100% headless-safe** (pure math: poses, blend graphs, locomotion, inertialization, IK, root motion, montages).
-- **`mosaic::anim_gfx`** is the isolated GPU bridge. `GpuSkinningPass` follows the pass contract: `AddToGraph` takes every `GpuSkinnedMesh` with its pose behind one barrier pair and returns the handles to pass as `Forward3DFrameInput::geometry_reads`. Each mesh alternates between two vertex buffers, so after `AddToGraph`, point the registered mesh at `SkinnedVertexBuffer()` (`GpuScene::SetExternalMeshVertexBuffer`) and submit it with `prev_skinned_vb_slot = PreviousSkinnedVertexSlot()` to get correct motion vectors.
+- **`mosaic::animation`** is **100% headless-safe** (pure math: poses, blend graphs, locomotion, inertialization, IK including TwoBone/FootIK/LookAt/FABRIK, root motion, montages, notifies).
+- **`mosaic::anim_gfx`** is the isolated GPU bridge. `GpuSkinningPass` follows the pass contract: `AddToGraph` takes every `GpuSkinnedMesh` with its pose behind one barrier pair and returns the handles to pass as `Forward3DFrameInput::geometry_reads`. Each mesh cycles through a 4-buffer ring (`kSkinnedBuffers = kFramesInFlight + 1u`), so after `AddToGraph`, point the registered mesh at `SkinnedVertexBuffer()` (`GpuScene::SetExternalMeshVertexBuffer`) and submit it with `prev_skinned_vb_slot = PreviousSkinnedVertexSlot()` to get correct motion vectors.
 - Reference: `examples/tps_sample/src/tps_character.cpp`.
 
 ```mermaid
@@ -282,7 +282,7 @@ Call `character.Init(graph)` once before setting variables.
 
 ## 5. AI & Navigation (`mosaic::ai`)
 
-Headers: `<mosaic/ai/crowd_agent.hpp>`, `<mosaic/ai/tiled_navmesh.hpp>`, `<mosaic/ai/behavior_tree.hpp>`.
+Headers: `<mosaic/ai/crowd_agent.hpp>`, `<mosaic/ai/tiled_navmesh.hpp>`, `<mosaic/ai/navigation.hpp>`, `<mosaic/ai/local_avoidance.hpp>`, `<mosaic/ai/behavior_tree.hpp>`, `<mosaic/ai/behavior_tree_system.hpp>`, `<mosaic/ai/module.hpp>`.
 
 | Component | Maturity | Notes |
 |---|---|---|

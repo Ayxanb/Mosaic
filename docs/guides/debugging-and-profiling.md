@@ -2,7 +2,7 @@
 
 ## 1. Logging & Crash Breadcrumbs
 
-Headers: `<mosaic/base/logging.hpp>` (macros & categories), `<mosaic/core/logging.hpp>` (lifecycle, sinks, file, level specs), `<mosaic/core/crash_reporter.hpp>`.
+Headers: `<mosaic/base/logging.hpp>` (macros, categories, lifecycle, sinks, file rotation, level specs, breadcrumbs; `<mosaic/core/logging.hpp>` forwards to it), `<mosaic/core/crash_reporter.hpp>`.
 
 ### Lifecycle and output
 
@@ -12,7 +12,7 @@ Headers: `<mosaic/base/logging.hpp>` (macros & categories), `<mosaic/core/loggin
 - Line format: `[HH:MM:SS.mmm] [LEVEL] [thread] [Category] message`. Errors and fatals also get ` (file.cpp:123)`. Messages longer than 511 bytes end with `...[+N bytes]`.
 - On Windows, lines also go to the debugger output window when a debugger is attached.
 - The Vulkan pipeline cache lives at `UserDataDir(DeviceDesc::app_name)/cache/pipeline.gcache`; pass the host title as `app_name` to keep it beside the logs. Delete the file to force pipelines to recompile.
-- Crash dumps (written under `UserDataDir(app_name)/crashes`) include the last 64 lines from the lock-free breadcrumb ring (`ReadCrashBreadcrumbs`). The ring is safe to read in signal handlers.
+- Crash reports (written under `UserDataDir(app_name)/crashes` — minidumps on Windows, async-signal-safe crash logs with backtraces on POSIX; call `crash::InstallThreadStack()` on POSIX worker threads) include the last 64 lines from the lock-free breadcrumb ring (`ReadCrashBreadcrumbs`). The ring is safe to read in signal handlers.
 
 ```mermaid
 flowchart LR
@@ -80,9 +80,9 @@ Log where an error is **handled or dropped**, never where it is created. A funct
 
 ## 2. Profiling
 
-- **CPU Scopes (Tracy):** Enable `-DMOSAIC_ENABLE_TRACY=ON`, then instrument with `PROFILE_ZONE()`, `PROFILE_ZONE_N("name")`, `PROFILE_SCOPE("name")`, and `PROFILE_FRAME()` (`<mosaic/core/profiler.hpp>`). Compiles to zero-cost no-ops when `MOSAIC_ENABLE_TRACY=OFF`.
+- **CPU Scopes (Tracy):** Enable `-DMOSAIC_ENABLE_TRACY=ON`, then instrument with `PROFILE_ZONE()`, `PROFILE_ZONE_N("name")`, `PROFILE_ZONE_NC("name", color)`, `PROFILE_SCOPE("name")`, `PROFILE_FRAME()`, `PROFILE_PLOT("name", value)`, and `PROFILE_MESSAGE(text, len)` (`<mosaic/core/profiler.hpp>`; zone/plot names must have static lifetime). Compiles to zero-cost no-ops when `MOSAIC_ENABLE_TRACY=OFF`.
 - **Frame Metrics:** `<mosaic/stats/frame_stats.hpp>` provides `FrameStats` (per-frame counters and timings, owned by the application as an `App` resource) and `FrameTimeHistory` (`p50`, `p95`, `p99`, budget overruns).
-- **GPU Pass Timestamps:** Enable `RenderContextConfig::enable_gpu_profiler = true` and read `render_ctx.LastGpuTimings()`; they are a few frames old, and `LastGpuTimingsFrame()` tells which frame they measured. `LastPresentMs()` is the time that `EndFrame` waited to present. Use `ScopedGpuTimestamp` strictly outside `BeginRendering` / `EndRendering`.
+- **GPU Pass Timestamps:** Enable `RenderContextConfig::enable_gpu_profiler = true` and read `render_ctx.LastGpuTimings()`; they are a few frames old, and `LastGpuTimingsFrame()` tells which frame they measured. `LastPresentMs()` is the time that `EndFrame` waited to present. Use `mosaic::gfx::ScopedGpuTimestamp` (`<mosaic/gfx/rhi_pass_utils.hpp>`) strictly outside `BeginRendering` / `EndRendering`.
 
 ### Recipe: find slow frames
 

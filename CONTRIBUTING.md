@@ -79,7 +79,7 @@ All commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.
 
 **Canonical scopes:**
 - Mosaic modules: `base`, `core`, `math`, `platform`, `ecs`, `modules`, `assets`, `app`, `scene`, `rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `physics`, `audio`, `animation`, `anim_gfx`, `ai`, `input`, `serialize`, `spatial`, `stats`
-- Repository areas: `build`, `ci`, `docs`, `examples`, `repo`, `scripts`, `templates`, `tests`, `tools`, `vendor`
+- Repository areas: `build`, `ci`, `docs`, `editor`, `examples`, `repo`, `scripts`, `templates`, `tests`, `tools`, `vendor`
 
 ## Source-Tree Hygiene Rules
 

@@ -17,9 +17,9 @@ Each `App` owns a `FrameAllocator`, reachable through `app.FrameArena()`. It has
 
 - **Never keep a frame pointer past the frame.**
 - `Alloc` returns `nullptr`, and `AllocSpan<T>` an empty span, when the arena is full. Check for it; `Overflowed()` and `HighWaterBytes()` help you size things.
-- `AllocSpan<T>` accepts only types that are trivially constructible and destructible.
-- `WorkerFrameArena::Get()` returns `nullptr` on a thread that is not part of the job system, and each worker has 256 KiB.
-- `FrameScratch<T>` uses the worker arena and falls back to the heap, so it always gives you `count` elements.
+- `AllocSpan<T>` accepts only types that are trivially default-constructible and trivially destructible.
+- `WorkerFrameArena::Get()` returns non-null on job workers and on the thread that initialized the job system (`nullptr` elsewhere and past `kMaxWorkers = 64`); each slot has two 256 KiB arenas.
+- `FrameScratch<T>` uses the worker arena and falls back to an uninitialized heap array (`make_unique_for_overwrite`), exposing the result via `.Span()` so it always gives you `count` elements.
 
 ```cpp
 #include <mosaic/app/app.hpp>
@@ -101,14 +101,14 @@ ECS scheduling is described in [ECS & Scene](ecs-and-scene.md). Physics runs Jol
 | `App::RecordError` | thread-safe | `src/app/app.cpp` |
 | `serialize::TypeRegistry` | not thread-safe: register before serializing | `include/mosaic/serialize/type_registry.hpp` |
 | `FrameAllocator::Alloc` | concurrent calls are safe; `BeginFrame` must not run while pointers are in use | `src/core/frame_allocator.cpp` |
-| `core::VmLinearArena` | `Alloc` is single-threaded, `AllocConcurrent` is not | `include/mosaic/core/vm_arena.hpp` |
+| `core::VmLinearArena` | `Alloc` is single-threaded; `AllocConcurrent` is thread-safe (`Init`/`Release`/`Reset`/moves must not overlap allocations) | `include/mosaic/core/vm_arena.hpp` |
 | `TaggedHeapAllocator` | thread-safe | `src/core/allocator.cpp` |
-| Logging macros | thread-safe | `src/core/logging.cpp` |
+| Logging macros | thread-safe | `src/base/logging.cpp` |
 | `cvar::CVarRegistry`, scalar CVars | thread-safe | `include/mosaic/core/cvar.hpp`, `src/core/cvar.cpp` |
 | `platform::FileWatcher` | your callback runs on the watcher's thread | `include/mosaic/platform/file_watcher.hpp` |
 | `rhi::RhiDevice` | locks internally | `src/rhi/rhi_device.cpp` |
 | `gfx::StagingUploader` | locks internally | `include/mosaic/gfx/staging_uploader.hpp` |
-| `gfx::RenderContext` | no locking: main thread only | `src/graphics/render_context.cpp` |
+| `gfx::RenderContext` | no locking: main thread only | `src/gfx/render_context.cpp` |
 | `input::ActionMap` | main thread | `include/mosaic/input/actions.hpp` |
 | `ai::TiledNavMesh` queries | thread-safe | `include/mosaic/ai/tiled_navmesh.hpp` |
 | `spatial::SpatialQueryScratch` | one per thread | `include/mosaic/spatial/spatial_hash_3d.hpp` |
