@@ -7,12 +7,31 @@
 #include <limits>
 #include <utility>
 
+#if defined(__clang__)
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wconversion"
+#pragma clang diagnostic ignored "-Wsign-conversion"
+#pragma clang diagnostic ignored "-Wunused-function"
+#pragma clang diagnostic ignored "-Wdouble-promotion"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wsign-conversion"
+#pragma GCC diagnostic ignored "-Wunused-function"
+#endif
+
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #include <imstb_truetype.h>
 
+#if defined(__clang__)
+#pragma clang diagnostic pop
+#elif defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
 #include <mosaic/gfx/staging_uploader.hpp>
-#include <mosaic/rhi/rhi_command_encoder.hpp>
+#include <mosaic/rhi/rhi_device.hpp>
 
 namespace mosaic::gfx {
 
@@ -211,15 +230,15 @@ constexpr u32 kFallbackGlyphH = 7u;
     for (u32 x = 0u; x < out_w; ++x) {
       const i32 sx = static_cast<i32>(x) - static_cast<i32>(pad);
       const i32 sy = static_cast<i32>(y) - static_cast<i32>(pad);
-      const bool inside =
-          sx >= 0 && sy >= 0 && sx < static_cast<i32>(sw) && sy < static_cast<i32>(sh) &&
-          src[static_cast<size_t>(sy) * sw + static_cast<size_t>(sx)] >= 128u;
+      const bool inside = sx >= 0 && sy >= 0 && sx < static_cast<i32>(sw) &&
+                          sy < static_cast<i32>(sh) &&
+                          src[static_cast<size_t>(sy) * sw + static_cast<size_t>(sx)] >= 128u;
       f32 min_d2 = std::numeric_limits<f32>::max();
       for (i32 ny = -static_cast<i32>(pad); ny < static_cast<i32>(sh + pad); ++ny) {
         for (i32 nx = -static_cast<i32>(pad); nx < static_cast<i32>(sw + pad); ++nx) {
-          const bool n_inside =
-              nx >= 0 && ny >= 0 && nx < static_cast<i32>(sw) && ny < static_cast<i32>(sh) &&
-              src[static_cast<size_t>(ny) * sw + static_cast<size_t>(nx)] >= 128u;
+          const bool n_inside = nx >= 0 && ny >= 0 && nx < static_cast<i32>(sw) &&
+                                ny < static_cast<i32>(sh) &&
+                                src[static_cast<size_t>(ny) * sw + static_cast<size_t>(nx)] >= 128u;
           if (n_inside != inside) {
             const f32 dx = static_cast<f32>(nx - sx);
             const f32 dy = static_cast<f32>(ny - sy);
@@ -230,8 +249,8 @@ constexpr u32 kFallbackGlyphH = 7u;
           }
         }
       }
-      const f32 dist = (min_d2 < std::numeric_limits<f32>::max()) ? std::sqrt(min_d2)
-                                                                  : static_cast<f32>(pad);
+      const f32 dist =
+          (min_d2 < std::numeric_limits<f32>::max()) ? std::sqrt(min_d2) : static_cast<f32>(pad);
       const f32 signed_d = inside ? dist : -dist;
       const f32 encoded = static_cast<f32>(onedge) + signed_d * dist_scale;
       sdf[static_cast<size_t>(y) * out_w + x] =
@@ -245,15 +264,16 @@ constexpr u32 kFallbackGlyphH = 7u;
 
 FontAtlas::FontAtlas(FontAtlas &&other) noexcept
     : config_(other.config_), ttf_storage_(std::move(other.ttf_storage_)),
-      ttf_info_blob_(std::move(other.ttf_info_blob_)), has_ttf_(std::exchange(other.has_ttf_, false)),
+      ttf_info_blob_(std::move(other.ttf_info_blob_)),
+      has_ttf_(std::exchange(other.has_ttf_, false)),
       ttf_ascent_(std::exchange(other.ttf_ascent_, 0)),
       ttf_descent_(std::exchange(other.ttf_descent_, 0)),
       ttf_line_gap_(std::exchange(other.ttf_line_gap_, 0)),
       device_(std::exchange(other.device_, nullptr)),
       sampler_(std::exchange(other.sampler_, rhi::SamplerHandle{})),
-      sampler_slot_(std::exchange(other.sampler_slot_, 0u)),
-      pages_(std::move(other.pages_)), glyph_map_(std::move(other.glyph_map_)),
-      dirty_rects_(std::move(other.dirty_rects_)), upload_scratch_(std::move(other.upload_scratch_)) {
+      sampler_slot_(std::exchange(other.sampler_slot_, 0u)), pages_(std::move(other.pages_)),
+      glyph_map_(std::move(other.glyph_map_)), dirty_rects_(std::move(other.dirty_rects_)),
+      upload_scratch_(std::move(other.upload_scratch_)) {
   if (has_ttf_ && !ttf_storage_.empty() && ttf_info_blob_.size() == sizeof(stbtt_fontinfo)) {
     auto *info = reinterpret_cast<stbtt_fontinfo *>(ttf_info_blob_.data());
     info->data = ttf_storage_.data();
@@ -300,8 +320,8 @@ Result<FontAtlas> FontAtlas::CreateFromTtfMemory(std::span<const u8> ttf_bytes,
   auto *info = reinterpret_cast<stbtt_fontinfo *>(atlas.ttf_info_blob_.data());
   const int offset = stbtt_GetFontOffsetForIndex(atlas.ttf_storage_.data(), 0);
   if (offset < 0 || stbtt_InitFont(info, atlas.ttf_storage_.data(), offset) == 0) {
-    return std::unexpected(
-        Error{ErrorCategory::ParseFailure, "FontAtlas::CreateFromTtfMemory: invalid TrueType data"});
+    return std::unexpected(Error{ErrorCategory::ParseFailure,
+                                 "FontAtlas::CreateFromTtfMemory: invalid TrueType data"});
   }
   stbtt_GetFontVMetrics(info, &atlas.ttf_ascent_, &atlas.ttf_descent_, &atlas.ttf_line_gap_);
   atlas.has_ttf_ = true;
@@ -637,10 +657,9 @@ VoidResult FontAtlas::FlushToGpu(rhi::RhiDevice &device, StagingUploader &upload
         page.gpu_initialized ? rhi::PipelineStage::FragmentShader : rhi::PipelineStage::TopOfPipe;
     const rhi::AccessFlags src_access =
         page.gpu_initialized ? rhi::AccessFlags::ShaderRead : rhi::AccessFlags::None;
-    MOSAIC_TRY(encoder.TransitionImage(page.texture, old_layout,
-                                       rhi::ImageLayout::TransferDestination, src_stage,
-                                       rhi::PipelineStage::Transfer, src_access,
-                                       rhi::AccessFlags::TransferWrite));
+    MOSAIC_TRY(encoder.TransitionImage(
+        page.texture, old_layout, rhi::ImageLayout::TransferDestination, src_stage,
+        rhi::PipelineStage::Transfer, src_access, rhi::AccessFlags::TransferWrite));
   }
 
   for (const FontDirtyRect &rect : dirty_rects_) {

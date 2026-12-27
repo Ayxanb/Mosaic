@@ -7,7 +7,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
-#include <mosaic/assets/mesh_primitives.hpp>
+#include <mosaic/assets/procedural_mesh.hpp>
 #include <mosaic/gfx/render_context.hpp>
 #include <mosaic/gfx_3d/decal_pass.hpp>
 #include <mosaic/gfx_3d/depth_convention.hpp>
