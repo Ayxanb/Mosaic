@@ -5,7 +5,7 @@ title: ""
 labels: bug
 ---
 
-<!-- Security problems: do not open an issue. See SECURITY.md. -->
+<!-- Security problems: do not open an issue. See .github/SECURITY.md. -->
 
 ## What happened
 

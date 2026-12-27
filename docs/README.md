@@ -6,8 +6,8 @@ Welcome to the official documentation for **Mosaic**, a modular **C++23** game e
 
 Before writing code or contributing, review the repository's three anchor documents:
 
-- **[MANIFESTO.md](../MANIFESTO.md)** — The 7 design axioms and 9-word ubiquitous vocabulary.
-- **[ARCHITECTURE.md](../ARCHITECTURE.md)** — Acyclic module DAG, C++23 lock, runtime stack, and quality gates.
+- **[MANIFESTO.md](MANIFESTO.md)** — The 7 design axioms and 9-word ubiquitous vocabulary.
+- **[ARCHITECTURE.md](ARCHITECTURE.md)** — Acyclic module DAG, C++23 lock, runtime stack, and quality gates.
 - **[CONTRIBUTING.md](../CONTRIBUTING.md)** — Git workflow, Conventional Commits, coding standards, and pre-merge checks.
 
 ## Choose Your Path
@@ -73,17 +73,19 @@ flowchart TD
 - [Debugging & Profiling](guides/debugging-and-profiling.md) — Logging, crash breadcrumbs, Tracy, `FrameStats`, GPU pass timestamps, RenderDoc, sanitizers, and troubleshooting.
 - [Memory & Threading](guides/memory-and-threading.md) — Allocators, the job system, and a thread-safety table.
 - [FAQ & Cookbook](guides/faq-and-cookbook.md) — Short answers and small recipes.
-- [Editor and Tools Integration](guides/editor-and-tools-integration.md): linking the SDK from an external tool, tool modules, offscreen rendering and a UI overlay.
-- [Maintenance and Releases](guides/maintenance-and-releases.md): dependency upgrades, the size budget and the release checklist.
+- [Editor and Tools Integration](guides/editor-and-tools-integration.md) — Linking the SDK from an external tool, tool modules, offscreen rendering and a UI overlay.
+- [Maintenance and Releases](guides/maintenance-and-releases.md) — Dependency upgrades, the size budget and the release checklist.
 
 ### Reference
 - [Module Catalog & Maturity Matrix](reference/module-catalog.md) — Every CMake target, C++ namespace, `MOSAIC_ENABLE_*` toggle, DAG rank, headless safety, and honest maturity tier.
 - [CI Baselines](reference/ci-baselines.md) — Compiler settings, source gates, and what CI runs.
 - [Tools (`mosaic-cook`)](../tools/README.md) — Complete offline CLI reference.
 - [Verification Scripts](../scripts/README.md) — Static checks, build orchestration, and SDK verification.
-- [Versioning and ABI](reference/versioning-and-abi.md): version numbers, the ABI hash, module and pack ranges, and deprecation.
+- [Versioning and ABI](reference/versioning-and-abi.md) — Version numbers, the ABI hash, module and pack ranges, and deprecation.
+- [Examples & Controls](../examples/README.md) — All 7 samples, quick-run commands, and FPS/TPS keybindings.
+- [Mosaic Editor](../editor/README.md) — Standalone desktop editor built against the public Mosaic SDK.
 
 ### Project
-- [Roadmap](ROADMAP.md), [Changelog](../CHANGELOG.md), [Security Policy](../SECURITY.md) and [Support](../SUPPORT.md).
+- [Roadmap](ROADMAP.md), [Changelog](../CHANGELOG.md), [Security Policy](../.github/SECURITY.md) and [Support](../.github/SUPPORT.md).
 
 > **Anti-rot guarantee:** Every Markdown file in this portal is automatically audited by `scripts/check_docs.py` for broken links, stale language-standard claims, valid CMake preset names, excerpts that no longer match `examples/`, and **existence of every `#include <mosaic/...>` inside fenced C++ code blocks**.

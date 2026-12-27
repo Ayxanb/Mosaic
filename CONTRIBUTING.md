@@ -3,8 +3,8 @@
 This document defines the repository layout, Git workflow, commit conventions, C++/Slang coding standards, source-tree hygiene rules, and pre-merge verification criteria for **Mosaic** contributors.
 
 Before making structural or API changes, read:
-- **[MANIFESTO.md](MANIFESTO.md)** — Core design axioms and ubiquitous vocabulary.
-- **[ARCHITECTURE.md](ARCHITECTURE.md)** — Acyclic module DAG, C++23 lock, runtime/asset/renderer contracts, and quality gates.
+- **[docs/MANIFESTO.md](docs/MANIFESTO.md)** — Core design axioms and ubiquitous vocabulary.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Acyclic module DAG, C++23 lock, runtime/asset/renderer contracts, and quality gates.
 - **[docs/guides/rendering-and-shaders.md](docs/guides/rendering-and-shaders.md)** — Bindless `set = 0` ABI, Reverse-Z conventions, pass transitions, and timestamp rules.
 - **[AGENTS.md](AGENTS.md)** — Workspace hygiene and build/verification rules.
 
@@ -12,16 +12,18 @@ Before making structural or API changes, read:
 
 | Path | Ownership & Purpose |
 |---|---|
-| `.github/` | CI workflows, issue templates and the pull request template |
+| `.github/` | CI workflows, issue/PR templates, [SECURITY.md](.github/SECURITY.md), [SUPPORT.md](.github/SUPPORT.md), and [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md) |
 | `cmake/` | Shared CMake 3.25+ build modules, platform/compiler flags, quality gates, and per-vendor `deps/` |
-| `docs/` | Tutorials, guides, and reference, indexed by [docs/README.md](docs/README.md) |
+| `docs/` | Portal, tutorials, guides, reference, architecture, manifesto, and roadmap ([docs/README.md](docs/README.md)) |
+| `editor/` | Standalone desktop editor built against the public Mosaic SDK ([editor/README.md](editor/README.md)) |
 | `engine/include/mosaic/` | Public installed C++23 headers (standalone-compilable, zero vendor leakage) |
 | `engine/src/` | Private module implementations and per-module `CMakeLists.txt` targets |
 | `engine/assets/` | Built-in engine runtime assets (`shaders_slang/` and defaults) |
 | `engine/vendor/` | Isolated third-party libraries (license-tracked in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)) |
-| `examples/` | Playable & onboarding samples (`hello_3d`, `hello_2d`, `headless`, `dedicated_server`, `vulkan_sandbox`, `fps_sample`, `tps_sample`) |
+| `examples/` | Playable & onboarding samples ([examples/README.md](examples/README.md)) |
 | `scripts/` | Build, verification, layering, header firewall, comment, packaging, and hygiene automation |
-| `tests/` | Automated C++ unit, contract, and integration test suite (`mosaic_tests`) |
+| `templates/` | External consumer starter template (`templates/mosaic-starter/`) |
+| `tests/` | Automated C++ unit, contract, fuzz-smoke, and SDK consumer tests |
 | `tools/` | Offline CLI tools (e.g., `mosaic-cook`) linking the public engine API |
 
 Generated build outputs, compiled shaders, caches, logs, and release packages belong **exclusively** under the gitignored `build/` directory.
@@ -36,27 +38,20 @@ Every first-party C++ and Slang file is automatically audited by `scripts/verify
 - **Comments:** Use `///` for API documentation and `//` for other comments in public headers; sources may also use `/* ... */`. Comments describe the code, not how it was written: AI/assistant names, session/workstream tags, and `TODO`s without an issue (`TODO(#123)`) fail `scripts/check_comments.py`.
 - **Public Header Firewall:** Headers under `engine/include/mosaic/` must never include third-party or OS headers (`vulkan/vulkan.h`, `Jolt/`, `slang.h`, `<windows.h>`, `<iostream>`, `<regex>`, `<filesystem>`, `<typeindex>`), enforced by `scripts/check_header_firewall.py`. Public APIs take file paths as `mosaic::PathArg` (`<mosaic/base/path_arg.hpp>`, UTF-8).
 - **Documentation excerpts:** a code block preceded by `<!-- excerpt: examples/... -->` must match that file; update both together.
-- **Acyclic Layering:** Respect the downward module DAG in [ARCHITECTURE.md](ARCHITECTURE.md); upward includes, undeclared edges within a rank, and legacy `<engine/...>` includes fail `scripts/check_layering.py`.
+- **Acyclic Layering:** Respect the downward module DAG in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); upward includes, undeclared edges within a rank, and legacy `<engine/...>` includes fail `scripts/check_layering.py`.
 
 ## Git Workflow & Branch Hygiene
 
-1. **`main` is the single always-green trunk.** Every commit on `main` must configure, compile, and pass automated gates so `git bisect` remains reliable.
-2. **Use short-lived prefixed branches** for changes:
+1. **Keep `main` clean and always green.** Never commit or push directly to `main`; every commit on `main` must configure, compile, and pass automated gates so `git bisect` remains reliable.
+2. **Branch from an up-to-date `main`** for every task using a short-lived prefixed branch:
    - `feat/<topic>` — new engine capability or public API
    - `fix/<topic>` — bug fix or regression repair
    - `refactor/<topic>` — internal restructuring without behavioral change
    - `build/<topic>` — CMake, presets, toolchain, or dependency changes
    - `docs/<topic>` — updates to root or `docs/` documentation
    - `chore/<topic>` — repository hygiene, scripts, formatting, or maintenance
-3. **Keep history linear and atomic.** Rebase feature branches onto `main` before merging, squash WIP/fixup commits, and delete merged branches promptly. Never commit placeholder messages (`wip`, `@`, `fixup`).
-4. **Separate concerns across commits.** Do not mix mechanical formatting/cleanup changes with behavioral C++ changes in the same commit.
-
-### Branching & Merge Workflow
-
-- **Keep `main` clean at all times:** Never commit or push directly to `main`.
-- **Branch from `main` for every task:** Start from an up-to-date `main` and create a dedicated side branch using the prefixes above (`feat/`, `fix/`, `docs/`, `chore/`, etc.).
-- **Develop and commit locally on the side branch:** Make small, atomic Conventional Commits on your branch, reviewing `git status` and `git diff --cached` before each commit so no build outputs, temporary files, or unrelated edits are staged.
-- **Verify, push, and merge via Pull Request:** Run the applicable verification gates (`scripts/verify.py`), push your side branch without force-pushing (`git push -u origin <branch>`), and merge into `main` through a Pull Request only after CI checks and review pass.
+3. **Keep history linear and atomic.** Make small Conventional Commits, inspect `git status` and `git diff --cached` before committing, separate formatting/cleanup from behavioral changes, rebase onto `main`, squash WIP/fixup commits, and never commit placeholder messages (`wip`, `@`, `fixup`).
+4. **Verify, push, and merge via Pull Request.** Run `scripts/verify.py`, push without force-pushing (`git push -u origin <branch>`), merge into `main` via Pull Request after CI and review pass, and delete merged branches promptly.
 
 ## Conventional Commits
 
@@ -95,7 +90,7 @@ All commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.
 
 ## Scope & Non-Goals
 
-Before opening a feature pull request, check [MANIFESTO.md](MANIFESTO.md) and open an issue for architectural changes. In particular, Mosaic intentionally does **not** accept:
+Before opening a feature pull request, check [docs/MANIFESTO.md](docs/MANIFESTO.md) and open an issue for architectural changes. In particular, Mosaic intentionally does **not** accept:
 
 - Embedded scripting VMs (extensions use pure C++23 modules or Pack #0 JSON data patches).
 - Parallel or legacy stacks for an existing capability (replace and delete the old stack instead).

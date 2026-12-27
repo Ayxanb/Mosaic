@@ -53,4 +53,4 @@ A caller can raise the `ZipLimits`; the figures above are the defaults.
 
 ## Testing
 
-Each harness in `tests/fuzz/` runs a fixed, deterministic corpus as a CTest entry. A weekly CI job runs the libFuzzer builds (`MOSAIC_BUILD_LIBFUZZERS=ON`, Clang) with AddressSanitizer. See [CI Baselines](docs/reference/ci-baselines.md).
+Each harness in `tests/fuzz/` runs a fixed, deterministic corpus as a CTest entry. A weekly CI job runs the libFuzzer builds (`MOSAIC_BUILD_LIBFUZZERS=ON`, Clang) with AddressSanitizer. See [CI Baselines](../docs/reference/ci-baselines.md).

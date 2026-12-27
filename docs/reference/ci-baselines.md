@@ -2,13 +2,14 @@
 
 What the build enforces and what `.github/workflows/ci.yml` actually runs.
 
-## Compiler settings
+## Compiler settings & pinned CI versions
 
 Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_std_23`).
 
 - **Clang and GCC:** `-Wall -Wextra -Wpedantic -Werror -Wno-missing-field-initializers -fno-exceptions -fno-rtti`
 - **MSVC:** `/W4 /WX /permissive- /Zc:__cplusplus /utf-8 /EHs-c- /GR-`, with `_HAS_EXCEPTIONS=0`
 - **Definitions:** `MOSAIC_NO_EXCEPTIONS=1`, `MOSAIC_NO_RTTI=1`, `JSON_NOEXCEPTION=1`, `JSON_HAS_FILESYSTEM=0`
+- **Pinned CI toolchain versions (`.github/workflows/ci.yml`):** `VULKAN_SDK_VERSION=1.4.341.1`, `LLVM_MINGW_TAG=20250402` (Windows UCRT), `g++-14` / `gcc-14` (Linux), `clang++-19` / `clang-19` (Linux sanitizers and libFuzzer).
 
 ## Source gates
 
@@ -19,7 +20,7 @@ Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_st
 | Formatting | `check_format.py` | `.clang-format`; skipped with a warning when `clang-format` is not installed |
 | Module DAG | `check_layering.py --strict all` | no upward or undeclared edges, no `<engine/...>` includes |
 | Comments | `check_comments.py` | no banned markers in C++ and `.slang` comments |
-| Documentation | `check_docs.py` | no broken links, C++23 lock, `ARCHITECTURE.md` under 400 lines, real `<mosaic/...>` headers and preset names, excerpts match `examples/` |
+| Documentation | `check_docs.py` | no broken links, C++23 lock, `docs/ARCHITECTURE.md` under 400 lines, real `<mosaic/...>` headers and preset names, excerpts match `examples/` |
 | Tree hygiene | `check_tree_hygiene.py` | no stray files, empty directories, orphan shaders or unregistered sources; first-party engine at most `75,000` source lines |
 | Code hygiene | `check_code_hygiene.py` | no duplicate includes, private hash constants, unsafe `fopen`, `throw` or `const_cast` |
 | Script tests | `unittest` over `scripts/tests` | all pass |

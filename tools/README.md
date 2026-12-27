@@ -1,6 +1,6 @@
 # Mosaic Tools
 
-Offline asset, shader, and content-pack CLI tooling for **Mosaic** (see [`MANIFESTO.md`](../MANIFESTO.md), [`ARCHITECTURE.md`](../ARCHITECTURE.md), and [`docs/guides/assets-and-modding.md`](../docs/guides/assets-and-modding.md)).
+Offline asset, shader, and content-pack CLI tooling for **Mosaic** (see [`docs/MANIFESTO.md`](../docs/MANIFESTO.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md), and [`docs/guides/assets-and-modding.md`](../docs/guides/assets-and-modding.md)).
 
 ## `mosaic-cook` (`tools/mosaic_cook/`)
 

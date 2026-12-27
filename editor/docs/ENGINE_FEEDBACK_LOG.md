@@ -1,6 +1,6 @@
 # Engine Feedback Log
 
-What the editor needs from the Mosaic SDK, and what it does until then. Checked against SDK 0.2.0 (`win-mingw-shared-debug`) built from engine branch `feat/editor-sdk` (including mesh collider geometry serialization). Older packages with the same version lack what is listed under [Closed](#closed).
+What the editor needs from the Mosaic SDK, and what it does until then. Checked against SDK 0.2.0 (`win-mingw-shared-debug`) on `main` (including mesh collider geometry serialization). Older packages with the same version lack what is listed under [Closed](#closed).
 
 ## Missing features
 

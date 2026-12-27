@@ -32,7 +32,7 @@ Simulation belongs in the fixed steps, which always see the same `fixed_dt`. A f
 
 ## Vocabulary
 
-Mosaic uses nine words consistently ([MANIFESTO.md](../../MANIFESTO.md)). This is where each lives in the code.
+Mosaic uses nine words consistently ([MANIFESTO.md](../MANIFESTO.md)). This is where each lives in the code.
 
 | Word | Meaning | C++ |
 |---|---|---|
@@ -106,7 +106,7 @@ mosaic::Result<std::string> ReadLevelName(const mosaic::Assets &assets) {
 
 Know this before you build on it.
 
-- **No editor.** Content is made in other tools and described in JSON.
+- **No editor inside the engine library.** The engine itself stays editor-free; a separate companion desktop editor built strictly against the public Mosaic SDK lives in [`editor/`](../../editor/README.md).
 - **No networking.** Headless builds suit servers, but transport and replication are yours.
 - **No scripting language.** Gameplay is C++; data packs change data only.
 - **One graphics API.** The renderer runs on Vulkan, plus a Null backend that draws nothing. `mosaic-cook` can emit DXIL and Metal shader code, but no engine backend consumes it.

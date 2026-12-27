@@ -1,6 +1,6 @@
 # Mosaic Architecture
 
-Authoritative architectural reference for Mosaic's acyclic module DAG, runtime stack, Vulkan 1.4 bindless RHI, composable rendering passes, asset pipeline, simulation subsystems, and automated verification gates. Every structural decision obeys [MANIFESTO.md](MANIFESTO.md). For an API-first 3D walkthrough, see [docs/getting-started/hello-3d.md](docs/getting-started/hello-3d.md); for the full module maturity matrix, see [docs/reference/module-catalog.md](docs/reference/module-catalog.md).
+Authoritative architectural reference for Mosaic's acyclic module DAG, runtime stack, Vulkan 1.4 bindless RHI, composable rendering passes, asset pipeline, simulation subsystems, and automated verification gates. Every structural decision obeys [MANIFESTO.md](MANIFESTO.md). For an API-first 3D walkthrough, see [getting-started/hello-3d.md](getting-started/hello-3d.md); for the full module maturity matrix, see [reference/module-catalog.md](reference/module-catalog.md).
 
 ## 1. Standard Lock & Core Invariants
 
@@ -19,12 +19,15 @@ mosaic/
 │   ├── src/              # Per-module private implementations & CMakeLists.txt
 │   ├── assets/           # Built-in Slang shaders (shaders_slang/) & defaults
 │   └── vendor/           # Isolated third-party deps (SYSTEM includes, zero public leakage)
+├── editor/               # Standalone desktop editor built against the public Mosaic SDK
 ├── examples/             # hello_2d, hello_3d, headless, dedicated_server, vulkan_sandbox, fps_sample, tps_sample
+├── templates/            # External consumer starter template (mosaic-starter)
 ├── tools/                # Offline CLI tools (mosaic-cook Slang shader compiler)
 ├── tests/                # Automated C++ unit, contract, and integration suite (mosaic_tests)
 ├── cmake/                # Toolchain flags, options, presets, and quality gate modules
 ├── scripts/              # Verification, layering, firewall, comment, and hygiene scripts
-├── docs/                 # Getting started tutorials, guides, and reference
+├── docs/                 # Portal, tutorials, guides, reference, architecture, manifesto, roadmap
+├── .github/              # CI workflows, issue/PR templates, security, support, code of conduct
 └── build/                # Gitignored build trees, compiled shaders, caches, and logs
 ```
 
@@ -130,13 +133,13 @@ Mosaic treats the base game as **Pack #0**—every content source (base game, ex
 
 ## 8. Verification & Quality Gates
 
-All changes are gated by `scripts/verify.py` and tracked in [docs/reference/ci-baselines.md](docs/reference/ci-baselines.md):
+All changes are gated by `scripts/verify.py` and tracked in [reference/ci-baselines.md](reference/ci-baselines.md):
 
 | Gate | Command | Enforced Invariant |
 |---|---|---|
 | Acyclic Module DAG | `python scripts/check_layering.py --strict all` | Zero upward or undeclared edges, zero legacy `<engine/...>` includes |
 | Public Header Firewall | `python scripts/check_header_firewall.py` | Zero vendor/OS header leaks across public `mosaic/` headers under `-fno-exceptions -fno-rtti` |
 | Comment Standard | `python scripts/check_comments.py` | No AI/assistant names, session/workstream tags, or untracked `TODO`s in C++ and `.slang` comments |
-| Documentation Integrity | `python scripts/check_docs.py` | Scans all root + `docs/` Markdown: zero broken links, C++23 lock, `ARCHITECTURE.md < 400` lines, valid `#include <mosaic/...>` headers, valid presets, marked excerpts match `examples/` |
+| Documentation Integrity | `python scripts/check_docs.py` | Scans maintained Markdown: zero broken links, C++23 lock, `docs/ARCHITECTURE.md < 400` lines, valid `#include <mosaic/...>` headers, valid presets, marked excerpts match `examples/` |
 | Tree Hygiene & SLOC Ceiling | `python scripts/check_tree_hygiene.py` | No stray files, orphaned shaders, or unregistered sources; first-party engine within `75,000` source lines |
-| Build & Test Matrix | `python scripts/verify.py --preset <preset>` | Warnings-as-errors build and `mosaic_tests` for the chosen preset; [CI baselines](docs/reference/ci-baselines.md) lists what CI runs |
+| Build & Test Matrix | `python scripts/verify.py --preset <preset>` | Warnings-as-errors build and `mosaic_tests` for the chosen preset; [CI baselines](reference/ci-baselines.md) lists what CI runs |

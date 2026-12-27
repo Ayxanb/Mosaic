@@ -19,4 +19,4 @@ labels: enhancement
 
 ## Fit
 
-<!-- Which module owns it, and what would use it end to end (see MANIFESTO.md). -->
+<!-- Which module owns it, and what would use it end to end (see docs/MANIFESTO.md). -->

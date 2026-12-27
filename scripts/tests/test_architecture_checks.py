@@ -288,21 +288,25 @@ class CheckDocsTests(unittest.TestCase):
             (root / "CMakePresets.json").write_text(
                 '{"configurePresets":[{"name":"win-mingw-debug"}]}', encoding="utf-8"
             )
+            (root / ".github").mkdir(parents=True)
+            (root / "examples").mkdir(parents=True)
             (root / "scripts").mkdir(parents=True)
             (root / "tools").mkdir(parents=True)
             (root / "docs/reference").mkdir(parents=True)
             for name in (
                 "README.md",
-                "MANIFESTO.md",
-                "ARCHITECTURE.md",
                 "AGENTS.md",
                 "CONTRIBUTING.md",
                 "CHANGELOG.md",
-                "SECURITY.md",
-                "SUPPORT.md",
+                ".github/SECURITY.md",
+                ".github/SUPPORT.md",
+                ".github/CODE_OF_CONDUCT.md",
+                "examples/README.md",
                 "tools/README.md",
                 "scripts/README.md",
                 "docs/README.md",
+                "docs/MANIFESTO.md",
+                "docs/ARCHITECTURE.md",
             ):
                 (root / name).write_text("# Doc\n", encoding="utf-8")
             (root / "docs/reference/ci-baselines.md").write_text("# Doc\n", encoding="utf-8")

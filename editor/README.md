@@ -10,9 +10,9 @@ the slots; the scene shows every change before it is saved.
 
 ## Prerequisites
 
-- Windows 11 with LLVM-MinGW (UCRT) Clang 22, the toolchain the SDK was built with
+- Windows 11 with LLVM-MinGW (UCRT), matching the toolchain used to build the SDK (see [`../.github/SUPPORT.md`](../.github/SUPPORT.md) for the CI-pinned release)
 - CMake 3.25 or newer, Ninja, and `slangc` on `PATH`
-- A Mosaic SDK from `main` (0.2+) with the Vulkan backend, importers and file watcher, static or shared. A shared one
+- A Mosaic SDK (0.2+) with the Vulkan backend, importers and file watcher, static or shared. A shared one
   (`win-mingw-shared-debug` on Windows, `linux-vulkan-shared-debug` on Linux) lets a game library link the same engine as the editor
 
 ## SDK location
@@ -91,3 +91,4 @@ The editor asks once, in every run, before it loads a project's library or runs 
 - `assets/`: the `mosaic.editor.base` content pack and `shaders_slang/` (`editor_add_shader`)
 - `tests/`: doctest tests run by CTest (`editor_add_test`)
 - `vendor/`: pinned third-party sources, listed in `vendor/README.md`
+- `docs/`: editor architecture ([`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)), feedback log ([`docs/ENGINE_FEEDBACK_LOG.md`](docs/ENGINE_FEEDBACK_LOG.md)), and known limits ([`docs/KNOWN_LIMITS.md`](docs/KNOWN_LIMITS.md))

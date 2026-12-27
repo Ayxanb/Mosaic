@@ -37,7 +37,7 @@ Authoritative map of every Mosaic module: CMake target, C++ namespace, feature t
 | `mosaic::ai` | `mosaic::ai::` | `AI` | 4 | Yes | **Production** | `ai/crowd_agent.hpp`, `ai/tiled_navmesh.hpp`, `ai/behavior_tree.hpp` |
 | `mosaic::anim_gfx` | `mosaic::anim_gfx::` | `ANIM_GFX` | 5 | Null RHI | **Production** | `anim_gfx/gpu_skinning_runtime.hpp` |
 
-Rank means the same as in the [dependency diagram](../../ARCHITECTURE.md#acyclic-dependency-dag). Link a module by its CMake target, for example `target_link_libraries(game PRIVATE mosaic::app mosaic::ecs)`.
+Rank means the same as in the [dependency diagram](../ARCHITECTURE.md#acyclic-dependency-dag). Link a module by its CMake target, for example `target_link_libraries(game PRIVATE mosaic::app mosaic::ecs)`.
 
 ## Naming & API Notes
 

@@ -9,7 +9,7 @@ Engineering status notes for the Mosaic editor.
 - A collider made from a mesh does not follow changes of the mesh file.
 - The Build Output window floats and cannot be docked.
 - Graph canvases do not support zoom.
-- The editor targets the engine branch `feat/editor-sdk` until Mosaic 0.2.0 is released.
+- The editor targets Mosaic `0.2.0` (`main`) until the first tagged `0.2.0` release is published.
 
 ## Not Yet Verified
 
