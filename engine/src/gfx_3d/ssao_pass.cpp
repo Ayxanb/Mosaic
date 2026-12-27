@@ -320,6 +320,14 @@ VoidResult SsaoPass::Record(rhi::CommandEncoder &enc, rhi::TextureHandle depth_t
   gfx::ScopedGpuTimestamp ssao_ts(enc, "SSAO", settings.record_timestamps);
 
   /* Pass 1: Evaluate raw SSAO into blurred_ao_ (ping-pong target A). */
+  if (auto res = gfx::TransitionColorTexture(
+          enc, blurred_ao_, {rhi::PipelineStage::FragmentShader, rhi::AccessFlags::None},
+          {rhi::PipelineStage::ColorOutput, rhi::AccessFlags::ColorWrite},
+          rhi::ImageLayout::Undefined, rhi::ImageLayout::ColorAttachment);
+      !res) {
+    return res;
+  }
+
   rhi::RenderingAttachment raw_att{};
   raw_att.texture = blurred_ao_;
   raw_att.layout = rhi::ImageLayout::ColorAttachment;

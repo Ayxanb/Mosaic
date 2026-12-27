@@ -164,7 +164,8 @@ endfunction()
 # Apply optimization and warning suppression to isolated vendored third-party targets.
 function(mosaic_apply_vendor_opt target)
   if(MSVC)
-    target_compile_options(${target} PRIVATE /O2 /w)
+    # /O2 conflicts with CMake's default /RTC1 in Debug.
+    target_compile_options(${target} PRIVATE $<$<NOT:$<CONFIG:Debug>>:/O2> /w)
   else()
     target_compile_options(${target} PRIVATE -O2 -w "-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
     # TSan reports false races against code whose synchronization it cannot see.
