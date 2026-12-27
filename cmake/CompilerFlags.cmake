@@ -37,6 +37,7 @@ if(MSVC)
     $<BUILD_INTERFACE:/WX>
     $<BUILD_INTERFACE:/permissive->
     $<BUILD_INTERFACE:/Zc:__cplusplus>
+    $<BUILD_INTERFACE:/Zc:preprocessor>
     $<BUILD_INTERFACE:/utf-8>
     $<$<COMPILE_LANGUAGE:CXX>:/EHs-c->
     $<$<COMPILE_LANGUAGE:CXX>:/GR->
@@ -162,7 +163,7 @@ function(mosaic_apply_vendor_opt target)
   if(MSVC)
     target_compile_options(${target} PRIVATE /O2 /w)
   else()
-    target_compile_options(${target} PRIVATE -O2 -w)
+    target_compile_options(${target} PRIVATE -O2 -w "-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
     # TSan reports false races against code whose synchronization it cannot see.
     if(MOSAIC_SANITIZE STREQUAL "thread")
       target_compile_options(${target} PRIVATE -g -fsanitize=thread)

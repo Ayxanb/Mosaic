@@ -51,12 +51,12 @@ jobs:
             cc: gcc-14
             verify_shared: true
           - preset: linux-clang-asan-ubsan
-            cxx: clang++
-            cc: clang
+            cxx: clang++-19
+            cc: clang-19
             verify_shared: false
           - preset: linux-clang-tsan
-            cxx: clang++
-            cc: clang
+            cxx: clang++-19
+            cc: clang-19
             verify_shared: false
     steps:
       - name: Checkout repository
@@ -70,8 +70,8 @@ jobs:
             ninja-build \
             g++-14 \
             gcc-14 \
-            clang \
-            lld \
+            clang-19 \
+            lld-19 \
             zlib1g-dev \
             libx11-dev \
             libxext-dev \
@@ -141,7 +141,7 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
     env:
-      VULKAN_SDK_VERSION: "1.4.309.0"
+      VULKAN_SDK_VERSION: "1.4.341.1"
       VK_ICD_FILENAMES: /usr/share/vulkan/icd.d/lvp_icd.x86_64.json
     steps:
       - name: Checkout repository
@@ -221,7 +221,7 @@ jobs:
     env:
       LLVM_MINGW_TAG: "20250402"
       LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
-      VULKAN_SDK_VERSION: "1.4.309.0"
+      VULKAN_SDK_VERSION: "1.4.341.1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -273,7 +273,7 @@ jobs:
     env:
       LLVM_MINGW_TAG: "20250402"
       LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
-      VULKAN_SDK_VERSION: "1.4.309.0"
+      VULKAN_SDK_VERSION: "1.4.341.1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -358,7 +358,7 @@ jobs:
     if: github.event_name != 'schedule'
     runs-on: windows-latest
     env:
-      VULKAN_SDK_VERSION: "1.4.309.0"
+      VULKAN_SDK_VERSION: "1.4.341.1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -395,7 +395,7 @@ jobs:
     env:
       LLVM_MINGW_TAG: "20250402"
       LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
-      VULKAN_SDK_VERSION: "1.4.309.0"
+      VULKAN_SDK_VERSION: "1.4.341.1"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -453,8 +453,8 @@ jobs:
             ninja-build \
             g++-14 \
             gcc-14 \
-            clang \
-            lld \
+            clang-19 \
+            lld-19 \
             zlib1g-dev \
             libx11-dev \
             libxext-dev \
@@ -473,7 +473,7 @@ jobs:
       - name: Configure with libFuzzer
         run: >
           cmake --preset linux-clang-asan-ubsan -DMOSAIC_BUILD_LIBFUZZERS=ON
-          -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++
+          -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
 
       - name: Build and run every harness
         run: |

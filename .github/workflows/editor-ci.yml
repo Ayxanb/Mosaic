@@ -48,7 +48,7 @@ jobs:
     runs-on: windows-latest
     env:
       LLVM_MINGW_TAG: ${{ vars.LLVM_MINGW_TAG || '20250402' }}
-      VULKAN_SDK_VERSION: "1.4.309.0"
+      VULKAN_SDK_VERSION: "1.4.341.1"
     steps:
       - name: Checkout Mosaic
         uses: actions/checkout@v6
