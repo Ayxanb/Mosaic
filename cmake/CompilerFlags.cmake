@@ -52,6 +52,7 @@ else()
     $<BUILD_INTERFACE:-Wpedantic>
     $<BUILD_INTERFACE:-Werror>
     $<BUILD_INTERFACE:-Wno-missing-field-initializers>
+    "$<BUILD_INTERFACE:-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.>"
     $<$<COMPILE_LANGUAGE:CXX>:-fno-exceptions>
     $<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>
   )
@@ -70,8 +71,6 @@ else()
     )
   endif()
   if(MINGW AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
-    target_compile_options(mosaic_build_config INTERFACE
-      "$<BUILD_INTERFACE:-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.>")
     # Windows LLVM-MinGW UCRT: DWARF in Debug, CodeView + PDB in RelWithDebInfo/Profile, ThinLTO in Release
     target_compile_options(mosaic_build_config INTERFACE
       $<BUILD_INTERFACE:$<$<CONFIG:RelWithDebInfo>:-g>>
@@ -162,7 +161,7 @@ function(mosaic_apply_vendor_opt target)
   if(MSVC)
     target_compile_options(${target} PRIVATE /O2 /w)
   else()
-    target_compile_options(${target} PRIVATE -O2 -w)
+    target_compile_options(${target} PRIVATE -O2 -w "-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
     # TSan reports false races against code whose synchronization it cannot see.
     if(MOSAIC_SANITIZE STREQUAL "thread")
       target_compile_options(${target} PRIVATE -g -fsanitize=thread)
