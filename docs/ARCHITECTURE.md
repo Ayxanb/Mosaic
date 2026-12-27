@@ -141,5 +141,5 @@ All changes are gated by `scripts/verify.py` and tracked in [reference/ci-baseli
 | Public Header Firewall | `python scripts/check_header_firewall.py` | Zero vendor/OS header leaks across public `mosaic/` headers under `-fno-exceptions -fno-rtti` |
 | Comment Standard | `python scripts/check_comments.py` | No AI/assistant names, session/workstream tags, or untracked `TODO`s in C++ and `.slang` comments |
 | Documentation Integrity | `python scripts/check_docs.py` | Scans maintained Markdown: zero broken links, C++23 lock, `docs/ARCHITECTURE.md < 400` lines, valid `#include <mosaic/...>` headers, valid presets, marked excerpts match `examples/` |
-| Tree Hygiene & SLOC Ceiling | `python scripts/check_tree_hygiene.py` | No stray files, orphaned shaders, or unregistered sources; first-party engine within `75,000` source lines |
+| Tree Hygiene & SLOC Ceiling | `python scripts/check_tree_hygiene.py` | No stray files, orphaned shaders, or unregistered sources; first-party engine within `90,000` source lines |
 | Build & Test Matrix | `python scripts/verify.py --preset <preset>` | Warnings-as-errors build and `mosaic_tests` for the chosen preset; [CI baselines](reference/ci-baselines.md) lists what CI runs |

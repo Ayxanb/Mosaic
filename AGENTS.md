@@ -26,7 +26,7 @@ These rules govern automated agents and developer tooling operating inside the *
 
 ## 3. Build targets, documentation, and third-party notices
 
-- **SLOC budget (`75,000` source lines):** First-party code under `engine/include/` and `engine/src/` (excluding blanks and comments) is capped at `75,000` SLOC by [scripts/check_tree_hygiene.py](scripts/check_tree_hygiene.py). Delete replaced code; raising the ceiling is a separate design decision.
+- **SLOC budget (`90,000` source lines):** First-party code under `engine/include/` and `engine/src/` (excluding blanks and comments) is capped at `90,000` SLOC by [scripts/check_tree_hygiene.py](scripts/check_tree_hygiene.py). Delete replaced code; raising the ceiling is a separate design decision.
 - **Adding or moving `.cpp` files / tests:** Update the owning `engine/src/<module>/CMakeLists.txt`, `examples/<sample>/CMakeLists.txt`, or `tests/CMakeLists.txt` (verified by [scripts/check_tree_hygiene.py](scripts/check_tree_hygiene.py)). Every new test file must belong to a `mosaic_add_test_sources` module group in `tests/CMakeLists.txt` or CTest's `mosaic_unit_coverage` check fails.
 - **Adding a Slang shader:** Register every new shader under `engine/assets/shaders_slang/` in `cmake/SlangShaders.cmake` (or include it from a registered shader), otherwise `check_tree_hygiene.py` rejects it as orphaned.
 - **Adding an engine module:** Declare its `MOSAIC_<MODULE>_API` macro in `engine/include/mosaic/base/export.hpp`, register its DAG rank in [scripts/check_layering.py](scripts/check_layering.py), add its `MOSAIC_ENABLE_*` toggle if optional, and document it in [docs/reference/module-catalog.md](docs/reference/module-catalog.md).

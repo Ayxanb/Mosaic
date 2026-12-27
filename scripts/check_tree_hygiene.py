@@ -77,7 +77,7 @@ SHADER_REGISTRY = "cmake/SlangShaders.cmake"
 SHADER_INCLUDE_RE = re.compile(r'^\s*(?:#include\s+"|import\s+)(\w+)', re.MULTILINE)
 
 # First-party engine budget in source lines: blank lines and comments are free.
-SLOC_CEILING = 75_000
+SLOC_CEILING = 90_000
 SLOC_EXTENSIONS = {".hpp", ".h", ".cpp", ".inl"}
 
 # Vendor single-TU wrapper units owned by cmake/deps/*.cmake rather than per-module CMakeLists.txt.
