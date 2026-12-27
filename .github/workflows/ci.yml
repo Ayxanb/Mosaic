@@ -198,8 +198,14 @@ jobs:
             echo "VkLayer_khronos_validation.json not found under $VULKAN_SDK"
             exit 1
           fi
-          echo "Using validation layer from: $(dirname "$layer")"
+          lib="$(find "$VULKAN_SDK" -name 'libVkLayer_khronos_validation.so' -print -quit)"
+          if [ -z "$lib" ]; then
+            echo "libVkLayer_khronos_validation.so not found under $VULKAN_SDK"
+            exit 1
+          fi
+          echo "Using validation layer from: $(dirname "$layer") (lib: $(dirname "$lib"))"
           echo "VK_LAYER_PATH=$(dirname "$layer")" >> "$GITHUB_ENV"
+          echo "LD_LIBRARY_PATH=$(dirname "$lib")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
 
       - name: Configure (linux-vulkan-debug)
         run: cmake --preset linux-vulkan-debug

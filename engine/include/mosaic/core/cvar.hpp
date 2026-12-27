@@ -205,7 +205,9 @@ public:
         return {};
       }
     }
-    return Rejected("cannot parse '" + std::string(s) + "'");
+    if constexpr (!std::is_same_v<T, std::string>) {
+      return Rejected("cannot parse '" + std::string(s) + "'");
+    }
   }
 
 private:
