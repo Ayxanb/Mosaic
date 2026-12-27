@@ -9,6 +9,7 @@ target_link_libraries(mosaic_hello_2d PRIVATE
   mosaic::platform
   mosaic::rhi
   mosaic::gfx_2d
+  mosaic::ui
   mosaic::math
   mosaic::core
 )

@@ -81,7 +81,11 @@ if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_ANIM_GFX)
   add_subdirectory(src/anim_gfx)
 endif()
 
-if(MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx)
+if(MOSAIC_ENABLE_UI)
+  add_subdirectory(src/ui)
+endif()
+
+if(MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx AND TARGET mosaic::ui)
   add_subdirectory(src/gfx_2d)
 endif()
 

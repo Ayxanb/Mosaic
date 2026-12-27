@@ -35,6 +35,7 @@ target_link_libraries(mosaic_hello_2d PRIVATE
   mosaic::platform
   mosaic::rhi
   mosaic::gfx_2d
+  mosaic::ui
   mosaic::math
   mosaic::core
 )
@@ -106,6 +107,7 @@ There is no separate UI tree. A panel, a button, a sprite and a particle emitter
     btn.pivot = {0.5f, 0.5f};
     btn.position = {0.0f, 36.0f};
     btn.size_px = {200.0f, 44.0f};
+    btn.font_size = 20.0f;
     btn.text = "CLICK ME";
 ```
 
@@ -139,7 +141,7 @@ The 2D systems are functions you call. `UpdateUILayoutAndButtons` places the wid
     const bool mouse_down = mosaic::input::IsButtonDown(mosaic::input::Buttons::Left);
     const glm::vec2 viewport{static_cast<f32>(frame.window_width),
                              static_cast<f32>(frame.window_height)};
-    const auto ui_res = mosaic::gfx_2d::UpdateUILayoutAndButtons(
+    const auto ui_res = mosaic::ui::UpdateUILayoutAndButtons(
         world, viewport, {static_cast<f32>(mx), static_cast<f32>(my)}, mouse_down);
     click_count += ui_res.clicked_count;
 

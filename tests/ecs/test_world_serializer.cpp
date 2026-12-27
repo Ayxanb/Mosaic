@@ -28,6 +28,7 @@
 #include <mosaic/scene/scene.hpp>
 #include <mosaic/serialize/component_metadata.hpp>
 #include <mosaic/serialize/world_serializer.hpp>
+#include <mosaic/ui/components.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
 
 namespace {

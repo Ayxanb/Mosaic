@@ -7,12 +7,15 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/gfx_2d/renderer_2d.hpp>
+#include <mosaic/ui/components.hpp>
+#include <mosaic/ui/layout.hpp>
 
 namespace {
 using namespace mosaic;
 using namespace mosaic::ecs;
 using namespace mosaic::gfx_2d;
 using namespace mosaic::gfx;
+using namespace mosaic::ui;
 } /* namespace */
 
 TEST_SUITE("Gfx2D") {
@@ -134,7 +137,7 @@ TEST_SUITE("Gfx2D") {
                                                    .border = 2.0f,
                                                    .nine_slice = 8.0f,
                                                    .layer = -5,
-                                                   .tex_slot = rhi::BindlessSlot{3},
+                                                   .tex_slot = 3u,
                                                    .tex_size_px = {64.0f, 64.0f}});
     world.Add<TilemapComponent>(tm, TilemapComponent{.tile_size_px = {16.0f, 16.0f},
                                                      .grid_w = 2,

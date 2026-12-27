@@ -8,14 +8,10 @@
 #include <mosaic/gfx_2d/components.hpp>
 #include <mosaic/gfx/hud_renderer.hpp>
 #include <mosaic/math/math.hpp>
+#include <mosaic/ui/components.hpp>
+#include <mosaic/ui/layout.hpp>
 
 namespace mosaic::gfx_2d {
-
-/// Buttons clicked during one UpdateUILayoutAndButtons call.
-struct UIUpdateResult {
-  u32 clicked_count = 0u;
-  ecs::Entity last_clicked = ecs::InvalidEntity;
-};
 
 /// Bindless 2D texture an AssetRef resolved to; slot 0 means unavailable.
 struct Texture2DRef {
@@ -54,13 +50,6 @@ MOSAIC_GFX_2D_API void StepSpriteAnimations(ecs::World &world, f32 dt);
 /// Spawns, integrates and expires ParticleEmitterComponent particles over dt seconds.
 MOSAIC_GFX_2D_API void StepParticles2D(ecs::World &world, f32 dt);
 
-/// Computes anchored/pivoted UI rects, lays out UIVerticalBoxComponent and UIHorizontalBoxComponent
-/// hierarchies via UINodeComponent, and updates ButtonComponent hover/press/click state from the
-/// mouse position in viewport pixels. A click is a release over a button the press started on, so
-/// call it once per input frame. Laid-out rects go to UILayoutBoxComponent, which is added to
-/// children that lack one.
-MOSAIC_GFX_2D_API UIUpdateResult UpdateUILayoutAndButtons(ecs::World &world, glm::vec2 viewport_px,
-                                                          glm::vec2 mouse_px, bool mouse_down);
 
 /// Collects 2D scene and UI components from world, sorts deterministically by layer (particles are
 /// on layer 0) and appends draw primitives to hud. Sprites and tilemaps take TransformComponent

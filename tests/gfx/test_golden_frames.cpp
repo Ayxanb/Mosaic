@@ -14,6 +14,7 @@
 #include <mosaic/assets/procedural_mesh.hpp>
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/gfx_2d/components.hpp>
+#include <mosaic/ui/components.hpp>
 #include <mosaic/gfx_2d/renderer_2d_pass.hpp>
 #include <mosaic/gfx_3d/forward_3d_pipeline.hpp>
 #include <mosaic/gfx_3d/depth_convention.hpp>

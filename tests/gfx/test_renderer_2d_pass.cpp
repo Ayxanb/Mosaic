@@ -13,6 +13,7 @@
 #include <mosaic/gfx_2d/components.hpp>
 #include <mosaic/gfx/render_context.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
+#include <mosaic/ui/components.hpp>
 
 #include "test_stub_shaders.hpp"
 

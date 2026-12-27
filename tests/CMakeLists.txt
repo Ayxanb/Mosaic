@@ -145,6 +145,11 @@ if(MOSAIC_ENABLE_GFX_3D)
   )
 endif()
 
+if(MOSAIC_ENABLE_UI AND TARGET mosaic::ui)
+  target_link_libraries(mosaic_tests PRIVATE mosaic::ui)
+  target_compile_definitions(mosaic_tests PRIVATE MOSAIC_ENABLE_UI=1)
+endif()
+
 if(MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   mosaic_add_test_sources(gfx_2d
     gfx/test_gfx_2d.cpp

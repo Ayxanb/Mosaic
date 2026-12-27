@@ -11,4 +11,5 @@ mosaic_add_module(
   PUBLIC_DEPS
     mosaic::gfx
     mosaic::ecs
+    mosaic::ui
 )

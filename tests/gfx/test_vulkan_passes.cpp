@@ -19,6 +19,7 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/gfx_2d/components.hpp>
+#include <mosaic/ui/components.hpp>
 #include <mosaic/gfx_2d/renderer_2d.hpp>
 #include <mosaic/gfx_2d/renderer_2d_pass.hpp>
 #include <mosaic/gfx_3d/forward_3d_pipeline.hpp>
@@ -1016,9 +1017,10 @@ TEST_CASE("VulkanPass: Renderer2DPass and HudRenderer (sprite, tilemap, particle
     auto &p = world.Add<ecs::PanelComponent>(e);
     p.position = {90.0f, 10.0f};
     p.size_px = {40.0f, 30.0f};
+    p.bg_color = {1.0f, 1.0f, 1.0f, 1.0f};
     p.nine_slice = 2.0f;
     p.tex_size_px = {8.0f, 8.0f};
-    p.tex_slot = rhi::BindlessSlot{static_cast<i32>(sprite_tex.bindless_slot)};
+    p.tex_slot = sprite_tex.bindless_slot;
   }
 
   FrameCapture capture;

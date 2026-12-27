@@ -18,6 +18,8 @@
 #include <mosaic/gfx/frame_capture.hpp>
 #include <mosaic/gfx/render_context.hpp>
 #include <mosaic/platform/input.hpp>
+#include <mosaic/ui/components.hpp>
+#include <mosaic/ui/layout.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace {
@@ -82,6 +84,7 @@ struct Hello2DState {
     btn.pivot = {0.5f, 0.5f};
     btn.position = {0.0f, 36.0f};
     btn.size_px = {200.0f, 44.0f};
+    btn.font_size = 20.0f;
     btn.text = "CLICK ME";
     btn.normal_color = {0.20f, 0.48f, 0.82f, 1.0f};
     btn.hover_color = {0.28f, 0.60f, 0.95f, 1.0f};
@@ -127,7 +130,7 @@ struct Hello2DState {
     const bool mouse_down = mosaic::input::IsButtonDown(mosaic::input::Buttons::Left);
     const glm::vec2 viewport{static_cast<f32>(frame.window_width),
                              static_cast<f32>(frame.window_height)};
-    const auto ui_res = mosaic::gfx_2d::UpdateUILayoutAndButtons(
+    const auto ui_res = mosaic::ui::UpdateUILayoutAndButtons(
         world, viewport, {static_cast<f32>(mx), static_cast<f32>(my)}, mouse_down);
     click_count += ui_res.clicked_count;
 

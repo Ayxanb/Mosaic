@@ -42,6 +42,7 @@ RANKS = {
     "gfx_2d": 4,
     "gfx_3d": 4,
     "physics": 4,
+    "ui": 4,
     "anim_gfx": 5,
 }
 
@@ -55,6 +56,7 @@ SAME_RANK_EDGES = {
     ("serialize", "ecs"),
     ("scene", "ecs"),
     ("scene", "serialize"),
+    ("gfx_2d", "ui"),
 }
 
 # Everything else must stay usable in a build without graphics.
