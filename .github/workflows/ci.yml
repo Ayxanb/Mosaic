@@ -450,7 +450,7 @@ jobs:
 
       - name: Build mosaic_tests (win-msvc-debug)
         shell: pwsh
-        run: cmake --build --preset win-msvc-debug --target mosaic_tests
+        run: cmake --build --preset win-msvc-debug --target mosaic_tests -- -k 0
 
       - name: Run CTest (win-msvc-debug)
         shell: pwsh

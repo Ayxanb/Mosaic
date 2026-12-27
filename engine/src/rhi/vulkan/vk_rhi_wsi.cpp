@@ -292,9 +292,10 @@ Result<NativeAcquisition> VulkanBackend::Acquire(NativeObject &native, u64 timeo
   }
   auto &backbuffer = sc.images[sc.active_image];
   if (backbuffer.present_pending) {
-    const auto result = vkWaitForFences(device, 1, &backbuffer.present_done, VK_TRUE, WholeSize);
-    if (result != VK_SUCCESS)
-      return VkError(result, "Wait for previous WSI present");
+    const auto wait_result =
+        vkWaitForFences(device, 1, &backbuffer.present_done, VK_TRUE, WholeSize);
+    if (wait_result != VK_SUCCESS)
+      return VkError(wait_result, "Wait for previous WSI present");
     backbuffer.present_pending = false;
     if (const auto reset = vkResetFences(device, 1, &backbuffer.present_done); reset != VK_SUCCESS)
       return VkError(reset, "Reset WSI present fence");
