@@ -214,7 +214,7 @@ TEST_CASE("Forward3DPipeline Phase 3 passes skip when empty and run when populat
   }
 
   ctx.WaitIdle(**dev);
-  scene.Destroy(**dev);
+  scene.DestroyAll(**dev);
   pipe->Destroy();
   ctx.Destroy(**dev);
 }
