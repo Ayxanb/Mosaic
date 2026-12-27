@@ -113,8 +113,15 @@ TEST_CASE("FontAtlasAndText layout wrapping, ellipsis, hit-testing, and caret") 
 }
 
 TEST_CASE("FontAtlasAndText HudRenderer flushes dirty FontAtlas before HudOverlay") {
-  auto dev = rhi::RhiDevice::CreateNull();
-  REQUIRE(dev.has_value());
+  auto dev = rhi::RhiDevice::Create({});
+  if (!dev) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+    REQUIRE_MESSAGE(dev.has_value(), "Null RHI RhiDevice::Create failed: ", dev.error().message);
+#else
+    MESSAGE("Skipping: no RHI device: ", dev.error().message);
+    return;
+#endif
+  }
   test::StubShaders shaders;
 
   RenderContext ctx;
@@ -143,8 +150,7 @@ TEST_CASE("FontAtlasAndText HudRenderer flushes dirty FontAtlas before HudOverla
 
   auto frame = ctx.BeginFrame(**dev);
   REQUIRE(frame.has_value());
-  const GraphHandle color =
-      frame->Target("Color", rhi::Format::B8G8R8A8_UNORM_SRGB, 320u, 240u);
+  const GraphHandle color = frame->Target("Color", rhi::Format::B8G8R8A8_UNORM_SRGB, 320u, 240u);
   const HudInput input{
       .target = color,
       .pass_name = "HudOverlay",
@@ -156,8 +162,8 @@ TEST_CASE("FontAtlasAndText HudRenderer flushes dirty FontAtlas before HudOverla
   REQUIRE(ctx.EndFrame(**dev, *frame).has_value());
   CHECK_FALSE(atlas.HasDirtyRects());
 
+  ctx.WaitIdle(**dev);
   atlas.Shutdown(**dev);
   hud->Destroy();
-  uploader->Shutdown(**dev);
-  ctx.Shutdown(**dev);
+  ctx.Destroy(**dev);
 }

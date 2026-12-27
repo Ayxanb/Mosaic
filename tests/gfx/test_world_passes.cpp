@@ -76,8 +76,15 @@ TEST_CASE("WaterSurfacePass ComputePlanarReflectionViewProj reflects camera acro
 }
 
 TEST_CASE("Forward3DPipeline defaults keep Phase 3 passes off with zero allocations") {
-  auto dev = RhiDevice::CreateNull();
-  REQUIRE(dev.has_value());
+  auto dev = RhiDevice::Create({});
+  if (!dev) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+    REQUIRE_MESSAGE(dev.has_value(), "Null RHI RhiDevice::Create failed: ", dev.error().message);
+#else
+    MESSAGE("Skipping: no RHI device: ", dev.error().message);
+    return;
+#endif
+  }
   test::StubShaders shaders;
 
   const Forward3DConfig default_cfg{};
@@ -95,8 +102,15 @@ TEST_CASE("Forward3DPipeline defaults keep Phase 3 passes off with zero allocati
 }
 
 TEST_CASE("Forward3DPipeline Phase 3 passes skip when empty and run when populated") {
-  auto dev = RhiDevice::CreateNull();
-  REQUIRE(dev.has_value());
+  auto dev = RhiDevice::Create({});
+  if (!dev) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+    REQUIRE_MESSAGE(dev.has_value(), "Null RHI RhiDevice::Create failed: ", dev.error().message);
+#else
+    MESSAGE("Skipping: no RHI device: ", dev.error().message);
+    return;
+#endif
+  }
   test::StubShaders shaders;
 
   RenderContext ctx;
@@ -199,7 +213,8 @@ TEST_CASE("Forward3DPipeline Phase 3 passes skip when empty and run when populat
     CHECK(st.planar_reflection_rendered);
   }
 
+  ctx.WaitIdle(**dev);
   scene.Destroy(**dev);
   pipe->Destroy();
-  ctx.Shutdown(**dev);
+  ctx.Destroy(**dev);
 }
