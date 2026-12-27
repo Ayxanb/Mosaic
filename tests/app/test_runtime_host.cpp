@@ -571,3 +571,76 @@ TEST_CASE("mosaic::RuntimeHost keeps the category levels set before Run and dump
   CHECK(category.GetMinPriority() == mosaic::logging::Priority::Error);
   CHECK(sink.stages.load() > 0u);
 }
+
+TEST_CASE("mosaic::RuntimeHost validates minimized_fps bounds and handles uninitialized logging") {
+  const f64 invalid_fps[] = {
+      1.0e-300,
+      0.5,
+      10000.1,
+      std::numeric_limits<f64>::quiet_NaN(),
+      std::numeric_limits<f64>::infinity(),
+      -std::numeric_limits<f64>::infinity(),
+  };
+  for (const f64 fps : invalid_fps) {
+    mosaic::RuntimeHostConfig cfg;
+    cfg.headless = true;
+    cfg.max_frames = 1u;
+    cfg.parse_cli = false;
+    cfg.default_log_file = false;
+    cfg.minimized_fps = fps;
+    mosaic::RuntimeHost host;
+    const mosaic::VoidResult res = host.Run(cfg, {});
+    REQUIRE_FALSE(res.has_value());
+    CHECK(res.error().category == mosaic::ErrorCategory::InvalidArgument);
+  }
+
+  /* Valid boundary values (0.0 and [1.0, 10000.0]) must succeed. */
+  for (const f64 fps : {0.0, 1.0, 10000.0}) {
+    mosaic::RuntimeHostConfig cfg;
+    cfg.headless = true;
+    cfg.max_frames = 1u;
+    cfg.parse_cli = false;
+    cfg.default_log_file = false;
+    cfg.minimized_fps = fps;
+    cfg.app_config.install_crash_handler = false;
+    mosaic::RuntimeHost host;
+    CHECK(host.Run(cfg, {}).has_value());
+  }
+
+  /* Verify ApplyLevelSpec and log_level_guard run safely when App owns logging init/shutdown. */
+  struct LoggingRestoreGuard {
+    ~LoggingRestoreGuard() {
+      if (!mosaic::logging::IsInitialized()) {
+        (void)mosaic::logging::Initialize();
+      }
+    }
+  } restore_logging;
+
+  static mosaic::logging::LogCategory cat("RunHostLifecycle");
+  cat.SetMinPriority(mosaic::logging::Priority::Warning);
+
+  mosaic::logging::Shutdown();
+  REQUIRE_FALSE(mosaic::logging::IsInitialized());
+
+  mosaic::logging::Priority seen_in_run = mosaic::logging::Priority::Warning;
+  mosaic::RuntimeHostConfig cfg;
+  cfg.headless = true;
+  cfg.max_frames = 1u;
+  cfg.parse_cli = false;
+  cfg.default_log_file = false;
+  cfg.log_spec = "RunHostLifecycle:debug";
+  cfg.app_config.install_crash_handler = false;
+  cfg.app_config.log_to_console = false;
+
+  mosaic::RuntimeHostCallbacks cb;
+  cb.on_update = [&](mosaic::RuntimeHost &, const mosaic::RuntimeFrameState &) {
+    CHECK(mosaic::logging::IsInitialized());
+    seen_in_run = cat.GetMinPriority();
+  };
+
+  mosaic::RuntimeHost host;
+  REQUIRE(host.Run(cfg, std::move(cb)).has_value());
+  CHECK(seen_in_run == mosaic::logging::Priority::Debug);
+  CHECK(cat.GetMinPriority() == mosaic::logging::Priority::Warning);
+  CHECK_FALSE(mosaic::logging::IsInitialized());
+}

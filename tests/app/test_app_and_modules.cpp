@@ -1125,6 +1125,60 @@ TEST_CASE("mosaic::App destructor and move-assignment decommit WorkerFrameArena 
   CHECK(dst_res->Shutdown().has_value());
 }
 
+TEST_CASE("mosaic::App move semantics transfer recorded errors, teardown order, and worker count") {
+  /* Attaching to the already-initialized job system records the actual worker count. */
+  const u32 active_workers = mosaic::jobsystem::GetWorkerCount();
+  REQUIRE(active_workers > 0u);
+
+  mosaic::AppConfig cfg_a;
+  cfg_a.worker_threads = (active_workers == 1u) ? 4u : 1u;
+  cfg_a.install_crash_handler = false;
+
+  auto dst_res = mosaic::App::Create(cfg_a);
+  REQUIRE(dst_res.has_value());
+  CHECK(dst_res->WorkerThreads() == active_workers);
+
+  /* Populate destination App with owned resource, schedule, and frame arena usage. */
+  bool dst_resource_destroyed = false;
+  struct GuardResource {
+    bool *flag = nullptr;
+    ~GuardResource() {
+      if (flag != nullptr) {
+        *flag = true;
+      }
+    }
+  };
+  REQUIRE(dst_res->EmplaceResource<GuardResource>(&dst_resource_destroyed).has_value());
+  REQUIRE(dst_res->MainSchedule().AddStage("Sim").has_value());
+  REQUIRE(dst_res->MainSchedule()
+              .AddSystem("Sim", "Noop", [](mosaic::App &) -> mosaic::VoidResult { return {}; })
+              .has_value());
+  REQUIRE(dst_res->StepFixed(1.0 / 60.0).has_value());
+  REQUIRE(dst_res->FrameArena().Alloc(128u, 16u) != nullptr);
+
+  /* Source App records an error and is move-constructed then move-assigned into dst. */
+  mosaic::AppConfig cfg_b;
+  cfg_b.worker_threads = 0u;
+  cfg_b.serial_mode = true;
+  cfg_b.install_crash_handler = false;
+  auto src_res = mosaic::App::Create(cfg_b);
+  REQUIRE(src_res.has_value());
+  src_res->RecordError(
+      mosaic::Error{mosaic::ErrorCategory::DeviceFailure, "propagated move error"});
+
+  mosaic::App moved_ctor = std::move(*src_res);
+  CHECK(src_res->Shutdown().has_value());
+
+  *dst_res = std::move(moved_ctor);
+  CHECK(dst_resource_destroyed);
+  CHECK(moved_ctor.Shutdown().has_value());
+
+  const mosaic::VoidResult shutdown_res = dst_res->Shutdown();
+  REQUIRE_FALSE(shutdown_res.has_value());
+  CHECK(shutdown_res.error().category == mosaic::ErrorCategory::DeviceFailure);
+  CHECK(shutdown_res.error().message == "propagated move error");
+}
+
 TEST_CASE("App::Shutdown uninstalls crash handler when App installed it") {
   mosaic::crash::Uninstall();
   REQUIRE_FALSE(mosaic::crash::IsInstalled());

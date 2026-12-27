@@ -30,12 +30,15 @@ f32 InterpolatedPercentile(const std::array<f32, FrameTimeHistory::kHistoryCapac
 } /* anonymous namespace */
 
 void FrameTimeHistory::PushFrameMs(f32 frame_ms, f32 budget_ms) noexcept {
-  samples_[write_index_] = frame_ms;
+  if (!std::isfinite(frame_ms) || frame_ms < 0.0f) {
+    return;
+  }
+  samples_[write_index_] = (frame_ms == 0.0f) ? 0.0f : frame_ms;
   write_index_ = (write_index_ + 1u) % kHistoryCapacity;
   if (count_ < kHistoryCapacity) {
     ++count_;
   }
-  if (frame_ms > budget_ms) {
+  if (std::isfinite(budget_ms) && frame_ms > budget_ms) {
     ++budget_overruns_;
   }
 }

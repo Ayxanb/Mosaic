@@ -89,6 +89,9 @@ Result<f64> ParseFiniteDouble(std::string_view text, std::string_view flag_name)
   return value;
 }
 
+constexpr f64 kMinFps = 1.0;
+constexpr f64 kMaxFps = 10000.0;
+
 VoidResult ValidateConfig(const RuntimeHostConfig &cfg) {
   if (!std::isfinite(cfg.fixed_dt) || cfg.fixed_dt <= 0.0) {
     return std::unexpected(
@@ -101,13 +104,15 @@ VoidResult ValidateConfig(const RuntimeHostConfig &cfg) {
   if (cfg.max_substeps == 0u) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "max_substeps must be >= 1"});
   }
-  if (!std::isfinite(cfg.target_fps) || cfg.target_fps < 0.0) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "target_fps must be finite and non-negative"});
+  if (!std::isfinite(cfg.target_fps) || cfg.target_fps < 0.0 ||
+      (cfg.target_fps > 0.0 && (cfg.target_fps < kMinFps || cfg.target_fps > kMaxFps))) {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 "target_fps must be 0 (uncapped) or in [1.0, 10000.0]"});
   }
-  if (!std::isfinite(cfg.minimized_fps) || cfg.minimized_fps < 0.0) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "minimized_fps must be finite and non-negative"});
+  if (!std::isfinite(cfg.minimized_fps) || cfg.minimized_fps < 0.0 ||
+      (cfg.minimized_fps > 0.0 && (cfg.minimized_fps < kMinFps || cfg.minimized_fps > kMaxFps))) {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 "minimized_fps must be 0 (uncapped) or in [1.0, 10000.0]"});
   }
   if (!cfg.headless && (cfg.width == 0u || cfg.height == 0u)) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
@@ -325,30 +330,6 @@ VoidResult RuntimeHost::Run(const RuntimeHostConfig &cfg, RuntimeHostCallbacks c
   }
   app_config.target_fps = config_.target_fps;
 
-  const logging::Priority prev_log_priority =
-      logging::g_min_priority.load(std::memory_order_relaxed);
-  const bool restore_log_priority = !config_.log_spec.empty();
-  std::vector<std::pair<std::string, logging::Priority>> prev_category_levels;
-  if (restore_log_priority) {
-    for (std::string &name : logging::CategoryNames()) {
-      if (const logging::LogCategory *category = logging::FindCategory(name))
-        prev_category_levels.emplace_back(std::move(name), category->GetMinPriority());
-    }
-    if (VoidResult applied = logging::ApplyLevelSpec(config_.log_spec); !applied) {
-      return applied;
-    }
-  }
-  /* Runs last, after the App and the platform are down. */
-  ScopeExit log_level_guard([&]() noexcept {
-    if (restore_log_priority) {
-      logging::g_min_priority.store(prev_log_priority, std::memory_order_relaxed);
-      for (const auto &[name, level] : prev_category_levels) {
-        if (logging::LogCategory *category = logging::FindCategory(name))
-          category->SetMinPriority(level);
-      }
-    }
-  });
-
   if (config_.default_log_file && app_config.log_file.empty()) {
     const std::string data_dir = platform::fs::UserDataDir(app_config.app_name);
     if (!data_dir.empty()) {
@@ -376,6 +357,32 @@ VoidResult RuntimeHost::Run(const RuntimeHostConfig &cfg, RuntimeHostCallbacks c
       app_.reset();
     }
   });
+
+  /* Apply log-level overrides only after App::Create() has ensured logging is
+   * initialized, and restore them before App::Shutdown() can tear logging down. */
+  const logging::Priority prev_log_priority =
+      logging::g_min_priority.load(std::memory_order_relaxed);
+  const bool restore_log_priority = !config_.log_spec.empty();
+  std::vector<std::pair<std::string, logging::Priority>> prev_category_levels;
+  if (restore_log_priority) {
+    for (std::string &name : logging::CategoryNames()) {
+      if (const logging::LogCategory *category = logging::FindCategory(name))
+        prev_category_levels.emplace_back(std::move(name), category->GetMinPriority());
+    }
+    if (VoidResult applied = logging::ApplyLevelSpec(config_.log_spec); !applied) {
+      return applied;
+    }
+  }
+  auto restore_log_levels = [&]() noexcept {
+    if (restore_log_priority) {
+      logging::g_min_priority.store(prev_log_priority, std::memory_order_relaxed);
+      for (const auto &[name, level] : prev_category_levels) {
+        if (logging::LogCategory *category = logging::FindCategory(name))
+          category->SetMinPriority(level);
+      }
+    }
+  };
+  ScopeExit log_level_guard([&]() noexcept { restore_log_levels(); });
 
   if (!config_.headless) {
     window::Desc desc;
@@ -605,6 +612,9 @@ VoidResult RuntimeHost::Run(const RuntimeHostConfig &cfg, RuntimeHostCallbacks c
 
   events::UnregisterAll(this);
   events_guard.Dismiss();
+
+  restore_log_levels();
+  log_level_guard.Dismiss();
 
   VoidResult shutdown_res = {};
   if (app_.has_value()) {
