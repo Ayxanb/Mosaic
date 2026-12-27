@@ -1,9 +1,12 @@
 #pragma once
 
+#include <span>
+
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/export.hpp>
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/math/math.hpp>
+#include <mosaic/platform/input.hpp>
 #include <mosaic/ui/components.hpp>
 
 namespace mosaic::ui {
@@ -12,6 +15,37 @@ namespace mosaic::ui {
 struct UIUpdateResult {
   u32 clicked_count = 0u;
   ecs::Entity last_clicked = ecs::InvalidEntity;
+};
+
+/// Headless-safe per-frame input snapshot consumed by StepUI.
+struct UIFrameInput {
+  glm::vec2 viewport_px = {0.0f, 0.0f};
+  glm::vec2 mouse_px = {0.0f, 0.0f};
+  bool mouse_down = false;
+  i32 wheel_delta = 0;
+  i32 hwheel_delta = 0;
+  f32 scroll_step_px = 0.0f;
+  bool shift_held = false;
+  std::span<const input::RawKeyEvent> key_events;
+  std::span<const u32> text_codepoints;
+  const input::TextComposition *composition = nullptr;
+};
+
+/// Summary of interactions processed during one StepUI call.
+struct UIFrameResult {
+  u32 clicked_count = 0u;
+  ecs::Entity last_clicked = ecs::InvalidEntity;
+  u32 toggled_count = 0u;
+  ecs::Entity last_toggled = ecs::InvalidEntity;
+  u32 slider_changed_count = 0u;
+  ecs::Entity last_slider_changed = ecs::InvalidEntity;
+  u32 text_changed_count = 0u;
+  ecs::Entity last_text_changed = ecs::InvalidEntity;
+  u32 text_submitted_count = 0u;
+  ecs::Entity last_text_submitted = ecs::InvalidEntity;
+  ecs::Entity focused_entity = ecs::InvalidEntity;
+  bool want_capture_mouse = false;
+  bool want_capture_keyboard = false;
 };
 
 /// True if (mx, my) lies inside [x, x + w) x [y, y + h).
@@ -31,9 +65,19 @@ struct UIUpdateResult {
 [[nodiscard]] MOSAIC_UI_API bool ResolveRect(const ecs::World &world, ecs::Entity e, glm::vec2 vp,
                                              glm::vec2 &pos, glm::vec2 &sz) noexcept;
 
-/// Computes anchored/pivoted UI rects, lays out UIVerticalBoxComponent and UIHorizontalBoxComponent
-/// hierarchies via UINodeComponent, and updates ButtonComponent hover/press/click state from the
-/// mouse position in viewport pixels.
+/// Pass 1 (bottom-up): measures intrinsic/desired sizes for leaf widgets and containers
+/// (VBox, HBox, Grid, Scroll, Canvas) and writes UILayoutBoxComponent::measured_size.
+MOSAIC_UI_API void MeasureUI(ecs::World &world, glm::vec2 viewport_px);
+
+/// Pass 2 (top-down): arranges Canvas, root nodes, VBox, HBox, Grid, and Scroll containers into
+/// UILayoutBoxComponent::computed_pos and computed_size.
+MOSAIC_UI_API void ArrangeUI(ecs::World &world, glm::vec2 viewport_px);
+
+/// Runs 2-pass MeasureUI + ArrangeUI, wheel scrolling, Tab/click focus navigation, and retained
+/// controls (Button, Checkbox, Slider, UTF-8 + IME TextInput).
+MOSAIC_UI_API UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input);
+
+/// Convenience wrapper for legacy callers: runs 2-pass layout and updates ButtonComponent state.
 MOSAIC_UI_API UIUpdateResult UpdateUILayoutAndButtons(ecs::World &world, glm::vec2 viewport_px,
                                                       glm::vec2 mouse_px, bool mouse_down);
 

@@ -47,7 +47,7 @@ struct TextComponent {
 };
 
 /// Screen-space button placed like UIRectComponent. Unstyled by default (zero hardcoded theme
-/// colors or sizes); hovered, pressed, and was_down are written by UpdateUILayoutAndButtons.
+/// colors or sizes); hovered, pressed, and was_down are written by UpdateUILayoutAndButtons/StepUI.
 struct ButtonComponent {
   std::string text;
   assets::AssetRef font_path;
@@ -88,7 +88,7 @@ struct PanelComponent {
 };
 
 /// Widget hierarchy as sibling lists. The caller keeps the links and depth consistent: containers
-/// are laid out in increasing depth.
+/// are measured bottom-up in decreasing depth and arranged top-down in increasing depth.
 struct UINodeComponent {
   ecs::Entity parent = ecs::InvalidEntity;
   ecs::Entity first_child = ecs::InvalidEntity;
@@ -110,9 +110,11 @@ struct UISlotComponent {
   glm::vec2 local_offset = {0.0f, 0.0f};
 };
 
-/// Result of UI layout. Layout writes only here; the authored widget rects stay as they are.
+/// Result of 2-pass UI layout (MeasureUI + ArrangeUI). Layout writes only here; authored widget
+/// rects remain untouched.
 struct UILayoutBoxComponent {
   glm::vec2 desired_size = {0.0f, 0.0f};
+  glm::vec2 measured_size = {0.0f, 0.0f};
   glm::vec2 computed_pos = {0.0f, 0.0f};
   glm::vec2 computed_size = {0.0f, 0.0f};
   bool arranged = false; ///< A container placed this widget, even if at zero size.
@@ -131,11 +133,105 @@ struct UICanvasComponent {
 /// UILayoutBoxComponent.
 struct UIVerticalBoxComponent {
   f32 spacing = 0.0f;
+  std::string style_class;
 };
 
 /// As UIVerticalBoxComponent, left to right.
 struct UIHorizontalBoxComponent {
   f32 spacing = 0.0f;
+  std::string style_class;
+};
+
+/// Arranges children in a row-major grid of `columns` columns. Needs UINodeComponent and
+/// UILayoutBoxComponent.
+struct UIGridBoxComponent {
+  u32 columns = 1u;
+  f32 h_spacing = 0.0f;
+  f32 v_spacing = 0.0f;
+  bool uniform_cells = true;
+  std::string style_class;
+};
+
+/// Scrollable viewport container that offsets its children by -scroll_offset and tracks
+/// content_size. Needs UINodeComponent and UILayoutBoxComponent.
+struct UIScrollBoxComponent {
+  glm::vec2 scroll_offset = {0.0f, 0.0f};
+  glm::vec2 content_size = {0.0f, 0.0f};
+  bool scroll_x = false;
+  bool scroll_y = true;
+  f32 wheel_step_px = 0.0f;
+  std::string style_class;
+};
+
+/// Marks a widget as participating in keyboard/click focus traversal.
+struct UIFocusableComponent {
+  i32 tab_index = 0;
+  bool enabled = true;
+  bool focused = false;
+};
+
+/// Retained toggle checkbox control. Unstyled by default.
+struct UICheckboxComponent {
+  std::string label;
+  bool checked = false;
+  bool active = true;
+  bool hovered = false;
+  bool pressed = false;
+  bool was_down = false;
+  glm::vec2 position = {0.0f, 0.0f};
+  glm::vec2 size_px = {0.0f, 0.0f};
+  glm::vec2 anchor = {0.0f, 0.0f};
+  glm::vec2 pivot = {0.0f, 0.0f};
+  glm::vec4 box_color = {0.0f, 0.0f, 0.0f, 0.0f};
+  glm::vec4 check_color = {0.0f, 0.0f, 0.0f, 0.0f};
+  i32 layer = 0;
+  std::string style_class;
+};
+
+/// Retained horizontal slider control in [min_value, max_value]. Unstyled by default.
+struct UISliderComponent {
+  f32 value = 0.0f;
+  f32 min_value = 0.0f;
+  f32 max_value = 1.0f;
+  f32 step = 0.0f;
+  bool active = true;
+  bool hovered = false;
+  bool dragging = false;
+  bool was_down = false;
+  glm::vec2 position = {0.0f, 0.0f};
+  glm::vec2 size_px = {0.0f, 0.0f};
+  glm::vec2 anchor = {0.0f, 0.0f};
+  glm::vec2 pivot = {0.0f, 0.0f};
+  glm::vec4 track_color = {0.0f, 0.0f, 0.0f, 0.0f};
+  glm::vec4 fill_color = {0.0f, 0.0f, 0.0f, 0.0f};
+  glm::vec4 thumb_color = {0.0f, 0.0f, 0.0f, 0.0f};
+  i32 layer = 0;
+  std::string style_class;
+};
+
+/// Retained single-line UTF-8 + IME text input control. Unstyled by default.
+struct UITextInputComponent {
+  std::string text;
+  std::string placeholder;
+  std::string composition_text;
+  i32 composition_start = 0;
+  i32 composition_length = 0;
+  bool composing = false;
+  u32 cursor_byte = 0u;
+  u32 max_bytes = 0u; ///< 0 = unlimited.
+  bool active = true;
+  bool hovered = false;
+  bool submitted = false;
+  glm::vec2 position = {0.0f, 0.0f};
+  glm::vec2 size_px = {0.0f, 0.0f};
+  glm::vec2 anchor = {0.0f, 0.0f};
+  glm::vec2 pivot = {0.0f, 0.0f};
+  glm::vec4 bg_color = {0.0f, 0.0f, 0.0f, 0.0f};
+  glm::vec4 text_color = {0.0f, 0.0f, 0.0f, 0.0f};
+  f32 font_size = 0.0f;
+  assets::AssetRef font_path;
+  i32 layer = 0;
+  std::string style_class;
 };
 
 } // namespace mosaic::ecs
@@ -224,8 +320,79 @@ REFLECT_END()
 
 REFLECT_BEGIN(::mosaic::ecs::UIVerticalBoxComponent)
 REFLECT_FIELD(spacing)
+REFLECT_FIELD(style_class)
 REFLECT_END()
 
 REFLECT_BEGIN(::mosaic::ecs::UIHorizontalBoxComponent)
 REFLECT_FIELD(spacing)
+REFLECT_FIELD(style_class)
+REFLECT_END()
+
+REFLECT_BEGIN(::mosaic::ecs::UIGridBoxComponent)
+REFLECT_FIELD(columns)
+REFLECT_FIELD(h_spacing)
+REFLECT_FIELD(v_spacing)
+REFLECT_FIELD(uniform_cells)
+REFLECT_FIELD(style_class)
+REFLECT_END()
+
+REFLECT_BEGIN(::mosaic::ecs::UIScrollBoxComponent)
+REFLECT_FIELD(scroll_offset)
+REFLECT_FIELD(scroll_x)
+REFLECT_FIELD(scroll_y)
+REFLECT_FIELD(wheel_step_px)
+REFLECT_FIELD(style_class)
+REFLECT_END()
+
+REFLECT_BEGIN(::mosaic::ecs::UIFocusableComponent)
+REFLECT_FIELD(tab_index)
+REFLECT_FIELD(enabled)
+REFLECT_END()
+
+REFLECT_BEGIN(::mosaic::ecs::UICheckboxComponent)
+REFLECT_FIELD(label)
+REFLECT_FIELD(checked)
+REFLECT_FIELD(active)
+REFLECT_FIELD(position)
+REFLECT_FIELD(size_px)
+REFLECT_FIELD(anchor)
+REFLECT_FIELD(pivot)
+REFLECT_FIELD_AS(box_color, Color)
+REFLECT_FIELD_AS(check_color, Color)
+REFLECT_FIELD(layer)
+REFLECT_FIELD(style_class)
+REFLECT_END()
+
+REFLECT_BEGIN(::mosaic::ecs::UISliderComponent)
+REFLECT_FIELD(value)
+REFLECT_FIELD(min_value)
+REFLECT_FIELD(max_value)
+REFLECT_FIELD(step)
+REFLECT_FIELD(active)
+REFLECT_FIELD(position)
+REFLECT_FIELD(size_px)
+REFLECT_FIELD(anchor)
+REFLECT_FIELD(pivot)
+REFLECT_FIELD_AS(track_color, Color)
+REFLECT_FIELD_AS(fill_color, Color)
+REFLECT_FIELD_AS(thumb_color, Color)
+REFLECT_FIELD(layer)
+REFLECT_FIELD(style_class)
+REFLECT_END()
+
+REFLECT_BEGIN(::mosaic::ecs::UITextInputComponent)
+REFLECT_FIELD(text)
+REFLECT_FIELD(placeholder)
+REFLECT_FIELD(max_bytes)
+REFLECT_FIELD(active)
+REFLECT_FIELD(position)
+REFLECT_FIELD(size_px)
+REFLECT_FIELD(anchor)
+REFLECT_FIELD(pivot)
+REFLECT_FIELD_AS(bg_color, Color)
+REFLECT_FIELD_AS(text_color, Color)
+REFLECT_FIELD(font_size)
+REFLECT_FIELD_META(font_path, .asset = "font")
+REFLECT_FIELD(layer)
+REFLECT_FIELD(style_class)
 REFLECT_END()
