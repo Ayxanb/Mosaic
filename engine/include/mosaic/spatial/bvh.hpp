@@ -178,14 +178,13 @@ public:
     if (root_ == kNullNode || !ValidBounds(query))
       return;
 
-    std::array<u32, kTraversalStackCapacity> stack{};
-    std::size_t sp = 0u;
+    TraversalStack<u32> stack;
     if (!nodes_[root_].aabb.Intersects(query))
       return;
-    stack[sp++] = root_;
+    stack.Push(root_);
 
-    while (sp > 0u) {
-      const u32 idx = stack[--sp];
+    while (!stack.Empty()) {
+      const u32 idx = stack.Pop();
       const Node &node = nodes_[idx];
       if (node.IsLeaf()) {
         if (node.tight_aabb.Intersects(query)) {
@@ -193,16 +192,16 @@ public:
             return;
         }
       } else {
-        if (nodes_[node.left].aabb.Intersects(query) && sp < kTraversalStackCapacity)
-          stack[sp++] = node.left;
-        if (nodes_[node.right].aabb.Intersects(query) && sp < kTraversalStackCapacity)
-          stack[sp++] = node.right;
+        if (nodes_[node.left].aabb.Intersects(query))
+          stack.Push(node.left);
+        if (nodes_[node.right].aabb.Intersects(query))
+          stack.Push(node.right);
       }
     }
   }
 
-  /// Allocation-free sphere overlap query. Callback signature: void(u64 id) or bool(u64 id) (return
-  /// false to terminate early).
+  /// Sphere overlap query. Callback signature: void(u64 id) or bool(u64 id) (return false to
+  /// terminate early).
   template <typename Callback>
   void QuerySphere(const glm::vec3 &center, f32 radius, Callback &&cb) const {
     if (root_ == kNullNode || !Finite(center) || !std::isfinite(radius) || radius < 0.0f)
@@ -212,12 +211,11 @@ public:
     if (PointToAabbDistanceSq(center, nodes_[root_].aabb) > radius_sq)
       return;
 
-    std::array<u32, kTraversalStackCapacity> stack{};
-    std::size_t sp = 0u;
-    stack[sp++] = root_;
+    TraversalStack<u32> stack;
+    stack.Push(root_);
 
-    while (sp > 0u) {
-      const u32 idx = stack[--sp];
+    while (!stack.Empty()) {
+      const u32 idx = stack.Pop();
       const Node &node = nodes_[idx];
       if (node.IsLeaf()) {
         if (PointToAabbDistanceSq(center, node.tight_aabb) <= radius_sq) {
@@ -225,22 +223,20 @@ public:
             return;
         }
       } else {
-        if (PointToAabbDistanceSq(center, nodes_[node.left].aabb) <= radius_sq &&
-            sp < kTraversalStackCapacity)
-          stack[sp++] = node.left;
-        if (PointToAabbDistanceSq(center, nodes_[node.right].aabb) <= radius_sq &&
-            sp < kTraversalStackCapacity)
-          stack[sp++] = node.right;
+        if (PointToAabbDistanceSq(center, nodes_[node.left].aabb) <= radius_sq)
+          stack.Push(node.left);
+        if (PointToAabbDistanceSq(center, nodes_[node.right].aabb) <= radius_sq)
+          stack.Push(node.right);
       }
     }
   }
 
-  /// Allocation-free 6-plane frustum query. Each plane is glm::vec4(nx, ny, nz, d) where dot(n, p)
-  /// + d >= 0 is considered inside. Subtrees completely inside all 6 planes bypass per-node plane
-  /// tests. Callback signature: void(u64 id) or bool(u64 id) (return false to terminate early).
+  /// 6-plane frustum query. Each plane is glm::vec4(nx, ny, nz, d) where dot(n, p) + d >= 0 is
+  /// considered inside. Subtrees completely inside all 6 planes bypass per-node plane tests.
+  /// Callback signature: void(u64 id) or bool(u64 id) (return false to terminate early).
   template <typename Callback>
   void QueryFrustum(std::span<const glm::vec4, 6> planes, Callback &&cb) const {
-    if (root_ == kNullNode)
+    if (root_ == kNullNode || !detail::FrustumPlanesFinite(planes))
       return;
 
     struct StackEntry {
@@ -252,12 +248,11 @@ public:
     if (root_test == PlaneTest::Outside)
       return;
 
-    std::array<StackEntry, kTraversalStackCapacity> stack{};
-    std::size_t sp = 0u;
-    stack[sp++] = StackEntry{root_, root_test == PlaneTest::Inside};
+    TraversalStack<StackEntry> stack;
+    stack.Push(StackEntry{root_, root_test == PlaneTest::Inside});
 
-    while (sp > 0u) {
-      const StackEntry entry = stack[--sp];
+    while (!stack.Empty()) {
+      const StackEntry entry = stack.Pop();
       const Node &node = nodes_[entry.node];
       if (node.IsLeaf()) {
         if (entry.fully_inside || TestAabbFrustum(node.tight_aabb, planes) != PlaneTest::Outside) {
@@ -265,17 +260,15 @@ public:
             return;
         }
       } else if (entry.fully_inside) {
-        if (sp < kTraversalStackCapacity)
-          stack[sp++] = StackEntry{node.left, true};
-        if (sp < kTraversalStackCapacity)
-          stack[sp++] = StackEntry{node.right, true};
+        stack.Push(StackEntry{node.left, true});
+        stack.Push(StackEntry{node.right, true});
       } else {
         const PlaneTest left_test = TestAabbFrustum(nodes_[node.left].aabb, planes);
-        if (left_test != PlaneTest::Outside && sp < kTraversalStackCapacity)
-          stack[sp++] = StackEntry{node.left, left_test == PlaneTest::Inside};
+        if (left_test != PlaneTest::Outside)
+          stack.Push(StackEntry{node.left, left_test == PlaneTest::Inside});
         const PlaneTest right_test = TestAabbFrustum(nodes_[node.right].aabb, planes);
-        if (right_test != PlaneTest::Outside && sp < kTraversalStackCapacity)
-          stack[sp++] = StackEntry{node.right, right_test == PlaneTest::Inside};
+        if (right_test != PlaneTest::Outside)
+          stack.Push(StackEntry{node.right, right_test == PlaneTest::Inside});
       }
     }
   }
@@ -305,12 +298,11 @@ public:
       f32 t_min;
     };
 
-    std::array<RayStackEntry, kTraversalStackCapacity> stack{};
-    std::size_t sp = 0u;
-    stack[sp++] = RayStackEntry{root_, root_t};
+    TraversalStack<RayStackEntry> stack;
+    stack.Push(RayStackEntry{root_, root_t});
 
-    while (sp > 0u) {
-      const RayStackEntry entry = stack[--sp];
+    while (!stack.Empty()) {
+      const RayStackEntry entry = stack.Pop();
       if (entry.t_min > current_max)
         continue;
 
@@ -332,22 +324,16 @@ public:
         if (hit_left && hit_right) {
           // Push farther child first so the nearer child is popped first.
           if (t_left <= t_right) {
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = RayStackEntry{node.right, t_right};
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = RayStackEntry{node.left, t_left};
+            stack.Push(RayStackEntry{node.right, t_right});
+            stack.Push(RayStackEntry{node.left, t_left});
           } else {
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = RayStackEntry{node.left, t_left};
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = RayStackEntry{node.right, t_right};
+            stack.Push(RayStackEntry{node.left, t_left});
+            stack.Push(RayStackEntry{node.right, t_right});
           }
         } else if (hit_left) {
-          if (sp < kTraversalStackCapacity)
-            stack[sp++] = RayStackEntry{node.left, t_left};
+          stack.Push(RayStackEntry{node.left, t_left});
         } else if (hit_right) {
-          if (sp < kTraversalStackCapacity)
-            stack[sp++] = RayStackEntry{node.right, t_right};
+          stack.Push(RayStackEntry{node.right, t_right});
         }
       }
     }
@@ -356,7 +342,7 @@ public:
   /// Closest ray hit within `max_distance`; equal distances resolve to the smallest id.
   [[nodiscard]] std::optional<RayHit> QueryRayClosest(const glm::vec3 &origin,
                                                       const glm::vec3 &direction,
-                                                      f32 max_distance = F32_MAX) const noexcept {
+                                                      f32 max_distance = F32_MAX) const {
     std::optional<RayHit> best;
     f32 limit = max_distance;
     QueryRay(origin, direction, max_distance, [&](u64 id, f32 distance) noexcept {
@@ -372,7 +358,7 @@ public:
 
   /// Entry whose box is closest to `point` within `max_dist`; distance_sq is 0 inside a box.
   [[nodiscard]] std::optional<NearestHit> QueryNearest(const glm::vec3 &point,
-                                                       f32 max_dist = F32_MAX) const noexcept {
+                                                       f32 max_dist = F32_MAX) const {
     if (root_ == kNullNode || !Finite(point) || std::isnan(max_dist) || max_dist < 0.0f)
       return std::nullopt;
 
@@ -387,15 +373,14 @@ public:
       f32 dist_sq;
     };
 
-    std::array<DistStackEntry, kTraversalStackCapacity> stack{};
-    std::size_t sp = 0u;
-    stack[sp++] = DistStackEntry{root_, root_dist_sq};
+    TraversalStack<DistStackEntry> stack;
+    stack.Push(DistStackEntry{root_, root_dist_sq});
 
     bool found = false;
     u64 best_id = 0u;
 
-    while (sp > 0u) {
-      const DistStackEntry entry = stack[--sp];
+    while (!stack.Empty()) {
+      const DistStackEntry entry = stack.Pop();
       if (entry.dist_sq > best_dist_sq)
         continue;
 
@@ -415,22 +400,16 @@ public:
 
         if (visit_left && visit_right) {
           if (d_left <= d_right) {
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = DistStackEntry{node.right, d_right};
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = DistStackEntry{node.left, d_left};
+            stack.Push(DistStackEntry{node.right, d_right});
+            stack.Push(DistStackEntry{node.left, d_left});
           } else {
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = DistStackEntry{node.left, d_left};
-            if (sp < kTraversalStackCapacity)
-              stack[sp++] = DistStackEntry{node.right, d_right};
+            stack.Push(DistStackEntry{node.left, d_left});
+            stack.Push(DistStackEntry{node.right, d_right});
           }
         } else if (visit_left) {
-          if (sp < kTraversalStackCapacity)
-            stack[sp++] = DistStackEntry{node.left, d_left};
+          stack.Push(DistStackEntry{node.left, d_left});
         } else if (visit_right) {
-          if (sp < kTraversalStackCapacity)
-            stack[sp++] = DistStackEntry{node.right, d_right};
+          stack.Push(DistStackEntry{node.right, d_right});
         }
       }
     }
@@ -442,7 +421,7 @@ public:
 
   /// Structural integrity check for tests and diagnostics. Verifies parent/child symmetry, height
   /// invariants, AABB enclosure, and leaf count parity.
-  [[nodiscard]] bool Validate() const noexcept {
+  [[nodiscard]] bool Validate() const {
     if (leaf_count_ != id_to_node_.size())
       return false;
     if (root_ == kNullNode)
@@ -451,12 +430,11 @@ public:
       return false;
 
     std::size_t visited_leaves = 0u;
-    std::array<u32, kTraversalStackCapacity> stack{};
-    std::size_t sp = 0u;
-    stack[sp++] = root_;
+    TraversalStack<u32> stack;
+    stack.Push(root_);
 
-    while (sp > 0u) {
-      const u32 idx = stack[--sp];
+    while (!stack.Empty()) {
+      const u32 idx = stack.Pop();
       const Node &node = nodes_[idx];
       if (node.IsLeaf()) {
         if (node.right != kNullNode || node.height != 0)
@@ -479,10 +457,8 @@ public:
           return false;
         if (!ContainsAabb(node.aabb, left.aabb) || !ContainsAabb(node.aabb, right.aabb))
           return false;
-        if (sp + 2u > kTraversalStackCapacity)
-          return false;
-        stack[sp++] = node.left;
-        stack[sp++] = node.right;
+        stack.Push(node.left);
+        stack.Push(node.right);
       }
     }
 
@@ -491,6 +467,38 @@ public:
 
 private:
   enum class PlaneTest : u8 { Outside = 0, Intersect = 1, Inside = 2 };
+
+  template <typename T> struct TraversalStack {
+    std::array<T, kTraversalStackCapacity> inline_buf{};
+    std::size_t inline_size = 0u;
+    std::vector<T> heap_buf;
+
+    [[nodiscard]] bool Empty() const noexcept { return heap_buf.empty() && inline_size == 0u; }
+
+    void Push(const T &val) {
+      if (!heap_buf.empty()) {
+        heap_buf.push_back(val);
+        return;
+      }
+      if (inline_size < kTraversalStackCapacity) {
+        inline_buf[inline_size++] = val;
+        return;
+      }
+      heap_buf.reserve(kTraversalStackCapacity * 2u);
+      heap_buf.assign(inline_buf.begin(), inline_buf.end());
+      inline_size = 0u;
+      heap_buf.push_back(val);
+    }
+
+    [[nodiscard]] T Pop() noexcept {
+      if (!heap_buf.empty()) {
+        const T val = heap_buf.back();
+        heap_buf.pop_back();
+        return val;
+      }
+      return inline_buf[--inline_size];
+    }
+  };
 
   struct Node {
     Aabb aabb{};
@@ -506,7 +514,7 @@ private:
 
   struct InsertCandidate {
     u32 node = kNullNode;
-    f32 inherited_cost = 0.0f;
+    f64 inherited_cost = 0.0;
     i32 height = 0;
   };
 
@@ -532,9 +540,21 @@ private:
     return Aabb{.min = glm::min(a.min, b.min), .max = glm::max(a.max, b.max)};
   }
 
+  [[nodiscard]] static MOSAIC_INLINE f32 ClampFiniteF32(f64 v) noexcept {
+    constexpr f64 kMax = static_cast<f64>(F32_MAX);
+    return static_cast<f32>(std::clamp(v, -kMax, kMax));
+  }
+
   [[nodiscard]] static MOSAIC_INLINE Aabb ExpandAabb(const Aabb &b, f32 margin) noexcept {
-    const glm::vec3 m(margin);
-    return Aabb{.min = b.min - m, .max = b.max + m};
+    const f64 m = static_cast<f64>(margin);
+    return Aabb{
+        .min = {ClampFiniteF32(static_cast<f64>(b.min.x) - m),
+                ClampFiniteF32(static_cast<f64>(b.min.y) - m),
+                ClampFiniteF32(static_cast<f64>(b.min.z) - m)},
+        .max = {ClampFiniteF32(static_cast<f64>(b.max.x) + m),
+                ClampFiniteF32(static_cast<f64>(b.max.y) + m),
+                ClampFiniteF32(static_cast<f64>(b.max.z) + m)},
+    };
   }
 
   [[nodiscard]] static MOSAIC_INLINE bool ContainsAabb(const Aabb &outer,
@@ -543,9 +563,11 @@ private:
            outer.max.x >= inner.max.x && outer.max.y >= inner.max.y && outer.max.z >= inner.max.z;
   }
 
-  [[nodiscard]] static MOSAIC_INLINE f32 SurfaceArea(const Aabb &b) noexcept {
-    const glm::vec3 d = b.max - b.min;
-    return 2.0f * (d.x * d.y + d.y * d.z + d.z * d.x);
+  [[nodiscard]] static MOSAIC_INLINE f64 SurfaceArea(const Aabb &b) noexcept {
+    const f64 dx = static_cast<f64>(b.max.x) - static_cast<f64>(b.min.x);
+    const f64 dy = static_cast<f64>(b.max.y) - static_cast<f64>(b.min.y);
+    const f64 dz = static_cast<f64>(b.max.z) - static_cast<f64>(b.min.z);
+    return 2.0 * (dx * dy + dy * dz + dz * dx);
   }
 
   [[nodiscard]] static MOSAIC_INLINE f32 PointToAabbDistanceSq(const glm::vec3 &p,
@@ -564,7 +586,7 @@ private:
           plane.y >= 0.0f ? box.max.y : box.min.y,
           plane.z >= 0.0f ? box.max.z : box.min.z,
       };
-      if (plane.x * p_vertex.x + plane.y * p_vertex.y + plane.z * p_vertex.z + plane.w < 0.0f)
+      if (!(plane.x * p_vertex.x + plane.y * p_vertex.y + plane.z * p_vertex.z + plane.w >= 0.0f))
         return PlaneTest::Outside;
 
       if (all_inside) {
@@ -573,7 +595,7 @@ private:
             plane.y >= 0.0f ? box.min.y : box.max.y,
             plane.z >= 0.0f ? box.min.z : box.max.z,
         };
-        if (plane.x * n_vertex.x + plane.y * n_vertex.y + plane.z * n_vertex.z + plane.w < 0.0f)
+        if (!(plane.x * n_vertex.x + plane.y * n_vertex.y + plane.z * n_vertex.z + plane.w >= 0.0f))
           all_inside = false;
       }
     }
@@ -583,19 +605,22 @@ private:
   [[nodiscard]] Aabb MakeFatAabb(const Aabb &bounds, const glm::vec3 &displacement) const noexcept {
     Aabb fat = ExpandAabb(bounds, fat_margin_);
     if (Finite(displacement)) {
-      const glm::vec3 d = displacement * displacement_multiplier_;
-      if (d.x < 0.0f)
-        fat.min.x += d.x;
+      const f64 mult = static_cast<f64>(displacement_multiplier_);
+      const f64 dx = static_cast<f64>(displacement.x) * mult;
+      const f64 dy = static_cast<f64>(displacement.y) * mult;
+      const f64 dz = static_cast<f64>(displacement.z) * mult;
+      if (dx < 0.0)
+        fat.min.x = ClampFiniteF32(static_cast<f64>(fat.min.x) + dx);
       else
-        fat.max.x += d.x;
-      if (d.y < 0.0f)
-        fat.min.y += d.y;
+        fat.max.x = ClampFiniteF32(static_cast<f64>(fat.max.x) + dx);
+      if (dy < 0.0)
+        fat.min.y = ClampFiniteF32(static_cast<f64>(fat.min.y) + dy);
       else
-        fat.max.y += d.y;
-      if (d.z < 0.0f)
-        fat.min.z += d.z;
+        fat.max.y = ClampFiniteF32(static_cast<f64>(fat.max.y) + dy);
+      if (dz < 0.0)
+        fat.min.z = ClampFiniteF32(static_cast<f64>(fat.min.z) + dz);
       else
-        fat.max.z += d.z;
+        fat.max.z = ClampFiniteF32(static_cast<f64>(fat.max.z) + dz);
     }
     return fat;
   }
@@ -622,12 +647,12 @@ private:
 
   /// Branch-and-bound SAH sibling selection (Erin Catto, GDC 2019).
   [[nodiscard]] u32 FindBestSibling(const Aabb &leaf_aabb) {
-    const f32 leaf_sa = SurfaceArea(leaf_aabb);
+    const f64 leaf_sa = SurfaceArea(leaf_aabb);
     u32 best_sibling = root_;
-    f32 best_cost = SurfaceArea(UnionAabb(nodes_[root_].aabb, leaf_aabb));
+    f64 best_cost = SurfaceArea(UnionAabb(nodes_[root_].aabb, leaf_aabb));
 
     insert_heap_.clear();
-    insert_heap_.push_back(InsertCandidate{root_, 0.0f, nodes_[root_].height});
+    insert_heap_.push_back(InsertCandidate{root_, 0.0, nodes_[root_].height});
 
     while (!insert_heap_.empty()) {
       std::pop_heap(insert_heap_.begin(), insert_heap_.end(), InsertCandidateGreater{});
@@ -636,13 +661,13 @@ private:
 
       // Since the min-heap is ordered by (inherited_cost, height), stop once
       // no remaining node can beat best_cost (or break ties to a shorter node).
-      const f32 lower_bound = cand.inherited_cost + leaf_sa;
+      const f64 lower_bound = cand.inherited_cost + leaf_sa;
       if (lower_bound > best_cost || (lower_bound == best_cost && nodes_[best_sibling].height == 0))
         break;
 
       const Node &curr = nodes_[cand.node];
-      const f32 direct_cost = SurfaceArea(UnionAabb(curr.aabb, leaf_aabb));
-      const f32 total_cost = direct_cost + cand.inherited_cost;
+      const f64 direct_cost = SurfaceArea(UnionAabb(curr.aabb, leaf_aabb));
+      const f64 total_cost = direct_cost + cand.inherited_cost;
       if (total_cost < best_cost ||
           (total_cost == best_cost && curr.height < nodes_[best_sibling].height)) {
         best_cost = total_cost;
@@ -650,9 +675,9 @@ private:
       }
 
       if (!curr.IsLeaf()) {
-        const f32 delta = direct_cost - SurfaceArea(curr.aabb);
-        const f32 child_inherited = cand.inherited_cost + delta;
-        const f32 child_lb = child_inherited + leaf_sa;
+        const f64 delta = direct_cost - SurfaceArea(curr.aabb);
+        const f64 child_inherited = cand.inherited_cost + delta;
+        const f64 child_lb = child_inherited + leaf_sa;
         if (child_lb < best_cost || (child_lb == best_cost && nodes_[best_sibling].height > 0)) {
           insert_heap_.push_back(
               InsertCandidate{curr.left, child_inherited, nodes_[curr.left].height});
@@ -738,8 +763,9 @@ private:
     }
   }
 
-  /// Performs AVL height-balancing rotations when |balance| > 1, and otherwise applies a single
-  /// surface-area-reducing grandchild rotation when it keeps the node height-balanced.
+  /// Performs AVL height-balancing rotations when |balance| > 1 (recursively rebalancing the
+  /// demoted child so height stays O(log N)), and otherwise applies a single surface-area-reducing
+  /// grandchild rotation when it keeps the node height-balanced.
   [[nodiscard]] u32 Balance(u32 iA) noexcept {
     Node &A = nodes_[iA];
     if (A.IsLeaf() || A.height < 2)
@@ -777,18 +803,25 @@ private:
         A.right = iG;
         G.parent = iA;
         A.aabb = UnionAabb(B.aabb, G.aabb);
-        C.aabb = UnionAabb(A.aabb, F.aabb);
         A.height = 1 + std::max(B.height, G.height);
-        C.height = 1 + std::max(A.height, F.height);
       } else {
         C.right = iG;
         A.right = iF;
         F.parent = iA;
         A.aabb = UnionAabb(B.aabb, F.aabb);
-        C.aabb = UnionAabb(A.aabb, G.aabb);
         A.height = 1 + std::max(B.height, F.height);
-        C.height = 1 + std::max(A.height, G.height);
       }
+
+      const u32 balanced_a = Balance(iA);
+      Node &C_after = nodes_[iC];
+      C_after.left = balanced_a;
+      nodes_[balanced_a].parent = iC;
+      const Node &c_left = nodes_[C_after.left];
+      const Node &c_right = nodes_[C_after.right];
+      C_after.aabb = UnionAabb(c_left.aabb, c_right.aabb);
+      C_after.height = 1 + std::max(c_left.height, c_right.height);
+      if (std::abs(c_right.height - c_left.height) > 1)
+        return Balance(iC);
       return iC;
     }
 
@@ -817,34 +850,41 @@ private:
         A.left = iE;
         E.parent = iA;
         A.aabb = UnionAabb(C.aabb, E.aabb);
-        B.aabb = UnionAabb(A.aabb, D.aabb);
         A.height = 1 + std::max(C.height, E.height);
-        B.height = 1 + std::max(A.height, D.height);
       } else {
         B.right = iE;
         A.left = iD;
         D.parent = iA;
         A.aabb = UnionAabb(C.aabb, D.aabb);
-        B.aabb = UnionAabb(A.aabb, E.aabb);
         A.height = 1 + std::max(C.height, D.height);
-        B.height = 1 + std::max(A.height, E.height);
       }
+
+      const u32 balanced_a = Balance(iA);
+      Node &B_after = nodes_[iB];
+      B_after.left = balanced_a;
+      nodes_[balanced_a].parent = iB;
+      const Node &b_left = nodes_[B_after.left];
+      const Node &b_right = nodes_[B_after.right];
+      B_after.aabb = UnionAabb(b_left.aabb, b_right.aabb);
+      B_after.height = 1 + std::max(b_left.height, b_right.height);
+      if (std::abs(b_right.height - b_left.height) > 1)
+        return Balance(iB);
       return iB;
     }
 
     // Height-balanced: check if a grandchild swap strictly lowers SAH while
     // preserving |balance| <= 1.
-    f32 best_gain = 1e-5f;
+    f64 best_gain = 1e-5;
     int best_swap = 0;
 
     if (!C.IsLeaf()) {
-      const f32 sa_c = SurfaceArea(C.aabb);
+      const f64 sa_c = SurfaceArea(C.aabb);
       const Node &F = nodes_[C.left];
       const Node &G = nodes_[C.right];
 
       const i32 h_bg = 1 + std::max(B.height, G.height);
       if (std::abs(h_bg - F.height) <= 1) {
-        const f32 gain = sa_c - SurfaceArea(UnionAabb(B.aabb, G.aabb));
+        const f64 gain = sa_c - SurfaceArea(UnionAabb(B.aabb, G.aabb));
         if (gain > best_gain) {
           best_gain = gain;
           best_swap = 1; // Swap B <-> C.left (F)
@@ -853,7 +893,7 @@ private:
 
       const i32 h_bf = 1 + std::max(B.height, F.height);
       if (std::abs(h_bf - G.height) <= 1) {
-        const f32 gain = sa_c - SurfaceArea(UnionAabb(B.aabb, F.aabb));
+        const f64 gain = sa_c - SurfaceArea(UnionAabb(B.aabb, F.aabb));
         if (gain > best_gain) {
           best_gain = gain;
           best_swap = 2; // Swap B <-> C.right (G)
@@ -862,13 +902,13 @@ private:
     }
 
     if (!B.IsLeaf()) {
-      const f32 sa_b = SurfaceArea(B.aabb);
+      const f64 sa_b = SurfaceArea(B.aabb);
       const Node &D = nodes_[B.left];
       const Node &E = nodes_[B.right];
 
       const i32 h_ce = 1 + std::max(C.height, E.height);
       if (std::abs(h_ce - D.height) <= 1) {
-        const f32 gain = sa_b - SurfaceArea(UnionAabb(C.aabb, E.aabb));
+        const f64 gain = sa_b - SurfaceArea(UnionAabb(C.aabb, E.aabb));
         if (gain > best_gain) {
           best_gain = gain;
           best_swap = 3; // Swap C <-> B.left (D)
@@ -877,7 +917,7 @@ private:
 
       const i32 h_cd = 1 + std::max(C.height, D.height);
       if (std::abs(h_cd - E.height) <= 1) {
-        const f32 gain = sa_b - SurfaceArea(UnionAabb(C.aabb, D.aabb));
+        const f64 gain = sa_b - SurfaceArea(UnionAabb(C.aabb, D.aabb));
         if (gain > best_gain) {
           best_gain = gain;
           best_swap = 4; // Swap C <-> B.right (E)
