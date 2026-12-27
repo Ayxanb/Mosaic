@@ -86,9 +86,9 @@ MOSAIC_PLATFORM_API bool RegisterRaw(u32 type_id, void *listener, ErasedHandler 
 /// False if the listener was not registered. Changes the order of the remaining handlers.
 MOSAIC_PLATFORM_API bool UnregisterRaw(u32 type_id, void *listener);
 /// Calls the handlers registered when dispatch began, on the calling thread and outside the lock,
-/// until one returns true. Unregistering during dispatch does not stop a call already pending.
-/// Handler order is unspecified after any removal.
-MOSAIC_PLATFORM_API void DispatchRaw(u32 type_id, const void *event) noexcept;
+/// until one returns true. Listeners unregistered (or cleared by Shutdown) before their turn are
+/// skipped. Handler order is unspecified after any removal.
+MOSAIC_PLATFORM_API void DispatchRaw(u32 type_id, const void *event);
 /// Removes a listener from every event type.
 MOSAIC_PLATFORM_API void UnregisterAll(void *listener);
 
@@ -111,7 +111,7 @@ template <typename E> bool Unregister(void *listener) {
   return UnregisterRaw(EventTypeID<E>(), listener);
 }
 
-template <typename E> MOSAIC_INLINE void Dispatch(const E &event) noexcept {
+template <typename E> MOSAIC_INLINE void Dispatch(const E &event) {
   DispatchRaw(EventTypeID<E>(), &event);
 }
 

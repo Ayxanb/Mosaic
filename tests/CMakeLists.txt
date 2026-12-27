@@ -27,6 +27,7 @@ mosaic_add_test_sources(core
   core/test_worker_lifetimes.cpp
 )
 mosaic_add_test_sources(platform
+  core/test_events.cpp
   core/test_file_watcher.cpp
   core/test_platform_fs.cpp
   core/test_process.cpp
