@@ -242,7 +242,96 @@ public:
     std::vector<ComponentId> batch_ids;
     std::vector<size_t> batch_arch_indices;
 
-    // Pass 2: Commit all commands in deterministic stream order.
+    const auto commit_create = [&](WorkerStream &stream, size_t i, Entity created) {
+      Command &cmd = stream.commands[i];
+      const u32 count = cmd.payload_size;
+      MOSAIC_CHECK(i + count < stream.commands.size(),
+                   "CommandBuffer: Create transaction lost its payload records");
+      if (count == 0u)
+        return;
+
+      if (!world.IsValid(created)) {
+        for (u32 k = 1u; k <= count; ++k) {
+          Command &sub = stream.commands[i + k];
+          if (sub.payload) {
+            sub.ops->destroy(sub.payload);
+            sub.payload = nullptr;
+          }
+        }
+        return;
+      }
+
+      batch_ids.clear();
+      batch_arch_indices.clear();
+      for (u32 k = 1u; k <= count; ++k) {
+        Command &sub = stream.commands[i + k];
+        if (sub.is_archetype) {
+          world.ArchetypeStorageMutable().RegisterTypeInfo(sub.ops->type_info(sub.component));
+          batch_ids.push_back(sub.component);
+          batch_arch_indices.push_back(i + k);
+        }
+      }
+
+      if (!batch_ids.empty()) {
+        if (world.ArchetypeStorageMutable().IsInEmptyArchetype(created)) {
+          std::sort(batch_ids.begin(), batch_ids.end());
+          batch_ids.erase(std::unique(batch_ids.begin(), batch_ids.end()), batch_ids.end());
+          const auto alloc = world.ArchetypeStorageMutable().AllocateBatchRow(created, batch_ids,
+                                                                              world.CurrentTick());
+          auto &arch = world.ArchetypeStorageMutable().ArchetypeAt(alloc.archetype_id);
+
+          for (const size_t idx : batch_arch_indices) {
+            Command &sub = stream.commands[idx];
+            const u32 col = arch.FindColumn(sub.component);
+            sub.ops->place_move(arch.columns[col].ElementPtr(alloc.row), sub.payload);
+            sub.ops->destroy(sub.payload);
+            sub.payload = nullptr;
+          }
+          for (const ComponentId cid : batch_ids)
+            if (world.IsValid(created))
+              world.NotifyComponentAddedById(cid, created);
+        } else {
+          for (const size_t idx : batch_arch_indices) {
+            Command &sub = stream.commands[idx];
+            if (world.IsValid(created))
+              sub.ops->commit(world, created, sub.payload);
+            sub.ops->destroy(sub.payload);
+            sub.payload = nullptr;
+          }
+        }
+      }
+
+      for (u32 k = 1u; k <= count; ++k) {
+        Command &sub = stream.commands[i + k];
+        if (!sub.is_archetype) {
+          if (world.IsValid(created))
+            sub.ops->commit(world, created, sub.payload);
+          sub.ops->destroy(sub.payload);
+          sub.payload = nullptr;
+        }
+      }
+    };
+
+    // Pass 1b: Commit initial components for all CreateDeferred entities in
+    // deterministic stream order before any cross-stream Add/Set/Remove runs.
+    for (const auto &slot : batch) {
+      if (!slot || slot->commands.empty() || slot->deferred_count == 0u)
+        continue;
+      WorkerStream &stream = *slot;
+      const size_t total = stream.commands.size();
+      for (size_t i = 0u; i < total; ++i) {
+        const Command &cmd = stream.commands[i];
+        if (cmd.op == Op::Create) {
+          if (cmd.entity_deferred.IsValid()) {
+            const Entity created = resolve_entity(cmd.entity_deferred, InvalidEntity);
+            commit_create(stream, i, created);
+          }
+          i += cmd.payload_size;
+        }
+      }
+    }
+
+    // Pass 2: Commit all remaining commands in deterministic stream order.
     for (const auto &slot : batch) {
       if (!slot || slot->commands.empty())
         continue;
@@ -253,69 +342,11 @@ public:
         Command &cmd = stream.commands[i];
         switch (cmd.op) {
         case Op::Create: {
-          const u32 count = cmd.payload_size;
-          MOSAIC_CHECK(i + count < total,
-                       "CommandBuffer: Create transaction lost its payload records");
-          const Entity created = cmd.entity_deferred.IsValid()
-                                     ? resolve_entity(cmd.entity_deferred, InvalidEntity)
-                                     : world.Create();
-
-          if (count == 0u)
-            break;
-
-          if (!world.IsValid(created)) {
-            for (u32 k = 1; k <= count; ++k) {
-              Command &sub = stream.commands[i + k];
-              if (sub.payload) {
-                sub.ops->destroy(sub.payload);
-                sub.payload = nullptr;
-              }
-            }
-            i += count;
-            break;
+          if (!cmd.entity_deferred.IsValid()) {
+            const Entity created = world.Create();
+            commit_create(stream, i, created);
           }
-
-          batch_ids.clear();
-          batch_arch_indices.clear();
-          for (u32 k = 1; k <= count; ++k) {
-            Command &sub = stream.commands[i + k];
-            if (sub.is_archetype) {
-              world.ArchetypeStorageMutable().RegisterTypeInfo(sub.ops->type_info(sub.component));
-              batch_ids.push_back(sub.component);
-              batch_arch_indices.push_back(i + k);
-            }
-          }
-
-          if (!batch_ids.empty()) {
-            std::sort(batch_ids.begin(), batch_ids.end());
-            batch_ids.erase(std::unique(batch_ids.begin(), batch_ids.end()), batch_ids.end());
-            const auto alloc = world.ArchetypeStorageMutable().AllocateBatchRow(
-                created, batch_ids, world.CurrentTick());
-            auto &arch = world.ArchetypeStorageMutable().ArchetypeAt(alloc.archetype_id);
-
-            for (const size_t idx : batch_arch_indices) {
-              Command &sub = stream.commands[idx];
-              const u32 col = arch.FindColumn(sub.component);
-              sub.ops->place_move(arch.columns[col].ElementPtr(alloc.row), sub.payload);
-              sub.ops->destroy(sub.payload);
-              sub.payload = nullptr;
-            }
-            for (const ComponentId cid : batch_ids)
-              if (world.IsValid(created))
-                world.NotifyComponentAddedById(cid, created);
-          }
-
-          for (u32 k = 1; k <= count; ++k) {
-            Command &sub = stream.commands[i + k];
-            if (!sub.is_archetype) {
-              if (world.IsValid(created))
-                sub.ops->commit(world, created, sub.payload);
-              sub.ops->destroy(sub.payload);
-              sub.payload = nullptr;
-            }
-          }
-
-          i += count;
+          i += cmd.payload_size;
           break;
         }
         case Op::Add: {

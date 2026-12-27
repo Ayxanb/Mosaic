@@ -252,3 +252,104 @@ TEST_CASE("ecs::Query structural-mutation guard detects mutations across iterati
 
   world.SetStructuralMutationViolationHandler(nullptr);
 }
+
+TEST_CASE("ecs::CommandBuffer: cross-stream CreateDeferred with lower-stream Add/Set") {
+  REQUIRE(jobsystem::Initialize(2));
+
+  ecs::World world;
+  ecs::CommandBuffer commands;
+
+  /* Record CreateDeferred on the main thread (higher stream index than worker 0),
+     then have worker 0 (stream 0) record Add<QB> and Set<QA> against that handle. */
+  const ecs::DeferredEntity deferred = commands.CreateDeferred(QA{.value = 10});
+
+  jobsystem::Counter counter = {};
+  counter.Submit([&commands, deferred](const jobsystem::JobArgs &) {
+    commands.Add<QB>(deferred, QB{.tag = 77});
+    commands.Set<QA>(deferred, QA{.value = 42});
+  });
+  counter.Wait();
+
+  commands.Flush(world);
+
+  CHECK(world.EntityCount() == 1u);
+  u32 visited = 0u;
+  world.View<const QA, const QB>().Each([&](ecs::Entity, const QA &a, const QB &b) {
+    CHECK(a.value == 42);
+    CHECK(b.tag == 77);
+    ++visited;
+  });
+  CHECK(visited == 1u);
+}
+
+TEST_CASE("ecs::detail::QueryProfileSession: non-worker U32_MAX uses atomic overflow without "
+          "racing worker 0") {
+  ecs::detail::QueryProfileSession session;
+
+  std::thread worker0([&session]() {
+    for (int i = 0; i < 1000; ++i)
+      session.Add(0u, 0.25);
+  });
+  std::thread external1([&session]() {
+    for (int i = 0; i < 1000; ++i)
+      session.Add(U32_MAX, 0.5);
+  });
+  std::thread external2([&session]() {
+    for (int i = 0; i < 1000; ++i)
+      session.Add(U32_MAX, 0.75);
+  });
+  worker0.join();
+  external1.join();
+  external2.join();
+
+  CHECK(session.slots[0].ms == doctest::Approx(250.0));
+  CHECK(session.Sum() == doctest::Approx(1500.0));
+}
+
+TEST_CASE("ecs::Query::ForEachParallel: survives TLS parallel accumulator clobbering during Wait") {
+  REQUIRE(jobsystem::Initialize(2));
+
+  ecs::World world;
+  constexpr u32 kCount = 5000u;
+  for (u32 i = 0u; i < kCount; ++i) {
+    const auto e = world.Create();
+    world.Add<QA>(e, QA{.value = static_cast<int>(i)});
+  }
+
+  f64 outer_accum = 0.0;
+  f64 *const prev = ecs::detail::CurrentNodeParallelAccum();
+  ecs::detail::SetCurrentNodeParallelAccum(&outer_accum);
+
+  std::atomic<u32> visited{0u};
+  world.View<QA>().ForEachParallel([&visited](ecs::Entity, QA &) {
+    /* Simulate a stolen peer system clearing thread-local accumulator mid-query. */
+    ecs::detail::SetCurrentNodeParallelAccum(nullptr);
+    visited.fetch_add(1u, std::memory_order_relaxed);
+  });
+
+  ecs::detail::SetCurrentNodeParallelAccum(prev);
+  CHECK(visited.load() == kCount);
+  CHECK(outer_accum >= 0.0);
+}
+
+TEST_CASE("ecs::detail: ParsePositiveU64 and ClampQueryChunkEntities edge values") {
+  using ecs::detail::ClampQueryChunkEntities;
+  using ecs::detail::ParsePositiveU64;
+
+  CHECK(ParsePositiveU64(nullptr, 4096u) == 4096u);
+  CHECK(ParsePositiveU64("", 4096u) == 4096u);
+  CHECK(ParsePositiveU64("0", 4096u) == 4096u);
+  CHECK(ParsePositiveU64("-1", 4096u) == 4096u);
+  CHECK(ParsePositiveU64("-4294967296", 4096u) == 4096u);
+  CHECK(ParsePositiveU64("+128", 4096u) == 4096u);
+  CHECK(ParsePositiveU64("128abc", 4096u) == 4096u);
+  CHECK(ParsePositiveU64("99999999999999999999999999999", 4096u) == 4096u);
+  CHECK(ParsePositiveU64(" 256", 4096u) == 256u);
+  CHECK(ParsePositiveU64("4294967296", 4096u) == 4294967296ull);
+
+  CHECK(ClampQueryChunkEntities(0u) == 1u);
+  CHECK(ClampQueryChunkEntities(1u) == 1u);
+  CHECK(ClampQueryChunkEntities(4096u) == 4096u);
+  CHECK(ClampQueryChunkEntities(4294967296ull) == (U32_MAX / 2u));
+  CHECK(ClampQueryChunkEntities(U64_MAX) == (U32_MAX / 2u));
+}
