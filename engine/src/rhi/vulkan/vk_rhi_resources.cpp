@@ -169,8 +169,13 @@ VkBufferCreateInfo VulkanBackend::BufferInfo(const BufferDesc &desc) const {
 }
 VkImageCreateInfo VulkanBackend::ImageInfo(const TextureDesc &desc, bool alias) const {
   VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-  info.flags = (alias ? VK_IMAGE_CREATE_ALIAS_BIT : 0u) |
-               (desc.cube ? VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : 0u);
+  info.flags = 0u;
+  if (alias) {
+    info.flags |= VK_IMAGE_CREATE_ALIAS_BIT;
+  }
+  if (desc.cube) {
+    info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
+  }
   info.imageType = desc.depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
   info.format = ToVkFormat(desc.format);
   info.extent = {desc.width, desc.height, desc.depth};

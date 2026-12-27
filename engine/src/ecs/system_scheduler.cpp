@@ -33,6 +33,16 @@ bool ModuleAllowed(const ExecutionFilter &filter, u16 owner_module) noexcept {
 
 } /* namespace */
 
+SystemScheduler::CompiledPhaseDag &SystemScheduler::DomainDags::GetOrCreate(StageId stage) {
+  if (stage < kFastPhaseCount) {
+    auto &slot = fast[stage];
+    if (!slot.has_value())
+      slot.emplace();
+    return *slot;
+  }
+  return custom[stage];
+}
+
 void SystemScheduler::Clear() {
   MOSAIC_CHECK(!RegistriesFrozen(), "Clear requires a quiescent scheduler");
   nodes_.clear();

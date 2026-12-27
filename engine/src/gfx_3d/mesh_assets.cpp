@@ -726,7 +726,8 @@ void MeshAssets::Unload(const ecs::World &world) {
   std::unordered_set<TextureKey, TextureKeyHash> used;
   std::erase_if(impl_->materials, [&](auto &item) {
     if (named.contains(item.first)) {
-      used.insert_range(TextureKeys(item.second.asset));
+      const auto keys = TextureKeys(item.second.asset);
+      used.insert(keys.begin(), keys.end());
       return false;
     }
     impl_->Cancel(item.second.state);

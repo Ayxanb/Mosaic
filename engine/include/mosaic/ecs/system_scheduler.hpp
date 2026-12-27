@@ -131,15 +131,8 @@ private:
       custom.clear();
     }
 
-    [[nodiscard]] CompiledPhaseDag &GetOrCreate(StageId stage) {
-      if (stage < kFastPhaseCount) {
-        auto &slot = fast[stage];
-        if (!slot.has_value())
-          slot.emplace();
-        return *slot;
-      }
-      return custom[stage];
-    }
+    // Defined out-of-line so CompiledPhaseDag is complete on Clang 19 + libstdc++.
+    [[nodiscard]] CompiledPhaseDag &GetOrCreate(StageId stage);
 
     [[nodiscard]] const CompiledPhaseDag *Find(StageId stage) const noexcept {
       if (stage < kFastPhaseCount) {

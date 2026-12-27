@@ -242,9 +242,23 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.2
-        with:
-          version: ${{ env.VULKAN_SDK_VERSION }}
+        shell: pwsh
+        run: |
+          $sdkDir = "$env:RUNNER_TEMP\VulkanSDK"
+          $installer = "$env:RUNNER_TEMP\vulkan_sdk.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan_sdk.exe?Human=true"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $proc = Start-Process -FilePath $installer -ArgumentList "--root", "`"$sdkDir`"", "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
+          }
+          Remove-Item -Force $installer
+          if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
+            throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
+          }
+          $sdkDirPosix = $sdkDir -replace '\\', '/'
+          Add-Content -Path $env:GITHUB_ENV -Value "VULKAN_SDK=$sdkDirPosix"
+          Add-Content -Path $env:GITHUB_PATH -Value "$sdkDir\Bin"
 
       - name: Configure (win-mingw-debug)
         shell: pwsh
@@ -294,9 +308,23 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.2
-        with:
-          version: ${{ env.VULKAN_SDK_VERSION }}
+        shell: pwsh
+        run: |
+          $sdkDir = "$env:RUNNER_TEMP\VulkanSDK"
+          $installer = "$env:RUNNER_TEMP\vulkan_sdk.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan_sdk.exe?Human=true"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $proc = Start-Process -FilePath $installer -ArgumentList "--root", "`"$sdkDir`"", "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
+          }
+          Remove-Item -Force $installer
+          if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
+            throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
+          }
+          $sdkDirPosix = $sdkDir -replace '\\', '/'
+          Add-Content -Path $env:GITHUB_ENV -Value "VULKAN_SDK=$sdkDirPosix"
+          Add-Content -Path $env:GITHUB_PATH -Value "$sdkDir\Bin"
 
       - name: Build and test
         shell: pwsh
@@ -371,9 +399,23 @@ jobs:
         run: choco install ninja -y --no-progress
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.2
-        with:
-          version: ${{ env.VULKAN_SDK_VERSION }}
+        shell: pwsh
+        run: |
+          $sdkDir = "$env:RUNNER_TEMP\VulkanSDK"
+          $installer = "$env:RUNNER_TEMP\vulkan_sdk.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan_sdk.exe?Human=true"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $proc = Start-Process -FilePath $installer -ArgumentList "--root", "`"$sdkDir`"", "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
+          }
+          Remove-Item -Force $installer
+          if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
+            throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
+          }
+          $sdkDirPosix = $sdkDir -replace '\\', '/'
+          Add-Content -Path $env:GITHUB_ENV -Value "VULKAN_SDK=$sdkDirPosix"
+          Add-Content -Path $env:GITHUB_PATH -Value "$sdkDir\Bin"
 
       - name: Configure (win-msvc-debug)
         shell: pwsh
@@ -416,9 +458,23 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value $binDir
 
       - name: Install Vulkan SDK
-        uses: humbletim/install-vulkan-sdk@v1.2
-        with:
-          version: ${{ env.VULKAN_SDK_VERSION }}
+        shell: pwsh
+        run: |
+          $sdkDir = "$env:RUNNER_TEMP\VulkanSDK"
+          $installer = "$env:RUNNER_TEMP\vulkan_sdk.exe"
+          $url = "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan_sdk.exe?Human=true"
+          Invoke-WebRequest -Uri $url -OutFile $installer
+          $proc = Start-Process -FilePath $installer -ArgumentList "--root", "`"$sdkDir`"", "--accept-licenses", "--default-answer", "--confirm-command", "install", "copy_only=1" -Wait -PassThru
+          if ($proc.ExitCode -ne 0) {
+            throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
+          }
+          Remove-Item -Force $installer
+          if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
+            throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
+          }
+          $sdkDirPosix = $sdkDir -replace '\\', '/'
+          Add-Content -Path $env:GITHUB_ENV -Value "VULKAN_SDK=$sdkDirPosix"
+          Add-Content -Path $env:GITHUB_PATH -Value "$sdkDir\Bin"
 
       # Also inspects the sandbox binary with check_binary.py.
       - name: Build and inspect (win-mingw-shipping)
