@@ -672,13 +672,13 @@ mosaic::VoidResult FpsSampleState::OnInit(mosaic::RuntimeHost &host) {
   } else {
     return std::unexpected(up_res.error());
   }
-  MOSAIC_TRY_ASSIGN(pipeline, mosaic::gfx_3d::Forward3DPipeline::Create(
-                                  dev, assets,
-                                  {.enable_water = true,
-                                   .enable_decals = true,
-                                   .enable_outlines = true,
-                                   .enable_particles_3d = true,
-                                   .csm_resolution = kCascadeShadowRes}));
+  MOSAIC_TRY_ASSIGN(
+      pipeline, mosaic::gfx_3d::Forward3DPipeline::Create(dev, assets,
+                                                          {.enable_water = true,
+                                                           .enable_decals = true,
+                                                           .enable_outlines = true,
+                                                           .enable_particles_3d = true,
+                                                           .csm_resolution = kCascadeShadowRes}));
 
   /* Upload procedural meshes */
   auto box_res = gpu_scene.UploadMesh(dev, mosaic::assets::MakeBoxMesh());

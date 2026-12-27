@@ -699,7 +699,8 @@ void PollEvents() {
     }
 
     case SDL_EVENT_TEXT_EDITING: {
-      const std::string_view text = ev.edit.text ? std::string_view(ev.edit.text) : std::string_view{};
+      const std::string_view text =
+          ev.edit.text ? std::string_view(ev.edit.text) : std::string_view{};
       input::internal::ProcessTextEditing(text, ev.edit.start, ev.edit.length);
       events::Dispatch(events::TextEditing{std::string(text), ev.edit.start, ev.edit.length});
       break;

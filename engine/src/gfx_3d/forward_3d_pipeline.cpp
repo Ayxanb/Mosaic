@@ -108,7 +108,8 @@ VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
   }
   if (cfg.enable_water) {
     MOSAIC_TRY(Adopt(reflection_uniforms_, FrameUniformBuffer::Create(device)));
-    MOSAIC_TRY(Adopt(water_, WaterSurfacePass::Create(device, assets, {.color_format = scene_format})));
+    MOSAIC_TRY(
+        Adopt(water_, WaterSurfacePass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.enable_decals) {
     MOSAIC_TRY(Adopt(decals_, DecalPass::Create(device, assets, scene_format)));
@@ -210,9 +211,9 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
       snapshot ? (rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled |
                   rhi::TextureUsage::TransferSource)
                : rhi::TextureUsage::None;
-  targets.color = hdr ? frame.Target("HdrColor", HdrPostProcessPass::kHdrFormat, width, height,
-                                     color_usage)
-                      : targets.output;
+  targets.color =
+      hdr ? frame.Target("HdrColor", HdrPostProcessPass::kHdrFormat, width, height, color_usage)
+          : targets.output;
   targets.depth = frame.Target("SceneDepth", rhi::Format::D32_FLOAT, width, height, depth_usage);
   if (snapshot) {
     constexpr rhi::TextureUsage kSnapshotUsage =
@@ -289,8 +290,8 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
   const bool has_clip_plane =
       glm::dot(glm::vec3{clip_plane}, glm::vec3{clip_plane}) > 0.0f || clip_plane.w != 0.0f;
   const bool hw_clip = device_->GetCaps().shader_clip_distance;
-  const bool need_prepass = run_cull && depth_velocity_.IsValid() && !(msaa && !in.ssao) &&
-                            !(has_clip_plane && !hw_clip);
+  const bool need_prepass =
+      run_cull && depth_velocity_.IsValid() && !(msaa && !in.ssao) && !(has_clip_plane && !hw_clip);
   bool ran_prepass = false;
   bool builds_hzb = false;
   if (need_prepass) {
@@ -343,9 +344,8 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
 
   if (run_water && in.water_planar_reflection && in.water_surfaces[0].reflection_enabled &&
       reflection_uniforms_.IsValid() && hdr && !msaa) {
-    const auto refl_targets = water_.AcquireReflectionTargets(frame, width, height,
-                                                              in.water_surfaces[0],
-                                                              HdrPostProcessPass::kHdrFormat);
+    const auto refl_targets = water_.AcquireReflectionTargets(
+        frame, width, height, in.water_surfaces[0], HdrPostProcessPass::kHdrFormat);
     if (refl_targets.color.IsValid() && refl_targets.depth.IsValid()) {
       const PlanarReflectionCamera refl_cam = ComputePlanarReflectionViewProj(
           camera.view, camera.proj, camera.position, in.water_surfaces[0].plane_height);
@@ -383,28 +383,27 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
   }
 
   const bool prepass = ran_prepass && !msaa;
-  (void)pbr_.AddToGraph(
-      frame, {.scene = in.scene,
-              .cull_pass = run_cull ? &cull_ : nullptr,
-              .cull_indirect = indirect,
-              .frame_ubo = uniforms_.Current(),
-              .camera_pos = camera.position,
-              .fovy_rad = camera.fovy_rad,
-              .layer_mask = in.layer_mask,
-              .color_target = targets.color,
-              .depth_target = targets.depth,
-              .msaa_color_target = msaa_color,
-              .msaa_depth_target = msaa_depth,
-              .shadow_map = targets.shadow_map,
-              .light_grid = light_grid,
-              .ambient_occlusion = targets.ambient_occlusion,
-              .ibl = in.ibl,
-              .subset = snapshot ? ForwardPbrInput::DrawSubset::OpaqueOnly
-                                 : ForwardPbrInput::DrawSubset::All,
-              .load_existing_depth = prepass,
-              .depth_prepass_active = prepass,
-              .clear_color = in.clear_color,
-              .out_stats = &stats_.forward});
+  (void)pbr_.AddToGraph(frame, {.scene = in.scene,
+                                .cull_pass = run_cull ? &cull_ : nullptr,
+                                .cull_indirect = indirect,
+                                .frame_ubo = uniforms_.Current(),
+                                .camera_pos = camera.position,
+                                .fovy_rad = camera.fovy_rad,
+                                .layer_mask = in.layer_mask,
+                                .color_target = targets.color,
+                                .depth_target = targets.depth,
+                                .msaa_color_target = msaa_color,
+                                .msaa_depth_target = msaa_depth,
+                                .shadow_map = targets.shadow_map,
+                                .light_grid = light_grid,
+                                .ambient_occlusion = targets.ambient_occlusion,
+                                .ibl = in.ibl,
+                                .subset = snapshot ? ForwardPbrInput::DrawSubset::OpaqueOnly
+                                                   : ForwardPbrInput::DrawSubset::All,
+                                .load_existing_depth = prepass,
+                                .depth_prepass_active = prepass,
+                                .clear_color = in.clear_color,
+                                .out_stats = &stats_.forward});
   targets.last_scene_pass = "ForwardPBR";
   if (run_cull && !need_prepass) {
     builds_hzb =

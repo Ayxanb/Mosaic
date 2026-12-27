@@ -296,8 +296,8 @@ private:
                                           u32 &out_offset) noexcept;
   static void FreeRangeBlock(std::vector<FreeRange> &ranges, u32 offset, u32 count);
   void ReclaimPendingRanges(rhi::RhiDevice &device, rhi::BufferHandle buffer,
-                            std::vector<PendingRange> &pending,
-                            std::vector<FreeRange> &free_list, u32 &used) noexcept;
+                            std::vector<PendingRange> &pending, std::vector<FreeRange> &free_list,
+                            u32 &used) noexcept;
   static void FlushPendingRanges(std::vector<PendingRange> &pending,
                                  std::vector<FreeRange> &free_list, u32 &used) noexcept;
   [[nodiscard]] VoidResult GrowMegaVertexBuffer(rhi::RhiDevice &device, u32 min_capacity,

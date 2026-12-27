@@ -205,13 +205,14 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
       text_y += 20.0f;
 
       char status_line[256];
-      std::snprintf(
-          status_line, sizeof(status_line),
-          "%s  BLM:%s  LGT:%u  SSAO:%s  FX(F7):%s  TESS(F8):%s  AA(F9):%s  SHP(F10):%.2f  POM(M):%s",
-          cursor_locked ? "LOCKED" : "CLICK PLAY", bloom_enabled ? "ON" : "OFF",
-          last_active_lights, ssao_enabled ? "ON" : "OFF", world_fx_enabled ? "ON" : "OFF",
-          !tessellation_supported ? "N/A" : (tessellation_enabled ? "ON" : "OFF"),
-          AaModeName(aa_mode), sharpen_strength, parallax_enabled ? "ON" : "OFF");
+      std::snprintf(status_line, sizeof(status_line),
+                    "%s  BLM:%s  LGT:%u  SSAO:%s  FX(F7):%s  TESS(F8):%s  AA(F9):%s  SHP(F10):%.2f "
+                    " POM(M):%s",
+                    cursor_locked ? "LOCKED" : "CLICK PLAY", bloom_enabled ? "ON" : "OFF",
+                    last_active_lights, ssao_enabled ? "ON" : "OFF",
+                    world_fx_enabled ? "ON" : "OFF",
+                    !tessellation_supported ? "N/A" : (tessellation_enabled ? "ON" : "OFF"),
+                    AaModeName(aa_mode), sharpen_strength, parallax_enabled ? "ON" : "OFF");
       hud.DrawText(text_x, text_y, 1.4f, status_line,
                    cursor_locked ? glm::vec4{0.35f, 0.95f, 1.0f, 1.0f}
                                  : glm::vec4{1.0f, 0.78f, 0.28f, 1.0f});
@@ -452,14 +453,16 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
         water_pool[0].half_extents = glm::vec2(7.0f, 5.0f);
         water_pool[0].reflection_enabled = true;
 
-        const glm::mat4 d0 = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(-4.0f, 0.05f, 3.0f)),
-                                        glm::vec3(2.4f, 0.6f, 2.4f));
+        const glm::mat4 d0 =
+            glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(-4.0f, 0.05f, 3.0f)),
+                       glm::vec3(2.4f, 0.6f, 2.4f));
         fx_decals[0].inv_model = glm::inverse(d0);
         fx_decals[0].albedo_tint = glm::vec4(0.95f, 0.35f, 0.12f, 0.85f);
         fx_decals[0].params = glm::vec4(0.6f, 0.0f, 0.18f, 0.85f);
 
-        const glm::mat4 d1 = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(4.0f, 0.05f, 3.0f)),
-                                        glm::vec3(2.4f, 0.6f, 2.4f));
+        const glm::mat4 d1 =
+            glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(4.0f, 0.05f, 3.0f)),
+                       glm::vec3(2.4f, 0.6f, 2.4f));
         fx_decals[1].inv_model = glm::inverse(d1);
         fx_decals[1].albedo_tint = glm::vec4(0.15f, 0.78f, 0.95f, 0.85f);
         fx_decals[1].params = glm::vec4(0.4f, 0.0f, 0.18f, 0.85f);
@@ -476,7 +479,8 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
           fx_particles[i].pos_size =
               glm::vec4(std::cos(angle) * radius, py, -6.0f + std::sin(angle) * radius, 0.38f);
           fx_particles[i].color = glm::vec4(0.35f, 0.88f, 1.0f, 0.85f);
-          fx_particles[i].meta = glm::uvec4(std::bit_cast<u32>(angle), std::bit_cast<u32>(0.5f), 0u, 0u);
+          fx_particles[i].meta =
+              glm::uvec4(std::bit_cast<u32>(angle), std::bit_cast<u32>(0.5f), 0u, 0u);
         }
       }
 

@@ -665,8 +665,7 @@ GpuScene::FrameStats ForwardPbrPass::Record(rhi::CommandEncoder &enc, const GpuS
 
 GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
                                                      const GpuCullPass &cull_pass,
-                                                     u32 frame_ubo_slot,
-                                                     bool depth_prepass_active,
+                                                     u32 frame_ubo_slot, bool depth_prepass_active,
                                                      ForwardPbrInput::DrawSubset subset) const {
   GpuScene::FrameStats stats{};
   const rhi::BufferHandle indirect_buf = cull_pass.IndirectBuffer();

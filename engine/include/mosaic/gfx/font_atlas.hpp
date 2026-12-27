@@ -121,8 +121,7 @@ public:
 
   /// Resolves or lazily rasterizes a Unicode codepoint at pixel_size * dpi_scale.
   /// Returns nullptr only if the atlas has no available page space.
-  [[nodiscard]] const GlyphEntry *ResolveGlyph(u32 codepoint, f32 pixel_size,
-                                               f32 dpi_scale = 1.0f);
+  [[nodiscard]] const GlyphEntry *ResolveGlyph(u32 codepoint, f32 pixel_size, f32 dpi_scale = 1.0f);
 
   [[nodiscard]] bool HasDirtyRects() const noexcept { return !dirty_rects_.empty(); }
   [[nodiscard]] u32 DirtyRectCount() const noexcept {

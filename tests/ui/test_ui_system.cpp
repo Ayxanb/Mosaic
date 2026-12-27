@@ -14,9 +14,8 @@ namespace {
 
 void LinkChildren(ecs::World &world, ecs::Entity parent, u32 parent_depth,
                   std::initializer_list<ecs::Entity> children) {
-  auto &pnode = world.Has<ecs::UINodeComponent>(parent)
-                    ? world.Get<ecs::UINodeComponent>(parent)
-                    : world.Add<ecs::UINodeComponent>(parent);
+  auto &pnode = world.Has<ecs::UINodeComponent>(parent) ? world.Get<ecs::UINodeComponent>(parent)
+                                                        : world.Add<ecs::UINodeComponent>(parent);
   pnode.depth = parent_depth;
   ecs::Entity prev = ecs::InvalidEntity;
   for (ecs::Entity c : children) {

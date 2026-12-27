@@ -256,12 +256,10 @@ private:
   [[nodiscard]] VoidResult RebuildPipeline(rhi::RhiDevice &device, rhi::Format output_format);
   void EmitQuad(f32 x, f32 y, f32 w, f32 h, const glm::vec2 &uv_min, const glm::vec2 &uv_max,
                 const glm::vec4 &color, u32 texture_slot, u32 sampler_slot,
-                HudDrawMode mode = HudDrawMode::Rgba, f32 sdf_px_range = 0.0f,
-                f32 sdf_edge = 0.5f);
+                HudDrawMode mode = HudDrawMode::Rgba, f32 sdf_px_range = 0.0f, f32 sdf_edge = 0.5f);
   void DrawQuadWithMode(const std::array<glm::vec2, 4> &corners, const glm::vec4 &color,
                         u32 texture_bindless, u32 sampler_bindless, const glm::vec2 &uv_min,
-                        const glm::vec2 &uv_max, HudDrawMode mode, f32 sdf_px_range,
-                        f32 sdf_edge);
+                        const glm::vec2 &uv_max, HudDrawMode mode, f32 sdf_px_range, f32 sdf_edge);
   [[nodiscard]] HudScissorRect CurrentScissor() const noexcept;
 
   rhi::RhiDevice *device_ = nullptr;

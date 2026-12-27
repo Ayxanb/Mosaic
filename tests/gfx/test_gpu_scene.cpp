@@ -1214,13 +1214,14 @@ TEST_SUITE("GpuScene") {
 
       auto enc2 = dev.BeginCommands(mosaic::rhi::QueueType::Graphics);
       REQUIRE(enc2.has_value());
-      CHECK_FALSE(scene.UpdateMeshStaged(dev, *uploader, *enc2, mosaic::gfx_3d::MeshHandle{},
-                                         quad.vertices, quad.indices)
+      CHECK_FALSE(scene
+                      .UpdateMeshStaged(dev, *uploader, *enc2, mosaic::gfx_3d::MeshHandle{},
+                                        quad.vertices, quad.indices)
                       .has_value());
-      CHECK_FALSE(scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, {}, quad.indices)
-                      .has_value());
-      CHECK_FALSE(scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, quad.vertices, {})
-                      .has_value());
+      CHECK_FALSE(
+          scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, {}, quad.indices).has_value());
+      CHECK_FALSE(
+          scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, quad.vertices, {}).has_value());
       REQUIRE(scene.UpdateMeshStaged(dev, *uploader, *enc2, *mesh, quad.vertices, quad.indices)
                   .has_value());
       const auto *after = scene.GetMesh(*mesh);
@@ -1351,7 +1352,8 @@ TEST_SUITE("GpuScene") {
     CHECK(dev.Destroy(*buf).has_value());
   }
 
-  TEST_CASE("GpuScene SubmitInstanced stores batches, ignores empty spans, and clears on ClearQueue") {
+  TEST_CASE(
+      "GpuScene SubmitInstanced stores batches, ignores empty spans, and clears on ClearQueue") {
     static_assert(sizeof(mosaic::gfx_3d::GpuInstanceData) == 144u);
     static_assert(sizeof(mosaic::gfx_3d::GpuVertexStreamDesc) == 16u);
 

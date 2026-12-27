@@ -153,7 +153,8 @@ struct Forward3DFrameInput {
   f32 time_sec = 0.0f;
 
   /// Splits ForwardPBR around a SkyDome + SceneSnapshot copy so transparent/water passes can
-  /// sample opaque + sky color and depth. Ignored without hdr_post or with MSAA (0 allocations when off).
+  /// sample opaque + sky color and depth. Ignored without hdr_post or with MSAA (0 allocations when
+  /// off).
   bool capture_scene_snapshot = false;
   /// Camera cut: drop TAA history and last frame's occlusion.
   bool reset_history = false;

@@ -114,12 +114,8 @@ MOSAIC_INLINE bool IsButtonReleasedRaw(Buttons b) {
   return idx < platform::BUTTON_COUNT && !platform::g_platform_state.input.btns_cur[idx] &&
          platform::g_platform_state.input.btns_prev[idx];
 }
-MOSAIC_INLINE i32 GetMouseWheelDeltaRaw() {
-  return platform::g_platform_state.input.wheel_delta;
-}
-MOSAIC_INLINE i32 GetMouseHWheelDeltaRaw() {
-  return platform::g_platform_state.input.hwheel_delta;
-}
+MOSAIC_INLINE i32 GetMouseWheelDeltaRaw() { return platform::g_platform_state.input.wheel_delta; }
+MOSAIC_INLINE i32 GetMouseHWheelDeltaRaw() { return platform::g_platform_state.input.hwheel_delta; }
 
 /// Capture-aware accessors. Return false when keyboard/mouse is captured.
 MOSAIC_INLINE bool IsKeyDown(Keys key) {

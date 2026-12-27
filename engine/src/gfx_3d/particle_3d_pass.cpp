@@ -221,9 +221,8 @@ gfx::GraphHandle Particle3DPass::AddToGraph(gfx::FrameBuilder &frame,
         const rhi::Format col_fmt = ctx.TextureFormat(color_target);
         const rhi::Format dep_fmt =
             depth_target.IsValid() ? ctx.TextureFormat(depth_target) : rhi::Format::UNKNOWN;
-        if (auto r = EnsurePipelines(ctx.device,
-                                     col_fmt != rhi::Format::UNKNOWN ? col_fmt : color_format_,
-                                     dep_fmt);
+        if (auto r = EnsurePipelines(
+                ctx.device, col_fmt != rhi::Format::UNKNOWN ? col_fmt : color_format_, dep_fmt);
             !r) {
           return r;
         }

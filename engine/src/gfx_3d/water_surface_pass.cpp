@@ -245,8 +245,7 @@ gfx::GraphHandle WaterSurfacePass::AddToGraph(gfx::FrameBuilder &frame,
             color_snapshot.IsValid() ? ctx.BindlessSlot(color_snapshot) : 0u;
         const u32 depth_snap_slot =
             depth_snapshot.IsValid() ? ctx.BindlessSlot(depth_snapshot) : 0u;
-        const u32 refl_slot =
-            reflection_color.IsValid() ? ctx.BindlessSlot(reflection_color) : 0u;
+        const u32 refl_slot = reflection_color.IsValid() ? ctx.BindlessSlot(reflection_color) : 0u;
 
         u32 flags = 0u;
         if (refl_slot != 0u) {
@@ -265,9 +264,8 @@ gfx::GraphHandle WaterSurfacePass::AddToGraph(gfx::FrameBuilder &frame,
                                    surface.foam_intensity);
         pc.shallow_color_rough = glm::vec4(surface.shallow_color, surface.roughness);
         pc.deep_color_abs = glm::vec4(surface.deep_color, surface.absorption_rate);
-        pc.optical_params =
-            glm::vec4(surface.refraction_strength, surface.reflection_strength, surface.fresnel_f0,
-                      1.0f / static_cast<f32>(grid_subdivs));
+        pc.optical_params = glm::vec4(surface.refraction_strength, surface.reflection_strength,
+                                      surface.fresnel_f0, 1.0f / static_cast<f32>(grid_subdivs));
         pc.slots0 = glm::uvec4(frame_ubo_slot, color_snap_slot, depth_snap_slot, refl_slot);
         pc.slots1 = glm::uvec4(linear_clamp_sampler_slot_, grid_subdivs, flags, 0u);
 

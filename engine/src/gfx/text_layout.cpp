@@ -16,9 +16,7 @@ struct DecodedChar {
   u32 byte_length = 0u;
 };
 
-[[nodiscard]] bool IsWhitespace(u32 cp) noexcept {
-  return cp == ' ' || cp == '\t';
-}
+[[nodiscard]] bool IsWhitespace(u32 cp) noexcept { return cp == ' ' || cp == '\t'; }
 
 void ApplyAlignmentAndFinalize(TextLayout &layout, const TextLayoutConfig &cfg) {
   f32 max_line_w = 0.0f;
@@ -262,8 +260,7 @@ TextLayout LayoutText(FontAtlas &atlas, std::string_view utf8, const TextLayoutC
   for (size_t i = 0u; i < chars.size(); ++i) {
     const DecodedChar &dc = chars[i];
     if (dc.cp == '\n') {
-      const bool at_max_lines =
-          (cfg.max_lines > 0u && layout.lines.size() + 1u >= cfg.max_lines);
+      const bool at_max_lines = (cfg.max_lines > 0u && layout.lines.size() + 1u >= cfg.max_lines);
       const bool has_more = (i + 1u < chars.size());
       emit_line(cur_line, static_cast<u32>(layout.lines.size()), cur_byte_start, dc.byte_offset,
                 at_max_lines && has_more && cfg.ellipsis);
@@ -284,11 +281,10 @@ TextLayout LayoutText(FontAtlas &atlas, std::string_view utf8, const TextLayoutC
     const f32 adv = (g != nullptr) ? g->advance : cfg.pixel_size * 0.5f;
 
     if (can_wrap && !cur_line.empty() && cur_w + kern + adv > cfg.max_width) {
-      const bool at_max_lines =
-          (cfg.max_lines > 0u && layout.lines.size() + 1u >= cfg.max_lines);
+      const bool at_max_lines = (cfg.max_lines > 0u && layout.lines.size() + 1u >= cfg.max_lines);
       if (at_max_lines) {
-        emit_line(cur_line, static_cast<u32>(layout.lines.size()), cur_byte_start,
-                  dc.byte_offset, cfg.ellipsis);
+        emit_line(cur_line, static_cast<u32>(layout.lines.size()), cur_byte_start, dc.byte_offset,
+                  cfg.ellipsis);
         cur_line.clear();
         truncated = true;
         break;
@@ -325,8 +321,7 @@ TextLayout LayoutText(FontAtlas &atlas, std::string_view utf8, const TextLayoutC
             prev_cp = tc.cp;
           }
           const f32 new_kern =
-              (prev_cp != 0u) ? atlas.Kerning(prev_cp, dc.cp, cfg.pixel_size, cfg.dpi_scale)
-                              : 0.0f;
+              (prev_cp != 0u) ? atlas.Kerning(prev_cp, dc.cp, cfg.pixel_size, cfg.dpi_scale) : 0.0f;
           cur_line.push_back(dc);
           cur_w += new_kern + adv;
           prev_cp = dc.cp;
