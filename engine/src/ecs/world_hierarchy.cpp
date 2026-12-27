@@ -3,6 +3,24 @@
 
 namespace mosaic::world {
 
+namespace detail {
+
+void OnHierarchyEntityDestroy(ecs::World &world, ecs::Entity e, void *) {
+  UnlinkEntityHierarchy(world, e);
+}
+
+void OnHierarchyComponentRemoved(ecs::World &world, ecs::Entity e, void *) {
+  UnlinkEntityHierarchy(world, e);
+}
+
+} /* namespace detail */
+
+void EnsureHierarchyHooks(ecs::World &world) {
+  world.RegisterOnDestroy(&detail::OnHierarchyEntityDestroy, nullptr);
+  world.RegisterOnComponentRemoved<ecs::HierarchyComponent>(&detail::OnHierarchyComponentRemoved,
+                                                            nullptr);
+}
+
 void SetParent(ecs::World &world, ecs::Entity child, ecs::Entity parent) {
   MOSAIC_CHECK(TrySetParent(world, child, parent),
                "SetParent requires live entities and an acyclic hierarchy");

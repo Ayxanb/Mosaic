@@ -195,3 +195,49 @@ TEST_CASE("EcsRuntime swaps its event queue at the start of every fixed step") {
     REQUIRE(app->StepFixed(1.0 / 60.0).has_value());
   CHECK(seen == std::vector<std::vector<int>>{{}, {1}, {2}});
 }
+
+TEST_CASE("EcsRuntime teardown: resources and systems outlive no dangling EventQueue") {
+  struct TeardownResource {
+    mosaic::ecs::ResourceContext *resources = nullptr;
+    bool *saw_null_after_detach = nullptr;
+    ~TeardownResource() {
+      if (resources && saw_null_after_detach)
+        *saw_null_after_detach = (resources->TryGet<mosaic::ecs::EventQueue>() == nullptr);
+    }
+  };
+  struct TeardownSystem final : mosaic::ecs::System {
+    mosaic::ecs::EventQueue *events = nullptr;
+    bool *events_usable = nullptr;
+    TeardownSystem(mosaic::ecs::EventQueue *q, bool *ok) : events(q), events_usable(ok) {}
+    ~TeardownSystem() override {
+      if (events && events_usable) {
+        events->Publish(Ping{99});
+        *events_usable = true;
+      }
+    }
+    mosaic::ecs::SystemDescription Describe() const override {
+      return {.name = "test_ecs_runtime.teardown", .phase = mosaic::ecs::SystemPhase::Update};
+    }
+    void Execute(mosaic::ecs::SystemContext &) override {}
+  };
+
+  mosaic::AppConfig cfg;
+  cfg.serial_mode = true;
+  cfg.install_crash_handler = false;
+  auto app = mosaic::App::Create(cfg);
+  REQUIRE(app.has_value());
+
+  bool saw_null_after_detach = false;
+  bool events_usable = false;
+  {
+    mosaic::ecs::EcsRuntime runtime;
+    REQUIRE(runtime.AttachTo(*app).has_value());
+    CHECK(runtime.Resources().TryGet<mosaic::ecs::EventQueue>() == &runtime.Events());
+    runtime.Resources().Add<TeardownResource>(0u, &runtime.Resources(), &saw_null_after_detach);
+    REQUIRE(
+        runtime.RegisterSystem(std::make_unique<TeardownSystem>(&runtime.Events(), &events_usable))
+            .has_value());
+  }
+  CHECK(saw_null_after_detach);
+  CHECK(events_usable);
+}

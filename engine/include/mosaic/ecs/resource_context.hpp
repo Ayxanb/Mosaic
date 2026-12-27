@@ -95,12 +95,17 @@ public:
 
   /// Drops the registration of T, destroying an owned instance. App services are unaffected.
   template <typename T> void Remove() noexcept {
-    std::lock_guard lock(mutex_);
-    const mosaic::TypeId key(mosaic::TypeIdOf<std::remove_cv_t<T>>());
-    const auto it = index_.find(key);
-    if (it == index_.end())
-      return;
-    DropSlotLocked(it->second);
+    PendingDelete pending{};
+    {
+      std::lock_guard lock(mutex_);
+      const mosaic::TypeId key(mosaic::TypeIdOf<std::remove_cv_t<T>>());
+      const auto it = index_.find(key);
+      if (it == index_.end())
+        return;
+      pending = DropSlotLocked(it->second);
+    }
+    if (pending.deleter)
+      pending.deleter(pending.ptr);
   }
 
   /// Drops every registration owned by `module_id`; must run before that module's library is
@@ -108,30 +113,53 @@ public:
   void RemoveModule(u16 module_id) {
     if (IsPermanentModule(module_id))
       return;
-    std::lock_guard lock(mutex_);
-    for (u32 i = 0; i < metas_.size();) {
-      if (metas_[i].owner_module == module_id)
-        DropSlotLocked(i);
-      else
-        ++i;
+    std::vector<PendingDelete> pending;
+    {
+      std::lock_guard lock(mutex_);
+      for (u32 i = 0; i < metas_.size();) {
+        if (metas_[i].owner_module == module_id) {
+          PendingDelete item = DropSlotLocked(i);
+          if (item.deleter)
+            pending.push_back(item);
+        } else {
+          ++i;
+        }
+      }
     }
+    for (auto it = pending.rbegin(); it != pending.rend(); ++it)
+      it->deleter(it->ptr);
   }
 
-  /// Drops every registration, destroying owned resources in unspecified order.
+  /// Drops every registration, destroying owned resources in reverse registration order outside the
+  /// lock so destructors may safely query or mutate the context without UAF or deadlock.
   void Clear() noexcept {
-    std::lock_guard lock(mutex_);
-    for (const SlotMeta &m : metas_)
-      if (m.deleter)
-        m.deleter(slots_[m.id].writable.load(std::memory_order_relaxed));
-    for (auto &slot : slots_) {
-      slot.writable.store(nullptr, std::memory_order_release);
-      slot.readable.store(nullptr, std::memory_order_release);
+    std::vector<PendingDelete> pending;
+    {
+      std::lock_guard lock(mutex_);
+      pending.reserve(metas_.size());
+      for (const SlotMeta &m : metas_) {
+        void *writable = slots_[m.id].writable.exchange(nullptr, std::memory_order_acq_rel);
+        slots_[m.id].readable.store(nullptr, std::memory_order_release);
+        if (m.deleter)
+          pending.push_back(PendingDelete{writable, m.deleter});
+      }
+      for (auto &slot : slots_) {
+        slot.writable.store(nullptr, std::memory_order_release);
+        slot.readable.store(nullptr, std::memory_order_release);
+      }
+      index_.clear();
+      metas_.clear();
     }
-    index_.clear();
-    metas_.clear();
+    for (auto it = pending.rbegin(); it != pending.rend(); ++it)
+      it->deleter(it->ptr);
   }
 
 private:
+  struct PendingDelete {
+    void *ptr = nullptr;
+    void (*deleter)(void *) = nullptr;
+  };
+
   [[nodiscard]] void *FindService(mosaic::TypeId type) const noexcept {
     return service_lookup_ != nullptr ? service_lookup_(service_owner_, type) : nullptr;
   }
@@ -151,35 +179,39 @@ private:
                                       "resources must register in the registration phase or a "
                                       "reload quiescence window");
     MOSAIC_CHECK(id < kMaxResources, "ecs::ResourceContext: too many resource types");
-    std::lock_guard lock(mutex_);
-    if (metas_.size() == metas_.capacity())
-      metas_.reserve(metas_.capacity() ? metas_.capacity() * 2 : 16);
-    // Replace semantics: drop the previous registration of this type first.
-    const auto existing = index_.find(type);
-    if (existing != index_.end())
-      DropSlotLocked(existing->second);
-    const u32 meta_index = static_cast<u32>(metas_.size());
-    index_.emplace(type, meta_index);
-    metas_.push_back(SlotMeta{id, type, deleter, owner_module});
-    slots_[id].writable.store(writable, std::memory_order_release);
-    slots_[id].readable.store(readable, std::memory_order_release);
+    PendingDelete replaced{};
+    {
+      std::lock_guard lock(mutex_);
+      if (metas_.size() == metas_.capacity())
+        metas_.reserve(metas_.capacity() ? metas_.capacity() * 2 : 16);
+      // Replace semantics: drop the previous registration of this type first.
+      const auto existing = index_.find(type);
+      if (existing != index_.end())
+        replaced = DropSlotLocked(existing->second);
+      const u32 meta_index = static_cast<u32>(metas_.size());
+      index_.emplace(type, meta_index);
+      metas_.push_back(SlotMeta{id, type, deleter, owner_module});
+      slots_[id].writable.store(writable, std::memory_order_release);
+      slots_[id].readable.store(readable, std::memory_order_release);
+    }
+    if (replaced.deleter)
+      replaced.deleter(replaced.ptr);
   }
 
   // Keep the metadata dense and repair the moved entry's index. Resource ids
   // and the published slot array never change when registrations are removed.
   //
-  void DropSlotLocked(u32 meta_index) noexcept {
+  [[nodiscard]] PendingDelete DropSlotLocked(u32 meta_index) noexcept {
     const SlotMeta m = metas_[meta_index];
     void *writable = slots_[m.id].writable.exchange(nullptr, std::memory_order_acq_rel);
     slots_[m.id].readable.store(nullptr, std::memory_order_release);
-    if (m.deleter)
-      m.deleter(writable);
     index_.erase(m.type);
     if (meta_index + 1 != metas_.size()) {
       metas_[meta_index] = metas_.back();
       index_.find(metas_[meta_index].type)->second = meta_index;
     }
     metas_.pop_back();
+    return PendingDelete{writable, m.deleter};
   }
 
   // Hot-path slot array: index = ResourceId, value = published pointer. Fixed, so that lookups

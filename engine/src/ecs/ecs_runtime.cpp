@@ -55,6 +55,7 @@ void EcsRuntime::UnregisterModule(ModuleId module) {
 
 void EcsRuntime::Detach() noexcept {
   attachment_.Release();
+  resources_.Remove<EventQueue>();
   resources_.BindServices(nullptr, nullptr);
 }
 
