@@ -107,7 +107,9 @@ VoidResult OnLoad(App &app, std::string_view state) {
 }
 
 Result<std::string> OnUnload(App &app) {
-  if (app.Query<hot_test::Controls>()->fail_unload)
+  auto *controls = app.Query<hot_test::Controls>();
+  ++controls->unload_calls;
+  if (controls->fail_unload)
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "unload refused by the test"});
   return std::string("state of the previous build");
 }

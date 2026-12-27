@@ -45,7 +45,12 @@ bool IsValidShadowTag(std::string_view tag) noexcept {
 
 std::string Utf8(const fs::path &path) { return std::string(PathArg(path).Utf8()); }
 
-u32 SweepDirectoryImpl(const fs::path &dir, const std::string &exclude_path) noexcept {
+Error CloneErrorToHost(const Error &err) {
+  return Error{err.category, std::string(err.message.data(), err.message.size())};
+}
+
+u32 SweepDirectoryImpl(const fs::path &dir, const std::string &exclude_path,
+                       std::string_view stem_filter = {}) noexcept {
   std::error_code ec;
   if (dir.empty() || !fs::is_directory(dir, ec)) {
     return 0u;
@@ -66,6 +71,9 @@ u32 SweepDirectoryImpl(const fs::path &dir, const std::string &exclude_path) noe
             std::string_view(filename).substr(marker + 5u, ext_dot - (marker + 5u))) ||
         (candidate.extension() != ".so" && candidate.extension() != ".dll" &&
          candidate.extension() != ".dylib" && candidate.extension() != ".pdb")) {
+      continue;
+    }
+    if (!stem_filter.empty() && std::string_view(filename).substr(0u, marker) != stem_filter) {
       continue;
     }
     if (!exclude_path.empty() && Utf8(candidate) == exclude_path) {
@@ -115,17 +123,21 @@ ShadowCopyModuleLoader::OpenImage(std::string_view source_library_path) {
   }
 
   const fs::path shadow_dir = src.parent_path();
+  const std::string src_stem = Utf8(src.stem());
   const std::string shadow_dir_str = Utf8(shadow_dir);
-  if (swept_directory_ != shadow_dir_str) {
-    (void)SweepDirectoryImpl(shadow_dir, shadow_path_);
-    swept_directory_ = shadow_dir_str;
+  const std::string sweep_key = shadow_dir_str + "\n" + src_stem;
+  if (swept_directory_ != shadow_dir_str && swept_directory_ != sweep_key) {
+    /* Only sweep shadow files matching this library's stem so concurrent
+       loaders sharing a directory never unlink each other's active shadows. */
+    (void)SweepDirectoryImpl(shadow_dir, shadow_path_, src_stem);
+    swept_directory_ = sweep_key;
   }
 
   const auto nonce = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
                      "-" + std::to_string(reinterpret_cast<std::uintptr_t>(this));
-  const fs::path dst = shadow_dir / PathFromUtf8<fs::path>(
-                                        Utf8(src.stem()) + ".hot." + nonce + "-" +
-                                        std::to_string(reload_count_ + 1u) + Utf8(src.extension()));
+  const fs::path dst = shadow_dir / PathFromUtf8<fs::path>(src_stem + ".hot." + nonce + "-" +
+                                                           std::to_string(reload_count_ + 1u) +
+                                                           Utf8(src.extension()));
   fs::copy_file(src, dst, fs::copy_options::none, ec);
   if (ec) {
     fs::remove(dst, ec); /* a copy that failed halfway */
@@ -172,25 +184,40 @@ void ShadowCopyModuleLoader::Close(Image &image) noexcept {
 VoidResult ShadowCopyModuleLoader::Start(Image &image, App *app, std::string_view state) {
   if (!app)
     return {};
+  bool on_load_ok = false;
   VoidResult result{};
   if (image.entry.on_load) {
     const ModuleScope scope(hooks_.module_id);
     result = image.entry.on_load(*app, state);
   }
-  if (result && hooks_.after_reload)
-    result = hooks_.after_reload(*app);
+  if (result) {
+    on_load_ok = true;
+    if (hooks_.after_reload)
+      result = hooks_.after_reload(*app);
+  }
   if (result)
     return result;
+
+  /* Copy the error into host-owned storage and destroy the module-returned
+     Error while `image` is still mapped. */
+  Error host_error = CloneErrorToHost(result.error());
+  result = {};
+
   DrainJobs();
-  const auto released = Stop(*app);
-  if (hooks_.before_unload)
+  if (on_load_ok) {
+    const auto released = Stop(*app);
+    if (hooks_.before_unload)
+      hooks_.before_unload(*app, image.handle);
+    if (!released) {
+      LOG_WARN(logcat::LogModules,
+               "Module on_unload failed after a failed load; it stays mapped: {}",
+               released.error().message);
+      image.handle = nullptr;
+    }
+  } else if (hooks_.before_unload) {
     hooks_.before_unload(*app, image.handle);
-  if (!released) {
-    LOG_WARN(logcat::LogModules, "Module on_unload failed after a failed load; it stays mapped: {}",
-             released.error().message);
-    image.handle = nullptr;
   }
-  return result;
+  return std::unexpected(std::move(host_error));
 }
 
 /* on_unload of whichever image on_load last ran for: Start() makes the image it
@@ -247,8 +274,10 @@ VoidResult ShadowCopyModuleLoader::LoadOrReload(std::string_view source_library_
     }
     auto released = Stop(*app);
     if (!released) {
+      Error stop_error = CloneErrorToHost(released.error());
+      released = {};
       Close(next);
-      return finish(std::unexpected(std::move(released.error())));
+      return finish(std::unexpected(std::move(stop_error)));
     }
     state = std::move(*released);
     if (hooks_.before_unload)
@@ -257,6 +286,8 @@ VoidResult ShadowCopyModuleLoader::LoadOrReload(std::string_view source_library_
 
   current_entry_ = next.entry;
   if (auto started = Start(next, app, state); !started) {
+    Error start_error = CloneErrorToHost(started.error());
+    started = {};
     current_entry_ = old.entry;
     Close(next);
     if (old.handle && app) {
@@ -264,6 +295,7 @@ VoidResult ShadowCopyModuleLoader::LoadOrReload(std::string_view source_library_
         LOG_ERROR(logcat::LogModules,
                   "Rollback to the previous build failed: {}; no module is loaded",
                   restored.error().message);
+        restored = {};
         Close(old);
         Adopt({});
         host_tag_ = 0;
@@ -271,7 +303,7 @@ VoidResult ShadowCopyModuleLoader::LoadOrReload(std::string_view source_library_
         LOG_WARN(logcat::LogModules, "Reload failed; the previous build is running again");
       }
     }
-    return finish(std::move(started));
+    return finish(std::unexpected(std::move(start_error)));
   }
 
   ++reload_count_;

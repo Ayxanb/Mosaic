@@ -61,7 +61,7 @@ struct LogCategory {
     return p >= min_priority.load(std::memory_order_relaxed) && IsLevelEnabled(p);
   }
 
-  void SetMinPriority(Priority p) noexcept { min_priority.store(p, std::memory_order_relaxed); }
+  MOSAIC_BASE_API void SetMinPriority(Priority p) noexcept;
 
   [[nodiscard]] Priority GetMinPriority() const noexcept {
     return min_priority.load(std::memory_order_relaxed);

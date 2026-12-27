@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -307,7 +308,12 @@ void SafeWriteAll(int fd, const char *buf, size_t len) noexcept {
   size_t offset = 0u;
   while (offset < len) {
     const ssize_t n = ::write(fd, buf + offset, len - offset);
-    if (n <= 0)
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      break;
+    }
+    if (n == 0)
       break;
     offset += static_cast<size_t>(n);
   }
@@ -500,6 +506,13 @@ void Install(const char *app_name) {
   }
 
   InstallThreadStack();
+
+#if defined(__GLIBC__) || defined(__APPLE__)
+  /* Pre-warm glibc's lazy libgcc_s.so.1 load outside signal context so
+     PosixSignalHandler never acquires dynamic-loader locks during a crash. */
+  void *warmup_frames[4];
+  (void)::backtrace(warmup_frames, 4);
+#endif
 
   struct sigaction sa{};
   sa.sa_sigaction = PosixSignalHandler;

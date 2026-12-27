@@ -461,3 +461,20 @@ TEST_CASE("logging: RateLimitAllow rejects out-of-order future timestamps withou
     th.join();
   CHECK(allowed.load() == 1u);
 }
+
+TEST_CASE(
+    "logging: duplicate LogCategory instances synchronize levels on construction and update") {
+  LogCategory first("TestDupSync", Priority::Info);
+  first.SetMinPriority(Priority::Error);
+
+  /* A second instance with the same name (as across shared libraries) inherits
+     the active level and stays synchronized on FindCategory()->SetMinPriority(). */
+  LogCategory second("TestDupSync", Priority::Trace);
+  CHECK(second.GetMinPriority() == Priority::Error);
+
+  LogCategory *found = FindCategory("TestDupSync");
+  REQUIRE(found != nullptr);
+  found->SetMinPriority(Priority::Warning);
+  CHECK(first.GetMinPriority() == Priority::Warning);
+  CHECK(second.GetMinPriority() == Priority::Warning);
+}
