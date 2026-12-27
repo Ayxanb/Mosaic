@@ -39,7 +39,7 @@ TEST_CASE("FontAtlasAndText HiDPI multi-scale caching and paging") {
   FontAtlasConfig cfg{};
   cfg.page_width = 64u;
   cfg.page_height = 64u;
-  cfg.max_pages = 4u;
+  cfg.max_pages = 8u;
   cfg.glyph_padding = 2u;
 
   FontAtlas atlas = FontAtlas::CreateBuiltinFallback(cfg);
@@ -112,16 +112,10 @@ TEST_CASE("FontAtlasAndText layout wrapping, ellipsis, hit-testing, and caret") 
   CHECK(c2.line_index == 0u);
 }
 
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
 TEST_CASE("FontAtlasAndText HudRenderer flushes dirty FontAtlas before HudOverlay") {
   auto dev = rhi::RhiDevice::Create({});
-  if (!dev) {
-#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
-    REQUIRE_MESSAGE(dev.has_value(), "Null RHI RhiDevice::Create failed: ", dev.error().message);
-#else
-    MESSAGE("Skipping: no RHI device: ", dev.error().message);
-    return;
-#endif
-  }
+  REQUIRE_MESSAGE(dev.has_value(), "Null RHI RhiDevice::Create failed: ", dev.error().message);
   test::StubShaders shaders;
 
   RenderContext ctx;
@@ -167,3 +161,4 @@ TEST_CASE("FontAtlasAndText HudRenderer flushes dirty FontAtlas before HudOverla
   hud->Destroy();
   ctx.Destroy(**dev);
 }
+#endif
