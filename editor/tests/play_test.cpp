@@ -393,8 +393,14 @@ TEST_CASE("game library: asking, loading, reloading and a build that fails") {
   const auto turns = [&](const char *field) -> i64 {
     const auto *desc = editor.Get<serialize::TypeRegistry>().Find("game.spinner");
     REQUIRE(desc != nullptr);
+    if (desc == nullptr) {
+      return -1;
+    }
     const auto form = desc->write_json(editor.World(), editor.At(spinner));
     REQUIRE(form.has_value());
+    if (!form) {
+      return -1;
+    }
     const auto value = form->Find(field);
     return value ? value->AsI64().value_or(-1) : -1;
   };

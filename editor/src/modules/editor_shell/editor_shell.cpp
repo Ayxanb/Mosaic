@@ -117,7 +117,6 @@ void DrawDrawerResizeEdge(const ShellContext &shell, const DrawerResizeSpec &spe
     resizing = false;
     return;
   }
-  const ImVec2 saved_cursor = ImGui::GetCursorScreenPos();
   ImGui::SetCursorScreenPos(spec.handle_min);
   ImGui::InvisibleButton(spec.id, spec.handle_size);
   const ImGuiID item_id = ImGui::GetItemID();
@@ -181,7 +180,6 @@ void DrawDrawerResizeEdge(const ShellContext &shell, const DrawerResizeSpec &spe
                         Color(shell.theme.colors.accent, 0.92f * glow), grip_thick * 0.5f);
     }
   }
-  ImGui::SetCursorScreenPos(saved_cursor);
 }
 
 } // namespace
