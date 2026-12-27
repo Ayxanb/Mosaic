@@ -51,6 +51,13 @@ Every first-party C++ and Slang file is automatically audited by `scripts/verify
 3. **Keep history linear and atomic.** Rebase feature branches onto `main` before merging, squash WIP/fixup commits, and delete merged branches promptly. Never commit placeholder messages (`wip`, `@`, `fixup`).
 4. **Separate concerns across commits.** Do not mix mechanical formatting/cleanup changes with behavioral C++ changes in the same commit.
 
+### Branching & Merge Workflow
+
+- **Keep `main` clean at all times:** Never commit or push directly to `main`.
+- **Branch from `main` for every task:** Start from an up-to-date `main` and create a dedicated side branch using the prefixes above (`feat/`, `fix/`, `docs/`, `chore/`, etc.).
+- **Develop and commit locally on the side branch:** Make small, atomic Conventional Commits on your branch, reviewing `git status` and `git diff --cached` before each commit so no build outputs, temporary files, or unrelated edits are staged.
+- **Verify, push, and merge via Pull Request:** Run the applicable verification gates (`scripts/verify.py`), push your side branch without force-pushing (`git push -u origin <branch>`), and merge into `main` through a Pull Request only after CI checks and review pass.
+
 ## Conventional Commits
 
 All commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.org/):

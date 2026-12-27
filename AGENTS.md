@@ -36,9 +36,10 @@ These rules govern automated agents and developer tooling operating inside the *
 
 ## 4. Git hygiene and commit discipline
 
+- Keep `main` clean at all times—never commit or push directly to `main`. Work on a dedicated prefixed side branch from `main` (`feat/`, `fix/`, `docs/`, `chore/`) and merge via Pull Request after verification and review (see **Branching & Merge Workflow** in [CONTRIBUTING.md](CONTRIBUTING.md)).
 - Follow **Conventional Commits 1.0.0** (`type(scope): concise imperative summary`) as defined in [CONTRIBUTING.md](CONTRIBUTING.md).
-- Keep commits atomic and bisectable: never bundle unrelated cleanup, build changes, and source refactors into one commit.
-- Never commit with placeholder messages (`wip`, `@`, `tmp`) or unverified broken builds.
+- Keep commits atomic and bisectable: never bundle unrelated cleanup, build changes, and source refactors into one commit, and inspect `git status` and `git diff --cached` before committing.
+- Never commit with placeholder messages (`wip`, `@`, `tmp`) or unverified broken builds, and never run `git push --force`.
 
 ## 5. Build discipline, multi-session isolation, and verification
 
