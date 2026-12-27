@@ -223,7 +223,7 @@ jobs:
 
       - name: Upload the rendered golden frames
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: golden-frames
           path: build/linux-vulkan-debug/**/golden-output/*.png
@@ -588,7 +588,7 @@ jobs:
 
       - name: Upload crash artifacts
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: fuzz-artifacts
           path: build/fuzz/artifacts
