@@ -222,7 +222,7 @@ gfx::GraphHandle OutlinePass::AddToGraph(gfx::FrameBuilder &frame, const Outline
 
           if (mesh->index_buffer && mesh->index_count > 0u) {
             if (mesh->index_buffer != bound_ib) {
-              (void)ctx.encoder.BindIndexBuffer(mesh->index_buffer, 0u, rhi::IndexType::Uint32);
+              (void)ctx.encoder.BindIndexBuffer(mesh->index_buffer, rhi::IndexFormat::UINT32, 0u);
               bound_ib = mesh->index_buffer;
             }
             (void)ctx.encoder.DrawIndexed(mesh->index_count, 1u, mesh->first_index,

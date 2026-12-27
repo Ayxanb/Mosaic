@@ -657,13 +657,13 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
         .mesh = first.resolved_mesh,
         .vertex_buffer = first.mesh->vertex_buffer,
         .index_buffer = first.mesh->index_buffer,
+        .vertex_buffer_slot = first.mesh->vertex_buffer_slot,
         .custom_pipeline = first.custom_pipeline,
         .pipeline_variant = first.variant,
         .indirect_base = indirect_base,
         .max_draws = group_count,
         .draw_count_index = bucket_idx,
         .index_count = first.mesh->index_count,
-        .vertex_buffer_slot = first.mesh->vertex_buffer_slot,
         .total_indices = accum_indices,
         .is_transparent = first.is_transparent,
         .has_alpha_clip = bucket_alpha_clip,
@@ -697,9 +697,9 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
         prev_model = (item.instance_idx < batch.prev_transforms.size())
                          ? batch.prev_transforms[item.instance_idx]
                          : model;
-        custom_val =
-            (item.instance_idx < batch.custom_data.size()) ? batch.custom_data[item.instance_idx]
-                                                           : 0u;
+        custom_val = (item.instance_idx < batch.custom_data.size())
+                         ? batch.custom_data[item.instance_idx]
+                         : 0u;
       }
       const u32 inst_index = static_cast<u32>(scratch_instances_.size());
       scratch_instances_.push_back(GpuInstanceData{
@@ -1077,12 +1077,12 @@ Result<u32> GpuCullPass::DispatchShadowCascades(rhi::RhiDevice &device, rhi::Com
       cascade_buckets_[c].push_back(GpuDrawBucket{
           .vertex_buffer = bb.vb,
           .index_buffer = bb.ib,
+          .vertex_buffer_slot = bb.vb_slot,
           .pipeline_variant = bb.variant,
           .indirect_base = ind_base,
           .max_draws = bb.max_draws,
           .draw_count_index = cnt_idx,
           .index_count = bb.index_count,
-          .vertex_buffer_slot = bb.vb_slot,
           .total_indices = bb.total_indices,
       });
     }

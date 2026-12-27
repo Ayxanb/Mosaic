@@ -424,9 +424,9 @@ void GpuScene::ReclaimPendingRanges(rhi::RhiDevice &device, rhi::BufferHandle bu
   bool have_latest = false;
   std::array<bool, 3> need{};
   for (PendingRange &p : pending) {
-    const bool is_pinned_sentinel =
-        (p.fences[0] == rhi::WholeSize) || (p.fences[1] == rhi::WholeSize) ||
-        (p.fences[2] == rhi::WholeSize);
+    const bool is_pinned_sentinel = (p.fences[0] == rhi::WholeSize) ||
+                                    (p.fences[1] == rhi::WholeSize) ||
+                                    (p.fences[2] == rhi::WholeSize);
     if (is_pinned_sentinel) {
       if (!refreshed) {
         refreshed = true;
@@ -441,9 +441,8 @@ void GpuScene::ReclaimPendingRanges(rhi::RhiDevice &device, rhi::BufferHandle bu
         p.fences = latest;
       }
     }
-    const bool still_pinned =
-        (p.fences[0] == rhi::WholeSize) || (p.fences[1] == rhi::WholeSize) ||
-        (p.fences[2] == rhi::WholeSize);
+    const bool still_pinned = (p.fences[0] == rhi::WholeSize) || (p.fences[1] == rhi::WholeSize) ||
+                              (p.fences[2] == rhi::WholeSize);
     if (still_pinned) {
       continue;
     }
@@ -645,10 +644,10 @@ Result<MeshHandle> GpuScene::UploadMesh(rhi::RhiDevice &device, const assets::Lo
     return AllocateMeshSlot(gpu_mesh);
   }
 
-  auto vb_res = gfx::CreateUploadBuffer(
-      device,
-      rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDestination,
-      std::as_bytes(std::span{mesh.vertices}));
+  auto vb_res = gfx::CreateUploadBuffer(device,
+                                        rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage |
+                                            rhi::BufferUsage::TransferDestination,
+                                        std::as_bytes(std::span{mesh.vertices}));
   if (!vb_res) {
     return std::unexpected(vb_res.error());
   }
@@ -969,10 +968,10 @@ VoidResult GpuScene::UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle handle
     });
   }
 
-  auto new_vb = gfx::CreateUploadBuffer(
-      device,
-      rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage | rhi::BufferUsage::TransferDestination,
-      std::as_bytes(std::span{vertices}));
+  auto new_vb = gfx::CreateUploadBuffer(device,
+                                        rhi::BufferUsage::Vertex | rhi::BufferUsage::Storage |
+                                            rhi::BufferUsage::TransferDestination,
+                                        std::as_bytes(std::span{vertices}));
   if (!new_vb) {
     return std::unexpected(new_vb.error());
   }
@@ -1146,12 +1145,14 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
 
     const u64 vb_off_bytes = static_cast<u64>(*v_off) * sizeof(assets::MeshVertex);
     const u64 ib_off_bytes = static_cast<u64>(*i_off) * sizeof(u32);
-    if (auto sv = uploader.StageBufferUpload(encoder, mega_vb_.handle, vb_off_bytes, vb_span);
+    const std::span<const u8> vb_u8(reinterpret_cast<const u8 *>(vb_span.data()), vb_span.size());
+    const std::span<const u8> ib_u8(reinterpret_cast<const u8 *>(ib_span.data()), ib_span.size());
+    if (auto sv = uploader.StageBufferUpload(encoder, mega_vb_.handle, vb_off_bytes, vb_u8);
         !sv) {
       rollback_ranges();
       return std::unexpected(sv.error());
     }
-    if (auto si = uploader.StageBufferUpload(encoder, mega_ib_.handle, ib_off_bytes, ib_span);
+    if (auto si = uploader.StageBufferUpload(encoder, mega_ib_.handle, ib_off_bytes, ib_u8);
         !si) {
       for (const rhi::BufferHandle written : {mega_vb_.handle, mega_ib_.handle}) {
         (void)encoder.Barrier(rhi::BufferBarrier{
@@ -1243,12 +1244,14 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
     return std::unexpected(ib_res.error());
   }
 
-  if (auto sv = uploader.StageBufferUpload(encoder, *vb_res, 0u, vb_span); !sv) {
+  const std::span<const u8> vb_u8(reinterpret_cast<const u8 *>(vb_span.data()), vb_span.size());
+  const std::span<const u8> ib_u8(reinterpret_cast<const u8 *>(ib_span.data()), ib_span.size());
+  if (auto sv = uploader.StageBufferUpload(encoder, *vb_res, 0u, vb_u8); !sv) {
     (void)device.Destroy(*ib_res);
     (void)device.Destroy(*vb_res);
     return std::unexpected(sv.error());
   }
-  if (auto si = uploader.StageBufferUpload(encoder, *ib_res, 0u, ib_span); !si) {
+  if (auto si = uploader.StageBufferUpload(encoder, *ib_res, 0u, ib_u8); !si) {
     (void)device.Destroy(*ib_res);
     (void)device.Destroy(*vb_res);
     return std::unexpected(si.error());
