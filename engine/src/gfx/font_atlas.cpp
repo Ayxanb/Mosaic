@@ -340,18 +340,16 @@ VoidResult FontAtlas::EnsureSampler(rhi::RhiDevice &device) {
     return {};
   }
   rhi::SamplerDesc sdesc{};
-  sdesc.min_filter = rhi::FilterMode::Linear;
-  sdesc.mag_filter = rhi::FilterMode::Linear;
-  sdesc.mip_filter = rhi::MipFilterMode::Nearest;
-  sdesc.address_u = rhi::AddressMode::ClampToEdge;
-  sdesc.address_v = rhi::AddressMode::ClampToEdge;
-  sdesc.address_w = rhi::AddressMode::ClampToEdge;
+  sdesc.filter = rhi::FilterMode::BILINEAR;
+  sdesc.address_u = rhi::TextureAddressMode::CLAMP;
+  sdesc.address_v = rhi::TextureAddressMode::CLAMP;
+  sdesc.address_w = rhi::TextureAddressMode::CLAMP;
   sdesc.debug_name = "FontAtlasSampler";
   auto s_res = device.CreateSampler(sdesc);
   if (!s_res) {
     return std::unexpected(s_res.error());
   }
-  auto slot_res = device.BindlessSamplerIndex(*s_res);
+  auto slot_res = device.GetBindlessIndex(*s_res, rhi::DescriptorTable::Sampler);
   if (!slot_res) {
     (void)device.Destroy(*s_res);
     return std::unexpected(slot_res.error());
@@ -371,7 +369,6 @@ VoidResult FontAtlas::EnsurePageGpu(rhi::RhiDevice &device, u32 page_index) {
     return {};
   }
   rhi::TextureDesc tdesc{};
-  tdesc.type = rhi::TextureType::Texture2D;
   tdesc.format = rhi::Format::R8_UNORM;
   tdesc.width = config_.page_width;
   tdesc.height = config_.page_height;
@@ -384,7 +381,7 @@ VoidResult FontAtlas::EnsurePageGpu(rhi::RhiDevice &device, u32 page_index) {
   if (!t_res) {
     return std::unexpected(t_res.error());
   }
-  auto slot_res = device.BindlessTextureIndex(*t_res);
+  auto slot_res = device.GetBindlessIndex(*t_res, rhi::DescriptorTable::SampledImage);
   if (!slot_res) {
     (void)device.Destroy(*t_res);
     return std::unexpected(slot_res.error());
@@ -654,12 +651,16 @@ VoidResult FontAtlas::FlushToGpu(rhi::RhiDevice &device, StagingUploader &upload
     const rhi::ImageLayout old_layout =
         page.gpu_initialized ? rhi::ImageLayout::ShaderReadOnly : rhi::ImageLayout::Undefined;
     const rhi::PipelineStage src_stage =
-        page.gpu_initialized ? rhi::PipelineStage::FragmentShader : rhi::PipelineStage::TopOfPipe;
+        page.gpu_initialized ? rhi::PipelineStage::FragmentShader : rhi::PipelineStage::None;
     const rhi::AccessFlags src_access =
         page.gpu_initialized ? rhi::AccessFlags::ShaderRead : rhi::AccessFlags::None;
-    MOSAIC_TRY(encoder.TransitionImage(
-        page.texture, old_layout, rhi::ImageLayout::TransferDestination, src_stage,
-        rhi::PipelineStage::Transfer, src_access, rhi::AccessFlags::TransferWrite));
+    rhi::TextureBarrier to_transfer{};
+    to_transfer.texture = page.texture;
+    to_transfer.before = {src_stage, src_access};
+    to_transfer.after = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite};
+    to_transfer.old_layout = old_layout;
+    to_transfer.new_layout = rhi::ImageLayout::TransferDestination;
+    MOSAIC_TRY(encoder.Barrier(to_transfer));
   }
 
   for (const FontDirtyRect &rect : dirty_rects_) {
@@ -685,10 +686,13 @@ VoidResult FontAtlas::FlushToGpu(rhi::RhiDevice &device, StagingUploader &upload
       continue;
     }
     Page &page = pages_[i];
-    MOSAIC_TRY(encoder.TransitionImage(
-        page.texture, rhi::ImageLayout::TransferDestination, rhi::ImageLayout::ShaderReadOnly,
-        rhi::PipelineStage::Transfer, rhi::PipelineStage::FragmentShader,
-        rhi::AccessFlags::TransferWrite, rhi::AccessFlags::ShaderRead));
+    rhi::TextureBarrier to_sampled{};
+    to_sampled.texture = page.texture;
+    to_sampled.before = {rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite};
+    to_sampled.after = {rhi::PipelineStage::FragmentShader, rhi::AccessFlags::ShaderRead};
+    to_sampled.old_layout = rhi::ImageLayout::TransferDestination;
+    to_sampled.new_layout = rhi::ImageLayout::ShaderReadOnly;
+    MOSAIC_TRY(encoder.Barrier(to_sampled));
     page.gpu_initialized = true;
   }
 
