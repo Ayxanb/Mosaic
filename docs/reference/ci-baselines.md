@@ -21,7 +21,7 @@ Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_st
 | Module DAG | `check_layering.py --strict all` | no upward or undeclared edges, no `<engine/...>` includes |
 | Comments | `check_comments.py` | no banned markers in C++ and `.slang` comments |
 | Documentation | `check_docs.py` | no broken links, C++23 lock, `docs/ARCHITECTURE.md` under 400 lines, real `<mosaic/...>` headers and preset names, excerpts match `examples/` |
-| Tree hygiene | `check_tree_hygiene.py` | no stray files, empty directories, orphan shaders or unregistered sources; first-party engine at most `75,000` source lines |
+| Tree hygiene | `check_tree_hygiene.py` | no stray files, empty directories, orphan shaders or unregistered sources; first-party engine at most `90,000` source lines |
 | Code hygiene | `check_code_hygiene.py` | no duplicate includes, private hash constants, unsafe `fopen`, `throw` or `const_cast` |
 | Script tests | `unittest` over `scripts/tests` | all pass |
 | Public header firewall | `check_header_firewall.py` | every public header compiles alone without exceptions or RTTI and pulls in no vendor or OS header |

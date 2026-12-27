@@ -15,7 +15,7 @@ Runnable onboarding and playable samples built with the Mosaic engine. All compi
 
 | Directory | Binary | Purpose |
 |---|---|---|
-| `hello_2d/` | `mosaic_hello_2d` | Standalone 2D sprites, particles, and clickable UI using `mosaic::gfx_2d` ([Hello 2D](../docs/getting-started/hello-2d.md)) |
+| `hello_2d/` | `mosaic_hello_2d` | Standalone 2D sprites, particles, and clickable UI using `mosaic::gfx_2d` and `mosaic::ui` ([Hello 2D](../docs/getting-started/hello-2d.md)) |
 | `hello_3d/` | `mosaic_hello_3d` | Minimal lit 3D scene using `RuntimeHost`, `RenderContext`, `GpuScene`, `EcsRenderSync`, and `Forward3DPipeline` ([Hello 3D](../docs/getting-started/hello-3d.md)) |
 
 ### Playable 3D Samples
@@ -64,7 +64,7 @@ Both playable 3D samples share unified movement and live rendering toggles:
 | `F1` | Debug draw | Debug draw |
 | `F2` / `F3` / `F4` | Bloom / Clustered lights / SSAO | Bloom / Clustered lights / SSAO |
 | `F5` / `F6` | GPU culling / Shadows | GPU culling / Image-based lighting |
-| `F7` or `O` | - | Sun orbit |
+| `F7` or `O` | `F7`: World passes showcase (water, decals, outline, 3D particles) | Sun orbit |
 | `F8` | Tessellation (when supported) | Lighting preset (also `L`) |
 | `F9` | Anti-aliasing mode | Anti-aliasing mode (also `T`) |
 | `F10` | Sharpen strength | - |

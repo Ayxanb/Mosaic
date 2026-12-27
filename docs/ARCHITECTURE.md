@@ -42,7 +42,7 @@ flowchart TD
     end
     subgraph R4["Rank 4"]
         direction LR
-        gfx_2d ~~~ gfx_3d ~~~ physics ~~~ audio ~~~ animation ~~~ ai
+        gfx_2d --> ui ~~~ gfx_3d ~~~ physics ~~~ audio ~~~ animation ~~~ ai
     end
     subgraph R3["Rank 3"]
         direction LR
@@ -69,8 +69,8 @@ flowchart TD
     R5 ==> R4 ==> R3 ==> R2 ==> R1 ==> R0
 ```
 
-- **Pay-Only-For-What-You-Use:** Every domain module is gated by an explicit `MOSAIC_ENABLE_*` CMake option (`MOSAIC_ENABLE_GFX`, `MOSAIC_ENABLE_PHYSICS`, `MOSAIC_ENABLE_AUDIO`, `MOSAIC_ENABLE_ANIMATION`, `MOSAIC_ENABLE_ANIM_GFX`, `MOSAIC_ENABLE_AI`). A headless server links zero Vulkan, SDL, or audio symbols.
-- **Graphics Targets vs Namespaces:** namespaces and include directories match CMake targets. `mosaic::gfx` (`mosaic/gfx/`) holds FrameGraph scheduling and the shared context/HUD/upload primitives, `mosaic::gfx_3d` (`mosaic/gfx_3d/`) holds the 3D PBR/shadow/cull/post-process passes and `Forward3DPipeline`, and `mosaic::gfx_2d` (`mosaic/gfx_2d/`) holds the 2D runtime; core ECS components stay in `mosaic::ecs`.
+- **Pay-Only-For-What-You-Use:** Every domain module is gated by an explicit `MOSAIC_ENABLE_*` CMake option (`MOSAIC_ENABLE_GFX`, `MOSAIC_ENABLE_UI`, `MOSAIC_ENABLE_PHYSICS`, `MOSAIC_ENABLE_AUDIO`, `MOSAIC_ENABLE_ANIMATION`, `MOSAIC_ENABLE_ANIM_GFX`, `MOSAIC_ENABLE_AI`). A headless server links zero Vulkan, SDL, or audio symbols.
+- **Graphics Targets vs Namespaces:** namespaces and include directories match CMake targets. `mosaic::gfx` (`mosaic/gfx/`) holds FrameGraph scheduling and shared context/HUD/font-atlas/text/upload primitives, `mosaic::gfx_3d` (`mosaic/gfx_3d/`) holds the 3D PBR/shadow/cull/world/post-process passes and `Forward3DPipeline`, `mosaic::gfx_2d` (`mosaic/gfx_2d/`) holds the 2D runtime, and `mosaic::ui` (`mosaic/ui/`) holds headless-safe unstyled 2-pass layout, Pack #0 + RFC 7396 `UIStyleSheet`, focus, and retained controls; core ECS components stay in `mosaic::ecs`.
 - **Linkage:** `MOSAIC_LINK_MODE` is `STATIC` (default) or `SHARED`, one DLL or shared object per compiled module. A public declaration carries the `MOSAIC_<MODULE>_API` of the library that implements it (`mosaic/base/export.hpp`), not of the directory its header is in, and inline definitions carry none. `SHARED` builds with hidden visibility, so anything used across libraries must be marked, and process-wide state (ids, registries, counters) is defined in one `.cpp`. `mosaic::base` is the compiled bottom library (logging, checks, `platform::console`) that `platform` and `core` both link.
 - **Bridge Isolation:** `mosaic::animation` remains purely mathematical and headless-safe; GPU compute skinning lives exclusively in `mosaic::anim_gfx`.
 
@@ -110,9 +110,9 @@ All built-in graphics and compute shaders share one global bindless descriptor s
 Graphical applications compose their own pipeline through `RenderContext` + `FrameGraph` (`mosaic::gfx`) and independent opt-in passes (`mosaic::gfx_3d`):
 
 - **`RenderContext`, `FrameBuilder`, `TargetPool` & `FrameGraphSink` (`mosaic/gfx/render_context.hpp`, `mosaic/gfx/frame_graph_sink.hpp`):** Minimal per-frame RHI + `FrameGraph` orchestrator owning only swapchain lifecycle, viewport-sized `TargetPool` allocation, `FrameGraphSink` barrier translation and per-pass debug labels, 2-frame-in-flight fences, and GPU pass timings (zero hardcoded passes or shaders).
-- **`GpuScene` (`mosaic/gfx_3d/gpu_scene.hpp`):** Manages GPU mesh/material registries and per-frame draw queues, supporting static device-local uploads (`UploadMeshDeviceLocal`), dynamic procedural mesh updates (`UpdateMeshVertices` / `UpdateMeshDynamic`), explicit mesh reclamation (`DestroyMesh`), and externally owned GPU buffers (`RegisterExternalMesh`, e.g., compute-skinned characters).
-- **Opt-In Building-Block Passes:** `CascadeShadowPass`, `ClusteredLightingPass`, `GpuCullPass`, `DepthVelocityPass`, `HzbPyramidPass`, `ForwardPbrPass`, `SkyDomePass`, `SsaoPass`, `HdrPostProcessPass`, `DebugDraw`, `HudRenderer`, `gfx_2d::Renderer2DPass` and `anim_gfx::GpuSkinningPass` share one contract: `Create(device, assets, desc)`, move-only ownership with `Destroy()` / `IsValid()`, and a single `AddToGraph(FrameBuilder &, input)` that sizes internal targets from the frame. Per-frame rings protect their slots through `FrameBuilder::OnSubmitted`.
-- **`Forward3DPipeline` (`mosaic/gfx_3d/forward_3d_pipeline.hpp`):** Opt-in composer over the 3D passes, frame uniforms and TAA/occlusion history. Disabled features create no GPU resources.
+- **`GpuScene` (`mosaic/gfx_3d/gpu_scene.hpp`):** Manages bindless vertex-pulled mesh/material registries (including custom packed formats via `GpuVertexStreamDesc`), deduplicated GPU instancing (`g_instances`), non-blocking staging updates (`UploadMeshDeviceLocal`, `UpdateMeshVertices`, `UpdateMeshDynamic`), explicit mesh reclamation (`DestroyMesh`), and externally owned GPU buffers (`RegisterExternalMesh`, e.g., compute-skinned characters).
+- **Opt-In Building-Block Passes:** `CascadeShadowPass`, `ClusteredLightingPass`, `GpuCullPass`, `DepthVelocityPass`, `HzbPyramidPass`, `ForwardPbrPass`, `SkyDomePass`, `SsaoPass`, `WaterSurfacePass` (with planar reflection via `SV_ClipDistance`), `DecalPass`, `OutlinePass`, `Particle3DPass`, `HdrPostProcessPass`, `DebugDraw`, `HudRenderer` (with paged Unicode `FontAtlas` + `FontAtlasFlush` pre-pass and `mosaic::gfx::text`), `gfx_2d::Renderer2DPass`, and `anim_gfx::GpuSkinningPass` share one contract: `Create(device, assets, desc)`, move-only ownership with `Destroy()` / `IsValid()`, and a single `AddToGraph(FrameBuilder &, input)` that sizes internal targets from the frame. Per-frame rings protect their slots through `FrameBuilder::OnSubmitted`.
+- **`Forward3DPipeline` (`mosaic/gfx_3d/forward_3d_pipeline.hpp`):** Opt-in composer over opaque/transparent 3D passes, lazy `SceneSnapshot`, frame uniforms, and TAA/occlusion history. Disabled features create no GPU resources.
 - **`EcsRenderSync` (`mosaic/gfx_3d/ecs_render_sync.hpp`):** Stateless bridge syncing `RenderMeshRefComponent`, `LightComponent`, and the highest-priority active `CameraComponent` into `GpuScene` and `EcsFrameInputs` in a single `SyncFrame()` call.
 
 ## 6. Asset Pipeline, Serialization & Pack #0 Modding
