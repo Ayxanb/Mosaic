@@ -72,6 +72,7 @@ jobs:
             gcc-14 \
             clang-19 \
             lld-19 \
+            libclang-rt-19-dev \
             zlib1g-dev \
             libx11-dev \
             libxext-dev \
@@ -155,7 +156,6 @@ jobs:
             g++-14 \
             gcc-14 \
             vulkan-tools \
-            vulkan-validationlayers \
             mesa-vulkan-drivers \
             xvfb \
             zlib1g-dev \
@@ -190,6 +190,16 @@ jobs:
         uses: humbletim/install-vulkan-sdk@v1.2
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
+
+      - name: Configure Vulkan SDK validation layer path
+        run: |
+          layer="$(find "$VULKAN_SDK" -name 'VkLayer_khronos_validation.json' -print -quit)"
+          if [ -z "$layer" ]; then
+            echo "VkLayer_khronos_validation.json not found under $VULKAN_SDK"
+            exit 1
+          fi
+          echo "Using validation layer from: $(dirname "$layer")"
+          echo "VK_LAYER_PATH=$(dirname "$layer")" >> "$GITHUB_ENV"
 
       - name: Configure (linux-vulkan-debug)
         run: cmake --preset linux-vulkan-debug
@@ -522,6 +532,7 @@ jobs:
             gcc-14 \
             clang-19 \
             lld-19 \
+            libclang-rt-19-dev \
             zlib1g-dev \
             libx11-dev \
             libxext-dev \

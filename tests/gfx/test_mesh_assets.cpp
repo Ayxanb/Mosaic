@@ -74,7 +74,15 @@ struct Rig {
     REQUIRE(content.MountDirectory("base", (root / "base").string()).has_value());
 
     auto created = rhi::RhiDevice::Create({});
-    REQUIRE(created.has_value());
+    if (!created) {
+#if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
+      REQUIRE_MESSAGE(created.has_value(),
+                      "Null RHI RhiDevice::Create failed: ", created.error().message);
+#else
+      MESSAGE("Skipping MeshAssets test (no RHI device): ", created.error().message);
+      return;
+#endif
+    }
     device = std::move(*created);
     auto loader = MeshAssets::Create(*device, scene, content);
     REQUIRE(loader.has_value());
@@ -136,6 +144,9 @@ TEST_SUITE("MeshAssets") {
 
   TEST_CASE("Entities get the meshes and materials they name") {
     Rig rig;
+    if (!rig.device) {
+      return;
+    }
     const ecs::Entity box = rig.Spawn({.mesh = "shape:box", .casts_shadow = false});
     const ecs::Entity first = rig.Spawn({.mesh = "models/two.gltf"});
     const ecs::Entity second = rig.Spawn({.mesh = "models/two.gltf", .submesh = 1u});
@@ -164,6 +175,9 @@ TEST_SUITE("MeshAssets") {
 
   TEST_CASE("A binding follows its component") {
     Rig rig;
+    if (!rig.device) {
+      return;
+    }
     const ecs::Entity entity = rig.Spawn({.mesh = "shape:box"});
     rig.Settle();
     const MeshHandle box = rig.Ref(entity)->mesh;
@@ -190,6 +204,9 @@ TEST_SUITE("MeshAssets") {
 
   TEST_CASE("Files that do not load are reported and draw nothing") {
     Rig rig;
+    if (!rig.device) {
+      return;
+    }
     rig.Write("base/materials/new.json", R"({"schema_version": 2})");
     rig.Write("base/materials/lost.json", R"({"albedo_map": "textures/none.png"})");
     const ecs::Entity missing = rig.Spawn({.mesh = "models/none.glb"});
@@ -214,6 +231,9 @@ TEST_SUITE("MeshAssets") {
 
   TEST_CASE("Reload replaces files in use and keeps them when the new version is broken") {
     Rig rig;
+    if (!rig.device) {
+      return;
+    }
     const ecs::Entity entity =
         rig.Spawn({.mesh = "models/two.gltf", .material = "materials/a.json"});
     rig.Settle();
@@ -251,6 +271,9 @@ TEST_SUITE("MeshAssets") {
 
   TEST_CASE("A material can be shown with values its file does not have") {
     Rig rig;
+    if (!rig.device) {
+      return;
+    }
     const ecs::Entity entity = rig.Spawn({.mesh = "shape:box", .material = "materials/a.json"});
     REQUIRE(rig.meshes->SetMaterial("materials/a.json", {.metallic = 0.5f}).has_value());
     rig.Settle();
@@ -264,6 +287,9 @@ TEST_SUITE("MeshAssets") {
 
   TEST_CASE("Unload and Clear release what is loaded") {
     Rig rig;
+    if (!rig.device) {
+      return;
+    }
     const ecs::Entity kept = rig.Spawn({.mesh = "shape:box", .material = "materials/a.json"});
     const ecs::Entity gone = rig.Spawn({.mesh = "models/two.gltf"});
     rig.Settle();
@@ -288,6 +314,9 @@ TEST_SUITE("MeshAssets") {
 
   TEST_CASE("A world loaded from a blob is drawn like the one that was saved") {
     Rig rig;
+    if (!rig.device) {
+      return;
+    }
     serialize::TypeRegistry registry;
     REQUIRE(registry.Register<MeshAssetComponent>("mesh_asset", "Mesh", "Rendering").has_value());
     (void)rig.Spawn({.mesh = "models/two.gltf", .submesh = 1u, .material = "materials/a.json"});

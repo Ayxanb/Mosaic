@@ -44,7 +44,8 @@ if(MSVC)
     $<$<COMPILE_LANGUAGE:CXX>:/EHs-c->
     $<$<COMPILE_LANGUAGE:CXX>:/GR->
   )
-  target_compile_definitions(mosaic_build_config INTERFACE _HAS_EXCEPTIONS=0)
+  # MSVC warns C4996 on standard getenv/_wgetenv under /WX.
+  target_compile_definitions(mosaic_build_config INTERFACE _HAS_EXCEPTIONS=0 _CRT_SECURE_NO_WARNINGS)
   if(MOSAIC_DETERMINISTIC_FP)
     target_compile_options(mosaic_build_config INTERFACE /fp:strict)
   endif()
