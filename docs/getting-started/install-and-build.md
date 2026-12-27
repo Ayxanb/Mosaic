@@ -17,21 +17,7 @@ Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphic
 
 ## Platform and GPU support
 
-"Tested in CI" means the workflow in `.github/workflows/ci.yml` runs tests there. CI machines have no real GPU.
-
-| Platform and configuration | Tested in CI | Only compiled in CI | Not in CI |
-|---|---|---|---|
-| Linux, GCC 14, Null RHI (`linux-gcc14-debug`) | build, tests and SDK consumers, also for `linux-gcc14-shared-debug` | the samples (never run) | |
-| Linux, Clang ASan/UBSan and TSan | build and tests | | |
-| Linux headless (`linux-gcc14-headless`) | build and tests | | |
-| Linux, Vulkan on Mesa Lavapipe (software) | `linux-vulkan-debug`: build, tests, a short run of every sample and the SDK consumers | | |
-| Windows, LLVM-MinGW, Vulkan (`win-mingw-debug`) | build, tests and SDK consumers, also for `win-mingw-shared-debug`; the tests of `win-mingw-null-debug` | the samples (never run) | |
-| Windows headless (`win-mingw-headless`) | build and tests | | |
-| Windows, MSVC (`win-msvc-debug`) | `mosaic_tests` | | the samples |
-| `win-mingw-shipping` | binary inspection and sample packaging | build (nothing is run) | |
-| `win-mingw-profile` | | | entirely |
-| Any hardware GPU | | | entirely |
-| macOS | | | entirely; not supported |
+CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only, and macOS is not supported. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
 
 A graphical program needs a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, buffer device address, scalar block layout, indirect draw count and multi-draw indirect, shader draw parameters, and descriptor indexing with partially bound, update-after-bind, runtime-sized arrays. The exact list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
 

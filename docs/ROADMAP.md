@@ -2,7 +2,7 @@
 
 Intended direction, in order. It carries no dates and is not a commitment. Items move or drop as evidence changes. What has been done is in the [changelog](../CHANGELOG.md).
 
-Every item follows the [Manifesto](../MANIFESTO.md): one way to do each thing, nothing unwired, and a real execution path that proves it.
+Every item follows the [Manifesto](MANIFESTO.md): one way to do each thing, nothing unwired, and a real execution path that proves it.
 
 ## 0.2.0
 

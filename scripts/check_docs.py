@@ -16,16 +16,18 @@ import textwrap
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REQUIRED_DOCS = (
     ROOT / "README.md",
-    ROOT / "MANIFESTO.md",
-    ROOT / "ARCHITECTURE.md",
     ROOT / "AGENTS.md",
     ROOT / "CONTRIBUTING.md",
     ROOT / "CHANGELOG.md",
-    ROOT / "SECURITY.md",
-    ROOT / "SUPPORT.md",
+    ROOT / ".github" / "SECURITY.md",
+    ROOT / ".github" / "SUPPORT.md",
+    ROOT / ".github" / "CODE_OF_CONDUCT.md",
+    ROOT / "examples" / "README.md",
     ROOT / "tools" / "README.md",
     ROOT / "scripts" / "README.md",
     ROOT / "docs" / "README.md",
+    ROOT / "docs" / "MANIFESTO.md",
+    ROOT / "docs" / "ARCHITECTURE.md",
     ROOT / "docs" / "reference" / "ci-baselines.md",
 )
 

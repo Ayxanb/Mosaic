@@ -76,4 +76,4 @@ Pushing a tag starts `.github/workflows/release.yml`, which builds, checks and p
 12. Check the changelog section with `python scripts/package_sdk.py --check-release vx.y.z`.
 13. Commit, then create an annotated tag `vx.y.z` on that commit and push it. The workflow publishes the release with the changelog section as its notes.
 
-Update the supported versions in [SECURITY.md](../../SECURITY.md) when a new minor line starts.
+Update the supported versions in [SECURITY.md](../../.github/SECURITY.md) when a new minor line starts.

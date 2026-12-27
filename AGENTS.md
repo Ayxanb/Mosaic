@@ -1,6 +1,6 @@
 # Workspace Rules (AGENTS.md)
 
-These rules govern automated agents and developer tooling operating inside the **Mosaic** repository. All work must comply with [MANIFESTO.md](MANIFESTO.md), [ARCHITECTURE.md](ARCHITECTURE.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
+These rules govern automated agents and developer tooling operating inside the **Mosaic** repository. All work must comply with [docs/MANIFESTO.md](docs/MANIFESTO.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## 1. Repository boundaries and source-tree hygiene
 
@@ -14,8 +14,8 @@ These rules govern automated agents and developer tooling operating inside the *
 ## 2. Mosaic architecture and C++23 constraints
 
 - **C++23 standard lock:** Target C++23 (`cxx_std_23`) exclusively. Never enable experimental or future-standard compiler flags.
-- **Obey the 7 Axioms** in [MANIFESTO.md](MANIFESTO.md): one way to do everything (zero dual stacks), no global singletons, standard formats first (`.zip`, `pack.json`, `.slang`/`.spv`, `.glb`, `.ktx2`, `.ogg`/`.wav`), base game = Pack #0, zero unwired primitives, and honest boundaries (`kToolchainAbiHash`).
-- **Acyclic module DAG:** Strictly obey the module layering enforced by [scripts/check_layering.py](scripts/check_layering.py) and documented in [ARCHITECTURE.md](ARCHITECTURE.md). Zero upward includes, zero cycles, and zero vendor implementation headers leaked into public headers (`engine/include/`).
+- **Obey the 7 Axioms** in [docs/MANIFESTO.md](docs/MANIFESTO.md): one way to do everything (zero dual stacks), no global singletons, standard formats first (`.zip`, `pack.json`, `.slang`/`.spv`, `.glb`, `.ktx2`, `.ogg`/`.wav`), base game = Pack #0, zero unwired primitives, and honest boundaries (`kToolchainAbiHash`).
+- **Acyclic module DAG:** Strictly obey the module layering enforced by [scripts/check_layering.py](scripts/check_layering.py) and documented in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Zero upward includes, zero cycles, and zero vendor implementation headers leaked into public headers (`engine/include/`).
 - **Pay-only-for-what-you-use:** Never introduce unconditional graphics, audio, or AI dependencies into spine/headless modules or break the zero-graphics `win-mingw-headless` preset (`scripts/check_binary.py`).
 - **Explicit errors and type safety:**
   - Use `Result<T>` / `VoidResult` for recoverable I/O, decoding, initialization, asset, module-graph, and device errors; reserve `MOSAIC_ASSERT` / `MOSAIC_VERIFY` for programmer contracts.
@@ -31,7 +31,7 @@ These rules govern automated agents and developer tooling operating inside the *
 - **Adding a Slang shader:** Register every new shader under `engine/assets/shaders_slang/` in `cmake/SlangShaders.cmake` (or include it from a registered shader), otherwise `check_tree_hygiene.py` rejects it as orphaned.
 - **Adding an engine module:** Declare its `MOSAIC_<MODULE>_API` macro in `engine/include/mosaic/base/export.hpp`, register its DAG rank in [scripts/check_layering.py](scripts/check_layering.py), add its `MOSAIC_ENABLE_*` toggle if optional, and document it in [docs/reference/module-catalog.md](docs/reference/module-catalog.md).
 - Isolate all third-party libraries under `cmake/deps/` with `SYSTEM` includes and zero public header leakage.
-- Keep [MANIFESTO.md](MANIFESTO.md), [ARCHITECTURE.md](ARCHITECTURE.md) (`< 400` lines), and the curated role-based portal under [docs/README.md](docs/README.md) (`getting-started/`, `guides/`, `reference/`) accurate and in sync; do not create sprawling per-header doc trees or auto-generated API dumps. Any doc code block preceded by `<!-- excerpt: examples/... -->` must match that example file verbatim (verified by [scripts/check_docs.py](scripts/check_docs.py)).
+- Keep [docs/MANIFESTO.md](docs/MANIFESTO.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (`< 400` lines), and the curated role-based portal under [docs/README.md](docs/README.md) (`getting-started/`, `guides/`, `reference/`) accurate and in sync; do not create sprawling per-header doc trees or auto-generated API dumps. Any doc code block preceded by `<!-- excerpt: examples/... -->` must match that example file verbatim (verified by [scripts/check_docs.py](scripts/check_docs.py)).
 - After adding, upgrading, or removing a library under `engine/vendor/`, regenerate [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) via `python scripts/gen_third_party_licenses.py`.
 
 ## 4. Git hygiene and commit discipline
@@ -59,4 +59,4 @@ python scripts/verify.py --preset win-mingw-debug --preset win-mingw-headless
 python3 scripts/verify.py --preset linux-gcc14-debug
 ```
 
-Use `--checks-only` for docs/script-only changes, and the preset command once at the end when C++, shaders, tests, or CMake files change. Valid presets are defined in `CMakePresets.json` (`win-mingw-debug`, `win-mingw-profile`, `win-mingw-shipping`, `win-mingw-shared-debug`, `win-mingw-null-debug`, `win-mingw-headless`, `linux-gcc14-debug`, `linux-gcc14-headless`, `linux-gcc14-shared-debug`, `linux-vulkan-debug`, `linux-vulkan-shared-debug`, `linux-vulkan-shipping`, `linux-clang-asan-ubsan`, `linux-clang-tsan`, `win-msvc-debug`). See [scripts/README.md](scripts/README.md) for focused checks and log locations.
+Use `--checks-only` for docs/script-only changes, and the preset command once at the end when C++, shaders, tests, or CMake files change. Valid presets are defined in `CMakePresets.json` (summarized in [docs/getting-started/install-and-build.md](docs/getting-started/install-and-build.md)). See [scripts/README.md](scripts/README.md) for focused checks and log locations.

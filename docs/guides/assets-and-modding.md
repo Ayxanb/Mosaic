@@ -1,6 +1,6 @@
 # Assets & Modding (Pack #0)
 
-Mosaic obeys [MANIFESTO.md](../../MANIFESTO.md) Axiom #5: **the base game is just Pack #0**. Every content source—engine defaults, base game, DLC, or community mod—mounts through the exact same virtual filesystem (`mosaic::Assets`), `.zip` reader (`ZipPack`), and RFC 7396 JSON Merge Patch pipeline.
+Mosaic obeys [MANIFESTO.md](../MANIFESTO.md) Axiom #5: **the base game is just Pack #0**. Every content source—engine defaults, base game, DLC, or community mod—mounts through the exact same virtual filesystem (`mosaic::Assets`), `.zip` reader (`ZipPack`), and RFC 7396 JSON Merge Patch pipeline.
 
 ## 1. The `pack.json` Manifest
 

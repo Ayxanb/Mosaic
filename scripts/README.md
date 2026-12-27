@@ -1,9 +1,9 @@
 # Mosaic Verification Scripts
 
-Repository quality gates and verification runners aligned with [`MANIFESTO.md`](../MANIFESTO.md) and [`ARCHITECTURE.md`](../ARCHITECTURE.md):
+Repository quality gates and verification runners aligned with [`docs/MANIFESTO.md`](../docs/MANIFESTO.md) and [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md):
 
 - `scripts/verify.py` — orchestrates source checks, CMake preset configure/build (`build/<preset>`), CTest execution, and binary verification with logs under `build/verify/`.
-- `scripts/check_docs.py` — validates all root and `docs/` Markdown files for broken links, `ARCHITECTURE.md` (<400 lines), C++23 standard lock, existence of `#include <mosaic/...>` headers in code blocks, valid CMake preset names, and excerpts: a fenced block preceded by `<!-- excerpt: examples/<path> -->` must appear in that file as one contiguous run of lines (common indentation and trailing spaces are ignored).
+- `scripts/check_docs.py` — validates all maintained Markdown files (root, `.github/`, `docs/`, `examples/`, `tools/`, `scripts/`) for broken links, `docs/ARCHITECTURE.md` (<400 lines), C++23 standard lock, existence of `#include <mosaic/...>` headers in code blocks, valid CMake preset names, and excerpts: a fenced block preceded by `<!-- excerpt: examples/<path> -->` must appear in that file as one contiguous run of lines (common indentation and trailing spaces are ignored).
 - `scripts/check_layering.py` — enforces module ranks: no upward includes, undeclared edges within a rank, or graphics includes from non-graphics modules.
 - `scripts/check_header_firewall.py` — verifies public SDK headers under `engine/include/mosaic/` compile cleanly with `-std=c++23 -fno-exceptions -fno-rtti` and zero vendor leaks.
 - `scripts/check_comments.py` — rejects AI/assistant names, session/workstream tags, untracked `TODO`s and banner dividers in C++ and `.slang` comments, and non-ASCII typography or garbled UTF-8 anywhere in those files.
