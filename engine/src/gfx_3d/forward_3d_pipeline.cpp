@@ -172,9 +172,28 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
   const bool run_cull = in.gpu_culling && cull_.IsValid();
   const bool run_shadows = in.shadows && shadows_.IsValid() && in.sun.intensity > 1e-4f;
   const bool run_sky = in.sky && sky_.IsValid();
+  const bool snapshot = in.capture_scene_snapshot && hdr && !msaa;
 
-  targets.color = hdr ? frame.Target("HdrColor", HdrPostProcessPass::kHdrFormat) : targets.output;
-  targets.depth = frame.Target("SceneDepth", rhi::Format::D32_FLOAT);
+  const rhi::TextureUsage color_usage =
+      snapshot ? (rhi::TextureUsage::ColorAttachment | rhi::TextureUsage::Sampled |
+                  rhi::TextureUsage::TransferSource)
+               : rhi::TextureUsage::None;
+  const rhi::TextureUsage depth_usage =
+      snapshot ? (rhi::TextureUsage::DepthStencilAttachment | rhi::TextureUsage::Sampled |
+                  rhi::TextureUsage::TransferSource)
+               : rhi::TextureUsage::None;
+  targets.color = hdr ? frame.Target("HdrColor", HdrPostProcessPass::kHdrFormat, width, height,
+                                     color_usage)
+                      : targets.output;
+  targets.depth = frame.Target("SceneDepth", rhi::Format::D32_FLOAT, width, height, depth_usage);
+  if (snapshot) {
+    constexpr rhi::TextureUsage kSnapshotUsage =
+        rhi::TextureUsage::TransferDestination | rhi::TextureUsage::Sampled;
+    targets.color_snapshot = frame.Target("SceneColorSnapshot", HdrPostProcessPass::kHdrFormat,
+                                          width, height, kSnapshotUsage);
+    targets.depth_snapshot =
+        frame.Target("SceneDepthSnapshot", rhi::Format::D32_FLOAT, width, height, kSnapshotUsage);
+  }
   gfx::GraphHandle msaa_color{};
   gfx::GraphHandle msaa_depth{};
   if (msaa) {
@@ -295,25 +314,28 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
   MOSAIC_TRY(uniforms_.Update(frame, ubo));
 
   const bool prepass = ran_prepass && !msaa;
-  (void)pbr_.AddToGraph(frame, {.scene = in.scene,
-                                .cull_pass = run_cull ? &cull_ : nullptr,
-                                .cull_indirect = indirect,
-                                .frame_ubo = uniforms_.Current(),
-                                .camera_pos = camera.position,
-                                .fovy_rad = camera.fovy_rad,
-                                .layer_mask = in.layer_mask,
-                                .color_target = targets.color,
-                                .depth_target = targets.depth,
-                                .msaa_color_target = msaa_color,
-                                .msaa_depth_target = msaa_depth,
-                                .shadow_map = targets.shadow_map,
-                                .light_grid = light_grid,
-                                .ambient_occlusion = targets.ambient_occlusion,
-                                .ibl = in.ibl,
-                                .load_existing_depth = prepass,
-                                .depth_prepass_active = prepass,
-                                .clear_color = in.clear_color,
-                                .out_stats = &stats_.forward});
+  (void)pbr_.AddToGraph(
+      frame, {.scene = in.scene,
+              .cull_pass = run_cull ? &cull_ : nullptr,
+              .cull_indirect = indirect,
+              .frame_ubo = uniforms_.Current(),
+              .camera_pos = camera.position,
+              .fovy_rad = camera.fovy_rad,
+              .layer_mask = in.layer_mask,
+              .color_target = targets.color,
+              .depth_target = targets.depth,
+              .msaa_color_target = msaa_color,
+              .msaa_depth_target = msaa_depth,
+              .shadow_map = targets.shadow_map,
+              .light_grid = light_grid,
+              .ambient_occlusion = targets.ambient_occlusion,
+              .ibl = in.ibl,
+              .subset = snapshot ? ForwardPbrInput::DrawSubset::OpaqueOnly
+                                 : ForwardPbrInput::DrawSubset::All,
+              .load_existing_depth = prepass,
+              .depth_prepass_active = prepass,
+              .clear_color = in.clear_color,
+              .out_stats = &stats_.forward});
   targets.last_scene_pass = "ForwardPBR";
   if (run_cull && !need_prepass) {
     builds_hzb =
@@ -326,6 +348,63 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
                                   .frame_ubo = uniforms_.Current(),
                                   .after_pass = "ForwardPBR"});
     targets.last_scene_pass = "SkyDome";
+  }
+  if (snapshot) {
+    frame.AddPass("SceneSnapshot", rhi::QueueType::Graphics)
+        .Read(targets.color, rhi::ImageLayout::TransferSource, rhi::PipelineStage::Transfer,
+              rhi::AccessFlags::TransferRead)
+        .Read(targets.depth, rhi::ImageLayout::TransferSource, rhi::PipelineStage::Transfer,
+              rhi::AccessFlags::TransferRead)
+        .Write(targets.color_snapshot, rhi::ImageLayout::TransferDestination,
+               rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite)
+        .Write(targets.depth_snapshot, rhi::ImageLayout::TransferDestination,
+               rhi::PipelineStage::Transfer, rhi::AccessFlags::TransferWrite)
+        .After(targets.last_scene_pass)
+        .Execute([src_color = targets.color, src_depth = targets.depth,
+                  dst_color = targets.color_snapshot,
+                  dst_depth = targets.depth_snapshot](gfx::RenderPassCtx &ctx) -> VoidResult {
+          const rhi::TextureRegion color_region{.aspect = rhi::ImageAspect::Color,
+                                                .width = ctx.width,
+                                                .height = ctx.height,
+                                                .depth = 1u};
+          const rhi::TextureRegion depth_region{.aspect = rhi::ImageAspect::Depth,
+                                                .width = ctx.width,
+                                                .height = ctx.height,
+                                                .depth = 1u};
+          MOSAIC_TRY(ctx.encoder.CopyTexture(
+              ctx.Texture(src_color), rhi::ImageLayout::TransferSource, ctx.Texture(dst_color),
+              rhi::ImageLayout::TransferDestination, color_region, color_region));
+          return ctx.encoder.CopyTexture(
+              ctx.Texture(src_depth), rhi::ImageLayout::TransferSource, ctx.Texture(dst_depth),
+              rhi::ImageLayout::TransferDestination, depth_region, depth_region);
+        });
+    targets.last_scene_pass = "SceneSnapshot";
+
+    const std::array<gfx::GraphHandle, 2> snapshot_reads{targets.color_snapshot,
+                                                         targets.depth_snapshot};
+    (void)pbr_.AddToGraph(frame, {.scene = in.scene,
+                                  .cull_pass = run_cull ? &cull_ : nullptr,
+                                  .cull_indirect = indirect,
+                                  .frame_ubo = uniforms_.Current(),
+                                  .camera_pos = camera.position,
+                                  .fovy_rad = camera.fovy_rad,
+                                  .layer_mask = in.layer_mask,
+                                  .color_target = targets.color,
+                                  .depth_target = targets.depth,
+                                  .shadow_map = targets.shadow_map,
+                                  .light_grid = light_grid,
+                                  .ambient_occlusion = targets.ambient_occlusion,
+                                  .ibl = in.ibl,
+                                  .subset = ForwardPbrInput::DrawSubset::TransparentOnly,
+                                  .load_existing_color = true,
+                                  .load_existing_depth = true,
+                                  .depth_prepass_active = false,
+                                  .extra_reads = snapshot_reads,
+                                  .after_pass = "SceneSnapshot",
+                                  .clear_color = in.clear_color,
+                                  .out_stats = &stats_.forward_transparent,
+                                  .pass_name = "ForwardPBRTransparent"});
+    targets.last_scene_pass = "ForwardPBRTransparent";
   }
   if (debug_.IsValid() && debug_.LineCount() > 0u) {
     (void)debug_.AddToGraph(frame, {.color_target = targets.color,

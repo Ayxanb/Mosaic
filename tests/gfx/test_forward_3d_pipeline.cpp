@@ -508,6 +508,81 @@ TEST_SUITE("Forward3DPipeline") {
     CHECK(Before(passes, "DepthVelocityPrePass", "ForwardPBR"));
   }
 
+  TEST_CASE("Scene snapshot splits ForwardPBR around SkyDome and SceneSnapshot") {
+    Rig rig;
+    auto pipeline = Make(rig);
+    REQUIRE(pipeline.has_value());
+
+    bool color_valid = false;
+    bool depth_valid = false;
+    std::string_view last_pass{};
+    Forward3DFrameInput in = rig.Input();
+    in.capture_scene_snapshot = true;
+    in.before_post = [&](FrameBuilder &frame, const Forward3DTargets &targets) {
+      color_valid = targets.color_snapshot.IsValid();
+      depth_valid = targets.depth_snapshot.IsValid();
+      last_pass = targets.last_scene_pass;
+      CHECK(frame.Extent(targets.color_snapshot) == frame.Extent(targets.color));
+      CHECK(frame.Extent(targets.depth_snapshot) == frame.Extent(targets.depth));
+    };
+
+    const auto passes = rig.Run(*pipeline, in);
+    CHECK(color_valid);
+    CHECK(depth_valid);
+    CHECK(last_pass == "ForwardPBRTransparent");
+    CHECK(Before(passes, "ForwardPBR", "SkyDome"));
+    CHECK(Before(passes, "SkyDome", "SceneSnapshot"));
+    CHECK(Before(passes, "SceneSnapshot", "ForwardPBRTransparent"));
+    CHECK(Before(passes, "ForwardPBRTransparent", "HdrPostProcess"));
+
+    Forward3DFrameInput no_sky = rig.Input();
+    no_sky.sky = false;
+    no_sky.capture_scene_snapshot = true;
+    const auto no_sky_passes = rig.Run(*pipeline, no_sky);
+    CHECK(Before(no_sky_passes, "ForwardPBR", "SceneSnapshot"));
+    CHECK(Before(no_sky_passes, "SceneSnapshot", "ForwardPBRTransparent"));
+  }
+
+  TEST_CASE("Scene snapshot adds nothing when disabled or without HDR") {
+    Rig rig;
+    {
+      auto pipeline = Make(rig);
+      REQUIRE(pipeline.has_value());
+      bool color_valid = true;
+      bool depth_valid = true;
+      Forward3DFrameInput in = rig.Input();
+      in.capture_scene_snapshot = false;
+      in.before_post = [&](FrameBuilder &, const Forward3DTargets &targets) {
+        color_valid = targets.color_snapshot.IsValid();
+        depth_valid = targets.depth_snapshot.IsValid();
+      };
+      const auto passes = rig.Run(*pipeline, in);
+      CHECK_FALSE(color_valid);
+      CHECK_FALSE(depth_valid);
+      CHECK_FALSE(Has(passes, "SceneSnapshot"));
+      CHECK_FALSE(Has(passes, "ForwardPBRTransparent"));
+    }
+    {
+      Forward3DConfig cfg = kMinimal;
+      cfg.sky = true;
+      auto pipeline = Make(rig, cfg);
+      REQUIRE(pipeline.has_value());
+      bool color_valid = true;
+      bool depth_valid = true;
+      Forward3DFrameInput in = rig.Input();
+      in.capture_scene_snapshot = true;
+      in.before_post = [&](FrameBuilder &, const Forward3DTargets &targets) {
+        color_valid = targets.color_snapshot.IsValid();
+        depth_valid = targets.depth_snapshot.IsValid();
+      };
+      const auto passes = rig.Run(*pipeline, in);
+      CHECK_FALSE(color_valid);
+      CHECK_FALSE(depth_valid);
+      CHECK_FALSE(Has(passes, "SceneSnapshot"));
+      CHECK_FALSE(Has(passes, "ForwardPBRTransparent"));
+    }
+  }
+
 } /* TEST_SUITE("Forward3DPipeline") */
 
 #endif

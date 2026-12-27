@@ -379,10 +379,19 @@ struct ForwardPbrInput {
   gfx::GraphHandle light_grid{};
   gfx::GraphHandle ambient_occlusion{};
   IblInput ibl{};
+  /// Selects which draw lists are emitted by this pass invocation.
+  enum class DrawSubset : u8 { All, OpaqueOnly, TransparentOnly };
+  DrawSubset subset = DrawSubset::All;
+  /// Keep color_target's contents instead of clearing; ignored with MSAA.
+  bool load_existing_color = false;
   /// Keep depth_target's contents instead of clearing; ignored with MSAA.
   bool load_existing_depth = false;
   /// GPU-driven opaque draws then test for equal depth without writing it.
   bool depth_prepass_active = false;
+  /// Extra graph textures sampled in the fragment shader (e.g. scene color/depth snapshots).
+  std::span<const gfx::GraphHandle> extra_reads{};
+  /// Optional explicit pass ordering dependency passed to PassBuilder::After.
+  std::string_view after_pass{};
   /// Linear RGBA the color target is cleared to.
   std::array<f32, 4> clear_color{0.10f, 0.14f, 0.21f, 1.0f};
   GpuScene::FrameStats *out_stats = nullptr;
@@ -429,10 +438,12 @@ private:
                                              rhi::Format depth_format, u32 samples = 1u);
   [[nodiscard]] bool HasPipelines() const noexcept;
   GpuScene::FrameStats Record(rhi::CommandEncoder &enc, const GpuScene &scene, u32 frame_ubo_slot,
-                              const glm::vec3 &cam_pos, f32 fovy_rad, u32 layer_mask) const;
+                              const glm::vec3 &cam_pos, f32 fovy_rad, u32 layer_mask,
+                              ForwardPbrInput::DrawSubset subset) const;
   /// One DrawIndexedIndirectCount per unique (pipeline, VB, IB) bucket of cull_pass.
   GpuScene::FrameStats RecordGpuDriven(rhi::CommandEncoder &enc, const GpuCullPass &cull_pass,
-                                       u32 frame_ubo_slot, bool depth_prepass_active) const;
+                                       u32 frame_ubo_slot, bool depth_prepass_active,
+                                       ForwardPbrInput::DrawSubset subset) const;
 
   rhi::RhiDevice *device_ = nullptr;
   rhi::ShaderHandle vertex_shader_{};

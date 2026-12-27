@@ -430,7 +430,8 @@ bool ForwardPbrPass::HasPipelines() const noexcept {
 
 GpuScene::FrameStats ForwardPbrPass::Record(rhi::CommandEncoder &enc, const GpuScene &scene,
                                             u32 frame_ubo_slot, const glm::vec3 &cam_pos,
-                                            f32 fovy_rad, u32 layer_mask) const {
+                                            f32 fovy_rad, u32 layer_mask,
+                                            ForwardPbrInput::DrawSubset subset) const {
   GpuScene::FrameStats stats{};
   const auto &queue = scene.Queue();
   if (!HasPipelines() || queue.empty()) {
@@ -604,15 +605,20 @@ GpuScene::FrameStats ForwardPbrPass::Record(rhi::CommandEncoder &enc, const GpuS
     }
   };
 
-  emit_draws(opaque_draws_);
-  emit_draws(transparent_draws_);
+  if (subset != ForwardPbrInput::DrawSubset::TransparentOnly) {
+    emit_draws(opaque_draws_);
+  }
+  if (subset != ForwardPbrInput::DrawSubset::OpaqueOnly) {
+    emit_draws(transparent_draws_);
+  }
   return stats;
 }
 
 GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
                                                      const GpuCullPass &cull_pass,
                                                      u32 frame_ubo_slot,
-                                                     bool depth_prepass_active) const {
+                                                     bool depth_prepass_active,
+                                                     ForwardPbrInput::DrawSubset subset) const {
   GpuScene::FrameStats stats{};
   const rhi::BufferHandle indirect_buf = cull_pass.IndirectBuffer();
   const rhi::BufferHandle count_buf = cull_pass.DrawCountBuffer();
@@ -716,8 +722,12 @@ GpuScene::FrameStats ForwardPbrPass::RecordGpuDriven(rhi::CommandEncoder &enc,
     }
   };
 
-  emit_buckets(cull_pass.OpaqueBuckets());
-  emit_buckets(cull_pass.TransparentBuckets());
+  if (subset != ForwardPbrInput::DrawSubset::TransparentOnly) {
+    emit_buckets(cull_pass.OpaqueBuckets());
+  }
+  if (subset != ForwardPbrInput::DrawSubset::OpaqueOnly) {
+    emit_buckets(cull_pass.TransparentBuckets());
+  }
   return stats;
 }
 
@@ -772,6 +782,14 @@ gfx::GraphHandle ForwardPbrPass::AddToGraph(gfx::FrameBuilder &frame,
     pass.Read(input.ambient_occlusion, rhi::ImageLayout::ShaderReadOnly,
               rhi::PipelineStage::FragmentShader);
   }
+  if (!input.after_pass.empty()) {
+    pass.After(input.after_pass);
+  }
+  for (const gfx::GraphHandle extra : input.extra_reads) {
+    if (extra.IsValid()) {
+      pass.Read(extra, rhi::ImageLayout::ShaderReadOnly, rhi::PipelineStage::FragmentShader);
+    }
+  }
   const bool use_msaa = input.msaa_color_target.IsValid() && input.msaa_depth_target.IsValid();
   pass.Write(input.color_target, rhi::ImageLayout::ColorAttachment,
              rhi::PipelineStage::ColorOutput);
@@ -807,7 +825,8 @@ gfx::GraphHandle ForwardPbrPass::AddToGraph(gfx::FrameBuilder &frame,
     rhi::RenderingAttachment color_att{};
     color_att.texture = use_msaa ? ctx.Texture(input.msaa_color_target) : color_tex;
     color_att.layout = rhi::ImageLayout::ColorAttachment;
-    color_att.load = rhi::LoadOp::CLEAR;
+    color_att.load =
+        (!use_msaa && input.load_existing_color) ? rhi::LoadOp::LOAD : rhi::LoadOp::CLEAR;
     color_att.store = use_msaa ? rhi::StoreOp::DONT_CARE : rhi::StoreOp::STORE;
     color_att.clear_color = input.clear_color;
     if (use_msaa) {
@@ -859,10 +878,10 @@ gfx::GraphHandle ForwardPbrPass::AddToGraph(gfx::FrameBuilder &frame,
     GpuScene::FrameStats stats{};
     if (input.cull_pass != nullptr && input.cull_indirect.IsValid()) {
       stats = RecordGpuDriven(ctx.encoder, *input.cull_pass, ubo_slot,
-                              input.depth_prepass_active && !use_msaa);
+                              input.depth_prepass_active && !use_msaa, input.subset);
     } else {
       stats = Record(ctx.encoder, *input.scene, ubo_slot, input.camera_pos, input.fovy_rad,
-                     input.layer_mask);
+                     input.layer_mask, input.subset);
     }
     if (input.out_stats != nullptr) {
       *input.out_stats = stats;

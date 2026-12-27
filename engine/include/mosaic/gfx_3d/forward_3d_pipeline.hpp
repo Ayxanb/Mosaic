@@ -65,6 +65,9 @@ struct Forward3DTargets {
   gfx::GraphHandle shadow_map{};
   gfx::GraphHandle velocity{};
   gfx::GraphHandle ambient_occlusion{};
+  /// Post-opaque + sky scene snapshots; invalid unless capture_scene_snapshot && hdr_post && !msaa.
+  gfx::GraphHandle color_snapshot{};
+  gfx::GraphHandle depth_snapshot{};
   /// Name of the last pass that wrote the scene color, for PassBuilder::After.
   std::string_view last_scene_pass{};
 };
@@ -129,6 +132,9 @@ struct Forward3DFrameInput {
   /// Adds passes over the output, after post and before the HUD.
   Forward3DHook before_hud{};
 
+  /// Splits ForwardPBR around a SkyDome + SceneSnapshot copy so transparent/water passes can
+  /// sample opaque + sky color and depth. Ignored without hdr_post or with MSAA (0 allocations when off).
+  bool capture_scene_snapshot = false;
   /// Camera cut: drop TAA history and last frame's occlusion.
   bool reset_history = false;
   /// Defaults to the swapchain backbuffer. Everything is rendered at its size, so the camera's
@@ -143,6 +149,7 @@ struct Forward3DFrameInput {
 struct Forward3DStats {
   GpuScene::FrameStats shadow{};
   GpuScene::FrameStats forward{};
+  GpuScene::FrameStats forward_transparent{};
   u32 objects_considered = 0u;
   /// Objects handed to the GPU cull.
   u32 cull_submitted = 0u;
