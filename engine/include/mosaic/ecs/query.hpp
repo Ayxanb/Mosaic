@@ -671,8 +671,9 @@ public:
   [[nodiscard]] bool Empty() {
     if constexpr (Spec::kArchetypeDriven && !Spec::kHasRowFilters) {
       return total_entities_ == 0u;
+    } else {
+      return !(begin() != end());
     }
-    return !(begin() != end());
   }
 
   [[nodiscard]] bool Empty() const
@@ -680,19 +681,21 @@ public:
   {
     if constexpr (Spec::kArchetypeDriven && !Spec::kHasRowFilters) {
       return total_entities_ == 0u;
+    } else {
+      return !(begin() != end());
     }
-    return !(begin() != end());
   }
 
   /// Exact number of matches; iterates when the query has row filters.
   [[nodiscard]] u64 Count() {
     if constexpr (Spec::kArchetypeDriven && !Spec::kHasRowFilters) {
       return total_entities_;
+    } else {
+      u64 n = 0u;
+      for (auto it = begin(); it != end(); ++it)
+        ++n;
+      return n;
     }
-    u64 n = 0u;
-    for (auto it = begin(); it != end(); ++it)
-      ++n;
-    return n;
   }
 
   [[nodiscard]] u64 Count() const
@@ -700,11 +703,12 @@ public:
   {
     if constexpr (Spec::kArchetypeDriven && !Spec::kHasRowFilters) {
       return total_entities_;
+    } else {
+      u64 n = 0u;
+      for (auto it = begin(); it != end(); ++it)
+        ++n;
+      return n;
     }
-    u64 n = 0u;
-    for (auto it = begin(); it != end(); ++it)
-      ++n;
-    return n;
   }
 
   /// Upper bound on matches in O(1): exact without sparse or tick filters on archetype queries,
@@ -925,9 +929,11 @@ private:
   }
 
   [[nodiscard]] bool SparseSetsAvailableAndPassSummary() const noexcept {
-    if constexpr (RequiredSparse::kSize == 0u)
+    if constexpr (RequiredSparse::kSize == 0u) {
       return true;
-    return SparseSetsAvailableImpl(std::make_index_sequence<RequiredSparse::kSize>{});
+    } else {
+      return SparseSetsAvailableImpl(std::make_index_sequence<RequiredSparse::kSize>{});
+    }
   }
 
   template <size_t... Is>
