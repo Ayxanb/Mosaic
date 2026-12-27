@@ -12,7 +12,6 @@
 #include <spawn.h>
 #include <string>
 #include <sys/wait.h>
-#include <thread>
 #include <unistd.h>
 #include <utility>
 
@@ -122,6 +121,107 @@ struct Fd {
   posix_spawnattr_destroy(&attributes);
   posix_spawn_file_actions_destroy(&actions);
   return code;
+}
+
+/* Double-fork detached launch with an O_CLOEXEC error pipe: the intermediate
+   child exits immediately and is reaped synchronously so no zombie and no
+   detached reaper thread remain, while exec/chdir errors still return exact errno. */
+[[nodiscard]] int SpawnDetached(const std::string &program, const std::vector<std::string> &args,
+                                const std::string &directory) {
+  std::vector<std::string> text{program};
+  text.insert(text.end(), args.begin(), args.end());
+  std::vector<char *> argv;
+  argv.reserve(text.size() + 1u);
+  for (std::string &item : text)
+    argv.push_back(item.data());
+  argv.push_back(nullptr);
+  const char *const prog_cstr = program.c_str();
+  const char *const dir_cstr = directory.empty() ? nullptr : directory.c_str();
+
+  int err_pipe[2] = {-1, -1};
+#if defined(MOSAIC_PLATFORM_MACOS)
+  if (pipe(err_pipe) != 0)
+    return errno;
+  fcntl(err_pipe[0], F_SETFD, FD_CLOEXEC);
+  fcntl(err_pipe[1], F_SETFD, FD_CLOEXEC);
+#else
+  if (pipe2(err_pipe, O_CLOEXEC) != 0)
+    return errno;
+#endif
+  Fd read_end;
+  Fd write_end;
+  read_end.value = err_pipe[0];
+  write_end.value = err_pipe[1];
+  if (write_end.value <= 2) {
+    const int moved = fcntl(write_end.value, F_DUPFD_CLOEXEC, 3);
+    if (moved < 0)
+      return errno;
+    write_end.Reset();
+    write_end.value = moved;
+  }
+
+  const auto write_errno_and_exit = [](int fd, int err) noexcept {
+    const char *p = reinterpret_cast<const char *>(&err);
+    size_t rem = sizeof(err);
+    while (rem > 0u) {
+      const ssize_t n = ::write(fd, p, rem);
+      if (n < 0) {
+        if (errno == EINTR)
+          continue;
+        break;
+      }
+      if (n == 0)
+        break;
+      p += n;
+      rem -= static_cast<size_t>(n);
+    }
+    ::close(fd);
+    ::_exit(127);
+  };
+
+  const pid_t mid = ::fork();
+  if (mid < 0)
+    return errno;
+  if (mid == 0) {
+    ::close(read_end.value);
+    (void)::setsid();
+    const pid_t grand = ::fork();
+    if (grand < 0)
+      write_errno_and_exit(write_end.value, errno);
+    if (grand > 0)
+      ::_exit(0);
+
+    const int devnull = ::open("/dev/null", O_RDONLY);
+    if (devnull >= 0) {
+      (void)::dup2(devnull, 0);
+      if (devnull > 2)
+        ::close(devnull);
+    }
+    if (dir_cstr != nullptr && ::chdir(dir_cstr) != 0)
+      write_errno_and_exit(write_end.value, errno);
+    ::execvp(prog_cstr, argv.data());
+    write_errno_and_exit(write_end.value, errno);
+  }
+
+  write_end.Reset();
+  while (::waitpid(mid, nullptr, 0) < 0 && errno == EINTR) {
+  }
+
+  int child_errno = 0;
+  char *dst = reinterpret_cast<char *>(&child_errno);
+  size_t total = 0u;
+  while (total < sizeof(child_errno)) {
+    const ssize_t n = ::read(read_end.value, dst + total, sizeof(child_errno) - total);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      break;
+    }
+    if (n == 0)
+      break;
+    total += static_cast<size_t>(n);
+  }
+  return total == sizeof(child_errno) ? child_errno : 0;
 }
 
 } // namespace
@@ -236,16 +336,22 @@ Result<Process> Process::Start(const ProcessDesc &desc) {
 }
 
 std::string Process::ReadOutput() {
+  if (!impl_)
+    return {};
   impl_->Drain();
   return std::exchange(impl_->pending, {});
 }
 
 std::optional<i32> Process::TryWait() {
+  if (!impl_)
+    return std::nullopt;
   impl_->Poll(WNOHANG);
   return impl_->code;
 }
 
 i32 Process::Wait() {
+  if (!impl_)
+    return -1;
   while (impl_->output.value >= 0 && !impl_->Poll(WNOHANG)) {
     if (!impl_->Drain()) {
       pollfd entry{impl_->output.value, POLLIN, 0};
@@ -257,6 +363,8 @@ i32 Process::Wait() {
 }
 
 void Process::Terminate() {
+  if (!impl_)
+    return;
   impl_->Drain();
   impl_->Kill();
 }
@@ -284,15 +392,9 @@ VoidResult LaunchDetached(const ProcessDesc &desc) {
     if (program.find('/') != std::string::npos)
       program = std::filesystem::absolute(program, error).string();
   }
-  pid_t pid = -1;
-  const int code = Spawn(pid, program, desc.args, desc.working_directory, -1);
+  const int code = SpawnDetached(program, desc.args, desc.working_directory);
   if (code != 0)
     return OsFail("cannot start " + desc.program, code);
-  /* Reaps it without making the caller wait. */
-  std::thread([pid] {
-    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
-    }
-  }).detach();
   return {};
 }
 
@@ -313,15 +415,9 @@ VoidResult ShowInFileManager(std::string_view path) {
   const std::string program = "xdg-open";
   const std::vector<std::string> args{target.string()};
 #endif
-  pid_t pid = -1;
-  const int code = Spawn(pid, program, args, {}, -1);
+  const int code = SpawnDetached(program, args, {});
   if (code != 0)
     return OsFail("cannot start " + program, code);
-  /* Reaps it without making the caller wait. */
-  std::thread([pid] {
-    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
-    }
-  }).detach();
   return {};
 }
 

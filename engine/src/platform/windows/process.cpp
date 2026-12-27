@@ -255,11 +255,15 @@ Result<Process> Process::Start(const ProcessDesc &desc) {
 }
 
 std::string Process::ReadOutput() {
+  if (!impl_)
+    return {};
   impl_->Drain();
   return std::exchange(impl_->pending, {});
 }
 
 std::optional<i32> Process::TryWait() {
+  if (!impl_)
+    return std::nullopt;
   DWORD code = 0;
   if (WaitForSingleObject(impl_->process.value, 0) != WAIT_OBJECT_0 ||
       !GetExitCodeProcess(impl_->process.value, &code))
@@ -268,6 +272,8 @@ std::optional<i32> Process::TryWait() {
 }
 
 i32 Process::Wait() {
+  if (!impl_)
+    return -1;
   for (;;) {
     const DWORD timeout = !impl_->output.value ? INFINITE : impl_->Drain() ? 0u : 5u;
     const DWORD state = WaitForSingleObject(impl_->process.value, timeout);
@@ -279,6 +285,8 @@ i32 Process::Wait() {
 }
 
 void Process::Terminate() {
+  if (!impl_)
+    return;
   TerminateJobObject(impl_->job.value, 1);
   WaitForSingleObject(impl_->process.value, INFINITE);
 }

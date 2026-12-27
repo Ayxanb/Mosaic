@@ -163,3 +163,19 @@ TEST_CASE("LaunchDetached starts a program that outlives the call") {
   REQUIRE_FALSE(nowhere.has_value());
   CHECK(nowhere.error().category == ErrorCategory::IoFailure);
 }
+
+TEST_CASE("Moved-from Process methods are safe no-ops without null dereference") {
+  const TempDir dir;
+  auto started = Process::Start(CMake(dir, {"-E", "true"}));
+  REQUIRE(started.has_value());
+
+  Process moved_to = std::move(*started);
+  Process &moved_from = *started;
+
+  CHECK(moved_from.ReadOutput().empty());
+  CHECK_FALSE(moved_from.TryWait().has_value());
+  CHECK(moved_from.Wait() == -1);
+  moved_from.Terminate();
+
+  CHECK(moved_to.Wait() == 0);
+}
