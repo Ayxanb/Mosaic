@@ -22,8 +22,9 @@ namespace mosaic::platform::fs {
 using ReadOverlayFn = bool (*)(std::string_view path_utf8, std::vector<std::byte> *out);
 MOSAIC_PLATFORM_API void SetReadOverlay(ReadOverlayFn fn);
 
-/// Reads a whole file, from the overlay if it has it. Fails with FileNotFound when the file cannot
-/// be opened and IoFailure when reading fails. Failures are returned, never logged.
+/// Reads a whole file, from the overlay if it has it. Fails with FileNotFound when the path is not
+/// a regular file that can be opened and IoFailure when reading fails. Failures are returned, never
+/// logged.
 [[nodiscard]] MOSAIC_PLATFORM_API VoidResult ReadFile(PathArg path, std::vector<std::byte> *out);
 
 /// ReadFile into a string, without newline translation or UTF-8 validation.

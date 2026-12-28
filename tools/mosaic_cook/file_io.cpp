@@ -16,8 +16,13 @@ namespace fs = std::filesystem;
 namespace mosaic::cook {
 
 Result<std::vector<u8>> ReadFileBytes(const fs::path &path) {
-  std::ifstream in(path, std::ios::binary | std::ios::ate);
-  if (!in) {
+  /* POSIX opens a directory as a stream and reports a size of 2^63 - 1 for it. */
+  std::error_code ec;
+  std::ifstream in;
+  if (fs::is_regular_file(path, ec)) {
+    in.open(path, std::ios::binary | std::ios::ate);
+  }
+  if (!in.is_open()) {
     return std::unexpected(
         Error{ErrorCategory::IoFailure, "Failed to open file for reading: " + path.string()});
   }
