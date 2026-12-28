@@ -732,6 +732,10 @@ gfx::GraphHandle CascadeShadowPass::AddIndirect(gfx::FrameBuilder &frame,
   if (!shadow_cull.IsValid()) {
     return {};
   }
+  if (auto r = shadow_cull.Reserve(*input.scene, 4u); !r) {
+    frame.Fail(r.error());
+    return {};
+  }
   const u64 ind_bytes = static_cast<u64>(std::max(shadow_cull.MaxCommands(), 1u)) *
                         static_cast<u64>(sizeof(GpuIndirectDrawCommand));
   const gfx::GraphHandle cull_res = frame.ImportBuffer(

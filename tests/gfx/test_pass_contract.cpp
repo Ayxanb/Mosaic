@@ -180,6 +180,31 @@ TEST_SUITE("PassContract") {
         });
   }
 
+  TEST_CASE("GPU-driven shadows survive frames that outgrow the indirect buffer") {
+    Rig rig;
+    const CascadeShadowData cascades = ComputeCascadeMatrices(
+        kView, glm::radians(60.0f), 1.0f, 0.1f, 50.0f, glm::vec3{0.3f, -1.0f, 0.2f}, 256u);
+    auto cull = GpuCullPass::Create(*rig.device, rig.shaders.Get(), {.max_commands = 64u});
+    REQUIRE(cull.has_value());
+    auto shadows =
+        CascadeShadowPass::Create(*rig.device, rig.shaders.Get(), {.cascade_resolution = 256u});
+    REQUIRE(shadows.has_value());
+
+    /* Four commands per caster: 16 fill the buffer, 17 and 100 outgrow it. */
+    const RenderObject caster = rig.scene.Queue().front();
+    for (const u32 casters : {16u, 17u, 100u}) {
+      CAPTURE(casters);
+      while (rig.scene.Queue().size() < casters)
+        rig.scene.Submit(caster);
+      rig.Frame([&](FrameBuilder &frame) {
+        Consume(frame, shadows->AddToGraph(
+                           frame, {.scene = &rig.scene, .cascades = cascades, .cull = &*cull}));
+      });
+      CHECK(cull->LastBatchCount() == casters * 4u);
+      CHECK(cull->MaxCommands() >= casters * 4u);
+    }
+  }
+
   TEST_CASE("ForwardPbrPass and SkyDomePass") {
     Rig rig;
     auto ubo = FrameUniformBuffer::Create(*rig.device);

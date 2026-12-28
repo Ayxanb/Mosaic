@@ -1269,6 +1269,14 @@ VoidResult GpuCullPass::DispatchCommands(rhi::RhiDevice &device, rhi::CommandEnc
   return {};
 }
 
+VoidResult GpuCullPass::Reserve(const GpuScene &scene, u32 views) {
+  std::size_t draws = scene.Queue().size();
+  for (const InstancedBatch &batch : scene.InstancedBatches()) {
+    draws += batch.transforms.size();
+  }
+  return EnsureCapacity(*device_, static_cast<u32>(std::min<std::size_t>(draws * views, U32_MAX)));
+}
+
 gfx::GraphHandle GpuCullPass::AddToGraph(gfx::FrameBuilder &frame, const GpuCullInput &input) {
   if (frame.IsSkipped() || !IsValid()) {
     return {};
@@ -1281,11 +1289,7 @@ gfx::GraphHandle GpuCullPass::AddToGraph(gfx::FrameBuilder &frame, const GpuCull
     }
     graph_commands_.assign(input.commands.begin(), input.commands.end());
   } else {
-    std::size_t required = input.scene->Queue().size();
-    for (const InstancedBatch &b : input.scene->InstancedBatches()) {
-      required += b.transforms.size();
-    }
-    if (auto r = EnsureCapacity(*device_, static_cast<u32>(required)); !r) {
+    if (auto r = Reserve(*input.scene, 1u); !r) {
       frame.Fail(r.error());
       return {};
     }

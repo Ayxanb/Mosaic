@@ -328,6 +328,9 @@ private:
                                             std::span<const GpuCullCommand> commands,
                                             const glm::mat4 &view_proj, bool record_timestamp);
   [[nodiscard]] VoidResult EnsureCapacity(rhi::RhiDevice &device, u32 required_commands);
+  /// Grows the buffers for everything queued in the scene, once per view. Call before importing
+  /// NextIndirectBuffer() into a frame graph: growing replaces it.
+  [[nodiscard]] VoidResult Reserve(const GpuScene &scene, u32 views);
 
   rhi::RhiDevice *device_ = nullptr;
   gfx::MovableHandle<rhi::ShaderHandle> shader_{};
