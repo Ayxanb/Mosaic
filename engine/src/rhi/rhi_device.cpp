@@ -214,7 +214,7 @@ VoidResult DeviceState::Collect() {
     const auto value = Observe(backend->Query(QueueType(i)));
     if (!value)
       return std::unexpected(value.error());
-    if (*value == U64_MAX || *value > issued[i]) {
+    if (*value == U64_MAX || *value > submitting[i]) {
       MarkLost();
       return Lost();
     }
@@ -512,6 +512,7 @@ Result<TimelinePoint> DeviceState::SubmitBatch(QueueType queue,
     if (issued[queue_index] == WholeSize)
       return Failure("RHI timeline exhausted");
     point = TimelinePoint{issued[queue_index] + 1, device, canonical};
+    submitting[queue_index] = point.value;
   }
   const std::span<const NativeWait> waits{
       large_waits.empty() ? inline_waits.data() : large_waits.data(), wait_count};

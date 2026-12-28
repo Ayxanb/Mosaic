@@ -274,6 +274,9 @@ struct MOSAIC_RHI_API DeviceState {
   std::vector<u32> retired;
   std::vector<RetiredEncoder> commands;
   std::array<u64, QueueCount> issued{};
+  /* Highest value handed to the backend. Ahead of `issued` while a submission is in progress, when
+   * the GPU may already have completed it. */
+  std::array<u64, QueueCount> submitting{};
   u64 next_recording = 1;
   std::vector<u64> recordings;
   std::array<u64, QueueCount> complete{};

@@ -1,5 +1,7 @@
 #include <doctest.h>
 
+#include <functional>
+#include <mutex>
 #include <thread>
 #include <vector>
 
@@ -35,10 +37,12 @@ public:
   VoidResult Record(NativeEncoder &, const Operation &, std::span<NativeObject *const>) override {
     return {};
   }
-  VoidResult Submit(QueueType, NativeEncoder *, u64, std::span<const NativeWait>,
+  VoidResult Submit(QueueType queue, NativeEncoder *, u64 value, std::span<const NativeWait>,
                     NativeObject *) override {
     if (fail_submit)
       return std::unexpected(Error{ErrorCategory::DeviceLost, "Injected submit failure"});
+    if (on_submit)
+      on_submit(queue, value);
     return {};
   }
   Result<u64> Query(QueueType queue) override { return completed[QueueIndex(queue)]; }
@@ -60,6 +64,7 @@ public:
   std::array<u64, QueueCount> completed{};
   u32 destroyed = 0;
   bool fail_submit = false;
+  std::function<void(QueueType, u64)> on_submit;
 };
 
 TEST_CASE("RHI retirement waits for every physical queue and exhausts a "
@@ -103,6 +108,37 @@ TEST_CASE("RHI latches device loss without publishing an unsubmitted point") {
   result = device.Submit(QueueType::Compute, nullptr, {});
   REQUIRE_FALSE(result);
   CHECK(result.error().category == ErrorCategory::DeviceLost);
+}
+
+TEST_CASE("RHI collection during a submission accepts the value being submitted") {
+  auto mock = std::make_unique<DelayedBackend>();
+  auto &native = *mock;
+  DeviceState device(std::move(mock), 3);
+  const size_t graphics = QueueIndex(QueueType::Graphics);
+
+  /* An unfinished submission makes Collect ask the backend. */
+  REQUIRE(device.Submit(QueueType::Graphics, nullptr, {}));
+
+  /* The GPU finishes, and another thread collects, before Submit has returned. */
+  bool collected = false;
+  native.on_submit = [&](QueueType queue, u64 value) {
+    native.completed[QueueIndex(queue)] = value;
+    std::unique_lock lock(device.mutex);
+    collected = device.Collect().has_value();
+  };
+  const auto point = device.Submit(QueueType::Graphics, nullptr, {});
+  CHECK(collected);
+  REQUIRE(point);
+  CHECK(point->value == 2u);
+  CHECK_FALSE(device.lost.load());
+
+  /* A value that was never submitted still means a lost device. */
+  native.on_submit = nullptr;
+  REQUIRE(device.Submit(QueueType::Graphics, nullptr, {}));
+  native.completed[graphics] = 4u;
+  std::unique_lock lock(device.mutex);
+  CHECK_FALSE(device.Collect());
+  CHECK(device.lost.load());
 }
 
 TEST_CASE("RHI encoder pins resources in O(1) with atomic deduplication "
