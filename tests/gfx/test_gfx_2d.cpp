@@ -432,7 +432,8 @@ TEST_SUITE("Gfx2D") {
     const u32 unfocused_quads = hud.QuadCount();
     CHECK(unfocused_quads > 1u);
 
-    input_world.Add<UIFocusableComponent>(ti, UIFocusableComponent{.enabled = true, .focused = true});
+    input_world.Add<UIFocusableComponent>(ti,
+                                          UIFocusableComponent{.enabled = true, .focused = true});
     hud.Clear();
     (void)SubmitScene2D(input_world, hud, {.viewport_px = {800.0f, 600.0f}});
     const u32 focused_quads = hud.QuadCount();
@@ -460,9 +461,9 @@ TEST_SUITE("Gfx2D") {
     world.Add<UINodeComponent>(scroll, UINodeComponent{.first_child = child, .depth = 0u});
 
     world.Add<UINodeComponent>(child, UINodeComponent{.parent = scroll, .depth = 1u});
-    world.Add<ButtonComponent>(child, ButtonComponent{.position = {60.0f, 70.0f},
+    world.Add<ButtonComponent>(child, ButtonComponent{.normal_color = {0.3f, 0.3f, 0.8f, 1.0f},
+                                                      .position = {60.0f, 70.0f},
                                                       .size_px = {120.0f, 30.0f},
-                                                      .normal_color = {0.3f, 0.3f, 0.8f, 1.0f},
                                                       .layer = 1});
 
     HudRenderer hud;
