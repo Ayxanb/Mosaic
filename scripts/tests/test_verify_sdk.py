@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -20,6 +22,30 @@ class VerifySdkTests(unittest.TestCase):
         on_disk = {path.name for path in verify_sdk.CONSUMERS_DIR.iterdir() if path.is_dir()}
         expected_in_dir = set(verify_sdk.CONSUMERS) - set(verify_sdk.CONSUMER_SOURCES)
         self.assertEqual(on_disk, expected_in_dir)
+
+    def test_a_stage_has_no_pkgconfig_files_of_dependencies(self):
+        def install(*args):
+            pkgconfig = Path(args[-1]) / "lib" / "pkgconfig"
+            pkgconfig.mkdir(parents=True)
+            (pkgconfig / "sdl3.pc").write_bytes(b"")
+            (pkgconfig.parent / "libmosaic_base.a").write_bytes(b"")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = Path(tmp) / "stage"
+            with mock.patch.object(verify_sdk, "run", install):
+                verify_sdk.install_stage(Path("build"), stage)
+            self.assertFalse((stage / "lib" / "pkgconfig").exists())
+            self.assertTrue((stage / "lib" / "libmosaic_base.a").exists())
+
+    def test_install_rules_delete_nothing_from_the_prefix(self):
+        root = verify_sdk.ROOT
+        deleting = re.compile(r"install\s*\(\s*(?:CODE|SCRIPT)\b[^)]*\bREMOVE", re.IGNORECASE)
+        for path in (
+            root / "CMakeLists.txt",
+            *root.glob("cmake/**/*.cmake"),
+            *root.glob("engine/**/CMakeLists.txt"),
+        ):
+            self.assertNotRegex(path.read_text(encoding="utf-8", errors="replace"), deleting, path)
 
     def test_consumers_follow_the_installed_features(self):
         with tempfile.TemporaryDirectory() as tmp:

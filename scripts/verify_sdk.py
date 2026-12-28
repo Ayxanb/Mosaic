@@ -55,6 +55,15 @@ def run(*args, cwd=None, path_prefix=None):
     subprocess.run(args, check=True, cwd=cwd, env=env, timeout=900)
 
 
+def install_stage(build: Path, stage: Path) -> None:
+    """Install a build tree into a new staging directory that will be moved or archived."""
+    run("cmake", "--install", build, "--prefix", stage)
+    # The pkg-config files of fetched dependencies name the configure-time install prefix, so they
+    # are wrong in a relocatable SDK, which is consumed through CMake.
+    for directory in stage.glob("lib*/pkgconfig"):
+        shutil.rmtree(directory)
+
+
 def installed_features(prefix: Path) -> set[str]:
     """Names of the MOSAIC_ENABLE_* flags the installed package config turns on."""
     configs = sorted(prefix.glob("**/MosaicConfig.cmake"))
@@ -208,7 +217,7 @@ def main():
             prefix = args.prefix.resolve()
         else:
             stage, prefix = temp / "stage", temp / "moved SDK"
-            run("cmake", "--install", build, "--prefix", stage)
+            install_stage(build, stage)
             stage.rename(prefix)
         try:
             verify_prefix(prefix, build, temp, args.consumer)

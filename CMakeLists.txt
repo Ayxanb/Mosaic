@@ -143,4 +143,3 @@ endif()
 
 configure_file("engine/assets/pack.json" "${PROJECT_BINARY_DIR}/bin/content/engine/pack.json" COPYONLY)
 install(FILES "engine/assets/pack.json" DESTINATION "${CMAKE_INSTALL_DATADIR}/mosaic/content/engine")
-install(CODE "file(REMOVE_RECURSE \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig\")")
