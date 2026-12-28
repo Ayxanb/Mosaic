@@ -112,7 +112,11 @@ target_compile_definitions(host_render_check PRIVATE
 add_dependencies(host_render_check editor_shaders editor_engine_content editor_base_content)
 
 editor_add_test(inspect_test SOURCES inspect_test.cpp
-  DEPS editor::outliner editor::inspector editor::core editor::ui mosaic::app mosaic::modules)
+  DEPS editor::outliner editor::inspector editor::core editor::theme editor::ui
+       editor_vendor::imgui mosaic::app mosaic::assets mosaic::modules)
+target_compile_definitions(inspect_test PRIVATE
+  "EDITOR_SOURCE_ASSETS_DIR=\"${PROJECT_SOURCE_DIR}/assets\""
+)
 
 # Opens a window and needs a GPU, so it is run by hand and not by CTest.
 add_executable(inspect_render_check inspect_render_check.cpp)

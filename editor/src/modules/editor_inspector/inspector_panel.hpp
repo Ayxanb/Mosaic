@@ -19,7 +19,6 @@ class App;
 
 namespace mosaic::editor {
 
-class UiFrame;
 struct ThemeTokens;
 
 /// The components of the selected entities. Main thread only.
@@ -28,7 +27,7 @@ public:
   InspectorPanel(EditContext context, UndoStack &undo) noexcept
       : ctx_(context), model_(context, undo) {}
 
-  void Draw(UiFrame &ui);
+  void Draw(App &app);
   /// Opens the list of components to add at the next Draw.
   void RequestAddComponent() noexcept { add_requested_ = true; }
 
@@ -69,7 +68,6 @@ private:
   glm::vec4 picked_{}; // what the open color picker holds, as shown
   std::array<char, 64> add_query_{};
   std::array<char, 64> entity_query_{};
-  std::vector<const serialize::ComponentTypeDesc *> addable_{};
   std::vector<std::pair<std::string, EditId>> choices_{}; // of the open entity picker
   std::vector<u32> choice_order_{};
   bool add_requested_ = false;
