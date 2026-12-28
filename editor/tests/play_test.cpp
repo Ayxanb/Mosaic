@@ -627,6 +627,49 @@ TEST_CASE("game build: stopping and changing the project end all it started") {
   }
 }
 
+TEST_CASE("game build: a change of game.json does not reach the build that runs") {
+  for (const std::string &changed :
+       {std::string("{"), std::string(R"({"library": "game.dll"})"),
+        R"({"library": "game.dll", "build": )" + Commands({{"-E", "touch", "other"}}) + "}"}) {
+    CAPTURE(changed);
+    Building editor("changing", Commands({{"-P", "wait.cmake"},
+                                          {"-E", "touch", "second"},
+                                          {"-E", "touch", "third"}}));
+    Write(editor.dir / "wait.cmake",
+          "file(WRITE started \"\")\nwhile(NOT EXISTS \"${CMAKE_CURRENT_LIST_DIR}/go\")\n"
+          "  execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 0.05)\nendwhile()\n");
+    editor.Allow();
+    for (int i = 0; i < 2000 && !fs::exists(editor.dir / "started"); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      editor.Frame();
+    }
+    REQUIRE(fs::exists(editor.dir / "started"));
+    Write(editor.dir / "game.json", changed);
+    editor.Frame();
+    CHECK(editor.Game().BuildCommands().size() < 2u);
+    CHECK(editor.Build().IsRunning());
+    Write(editor.dir / "go", "");
+    editor.Finish();
+    CHECK_FALSE(editor.Build().TakeFailure());
+    CHECK(fs::exists(editor.dir / "second"));
+    CHECK(fs::exists(editor.dir / "third"));
+    CHECK_FALSE(fs::exists(editor.dir / "other"));
+  }
+}
+
+TEST_CASE("game build: nothing starts when the commands are gone by the time of the answer") {
+  Building editor("withdrawn", Commands({{"-E", "touch", "ran"}}));
+  fs::copy_file(EDITOR_TEST_GAME_1, editor.dir / "game.dll");
+  editor.Command("game.build");
+  Write(editor.dir / "game.json", R"({"library": "game.dll"})");
+  editor.Frame();
+  REQUIRE(editor.Game().NeedsAnswer());
+  editor.Game().Answer(true);
+  editor.Frame();
+  CHECK_FALSE(editor.Build().IsRunning());
+  CHECK_FALSE(fs::exists(editor.dir / "ran"));
+}
+
 TEST_CASE("game build: a project compiles its library and the editor loads it") {
   const auto quoted = [](const char *value) { return std::string("-D") + value; };
   Building editor("compile",
