@@ -534,8 +534,8 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
       glm::vec2 pos{0.0f}, sz{0.0f};
       if (!ui::ResolveRect(world, it.entity, viewport_px, pos, sz)) {
         sz = cb->size_px;
-        pos = ui::AnchoredPos(cb->anchor, cb->pivot, cb->position, sz, glm::vec2{0.0f},
-                              viewport_px);
+        pos =
+            ui::AnchoredPos(cb->anchor, cb->pivot, cb->position, sz, glm::vec2{0.0f}, viewport_px);
       }
       if (sz.x <= 0.0f || sz.y <= 0.0f)
         break;
@@ -560,8 +560,7 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
         const glm::vec2 extent = style.Measure(cb->label);
         const f32 gap = std::max(4.0f, side * 0.25f);
         const glm::vec2 at{pos.x + side + gap, pos.y + 0.5f * std::max(0.0f, sz.y - extent.y)};
-        const glm::vec4 label_col =
-            cb->check_color.a > 0.0f ? cb->check_color : glm::vec4{1.0f};
+        const glm::vec4 label_col = cb->check_color.a > 0.0f ? cb->check_color : glm::vec4{1.0f};
         style.Draw(hud, at, cb->label, label_col);
       }
       if (clipped)
@@ -576,8 +575,8 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
       glm::vec2 pos{0.0f}, sz{0.0f};
       if (!ui::ResolveRect(world, it.entity, viewport_px, pos, sz)) {
         sz = sl->size_px;
-        pos = ui::AnchoredPos(sl->anchor, sl->pivot, sl->position, sz, glm::vec2{0.0f},
-                              viewport_px);
+        pos =
+            ui::AnchoredPos(sl->anchor, sl->pivot, sl->position, sz, glm::vec2{0.0f}, viewport_px);
       }
       if (sz.x <= 0.0f || sz.y <= 0.0f)
         break;
@@ -615,8 +614,8 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
       glm::vec2 pos{0.0f}, sz{0.0f};
       if (!ui::ResolveRect(world, it.entity, viewport_px, pos, sz)) {
         sz = ti->size_px;
-        pos = ui::AnchoredPos(ti->anchor, ti->pivot, ti->position, sz, glm::vec2{0.0f},
-                              viewport_px);
+        pos =
+            ui::AnchoredPos(ti->anchor, ti->pivot, ti->position, sz, glm::vec2{0.0f}, viewport_px);
       }
       if (sz.x <= 0.0f || sz.y <= 0.0f)
         break;
@@ -653,8 +652,8 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
           hud.DrawRect(text_origin.x + comp_x0, text_origin.y + line_h + 1.0f, underline_w,
                        underline_h, ti->text_color);
           if (is_focused) {
-            const u32 comp_caret = static_cast<u32>(
-                std::clamp(ti->composition_start, 0, static_cast<i32>(ti->composition_text.size())));
+            const u32 comp_caret = static_cast<u32>(std::clamp(
+                ti->composition_start, 0, static_cast<i32>(ti->composition_text.size())));
             const f32 caret_x = style.MeasurePrefixX(composed, cursor_clamped + comp_caret);
             hud.DrawRect(text_origin.x + caret_x, text_origin.y, 1.5f, line_h, ti->text_color);
           }
