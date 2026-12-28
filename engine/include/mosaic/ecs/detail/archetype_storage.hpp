@@ -141,6 +141,11 @@ public:
     u32 row = U32_MAX;
   };
 
+  [[nodiscard]] bool IsInEmptyArchetype(Entity e) const noexcept {
+    return e.index < records_.size() && records_[e.index].row != U32_MAX &&
+           records_[e.index].archetype_id == 0u;
+  }
+
   [[nodiscard]] BatchAllocation AllocateBatchRow(Entity e, std::span<const ComponentId> sorted_ids,
                                                  u32 tick) {
     MOSAIC_ASSERT(e.index < records_.size() && records_[e.index].row != U32_MAX,

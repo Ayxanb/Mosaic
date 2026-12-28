@@ -3,9 +3,11 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <mosaic/base/type_id.hpp>
+#include <mosaic/core/jobsystem.hpp>
 #include <mosaic/ecs/command_buffer.hpp>
 #include <mosaic/ecs/component_id.hpp>
 #include <mosaic/ecs/components_core.hpp>
@@ -1077,6 +1079,33 @@ TEST_CASE("TypeRegistry: unwrapped components with data and version fields decod
   REQUIRE(world.Has<EnvelopeLikeComponent>(e));
   CHECK(world.Get<EnvelopeLikeComponent>(e).data == "hello");
   CHECK(world.Get<EnvelopeLikeComponent>(e).version == 42u);
+}
+
+TEST_CASE("CommandBuffer: a deferred entity's components precede other workers' commands on it") {
+  ecs::World world;
+  const Entity bystander = world.Create();
+  ecs::CommandBuffer cmd;
+
+  /* A thread outside the job system records into the last stream, so this thread's commands on the
+     entity replay first unless creation is committed ahead of every stream. */
+  REQUIRE(jobsystem::GetCurrentWorkerIndex() != U32_MAX);
+  ecs::DeferredEntity made;
+  std::thread([&] { made = cmd.CreateDeferred(Waypoint{.pos = {1.0f, 2.0f, 3.0f}}); }).join();
+  cmd.Add<TestPlayerComponent>(made, TestPlayerComponent{.title = "Added"});
+  cmd.Set<TestSparseBadge>(made, TestSparseBadge{4u});
+  cmd.Flush(world);
+
+  CHECK(world.EntityCount() == 2u);
+  CHECK(world.IsValid(bystander));
+  u32 found = 0u;
+  for (auto [entity, waypoint, player] : world.View<Waypoint, TestPlayerComponent>()) {
+    CHECK(waypoint.pos.y == 2.0f);
+    CHECK(player.title == "Added");
+    REQUIRE(world.Has<TestSparseBadge>(entity));
+    CHECK(world.Get<TestSparseBadge>(entity).rank == 4u);
+    ++found;
+  }
+  CHECK(found == 1u);
 }
 
 TEST_CASE("ECS: private types with the same name in two files are different components") {
