@@ -6,6 +6,20 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Changed
+
+- `mosaic::TypeIdOf` is the only source of type identity. `base::TypeNameHash` is gone, `ecs::ComponentKeyFor`, `ResourceKeyFor` and `RelationKeyFor` are no longer `constexpr`, and `events::RegisterEventTypeID` takes a `TypeId`.
+
+### Fixed
+
+- Components, resources, services and events whose types have the same name in the anonymous namespaces of two files no longer share an id and corrupt each other. An ECS component id that is reused with another size or alignment aborts.
+- `ecs::CommandBuffer::Flush` creates the entities of `CreateDeferred`, with their components, before it applies commands that other workers recorded for them.
+- `platform::fs::ReadFile` and `ReadTextFile` return an error for a directory on POSIX instead of aborting.
+- Collecting garbage while another thread submits no longer marks the RHI device as lost.
+- GPU-driven cascade shadows no longer fail the frame in which the casters outgrow the indirect buffer.
+- `cmake --install` no longer deletes the `pkgconfig` directory of the install prefix.
+- Editor: reloading the game library while the "Add Component" list is open, or changing `game.json` during a build, no longer reads freed memory.
+
 ## [0.2.0] - 2026-12-27
 
 Initial tagged release. "Changed" and "removed" below are relative to the untagged 0.1.0 source tree.
