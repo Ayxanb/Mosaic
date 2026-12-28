@@ -5,13 +5,16 @@
 #include <string>
 #include <vector>
 
+#include <mosaic/base/type_id.hpp>
 #include <mosaic/ecs/command_buffer.hpp>
+#include <mosaic/ecs/component_id.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/serialize/component_metadata.hpp>
 #include <mosaic/serialize/world_serializer.hpp>
 #include <mosaic/spatial/spatial_hash_3d.hpp>
 #include <mosaic/ecs/transforms.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
+#include <mosaic/platform/events.hpp>
 
 using namespace mosaic;
 using ecs::Entity;
@@ -19,6 +22,13 @@ using ecs::Entity;
 /* Runtime component registry: registration/idempotence, type-erased ops,
  * hot-reload blob round-trip, and schema-migration tolerance (the contract that
  * makes game.dll hot reload safe). GPU-free. */
+
+namespace core_hardening_ns {
+u32 OtherStateId();
+TypeId OtherStateType();
+u32 OtherStateEvent();
+void AddOtherState(ecs::World &world, ecs::Entity entity);
+} /* namespace core_hardening_ns */
 
 namespace {
 
@@ -38,6 +48,15 @@ struct TestPlayerComponentV2 {
   f32 armor = 5.0f;
   glm::vec3 home = {9.0f, 9.0f, 9.0f};
   std::string title = "default";
+};
+
+/* test_core_hardening.cpp has private types of the same names and other layouts. */
+struct SameNameState {
+  i32 hp = 7;
+};
+struct SameNameBadge {
+  static constexpr ecs::StorageMode kStorageMode = ecs::StorageMode::Sparse;
+  i32 rank = 9;
 };
 
 /* A nested struct used as a vector element (the P1.1b reflected-container
@@ -1058,4 +1077,32 @@ TEST_CASE("TypeRegistry: unwrapped components with data and version fields decod
   REQUIRE(world.Has<EnvelopeLikeComponent>(e));
   CHECK(world.Get<EnvelopeLikeComponent>(e).data == "hello");
   CHECK(world.Get<EnvelopeLikeComponent>(e).version == 42u);
+}
+
+TEST_CASE("ECS: private types with the same name in two files are different components") {
+  CHECK(ecs::ComponentIdFor<SameNameState>() != core_hardening_ns::OtherStateId());
+  CHECK(TypeIdOf<SameNameState>() != core_hardening_ns::OtherStateType());
+  CHECK(events::EventTypeID<SameNameState>() != core_hardening_ns::OtherStateEvent());
+
+  ecs::World world;
+  std::vector<Entity> mine;
+  for (int i = 0; i < 4; ++i) {
+    mine.push_back(world.Create());
+    world.Add<SameNameState>(mine.back());
+    world.Add<SameNameBadge>(mine.back());
+    core_hardening_ns::AddOtherState(world, world.Create());
+  }
+  CHECK(world.ComponentCount<SameNameState>() == 4u);
+  CHECK(world.ComponentCount<SameNameBadge>() == 4u);
+  for (const Entity entity : mine) {
+    CHECK(world.Get<SameNameState>(entity).hp == 7);
+    CHECK(world.Get<SameNameBadge>(entity).rank == 9);
+  }
+}
+
+TEST_CASE("ECS: a stable key resolves to the id it was bound to last") {
+  const ecs::ComponentKey key = ecs::MakeComponentKey("test.rebound_key");
+  ecs::BindComponentKey(key, 11u);
+  ecs::BindComponentKey(key, 12u);
+  CHECK(ecs::ComponentIdForKey(key) == 12u);
 }

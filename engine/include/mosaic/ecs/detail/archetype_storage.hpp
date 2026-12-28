@@ -37,16 +37,20 @@ public:
   ArchetypeStorage(ArchetypeStorage &&) noexcept = default;
   ArchetypeStorage &operator=(ArchetypeStorage &&) noexcept = default;
 
+  /// Records how to store T. An id that already stands for a type of another layout is fatal, here
+  /// and in RegisterTypeInfo.
   template <typename T> void EnsureTypeInfo(ComponentId id) {
     EnsureComponentSlot(id);
     if (!type_infos_[id].IsValid())
       type_infos_[id] = MakeComponentTypeInfo<T>(id);
+    CheckLayout(id, sizeof(T), alignof(T));
   }
 
   void RegisterTypeInfo(const ComponentTypeInfo &info) {
     EnsureComponentSlot(info.id);
     if (!type_infos_[info.id].IsValid())
       type_infos_[info.id] = info;
+    CheckLayout(info.id, info.size, info.align);
   }
 
   [[nodiscard]] bool HasTypeInfo(ComponentId id) const noexcept {
@@ -491,6 +495,11 @@ public:
   }
 
 private:
+  void CheckLayout(ComponentId id, size_t size, size_t align) const noexcept {
+    MOSAIC_CHECK(type_infos_[id].size == size && type_infos_[id].align == align,
+                 "Two component types share an id: rename one of them");
+  }
+
   void InitEmptyArchetype() {
     Archetype empty;
     empty.id = 0u;

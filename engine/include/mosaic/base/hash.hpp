@@ -62,17 +62,6 @@ inline constexpr u64 kFnv1a64Prime = 1099511628211ull;
   return SplitMix64(h);
 }
 
-/// Hash of the compiler's spelling of T: stable within one toolchain only, so never persist it.
-template <typename T> [[nodiscard]] constexpr u64 TypeNameHash() noexcept {
-#if defined(__clang__) || defined(__GNUC__)
-  return Fnv1a64(__PRETTY_FUNCTION__);
-#elif defined(_MSC_VER)
-  return Fnv1a64(__FUNCSIG__);
-#else
-#error "Unsupported compiler for TypeNameHash"
-#endif
-}
-
 /// Transparent hash and equality functors for heterogeneous string lookups in std::unordered_map /
 /// std::unordered_set without temporary std::string allocations when probing with std::string_view
 /// or const char *.

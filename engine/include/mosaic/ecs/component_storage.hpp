@@ -21,11 +21,13 @@ public:
   ComponentStorage(ComponentStorage &&) noexcept = default;
   ComponentStorage &operator=(ComponentStorage &&) noexcept = default;
 
-  /// `id` must be T's id; the set is not type-checked.
+  /// `id` must be T's id. One that already stands for a type of another layout is fatal.
   template <typename T> SparseSet<T> &GetOrCreate(ComponentId id) {
     EnsureSlot(id);
     if (!arrays_[id])
       arrays_[id] = std::make_unique<SparseSet<T>>();
+    MOSAIC_CHECK(arrays_[id]->element_size == sizeof(T) && arrays_[id]->element_align == alignof(T),
+                 "Two component types share an id: rename one of them");
     return *static_cast<SparseSet<T> *>(arrays_[id].get());
   }
 

@@ -78,19 +78,11 @@ struct TextEditing {
   i32 length = 0;
 };
 
-/// Process-wide id for an event name; the same name yields the same id.
-MOSAIC_PLATFORM_API u32 RegisterEventTypeID(std::string_view stable_name);
+/// Dense process-wide id for an event type; the same type yields the same id.
+MOSAIC_PLATFORM_API u32 RegisterEventTypeID(TypeId type);
 
 template <typename E> MOSAIC_INLINE u32 EventTypeID() {
-  static const u32 s_id = RegisterEventTypeID(
-#if defined(MOSAIC_COMPILER_CLANG) || defined(MOSAIC_COMPILER_GCC)
-      __PRETTY_FUNCTION__
-#elif defined(MOSAIC_COMPILER_MSVC)
-      __FUNCSIG__
-#else
-      std::to_string(mosaic::TypeIdOf<E>())
-#endif
-  );
+  static const u32 s_id = RegisterEventTypeID(TypeIdOf<E>());
   return s_id;
 }
 

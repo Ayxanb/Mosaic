@@ -16,6 +16,10 @@ namespace mosaic::ecs {
 /// Sparse-set component storage: O(1) add/remove, contiguous iteration,
 /// and per-entity plus summary change-detection ticks.
 struct BaseSparseSet {
+  const u32 element_size;
+  const u32 element_align;
+
+  BaseSparseSet(u32 size, u32 align) noexcept : element_size(size), element_align(align) {}
   virtual ~BaseSparseSet() = default;
   virtual void Remove(u32 index) noexcept = 0;
   virtual bool Has(u32 index) const noexcept = 0;
@@ -58,7 +62,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
     }
   }
 
-  SparseSet() {
+  SparseSet() : BaseSparseSet(sizeof(T), alignof(T)) {
     sparse.reserve(256);
     dense.reserve(256);
     entities.reserve(256);
@@ -68,7 +72,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
 
   SparseSet(const SparseSet &other)
     requires std::is_copy_constructible_v<T>
-      : sparse(other.sparse), dense(other.dense), entities(other.entities),
+      : BaseSparseSet(other), sparse(other.sparse), dense(other.dense), entities(other.entities),
         added_ticks(other.added_ticks), changed_ticks(other.changed_ticks), epoch(other.epoch),
         max_added_tick(other.max_added_tick),
         max_changed_tick(other.max_changed_tick.load(std::memory_order_acquire)) {}
@@ -91,7 +95,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
   }
 
   SparseSet(SparseSet &&other) noexcept
-      : sparse(std::move(other.sparse)), dense(std::move(other.dense)),
+      : BaseSparseSet(other), sparse(std::move(other.sparse)), dense(std::move(other.dense)),
         entities(std::move(other.entities)), added_ticks(std::move(other.added_ticks)),
         changed_ticks(std::move(other.changed_ticks)), epoch(other.epoch),
         max_added_tick(other.max_added_tick),

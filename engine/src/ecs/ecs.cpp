@@ -89,9 +89,9 @@ u32 RegisterComponentId(ComponentKey key) noexcept {
 void BindComponentKey(ComponentKey stable_key, u32 id) noexcept {
   auto &r = ComponentReg();
   std::scoped_lock lock(r.mutex);
-  /* First binding wins: a reloaded module re-binds the same stable key to the
-     same id (the type key's id never changes across reloads). */
-  r.key_to_id.emplace(stable_key, id);
+  /* A reloaded module binds its stable keys again. The id is a new one for a type in an anonymous
+     namespace, and the same one otherwise. */
+  r.key_to_id.insert_or_assign(stable_key, id);
 }
 
 u32 ComponentIdForKey(ComponentKey stable_key) noexcept {

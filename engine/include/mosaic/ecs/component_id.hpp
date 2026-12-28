@@ -4,8 +4,8 @@
 // ComponentKey (u64) -> RegisterComponentId -> ComponentId (u32) ->
 // ComponentStorage.
 //
-// ComponentKey is the stable FNV-1a hash of the component's canonical compiler
-// signature; it is used for runtime addressing only and is NEVER persisted.
+// ComponentKey is the component's TypeId; it is used for runtime addressing only and is NEVER
+// persisted.
 // Persistent identity is the stable_name string carried by
 // serialize::ComponentTypeDesc (REFLECTED chunk, hot-reload blobs, prefab
 // override records).
@@ -18,6 +18,7 @@
 
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/hash.hpp>
+#include <mosaic/base/type_id.hpp>
 
 namespace mosaic::ecs {
 
@@ -29,9 +30,9 @@ using ComponentId = u32;
   return base::Fnv1a64(name);
 }
 
-/// Key of T from its compiler type signature. A runtime address only; never persist it.
-template <typename T> [[nodiscard]] constexpr ComponentKey ComponentKeyFor() noexcept {
-  return base::TypeNameHash<T>();
+/// Key of T. A runtime address only; never persist it.
+template <typename T> [[nodiscard]] ComponentKey ComponentKeyFor() noexcept {
+  return TypeIdOf<T>();
 }
 
 /// Returns the dense process-wide id for `key`, assigning one on first sight. Lives once in the
@@ -42,8 +43,8 @@ MOSAIC_ECS_API u32 RegisterComponentId(ComponentKey key) noexcept;
 inline constexpr u32 kInvalidComponentId = U32_MAX;
 
 /// Makes the stable key MakeComponentKey(stable_name) resolve to the runtime id of the same
-/// component type; serialize::RegisterComponentType does this. The stable key is the persistent
-/// identity.
+/// component type; serialize::RegisterComponentType does this. The last binding wins. The stable
+/// key is the persistent identity.
 MOSAIC_ECS_API void BindComponentKey(ComponentKey stable_key, u32 id) noexcept;
 
 /// Runtime id bound to a stable key, or kInvalidComponentId if never bound.
