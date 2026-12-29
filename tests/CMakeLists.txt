@@ -65,6 +65,9 @@ target_link_libraries(mosaic_tests PRIVATE
 if(TARGET mosaic_cook_core)
   mosaic_add_test_sources(cook assets/test_mosaic_cook.cpp)
   target_link_libraries(mosaic_tests PRIVATE mosaic_cook_core)
+  add_dependencies(mosaic_tests mosaic_cook)
+  target_compile_definitions(mosaic_tests PRIVATE
+    "MOSAIC_TEST_COOK_EXECUTABLE=\"$<TARGET_FILE:mosaic_cook>\"")
 endif()
 
 if(MOSAIC_ENABLE_ECS)
