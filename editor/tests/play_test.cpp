@@ -22,6 +22,7 @@
 #include <mosaic/physics/module.hpp>
 #include <mosaic/physics/scene.hpp>
 #include <mosaic/scene/scene.hpp>
+#include <mosaic/serialize/world_serializer.hpp>
 
 #include "modules/editor_core/code_project.hpp"
 #include "modules/editor_core/command_registry.hpp"
@@ -113,7 +114,11 @@ struct Editor {
     return {Document(), Get<EntityDirectory>(), Get<SelectionService>(),
             Get<serialize::TypeRegistry>()};
   }
-  std::vector<u8> Blob() { return scene::SaveWorldState(World(), Get<serialize::TypeRegistry>()); }
+  std::vector<u8> Blob() {
+    std::vector<u8> blob;
+    serialize::SaveWorldToBlob(World(), Get<serialize::TypeRegistry>(), blob);
+    return blob;
+  }
   void Command(const char *id) { Require(Get<CommandRegistry>().Run(app, id)); }
   void Steps(int count) {
     for (int i = 0; i < count; ++i) {

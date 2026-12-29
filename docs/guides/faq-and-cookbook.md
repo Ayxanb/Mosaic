@@ -70,7 +70,7 @@
 
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/platform/filesystem.hpp>
-#include <mosaic/scene/scene.hpp>
+#include <mosaic/serialize/world_serializer.hpp>
 #include <mosaic/serialize/type_registry.hpp>
 
 mosaic::VoidResult SaveGame(const mosaic::ecs::World &world,
@@ -80,7 +80,8 @@ mosaic::VoidResult SaveGame(const mosaic::ecs::World &world,
     return std::unexpected(
         mosaic::Error{mosaic::ErrorCategory::IoFailure, "No user data directory"});
   }
-  const std::vector<u8> bytes = mosaic::scene::SaveWorldState(world, types);
+  std::vector<u8> bytes;
+  mosaic::serialize::SaveWorldToBlob(world, types, bytes);
   const std::string path = root + "/save.mosw";
   return mosaic::platform::fs::WriteFileAtomic(path, std::as_bytes(std::span(bytes)));
 }

@@ -699,7 +699,7 @@ TEST_SUITE("AssetsAndScene") {
     REQUIRE(world.Has<VitalityComponent>(colonist));
     CHECK(world.Get<VitalityComponent>(colonist).health == 100);
 
-    mosaic::scene::UpdateSceneTransforms(world, 1u, true);
+    mosaic::world::UpdateTransforms(world, 1u, true);
     REQUIRE(world.Has<mosaic::ecs::WorldTransformComponent>(colonist));
     CHECK(world.Get<mosaic::ecs::WorldTransformComponent>(colonist).world[3][0] ==
           doctest::Approx(12.0f));

@@ -119,7 +119,8 @@ TEST_CASE("Saved CVars keep their exact value and replace the file atomically") 
   const std::filesystem::path file =
       std::filesystem::temp_directory_path() / "mosaic_cvar_roundtrip.json";
   REQUIRE(vars.SaveToFile(file).has_value());
-  vars.ResetAllToDefaults();
+  vars.Find("test.small")->ResetToDefault();
+  vars.Find("test.wide")->ResetToDefault();
   REQUIRE(vars.LoadFromFile(file).has_value());
   CHECK(vars.Find("test.small")->AsF64() == static_cast<f64>(1.0e-7f));
   CHECK(vars.Find("test.wide")->AsF64() == 1234.000000123456);

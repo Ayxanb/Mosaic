@@ -163,8 +163,8 @@ flowchart LR
     T["TypeRegistry"] --> P["PrefabRegistry: JSON documents"]
     P -->|InstantiatePrefab| W["World"]
     T --> W
-    W -->|SaveWorldState| B["MOSW bytes"]
-    B -->|LoadWorldState| W2["World"]
+    W -->|SaveWorldToBlob| B["MOSW bytes"]
+    B -->|LoadWorldFromBlob| W2["World"]
 ```
 
 ```cpp
@@ -175,8 +175,8 @@ flowchart LR
 #include <mosaic/base/reflect.hpp>
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/scene/prefab.hpp>
-#include <mosaic/scene/scene.hpp>
 #include <mosaic/serialize/type_registry.hpp>
+#include <mosaic/serialize/world_serializer.hpp>
 
 struct Health {
   u32 points = 100u;
@@ -205,17 +205,17 @@ mosaic::VoidResult SpawnAndSave(std::vector<u8> &save) {
                    mosaic::scene::InstantiatePrefab(world, "crate", prefabs, types));
   world.Get<Health>(spawned.root).points -= 10u;
 
-  save = mosaic::scene::SaveWorldState(world, types);
+  mosaic::serialize::SaveWorldToBlob(world, types, save);
 
   mosaic::ecs::World restored;
-  MOSAIC_TRY(mosaic::scene::LoadWorldState(restored, types, std::span<const u8>(save)));
+  MOSAIC_TRY(mosaic::serialize::LoadWorldFromBlob(restored, types, save));
   return {};
 }
 ```
 
 ## 6. Binary Persistence: `WorldSerializer` (`MOSW`)
 
-`SaveWorldState` / `LoadWorldState` in `<mosaic/scene/scene.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity.
+`SaveWorldToBlob` / `LoadWorldFromBlob` in `<mosaic/serialize/world_serializer.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity.
 
 Only types in the `TypeRegistry` are saved. It starts with the core components and `ChildOf`, and the domain modules add theirs when they are activated; register the 2D, light, camera and mesh reference components yourself (`types.Register<T>(...)`) if a blob must hold them. Runtime state outside a `REFLECT` list comes back with its default value.
 
