@@ -1167,7 +1167,18 @@ VoidResult ActionMap::LoadBindings(PathArg path) {
   if (!parsed)
     return std::unexpected(std::move(parsed).error().WithContext(context()));
 
-  ClearBindings();
+  for (const ParsedAction &action : parsed->actions) {
+    ActionState &old = state_->actions[RegisterAction(action.name)];
+    old.keys.clear();
+    old.buttons.clear();
+    old.pad_buttons.clear();
+  }
+  for (const ParsedAxis &axis : parsed->axes) {
+    AxisState &old = state_->axes[RegisterAxis(axis.name)];
+    old.key_pairs.clear();
+    old.pad_axes.clear();
+    old.mouse_axes.clear();
+  }
   for (const ParsedAction &action : parsed->actions) {
     const u32 id = RegisterAction(action.name, RegisterContext(action.context));
     for (const KeyBinding &kb : action.keys)

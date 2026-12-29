@@ -193,7 +193,7 @@ Under `RuntimeHost`, do not call `mosaic::input::Update()`. The host calls it be
 
 - **Contexts:** actions and axes belong to a context. Only the global context and the top of the stack (`PushContext`, `PopContext`) are active.
 - **Chords:** `BindKey(action, key, mosaic::input::KeyModifiers::Shift)`. While a chord is held, unmodified bindings of the same key are suppressed.
-- **Rebinding screens:** `PollAnyPressedKey` and `PollAnyPressedGamepadButton` report the next press; `SetPrimaryKeyBinding` replaces an action's keys.
+- **Rebinding screens:** `PollAnyPressedKey` and `PollAnyPressedGamepadButton` report the next press; `SetPrimaryKeyBinding` and `SetPrimaryAxisKeyBinding` replace the keys of an action or axis, and `ListActions` and `ListAxes` tell the current ones. `templates/mosaic-game` has a complete screen.
 - **Sticks:** `ReadStick` and `ReadAxis` return values after a deadzone, set with `SetGamepadDeadzone`.
 
 ### Binding files
@@ -213,7 +213,7 @@ Under `RuntimeHost`, do not call `mosaic::input::Update()`. The host calls it be
 }
 ```
 
-The whole file is checked before anything changes. Unknown members or names, scales outside [-1000, 1000] and more than 32 bindings in one list are errors that name the element, such as `actions[0].keys[0].key: unknown key 'Spce'`. `LoadBindings` replaces all bindings, reports `FileNotFound` when nothing was saved yet, and keeps the current bindings on any failure.
+The whole file is checked before anything changes. Unknown members or names, scales outside [-1000, 1000] and more than 32 bindings in one list are errors that name the element, such as `actions[0].keys[0].key: unknown key 'Spce'`. `LoadBindings` replaces the bindings of the actions and axes in the file, so an action that a game update adds keeps its default; it reports `FileNotFound` when nothing was saved yet, and keeps the current bindings on any failure.
 
 ### Several gamepads
 

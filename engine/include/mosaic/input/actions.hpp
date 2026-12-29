@@ -198,7 +198,8 @@ public:
   /// InvalidArgument, writing nothing, if a bound value has no name or a scale is out of range, and
   /// with the loader's error if LoadBindings would reject the file (a name or list over its limit).
   [[nodiscard]] MOSAIC_INPUT_API VoidResult SaveBindings(PathArg path);
-  /// Replaces all bindings with the file's, registering any actions, axes and contexts it names.
+  /// Replaces the bindings of the actions and axes that the file names, registering any that are
+  /// new. The others keep theirs, so an action added by a game update works with an older file.
   /// The whole file is validated first: unknown members or names, out-of-range values and oversized
   /// lists are errors that name the offending element. On failure (FileNotFound when nothing was
   /// saved yet) the current bindings are kept.
