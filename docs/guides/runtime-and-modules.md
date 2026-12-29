@@ -31,6 +31,8 @@ flowchart TD
 
 `on_shutdown` also runs when `on_init` fails, so it must cope with a half-built state.
 
+`BindCallbacks(state)` fills in the callbacks from the methods `state` has (`OnInit`, `OnFixedUpdate`, `OnUpdate`, `OnRender`, `OnEvent`, `OnResize`, `OnShutdown`). A method that returns `VoidResult` ends the loop on an error, and `Run` returns it. See `examples/hello_2d/src/main.cpp`.
+
 ```mermaid
 flowchart TD
     A["Poll window events: on_event, on_resize"] --> B["Stage Input"]
