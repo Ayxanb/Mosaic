@@ -14,7 +14,8 @@
 
 #include "chase_lev_deque.hpp"
 #include <mosaic/core/crash_reporter.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/core/frame_allocator.hpp>
+#include <mosaic/base/logging.hpp>
 
 #include "core_log.hpp"
 #include <mosaic/platform/platform.hpp>
@@ -741,6 +742,7 @@ void Shutdown() {
       w.join();
   }
   g_state.workers.clear();
+  ReleaseWorkerFrameArenas();
 
   /* Publish running = false under external_wait_mutex and wake all external
      threads blocked in Counter::Wait() so shutdown can never hang them. */

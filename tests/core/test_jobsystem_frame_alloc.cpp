@@ -179,3 +179,20 @@ TEST_CASE(
   REQUIRE(p2 != nullptr);
   CHECK(p2 == p0);
 }
+
+TEST_CASE("Shutting the job system down releases the worker arenas") {
+  const u32 workers = jobsystem::GetWorkerCount();
+  REQUIRE(WorkerFrameArena::Get() != nullptr);
+  REQUIRE(WorkerFrameArena::Get()->Alloc(100u, 4u) != nullptr);
+
+  jobsystem::Shutdown();
+  CHECK(WorkerFrameArena::Get() == nullptr);
+  jobsystem::Initialize(workers);
+  REQUIRE(jobsystem::GetWorkerCount() == workers);
+
+  /* A released arena is reserved again, so its first allocation starts a page. */
+  REQUIRE(WorkerFrameArena::Get() != nullptr);
+  const void *first = WorkerFrameArena::Get()->Alloc(4u, 4u);
+  REQUIRE(first != nullptr);
+  CHECK(reinterpret_cast<std::uintptr_t>(first) % 4096u == 0u);
+}
