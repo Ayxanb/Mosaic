@@ -12,6 +12,25 @@
 
 namespace mosaic::editor {
 
+namespace {
+
+constexpr ImGuiWindowFlags kBareWindow =
+    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoDocking |
+    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
+    ImGuiWindowFlags_NoFocusOnAppearing;
+
+} // namespace
+
+void BeginBare(const char *name, ImVec2 pos, ImVec2 size, ImVec2 padding, ImGuiWindowFlags flags) {
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+  ImGui::Begin(name, nullptr, kBareWindow | flags);
+  ImGui::PopStyleVar(3);
+}
+
 void RunCommand(const ShellContext &context, std::string_view id) {
   if (!context.commands.IsEnabled(context.app, id))
     return;

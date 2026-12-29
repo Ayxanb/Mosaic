@@ -308,6 +308,7 @@ TEST_CASE("the drifting lights are optional and default to the accents") {
 
 TEST_CASE("reduced motion ends every animation at once") {
   ImGui::CreateContext();
+  ImGui::GetIO().IniFilename = nullptr;
   ImGui::GetIO().DisplaySize = ImVec2(100.0f, 100.0f);
   ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
   ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;

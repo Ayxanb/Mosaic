@@ -1,7 +1,8 @@
-#include "modules/editor_shell/unsaved_dialog.hpp"
+#include "modules/editor_shell/dialogs.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cfloat>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -19,6 +20,7 @@ namespace mosaic::editor {
 namespace {
 
 constexpr const char *kPopup = "##shell_unsaved";
+constexpr const char *kName = "##shell_name";
 constexpr const char *kRecovery = "##shell_recovery";
 constexpr const char *kNotice = "unsaved";
 // Lengths at a UI scale of 1.
@@ -167,6 +169,32 @@ void DrawRecoveryDialog(const ShellContext &context, Recovery &recovery, bool bu
   else if (answer == 2)
     recovery.Restore();
   EndCard(answer >= 0);
+}
+
+bool DrawNameDialog(const ShellContext &context, bool &open, std::span<char> name) {
+  if (!BeginCard(context, kName, open, "Save this layout as a workspace"))
+    return false;
+  DrawDetails(context, {}, "It keeps the panels as they are now and gets a button in the sidebar.");
+  if (ImGui::IsWindowAppearing())
+    ImGui::SetKeyboardFocusHere();
+  ImGui::SetNextItemWidth(-FLT_MIN);
+  const bool entered = ImGui::InputTextWithHint("##name", "Name", name.data(), name.size(),
+                                                ImGuiInputTextFlags_EnterReturnsTrue);
+  ImGui::Dummy(ImVec2(0.0f, context.Px(6.0f)));
+  const f32 width =
+      std::floor((ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f);
+  const ImVec2 button(width, context.Px(kButtonHeight));
+  const bool cancelled =
+      ImGui::Button("Cancel", button) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+  ImGui::SameLine();
+  const bool named = std::string_view(name.data()).find_first_not_of(' ') != std::string_view::npos;
+  ImGui::BeginDisabled(!named);
+  const bool saved = ImGui::Button("Save", button);
+  ImGui::EndDisabled();
+  const bool accepted = named && (saved || entered);
+  open = !accepted && !cancelled;
+  EndCard(!open);
+  return accepted;
 }
 
 } // namespace mosaic::editor

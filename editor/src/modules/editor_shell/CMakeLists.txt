@@ -2,19 +2,22 @@ editor_add_library(shell
   SOURCES
     command_palette.cpp
     dock_layout.cpp
+    drawer.cpp
     editor_shell.cpp
     hit_test.cpp
     notice_view.cpp
+    panel_layout.cpp
     shell_widgets.cpp
     sidebar.cpp
     spring.cpp
     status_bar.cpp
     title_bar.cpp
-    unsaved_dialog.cpp
+    dialogs.cpp
     user_state.cpp
     workspace.cpp
   HEADERS
     editor_shell.hpp
+    panel_layout.hpp
     spring.hpp
     status_bar.hpp
     workspace.hpp

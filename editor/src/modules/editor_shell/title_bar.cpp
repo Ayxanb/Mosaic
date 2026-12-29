@@ -273,15 +273,24 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
       const std::string id = "workspace." + ws.id;
       command_item(id.c_str());
     }
+    command_item("layout.save_as");
+    command_item("layout.delete");
     ImGui::Separator();
-    command_item("sidebar.toggle");
-    command_item("sidebar.compact");
     command_item("viewport.split");
     command_item("viewport.focus");
     command_item("viewport.free_camera");
     command_item("viewport.game_camera");
+    ImGui::Separator();
+    command_item("view.zen_focus");
+    command_item("panel.maximize");
+    command_item("sidebar.toggle");
+    command_item("sidebar.compact");
+    command_item("panels.compact_right");
+    command_item("panels.compact_bottom");
+    command_item("panels.restore_all");
     command_item("layout.reset");
     ImGui::Separator();
+    command_item("view.status_bar");
     command_item("view.reduce_motion");
     if (context.commands.Find("theme.studio") != nullptr) {
       ImGui::Separator();

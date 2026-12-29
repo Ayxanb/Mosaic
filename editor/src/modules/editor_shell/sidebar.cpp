@@ -81,8 +81,10 @@ void WorkspaceButton(const ShellContext &context, const SidebarModel &model,
   }
 }
 
-void DrawPanel(const ShellContext &context, UiFrame &ui, const PanelDesc &panel, ImVec2 origin,
-               ImVec2 size, bool card_fill, std::unordered_map<std::string, CompactEdge> *compact) {
+} // namespace
+
+void DrawPanelCard(const ShellContext &context, UiFrame &ui, const PanelDesc &panel, ImVec2 origin,
+                   ImVec2 size, bool card_fill, PanelLayout *layout) {
   const ThemeTokens &theme = context.theme;
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   const f32 rounding = context.Px(theme.geometry.panel_rounding_px);
@@ -93,18 +95,16 @@ void DrawPanel(const ShellContext &context, UiFrame &ui, const PanelDesc &panel,
 
   const f32 title_height = context.Px(kPanelTitleHeight);
   f32 hdr_hover = 0.0f;
-  if (compact != nullptr && size.x > 1.0f && title_height > 1.0f) {
+  if (layout != nullptr && size.x > 1.0f && title_height > 1.0f) {
     ImGui::SetCursorScreenPos(origin);
     ImGui::InvisibleButton(("##sb_hdr_" + panel.id).c_str(), ImVec2(size.x, title_height));
     hdr_hover = AnimFloat(ImGui::GetItemID() ^ 0x9e3779b9u, ImGui::IsItemHovered() ? 1.0f : 0.0f,
                           kHoverSpeed);
     if (ImGui::BeginPopupContextItem(("##sb_ctx_" + panel.id).c_str())) {
-      if (ImGui::MenuItem("Compact to Right Edge")) {
-        (*compact)[panel.id] = CompactEdge::Right;
-      }
-      if (ImGui::MenuItem("Compact to Bottom Edge")) {
-        (*compact)[panel.id] = CompactEdge::Bottom;
-      }
+      if (ImGui::MenuItem("Auto-hide at the Right Edge"))
+        layout->AutoHide(panel.id, Edge::Right);
+      if (ImGui::MenuItem("Auto-hide at the Bottom Edge"))
+        layout->AutoHide(panel.id, Edge::Bottom);
       ImGui::EndPopup();
     }
   }
@@ -148,8 +148,6 @@ void DrawPanel(const ShellContext &context, UiFrame &ui, const PanelDesc &panel,
   ImGui::EndChild();
 }
 
-} // namespace
-
 void DrawExpandedSidebar(const ShellContext &context, UiFrame &ui, const SidebarModel &model,
                          ImVec2 origin, ImVec2 size, bool card_fill) {
   const f32 spacing = context.Px(kButtonSpacing);
@@ -180,7 +178,7 @@ void DrawExpandedSidebar(const ShellContext &context, UiFrame &ui, const Sidebar
 
   std::vector<const PanelDesc *> panels;
   for (const std::string &id : model.active->sidebar_panels) {
-    if (model.compact != nullptr && model.compact->contains(id))
+    if (model.shown != nullptr && model.shown->auto_hide.contains(id))
       continue;
     if (const PanelDesc *panel = context.panels.FindPanel(id))
       panels.push_back(panel);
@@ -196,8 +194,8 @@ void DrawExpandedSidebar(const ShellContext &context, UiFrame &ui, const Sidebar
   for (size_t i = 0u; i < panels.size(); ++i) {
     const f32 y = top + static_cast<f32>(i) * (height + gap);
     const f32 last = i + 1u < panels.size() ? height : bottom - y;
-    DrawPanel(context, ui, *panels[i], ImVec2(origin.x, y), ImVec2(size.x, last), card_fill,
-              model.compact);
+    DrawPanelCard(context, ui, *panels[i], ImVec2(origin.x, y), ImVec2(size.x, last), card_fill,
+                  model.own);
   }
 }
 

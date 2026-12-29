@@ -304,6 +304,12 @@ TEST_CASE("the user state reads back what was saved") {
                                  .compact_right_px = 410.0f,
                                  .compact_bottom_px = 280.0f};
   state.workspaces["lookdev"] = {.sidebar = SidebarMode::Rail};
+  state.status_bar = false;
+  state.workspaces["lookdev"].panels = {
+      .opened = {"console"},
+      .hidden = {"inspector", "unknown"},
+      .locked = {"viewport"},
+      .auto_hide = {{"assets", Edge::Bottom}, {"outliner", Edge::Right}}};
   REQUIRE(SaveUserState(file, state).has_value());
   const auto read = LoadUserState(file);
   REQUIRE_MESSAGE(read.has_value(), read.error().message);
@@ -338,6 +344,38 @@ TEST_CASE("a broken workspace costs only its own layout") {
     REQUIRE(read->workspaces.size() == 1u);
     CHECK(read->workspaces.at("b").layout == "kept");
   }
+}
+
+TEST_CASE("panels are hidden, moved into drawers and brought back") {
+  const Workspace workspace{.center = {"viewport"}, .right = {.panels = {"inspector"}}};
+  PanelLayout layout;
+  CHECK(layout.IsShown(workspace, "inspector"));
+  CHECK_FALSE(layout.IsShown(workspace, "console"));
+
+  layout.Toggle(workspace, "inspector");
+  layout.Toggle(workspace, "console");
+  CHECK_FALSE(layout.IsShown(workspace, "inspector"));
+  CHECK(layout.IsShown(workspace, "console"));
+  layout.Toggle(workspace, "inspector");
+  layout.Toggle(workspace, "console");
+  CHECK(layout == PanelLayout{});
+
+  layout.Hide(workspace, "inspector");
+  layout.AutoHide("inspector", Edge::Right);
+  layout.AutoHide("console", Edge::Bottom);
+  layout.AutoHide("viewport", Edge::Right); // stays
+  CHECK(layout.IsShown(workspace, "inspector"));
+  CHECK(layout.auto_hide.size() == 2u);
+  // A panel in a drawer goes back to its place first.
+  layout.Toggle(workspace, "inspector");
+  layout.Toggle(workspace, "console");
+  CHECK(layout.auto_hide.empty());
+  CHECK(layout.IsShown(workspace, "inspector"));
+  CHECK(layout.opened.contains("console"));
+  // What was only opened by the user leaves no trace when it is hidden.
+  layout.AutoHide("console", Edge::Bottom);
+  layout.Hide(workspace, "console");
+  CHECK(layout == PanelLayout{});
 }
 
 TEST_CASE("the layout key changes with the scale, the preset and the panels that exist") {
@@ -484,6 +522,62 @@ TEST_CASE("the shell registers its commands, applies the keymaps and keeps the a
     REQUIRE((*shell)->SetWorkspace("compose").has_value());
     CHECK(commands.Find("sidebar.compact")->checked(*app));
   }
+
+  // Zen and a maximized panel are ways to look at a workspace, not changes of it.
+  {
+    auto shell = EditorShell::Create(desc);
+    REQUIRE(shell.has_value());
+    REQUIRE(commands.Run(*app, "panels.compact_right").has_value());
+    frame();
+    for (const char *view : {"view.zen_focus", "panel.maximize"}) {
+      CAPTURE(std::string(view));
+      REQUIRE(commands.Run(*app, view).has_value());
+      CHECK(commands.Find(view)->checked(*app));
+      CHECK_FALSE(commands.Find("panel.console")->checked(*app));
+      REQUIRE(commands.Run(*app, view).has_value());
+      CHECK_FALSE(commands.Find(view)->checked(*app));
+      REQUIRE(commands.Run(*app, view).has_value());
+      // Whoever changes the layout wants to see it.
+      REQUIRE(commands.Run(*app, "panel.console").has_value());
+      CHECK_FALSE(commands.Find(view)->checked(*app));
+      CHECK(commands.Find("panel.console")->checked(*app));
+      REQUIRE(commands.Run(*app, "panel.console").has_value());
+    }
+    REQUIRE(commands.Run(*app, "view.zen_focus").has_value());
+  }
+  {
+    const auto left = LoadUserState(user.Path("shell.json"));
+    REQUIRE(left.has_value());
+    const WorkspaceState &compose = left->workspaces.at("compose");
+    CHECK(compose.panels.hidden.empty());
+    CHECK(compose.panels.auto_hide.at("inspector") == Edge::Right);
+    CHECK(compose.sidebar == SidebarMode::Compact); // as it was before Zen
+    CHECK(left->workspaces.at("world").panels.hidden.contains("behavior_tree"));
+  }
+
+  // The user's own workspaces come after the others and can be deleted; a bad one is left out.
+  user.Write("workspaces/my-harbor.json",
+             R"({"schema_version": 1, "order": 1, "name": "Harbor", "icon": "H",
+                 "sidebar": "rail", "sidebar_panels": [], "center": ["viewport"],
+                 "right": {"panels": []}, "bottom": {"panels": []},
+                 "gradient": ["#101010", "#202020"]})");
+  user.Write("workspaces/my-broken.json", "{");
+  {
+    auto shell = EditorShell::Create(desc);
+    REQUIRE(shell.has_value());
+    REQUIRE((*shell)->Workspaces().size() == 6u);
+    CHECK((*shell)->Workspaces().back().own);
+    CHECK_FALSE(commands.IsEnabled(*app, "layout.delete"));
+    CHECK(shortcut("workspace.my-harbor") == "Alt+6");
+    REQUIRE(commands.Run(*app, "workspace.my-harbor").has_value());
+    frame();
+    REQUIRE(commands.Run(*app, "layout.delete").has_value());
+    frame();
+    CHECK((*shell)->Workspaces().size() == 5u);
+    CHECK((*shell)->Active().id == "compose");
+    CHECK(commands.Find("workspace.my-harbor") == nullptr);
+  }
+  CHECK_FALSE(std::filesystem::exists(user.Path("workspaces/my-harbor.json")));
 
   // Broken files of the user leave the defaults.
   user.Write("shell.json", "{");

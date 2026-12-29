@@ -145,7 +145,56 @@ struct Check {
       if (frame == 2u)
         Run("sidebar.compact");
       if (frame > 10u)
-        io.AddMousePosEvent(frame < 20u ? 3.0f : 120.0f * Scale(), height * 0.5f);
+        io.AddMousePosEvent(frame < 40u ? 3.0f : 120.0f * Scale(), height * 0.5f);
+    }
+    if (scene == "right" || scene == "bottom") {
+      if (frame == 2u) {
+        // The material graph is at the bottom of its workspace.
+        Run(scene == "bottom" ? "workspace.lookdev" : "panels.compact_right");
+        Run("panels.compact_all");
+      }
+      // Resting at the edge brings the drawer out; the same edge in passing does not.
+      const bool right = scene == "right";
+      if (frame > 10u)
+        io.AddMousePosEvent(right ? width - 3.0f : width * 0.6f,
+                            right ? height * 0.5f : height - 27.0f * Scale());
+    }
+    if (scene == "hidden" && frame == 2u) {
+      Run("workspace.world");
+      Run("panel.toggle.inspector");
+    }
+    if (scene == "showagain") {
+      // The tab of the hidden inspector, by its button.
+      if (frame == 2u)
+        Run("panel.toggle.inspector");
+      if (frame == 20u)
+        io.AddMousePosEvent(width - 40.0f * Scale(), height * 0.335f);
+      if (frame == 24u || frame == 26u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 24u);
+    }
+    if (scene == "zen" && frame == 2u)
+      Run("view.zen_focus");
+    if (scene == "maximize" && frame == 10u) {
+      ImGui::SetWindowFocus("###inspector");
+      Run("panel.maximize");
+    }
+    if (scene == "saveas") {
+      if (frame == 3u)
+        Run("layout.save_as");
+      if (frame == 12u)
+        io.AddInputCharactersUTF8("Harbor view");
+      if (frame == 40u || frame == 42u)
+        io.AddKeyEvent(ImGuiKey_Enter, frame == 40u);
+      if (frame == 60u) {
+        const std::string_view active = ActiveWorkspace();
+        std::printf("active: %.*s\n", static_cast<int>(active.size()), active.data());
+      }
+    }
+    if (scene == "menu") {
+      if (frame == 5u)
+        io.AddMousePosEvent(245.0f * Scale(), 17.0f * Scale());
+      if (frame == 8u || frame == 10u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 8u);
     }
 
     if (scene == "palette" || scene == "empty" || scene == "frostpalette") {
@@ -279,7 +328,7 @@ struct Check {
     if (frame == 2u)
       Run("sidebar.compact");
     if (frame > 10u)
-      io.AddMousePosEvent(frame < 30u ? 3.0f : 600.0f * Scale(), io.DisplaySize.y * 0.5f);
+      io.AddMousePosEvent(frame < 40u ? 3.0f : 600.0f * Scale(), io.DisplaySize.y * 0.5f);
   }
 
   void DriveKeys() {

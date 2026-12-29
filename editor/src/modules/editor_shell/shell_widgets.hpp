@@ -20,9 +20,6 @@ class Notifications;
 class UiRegistry;
 struct CommandDesc;
 
-/// Which viewport edge a compacted panel drawer docks against.
-enum class CompactEdge : u8 { Right, Bottom };
-
 /// What the parts of the shell draw with. Lives for one frame.
 struct ShellContext {
   App &app;
@@ -35,6 +32,9 @@ struct ShellContext {
   /// A length of the theme or of the shell, given at a UI scale of 1, in pixels.
   [[nodiscard]] f32 Px(f32 at_scale_one) const noexcept { return at_scale_one * scale; }
 };
+
+/// Begins a window without decoration, background or padding of its own.
+void BeginBare(const char *name, ImVec2 pos, ImVec2 size, ImVec2 padding, ImGuiWindowFlags flags);
 
 /// Runs a command that exists and is enabled; a failure is posted as an error notice.
 void RunCommand(const ShellContext &context, std::string_view id);

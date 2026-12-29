@@ -30,6 +30,7 @@
 #include "host/editor_services.hpp"
 #include "host/ui_frame.hpp"
 #include "host/ui_registry.hpp"
+#include "modules/editor_core/file_id.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/log_store.hpp"
 #include "modules/editor_core/project.hpp"
@@ -39,6 +40,8 @@
 #include "modules/editor_core/unsaved_changes.hpp"
 #include "modules/editor_shell/command_palette.hpp"
 #include "modules/editor_shell/dock_layout.hpp"
+#include "modules/editor_shell/drawer.hpp"
+#include "modules/editor_shell/panel_layout.hpp"
 #include "modules/editor_shell/hit_test.hpp"
 #include "modules/editor_shell/notice_view.hpp"
 #include "modules/editor_core/notifications.hpp"
@@ -47,7 +50,7 @@
 #include "modules/editor_shell/spring.hpp"
 #include "modules/editor_shell/status_bar.hpp"
 #include "modules/editor_shell/title_bar.hpp"
-#include "modules/editor_shell/unsaved_dialog.hpp"
+#include "modules/editor_shell/dialogs.hpp"
 #include "modules/editor_shell/user_state.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
@@ -66,30 +69,13 @@ constexpr const char *kDrawerWindow = "##shell_drawer";
 constexpr const char *kRightDrawerWindow = "##shell_drawer_right";
 constexpr const char *kBottomDrawerWindow = "##shell_drawer_bottom";
 constexpr const char *kNoticesWindow = "##shell_notices";
-/// The compact sidebar slides in while the mouse is this close to the left edge, at a UI scale
-/// of 1.
-constexpr f32 kHoverEdge = 8.0f;
-constexpr f32 kResizeGrabPx = 7.0f;
-constexpr f32 kMinLeftDrawerPx = 180.0f;
-constexpr f32 kMinRightDrawerPx = 220.0f;
-constexpr f32 kMinBottomDrawerPx = 160.0f;
+// Lengths at a UI scale of 1.
+constexpr f32 kMinLeftPx = 180.0f;
+constexpr f32 kMinRightPx = 220.0f;
+constexpr f32 kMinBottomPx = 160.0f;
+/// The opacity that new content starts with.
+constexpr f32 kFadeFrom = 0.3f;
 constexpr size_t kWorkspaceShortcuts = 9u;
-
-constexpr ImGuiWindowFlags kBareWindow =
-    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoDocking |
-    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
-    ImGuiWindowFlags_NoFocusOnAppearing;
-
-/// Begins a window without decoration, background or padding of its own.
-void BeginBare(const char *name, ImVec2 pos, ImVec2 size, ImVec2 padding, ImGuiWindowFlags flags) {
-  ImGui::SetNextWindowPos(pos);
-  ImGui::SetNextWindowSize(size);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
-  ImGui::Begin(name, nullptr, kBareWindow | flags);
-  ImGui::PopStyleVar(3);
-}
 
 [[nodiscard]] std::string DirectoryName(std::string_view root) {
   auto path = PathFromUtf8<std::filesystem::path>(root).lexically_normal();
@@ -99,94 +85,18 @@ void BeginBare(const char *name, ImVec2 pos, ImVec2 size, ImVec2 padding, ImGuiW
   return {name.begin(), name.end()};
 }
 
-struct DrawerResizeSpec {
-  const char *id = "";
-  ImVec2 handle_min{};
-  ImVec2 handle_size{};
-  bool vertical_edge = true; // true: left/right drawer (EW), false: bottom drawer (NS)
-  f32 edge_coord = 0.0f;     // current screen coordinate of the draggable inner edge
-  f32 anchor_coord = 0.0f;   // fixed outer edge coordinate
-  f32 sign = 1.0f;           // +1 for left drawer, -1 for right/bottom drawers
-  f32 min_px = 0.0f;
-  f32 max_px = 0.0f;
-};
-
-/// Interactive edge resize handle for compacted drawers. Double-clicking resets to default size.
-void DrawDrawerResizeEdge(const ShellContext &shell, const DrawerResizeSpec &spec,
-                          f32 &stored_unscaled_px, bool &resizing, f32 &drag_offset) {
-  if (spec.handle_size.x < 1.0f || spec.handle_size.y < 1.0f) {
-    resizing = false;
-    return;
-  }
-  ImGui::SetCursorScreenPos(spec.handle_min);
-  ImGui::InvisibleButton(spec.id, spec.handle_size);
-  const ImGuiID item_id = ImGui::GetItemID();
-  const bool hovered = ImGui::IsItemHovered();
-  const bool active = ImGui::IsItemActive();
-  const ImVec2 mouse = ImGui::GetIO().MousePos;
-  const f32 mouse_coord = spec.vertical_edge ? mouse.x : mouse.y;
-
-  if (ImGui::IsItemActivated()) {
-    resizing = true;
-    drag_offset = spec.edge_coord - mouse_coord;
-  }
-  if (active && ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-    resizing = true;
-    const f32 new_edge = mouse_coord + drag_offset;
-    const f32 new_size_px =
-        std::clamp((new_edge - spec.anchor_coord) * spec.sign, spec.min_px, spec.max_px);
-    stored_unscaled_px = new_size_px / std::max(shell.scale, 0.25f);
-  } else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-    resizing = false;
-  }
-
-  if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-    stored_unscaled_px = 0.0f;
-    resizing = false;
-  }
-
-  if (hovered || resizing) {
-    ImGui::SetMouseCursor(spec.vertical_edge ? ImGuiMouseCursor_ResizeEW
-                                             : ImGuiMouseCursor_ResizeNS);
-  }
-
-  const f32 target_t = resizing ? 1.0f : (hovered ? 0.72f : 0.0f);
-  const f32 glow = AnimFloat(item_id, target_t, 18.0f, 0.0f);
-  if (glow > 0.01f) {
-    ImDrawList *dl = ImGui::GetWindowDrawList();
-    const f32 grip_thick = std::max(std::round(shell.Px(resizing ? 3.0f : 2.0f)), 2.0f);
-    const f32 edge_inset = std::round(shell.Px(1.5f));
-    if (spec.vertical_edge) {
-      const f32 line_x = spec.sign > 0.0f ? spec.edge_coord - edge_inset - grip_thick * 0.5f
-                                          : spec.edge_coord + edge_inset + grip_thick * 0.5f;
-      dl->AddLine(ImVec2(line_x, spec.handle_min.y),
-                  ImVec2(line_x, spec.handle_min.y + spec.handle_size.y),
-                  Color(shell.theme.colors.accent, 0.30f * glow), 1.0f);
-      const f32 pill_h = std::clamp(spec.handle_size.y * (resizing ? 0.36f : 0.26f),
-                                    shell.Px(36.0f), shell.Px(140.0f));
-      const f32 pill_y = std::round(spec.handle_min.y + (spec.handle_size.y - pill_h) * 0.5f);
-      dl->AddRectFilled(ImVec2(line_x - grip_thick * 0.5f, pill_y),
-                        ImVec2(line_x + grip_thick * 0.5f, pill_y + pill_h),
-                        Color(shell.theme.colors.accent, 0.92f * glow), grip_thick * 0.5f);
-    } else {
-      const f32 line_y = spec.edge_coord + edge_inset + grip_thick * 0.5f;
-      dl->AddLine(ImVec2(spec.handle_min.x, line_y),
-                  ImVec2(spec.handle_min.x + spec.handle_size.x, line_y),
-                  Color(shell.theme.colors.accent, 0.30f * glow), 1.0f);
-      const f32 pill_w = std::clamp(spec.handle_size.x * (resizing ? 0.28f : 0.20f),
-                                    shell.Px(44.0f), shell.Px(160.0f));
-      const f32 pill_x = std::round(spec.handle_min.x + (spec.handle_size.x - pill_w) * 0.5f);
-      dl->AddRectFilled(ImVec2(pill_x, line_y - grip_thick * 0.5f),
-                        ImVec2(pill_x + pill_w, line_y + grip_thick * 0.5f),
-                        Color(shell.theme.colors.accent, 0.92f * glow), grip_thick * 0.5f);
-    }
-  }
+/// How a workspace is before the user changes it.
+[[nodiscard]] WorkspaceState Initial(const Workspace &workspace) {
+  WorkspaceState initial{.sidebar = workspace.sidebar};
+  initial.panels.hidden.insert_range(workspace.hidden);
+  return initial;
 }
 
 } // namespace
 
 struct EditorShell::Impl {
   App &app;
+  const Assets &content;
   window::WindowHandle window{};
   std::string user_directory{};
   CommandRegistry &commands;
@@ -209,36 +119,24 @@ struct EditorShell::Impl {
   f32 scale = 1.0f;
   Spring sidebar_width{}; // at a UI scale of 1
   bool sidebar_placed = false;
-  Spring drawer{}; // 0 hidden, 1 out
-  bool drawer_open = false;
-  f32 drawer_idle = 0.0f;
-  bool drawer_resizing = false;
-  f32 drawer_resize_offset = 0.0f;
+  Drawer left_drawer{};  // the auto-hidden sidebar
+  Drawer right_drawer{}; // the auto-hidden panels
+  Drawer bottom_drawer{};
+  EdgeDrag sidebar_drag{};
   f32 wheel = 0.0f;
   CommandPalette palette{};
   std::optional<std::pair<size_t, bool>> gradient_of{}; // workspace and dark theme, as last applied
 
   std::vector<std::string> own_commands{};
-  std::unordered_set<std::string> extra_panels{};
-  std::unordered_set<std::string> hidden_panels{};
-  std::unordered_set<std::string> locked_panels{};
-  std::unordered_map<std::string, CompactEdge> compact_panels{};
-  std::unordered_set<std::string> registered_panel_cmds{};
-  Spring right_drawer{};
-  bool right_drawer_open = false;
-  f32 right_drawer_idle = 0.0f;
-  bool right_drawer_resizing = false;
-  f32 right_drawer_resize_offset = 0.0f;
-  std::string right_drawer_active{};
-  Spring bottom_drawer{};
-  bool bottom_drawer_open = false;
-  f32 bottom_drawer_idle = 0.0f;
-  bool bottom_drawer_resizing = false;
-  f32 bottom_drawer_resize_offset = 0.0f;
-  std::string bottom_drawer_active{};
-  bool zen_focus = false;
-  std::unordered_set<std::string> focus_saved_hidden{};
-  SidebarMode focus_saved_sidebar = SidebarMode::Expanded;
+  std::unordered_set<std::string> panel_commands{}; // panels that have theirs
+  // Two ways to look at a workspace, which leave its own arrangement as it is.
+  bool zen = false;        // nothing but the center
+  std::string maximized{}; // nothing but this panel
+  PanelLayout shown{};     // what to draw in this frame
+  f32 fade = 1.0f;         // of the content, after it has changed as a whole
+  bool naming = false;     // a workspace is being saved
+  std::array<char, 64> name{};
+  std::string to_delete{}; // workspace, once nothing refers to it
   std::vector<KeyChord> pressed{};
   std::bitset<platform::KEY_COUNT> held{};
 
@@ -259,65 +157,66 @@ struct EditorShell::Impl {
   [[nodiscard]] WorkspaceState &StateOf(size_t index) {
     return state.workspaces.find(workspaces[index].id)->second;
   }
-  [[nodiscard]] bool IsWorkspacePanel(std::string_view id) const {
-    const Workspace &ws = workspaces[active];
-    const auto has = [id](const std::vector<std::string> &list) {
-      return std::ranges::find(list, id) != list.end();
-    };
-    return has(ws.center) || has(ws.right.panels) || has(ws.bottom.panels);
+  [[nodiscard]] PanelLayout &Panels() { return StateOf(active).panels; }
+  /// The arrangement of the active workspace as Zen and a maximized panel let it show.
+  [[nodiscard]] PanelLayout Shown() {
+    if (!zen && maximized.empty())
+      return Panels();
+    const Workspace &workspace = workspaces[active];
+    PanelLayout layout;
+    layout.hidden.insert_range(workspace.right.panels);
+    layout.hidden.insert_range(workspace.bottom.panels);
+    if (!maximized.empty())
+      layout.hidden.insert_range(workspace.center);
+    return layout;
   }
-  [[nodiscard]] CompactEdge DefaultCompactEdge(std::string_view id) const {
-    const Workspace &ws = workspaces[active];
-    if (std::ranges::find(ws.bottom.panels, id) != ws.bottom.panels.end()) {
-      return CompactEdge::Bottom;
-    }
-    if (id == "console" || id == "material_graph" || id == "anim_graph" || id == "behavior_tree") {
-      return CompactEdge::Bottom;
-    }
-    return CompactEdge::Right;
+  [[nodiscard]] SidebarMode Sidebar() {
+    return zen ? SidebarMode::Compact : StateOf(active).sidebar;
   }
-  [[nodiscard]] bool IsPanelVisible(std::string_view id) const {
-    const std::string key(id);
-    if (compact_panels.contains(key)) {
-      return true;
-    }
-    if (IsWorkspacePanel(id)) {
-      return !hidden_panels.contains(key);
-    }
-    return extra_panels.contains(key);
+  [[nodiscard]] bool IsPanelVisible(std::string_view id) {
+    return id == maximized || Shown().IsShown(workspaces[active], id);
+  }
+  /// Goes back to the workspace's own arrangement. Every change of it starts with this.
+  void ShowAll() {
+    if (zen || !maximized.empty())
+      fade = kFadeFrom;
+    zen = false;
+    maximized.clear();
   }
   void TogglePanel(std::string_view id) {
-    const std::string key(id);
-    if (compact_panels.erase(key) > 0u) {
-      hidden_panels.erase(key);
-      if (!IsWorkspacePanel(id)) {
-        extra_panels.insert(key);
-      }
-      return;
-    }
-    if (IsWorkspacePanel(id)) {
-      if (!hidden_panels.erase(key)) {
-        hidden_panels.insert(key);
-      }
-    } else if (!extra_panels.erase(key)) {
-      extra_panels.insert(key);
+    const bool limited = zen || !maximized.empty();
+    ShowAll();
+    // Whoever asks for a panel that Zen conceals wants to see it.
+    if (!limited || !IsPanelVisible(id))
+      Panels().Toggle(workspaces[active], id);
+  }
+  [[nodiscard]] Edge DefaultEdge(std::string_view id) const {
+    const std::vector<std::string> &bottom = workspaces[active].bottom.panels;
+    const bool wide = std::ranges::find(bottom, id) != bottom.end() || id == "console" ||
+                      id == "material_graph" || id == "anim_graph" || id == "behavior_tree";
+    return wide ? Edge::Bottom : Edge::Right;
+  }
+  /// Moves the panels of an edge into its drawer, or back when all of them are there.
+  void ToggleAutoHide(const std::vector<std::string> &ids, Edge edge) {
+    ShowAll();
+    const bool all = AreAutoHidden(ids);
+    for (const std::string &id : ids) {
+      if (all)
+        Panels().Dock(workspaces[active], id);
+      else
+        Panels().AutoHide(id, edge);
     }
   }
-  void ToggleCompactPanel(std::string_view id) {
-    if (id == "viewport") {
-      return;
-    }
-    const std::string key(id);
-    if (compact_panels.erase(key) == 0u) {
-      compact_panels[key] = DefaultCompactEdge(id);
-      hidden_panels.erase(key);
-    }
+  [[nodiscard]] bool AreAutoHidden(const std::vector<std::string> &ids) {
+    return !ids.empty() && std::ranges::all_of(ids, [this](const std::string &id) {
+      return Panels().auto_hide.contains(id);
+    });
   }
 
-  [[nodiscard]] VoidResult Init(const Assets &content);
+  [[nodiscard]] VoidResult Init();
   [[nodiscard]] VoidResult AddCommand(CommandDesc desc);
   [[nodiscard]] VoidResult AddCommands();
-  void ApplyKeymaps(const Assets &content);
+  void ApplyKeymaps();
   void LoadState();
   void SaveState();
   void CaptureLayout();
@@ -334,8 +233,17 @@ struct EditorShell::Impl {
   void ScrollWorkspaces(const ShellContext &shell);
   void SyncPanelCommands();
   void DrawDock(const ShellContext &shell, UiFrame &ui, f32 left);
-  void DrawDrawer(const ShellContext &shell, UiFrame &ui);
-  void DrawSideDrawers(const ShellContext &shell, UiFrame &ui, f32 left);
+  void DrawMaximized(const ShellContext &shell, UiFrame &ui, ImVec2 pos, ImVec2 size);
+  void DrawDrawers(const ShellContext &shell, UiFrame &ui, f32 left);
+  void DrawDrawerTabs(UiFrame &ui, Edge edge, const std::vector<const PanelDesc *> &list,
+                      std::string &front);
+  [[nodiscard]] VoidResult AddWorkspaceCommand(const Workspace &workspace, size_t index);
+  void LoadOwnWorkspaces();
+  [[nodiscard]] VoidResult SaveWorkspaceAs(std::string_view title);
+  [[nodiscard]] VoidResult DeleteWorkspace(const std::string &id);
+  [[nodiscard]] std::string WorkspaceFile(std::string_view id) const {
+    return std::format("{}/workspaces/{}.json", user_directory, id);
+  }
   [[nodiscard]] std::optional<ImVec2> Pointer() const;
   void RaiseOverlays() const;
   void CollectClientRects();
@@ -361,30 +269,51 @@ VoidResult EditorShell::Impl::AddCommand(CommandDesc desc) {
   return {};
 }
 
+VoidResult EditorShell::Impl::AddWorkspaceCommand(const Workspace &workspace, size_t index) {
+  std::optional<KeyChord> shortcut;
+  if (index < kWorkspaceShortcuts) {
+    const auto key = static_cast<input::Keys>(static_cast<u32>(input::Keys::Num1) + index);
+    const KeyChord chord{.key = key, .alt = true};
+    if (commands.FindByShortcut(chord) == nullptr)
+      shortcut = chord;
+  }
+  const std::string id = workspace.id;
+  return AddCommand({.id = "workspace." + id,
+                     .title = workspace.name,
+                     .category = "Workspace",
+                     .icon = workspace.icon,
+                     .shortcut = shortcut,
+                     .checked = [this, id](App &) { return workspaces[active].id == id; },
+                     .run = [this, id](App &) -> VoidResult {
+                       const auto it = std::ranges::find(workspaces, id, &Workspace::id);
+                       const auto index = static_cast<size_t>(it - workspaces.begin());
+                       ShowAll();
+                       if (index != active)
+                         fade = kFadeFrom;
+                       active = index;
+                       return {};
+                     }});
+}
+
 VoidResult EditorShell::Impl::AddCommands() {
-  for (size_t i = 0u; i < workspaces.size(); ++i) {
-    std::optional<KeyChord> shortcut;
-    if (i < kWorkspaceShortcuts) {
-      const auto key = static_cast<input::Keys>(static_cast<u32>(input::Keys::Num1) + i);
-      shortcut = KeyChord{.key = key, .alt = true};
-    }
-    MOSAIC_TRY(AddCommand({.id = "workspace." + workspaces[i].id,
-                           .title = workspaces[i].name,
+  for (size_t i = 0u; i < workspaces.size(); ++i)
+    MOSAIC_TRY(AddWorkspaceCommand(workspaces[i], i));
+  if (!user_directory.empty()) {
+    MOSAIC_TRY(AddCommand({.id = "layout.save_as",
+                           .title = "Save Layout as Workspace...",
                            .category = "Workspace",
-                           .icon = workspaces[i].icon,
-                           .shortcut = shortcut,
-                           .checked = [this, i](App &) { return active == i; },
-                           .run = [this, i](App &) -> VoidResult {
-                             active = i;
-                             zen_focus = false;
-                             hidden_panels.clear();
-                             for (auto it = extra_panels.begin(); it != extra_panels.end();) {
-                               if (IsWorkspacePanel(*it)) {
-                                 it = extra_panels.erase(it);
-                               } else {
-                                 ++it;
-                               }
-                             }
+                           .icon = ICON_LC_PLUS,
+                           .run = [this](App &) -> VoidResult {
+                             naming = true;
+                             name = {};
+                             return {};
+                           }}));
+    MOSAIC_TRY(AddCommand({.id = "layout.delete",
+                           .title = "Delete This Workspace",
+                           .category = "Workspace",
+                           .enabled = [this](App &) { return workspaces[active].own; },
+                           .run = [this](App &) -> VoidResult {
+                             to_delete = workspaces[active].id;
                              return {};
                            }}));
   }
@@ -393,6 +322,7 @@ VoidResult EditorShell::Impl::AddCommands() {
                          .category = "View",
                          .icon = ICON_LC_PANEL_LEFT,
                          .run = [this](App &) -> VoidResult {
+                           ShowAll();
                            SidebarMode &mode = StateOf(active).sidebar;
                            mode = mode == SidebarMode::Expanded ? SidebarMode::Rail
                                                                 : SidebarMode::Expanded;
@@ -400,10 +330,11 @@ VoidResult EditorShell::Impl::AddCommands() {
                          }}));
   MOSAIC_TRY(AddCommand(
       {.id = "sidebar.compact",
-       .title = "Compact Sidebar",
+       .title = "Auto-hide Sidebar",
        .category = "View",
        .checked = [this](App &) { return StateOf(active).sidebar == SidebarMode::Compact; },
        .run = [this](App &) -> VoidResult {
+         ShowAll();
          SidebarMode &mode = StateOf(active).sidebar;
          mode = mode == SidebarMode::Compact ? SidebarMode::Expanded : SidebarMode::Compact;
          return {};
@@ -426,115 +357,78 @@ VoidResult EditorShell::Impl::AddCommands() {
                            TogglePanel("console");
                            return {};
                          }}));
-  MOSAIC_TRY(AddCommand(
-      {.id = "view.zen_focus",
-       .title = "Zen Focus Mode",
-       .category = "View",
-       .icon = ICON_LC_MAXIMIZE_2,
-       .shortcut = KeyChord{.key = input::Keys::Z, .alt = true},
-       .checked = [this](App &) { return zen_focus; },
-       .run = [this](App &) -> VoidResult {
-         WorkspaceState &entry = StateOf(active);
-         if (!zen_focus) {
-           focus_saved_hidden = hidden_panels;
-           focus_saved_sidebar = entry.sidebar;
-           entry.sidebar = SidebarMode::Compact;
-           const Workspace &ws = workspaces[active];
-           for (const std::vector<std::string> *list : {&ws.right.panels, &ws.bottom.panels}) {
-             for (const std::string &id : *list) {
-               const PanelDesc *panel = panels.FindPanel(id);
-               if (panel != nullptr && panel->collapsible && !locked_panels.contains(id)) {
-                 hidden_panels.insert(id);
-               }
-             }
-           }
-           zen_focus = true;
-         } else {
-           hidden_panels = focus_saved_hidden;
-           entry.sidebar = focus_saved_sidebar;
-           zen_focus = false;
-         }
-         return {};
-       }}));
+  MOSAIC_TRY(AddCommand({.id = "view.zen_focus",
+                         .title = "Zen Mode",
+                         .category = "View",
+                         .icon = ICON_LC_FOCUS,
+                         .shortcut = KeyChord{.key = input::Keys::Z, .alt = true},
+                         .checked = [this](App &) { return zen; },
+                         .run = [this](App &) -> VoidResult {
+                           const bool begin = !zen;
+                           ShowAll();
+                           zen = begin;
+                           fade = kFadeFrom;
+                           return {};
+                         }}));
+  MOSAIC_TRY(AddCommand({.id = "panel.maximize",
+                         .title = "Maximize Panel",
+                         .category = "View",
+                         .icon = ICON_LC_MAXIMIZE_2,
+                         .shortcut = KeyChord{.key = input::Keys::M, .ctrl = true, .shift = true},
+                         .checked = [this](App &) { return !maximized.empty(); },
+                         .run = [this](App &) -> VoidResult {
+                           const bool begin = maximized.empty();
+                           ShowAll();
+                           if (begin) {
+                             const PanelDesc *const panel = FocusedPanel(panels);
+                             maximized = panel != nullptr ? panel->id : "viewport";
+                             fade = kFadeFrom;
+                           }
+                           return {};
+                         }}));
   MOSAIC_TRY(AddCommand(
       {.id = "panels.compact_right",
-       .title = "Compact Right Panels",
+       .title = "Auto-hide Right Panels",
        .category = "View",
        .icon = ICON_LC_PANEL_RIGHT,
        .enabled = [this](App &) { return !workspaces[active].right.panels.empty(); },
-       .checked =
-           [this](App &) {
-             const auto &list = workspaces[active].right.panels;
-             return !list.empty() && std::ranges::all_of(list, [this](const std::string &id) {
-               return compact_panels.contains(id);
-             });
-           },
+       .checked = [this](App &) { return AreAutoHidden(workspaces[active].right.panels); },
        .run = [this](App &) -> VoidResult {
-         const auto &list = workspaces[active].right.panels;
-         const bool all = !list.empty() && std::ranges::all_of(list, [this](const std::string &id) {
-           return compact_panels.contains(id);
-         });
-         for (const std::string &id : list) {
-           if (all) {
-             compact_panels.erase(id);
-           } else {
-             compact_panels[id] = CompactEdge::Right;
-             hidden_panels.erase(id);
-           }
-         }
+         ToggleAutoHide(workspaces[active].right.panels, Edge::Right);
          return {};
        }}));
   MOSAIC_TRY(AddCommand(
       {.id = "panels.compact_bottom",
-       .title = "Compact Bottom Panels",
+       .title = "Auto-hide Bottom Panels",
        .category = "View",
        .icon = ICON_LC_PANEL_BOTTOM,
        .enabled = [this](App &) { return !workspaces[active].bottom.panels.empty(); },
-       .checked =
-           [this](App &) {
-             const auto &list = workspaces[active].bottom.panels;
-             return !list.empty() && std::ranges::all_of(list, [this](const std::string &id) {
-               return compact_panels.contains(id);
-             });
-           },
+       .checked = [this](App &) { return AreAutoHidden(workspaces[active].bottom.panels); },
        .run = [this](App &) -> VoidResult {
-         const auto &list = workspaces[active].bottom.panels;
-         const bool all = !list.empty() && std::ranges::all_of(list, [this](const std::string &id) {
-           return compact_panels.contains(id);
-         });
-         for (const std::string &id : list) {
-           if (all) {
-             compact_panels.erase(id);
-           } else {
-             compact_panels[id] = CompactEdge::Bottom;
-             hidden_panels.erase(id);
-           }
-         }
+         ToggleAutoHide(workspaces[active].bottom.panels, Edge::Bottom);
          return {};
        }}));
   MOSAIC_TRY(AddCommand({.id = "panels.compact_all",
-                         .title = "Compact All Open Panels",
+                         .title = "Auto-hide All Panels",
                          .category = "View",
                          .icon = ICON_LC_PANEL_RIGHT,
                          .run = [this](App &) -> VoidResult {
-                           const Workspace &ws = workspaces[active];
-                           for (const std::string &id : ws.right.panels) {
-                             if (id != "viewport") {
-                               compact_panels[id] = CompactEdge::Right;
-                               hidden_panels.erase(id);
-                             }
-                           }
-                           for (const std::string &id : ws.bottom.panels) {
-                             if (id != "viewport") {
-                               compact_panels[id] = CompactEdge::Bottom;
-                               hidden_panels.erase(id);
-                             }
-                           }
-                           for (const std::string &id : extra_panels) {
-                             if (id != "viewport") {
-                               compact_panels[id] = DefaultCompactEdge(id);
-                             }
-                           }
+                           ShowAll();
+                           const Workspace &workspace = workspaces[active];
+                           for (const std::string &id : workspace.right.panels)
+                             Panels().AutoHide(id, Edge::Right);
+                           for (const std::string &id : workspace.bottom.panels)
+                             Panels().AutoHide(id, Edge::Bottom);
+                           for (const std::string &id : Panels().opened)
+                             Panels().AutoHide(id, DefaultEdge(id));
+                           return {};
+                         }}));
+  MOSAIC_TRY(AddCommand({.id = "view.status_bar",
+                         .title = "Status Bar",
+                         .category = "View",
+                         .checked = [this](App &) { return state.status_bar; },
+                         .run = [this](App &) -> VoidResult {
+                           state.status_bar = !state.status_bar;
                            return {};
                          }}));
   MOSAIC_TRY(AddCommand({.id = "view.reduce_motion",
@@ -546,12 +440,12 @@ VoidResult EditorShell::Impl::AddCommands() {
                            return {};
                          }}));
   MOSAIC_TRY(AddCommand({.id = "panels.restore_all",
-                         .title = "Restore All Panels",
+                         .title = "Show All Panels",
                          .category = "View",
                          .run = [this](App &) -> VoidResult {
-                           hidden_panels.clear();
-                           compact_panels.clear();
-                           zen_focus = false;
+                           ShowAll();
+                           Panels().hidden.clear();
+                           Panels().auto_hide.clear();
                            return {};
                          }}));
   return AddCommand({.id = "layout.reset",
@@ -561,16 +455,16 @@ VoidResult EditorShell::Impl::AddCommands() {
                        WorkspaceState &entry = StateOf(active);
                        entry.sidebar = workspaces[active].sidebar;
                        entry.layout.clear();
-                       hidden_panels.clear();
-                       locked_panels.clear();
-                       compact_panels.clear();
-                       zen_focus = false;
+                       ShowAll();
+                       entry.compact_left_px = entry.compact_right_px = entry.compact_bottom_px =
+                           0.0f;
+                       entry.panels = Initial(workspaces[active]).panels;
                        reload = true;
                        return {};
                      }});
 }
 
-void EditorShell::Impl::ApplyKeymaps(const Assets &content) {
+void EditorShell::Impl::ApplyKeymaps() {
   const auto defaults = content.ResolvePatchedJson("keymaps/default.json");
   const VoidResult applied =
       defaults ? commands.ApplyKeymap(defaults->value.Dump()) : std::unexpected(defaults.error());
@@ -608,11 +502,93 @@ void EditorShell::Impl::LoadState() {
     }
   }
   for (size_t i = 0u; i < workspaces.size(); ++i) {
-    state.workspaces.try_emplace(workspaces[i].id,
-                                 WorkspaceState{.sidebar = workspaces[i].sidebar});
+    state.workspaces.try_emplace(workspaces[i].id, Initial(workspaces[i]));
     if (workspaces[i].id == state.active)
       active = i;
   }
+}
+
+void EditorShell::Impl::LoadOwnWorkspaces() {
+  if (user_directory.empty())
+    return;
+  std::vector<std::filesystem::path> files;
+  std::error_code ec;
+  const auto directory = PathFromUtf8<std::filesystem::path>(user_directory + "/workspaces");
+  for (std::filesystem::directory_iterator it(directory, ec), end; !ec && it != end;
+       it.increment(ec)) {
+    if (it->path().extension() == ".json")
+      files.push_back(it->path());
+  }
+  std::ranges::sort(files);
+  for (const std::filesystem::path &file : files) {
+    const auto stem = file.stem().u8string();
+    const std::string id(stem.begin(), stem.end());
+    std::string text;
+    const auto read = [&]() -> Result<Workspace> {
+      MOSAIC_TRY(platform::fs::ReadTextFile(file, &text));
+      MOSAIC_TRY_ASSIGN(const JsonValue document, JsonValue::Parse(text));
+      return ParseWorkspace(id, document.View());
+    }();
+    if (!read) {
+      LOG_WARN(LogShell, "The workspace '{}' is left out: {}", id, read.error().message);
+    } else if (std::ranges::find(workspaces, id, &Workspace::id) == workspaces.end()) {
+      workspaces.push_back(*read);
+      workspaces.back().own = true;
+    }
+  }
+}
+
+// A copy of the active workspace under another name, with everything the user has arranged in it.
+VoidResult EditorShell::Impl::SaveWorkspaceAs(std::string_view title) {
+  const Workspace &from = workspaces[active];
+  const std::string wanted = "my-" + FileIdOf(title, "workspace");
+  std::string id = wanted;
+  for (u32 number = 2u; std::ranges::find(workspaces, id, &Workspace::id) != workspaces.end() ||
+                        platform::fs::Exists(WorkspaceFile(id));
+       ++number)
+    id = std::format("{}-{}", wanted, number);
+
+  JsonValue document;
+  if (from.own) {
+    std::string text;
+    MOSAIC_TRY(platform::fs::ReadTextFile(WorkspaceFile(from.id), &text));
+    MOSAIC_TRY_ASSIGN(document, JsonValue::Parse(text));
+  } else {
+    MOSAIC_TRY_ASSIGN(auto preset,
+                      content.ResolvePatchedJson(std::format("workspaces/{}.json", from.id)));
+    document = std::move(preset.value);
+  }
+  MOSAIC_TRY(document.Set("name", JsonValue(title)));
+  MOSAIC_TRY(document.Set("icon", JsonValue(std::string_view(ICON_LC_LAYOUT_PANEL_LEFT))));
+  MOSAIC_TRY_ASSIGN(Workspace made, ParseWorkspace(id, document.View()));
+  made.own = true;
+  MOSAIC_TRY(platform::fs::CreateDirectories(user_directory + "/workspaces"));
+  const std::string text = document.Dump(2) + "\n";
+  MOSAIC_TRY(platform::fs::WriteFileAtomic(WorkspaceFile(id), std::as_bytes(std::span(text))));
+
+  CaptureLayout();
+  state.workspaces.insert_or_assign(id, StateOf(active));
+  workspaces.push_back(std::move(made));
+  MOSAIC_TRY(AddWorkspaceCommand(workspaces.back(), workspaces.size() - 1u));
+  active = workspaces.size() - 1u;
+  return {};
+}
+
+VoidResult EditorShell::Impl::DeleteWorkspace(const std::string &id) {
+  const auto it = std::ranges::find(workspaces, id, &Workspace::id);
+  if (it == workspaces.end() || !it->own)
+    return {};
+  std::error_code ec;
+  std::filesystem::remove(PathFromUtf8<std::filesystem::path>(WorkspaceFile(id)), ec);
+  if (ec)
+    return std::unexpected(Error{ErrorCategory::IoFailure, ec.message()});
+  commands.Remove("workspace." + id);
+  std::erase(own_commands, "workspace." + id);
+  state.workspaces.erase(id);
+  workspaces.erase(it);
+  active = 0u;
+  loaded.reset(); // its layout goes with it
+  return {};
 }
 
 void EditorShell::Impl::SaveState() {
@@ -644,6 +620,11 @@ void EditorShell::Impl::BeforeFrame() {
   if (std::exchange(hit_new, false) && !hit_client && !ImGui::IsAnyMouseDown())
     ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
 
+  if (!to_delete.empty()) {
+    if (const VoidResult deleted = DeleteWorkspace(std::exchange(to_delete, {})); !deleted)
+      notices.Post("workspace", NoticeLevel::Error, "The workspace is not deleted",
+                   deleted.error().message);
+  }
   if (!reload && loaded == active)
     return;
   if (loaded && *loaded != active) {
@@ -689,11 +670,12 @@ void EditorShell::Impl::OnKey(input::Keys key, bool down) {
   held.set(index, down);
 }
 
-VoidResult EditorShell::Impl::Init(const Assets &content) {
+VoidResult EditorShell::Impl::Init() {
   MOSAIC_TRY_ASSIGN(workspaces, LoadWorkspaces(content));
+  LoadOwnWorkspaces();
   LoadState();
   MOSAIC_TRY(AddCommands());
-  ApplyKeymaps(content);
+  ApplyKeymaps();
   SyncGradient();
 
   context = ImGui::GetCurrentContext();
@@ -767,7 +749,7 @@ void EditorShell::Impl::DrawTitle(const ShellContext &shell) {
                     .scene = scene_name,
                     .dirty = scene.IsDirty(),
                     .maximized = maximized,
-                    .sidebar_expanded = StateOf(active).sidebar == SidebarMode::Expanded,
+                    .sidebar_expanded = Sidebar() == SidebarMode::Expanded,
                     .workspaces = workspaces,
                     .active_workspace = workspaces[active].id,
                     .is_panel_visible = [this](std::string_view id) { return IsPanelVisible(id); }},
@@ -812,14 +794,17 @@ void EditorShell::Impl::ScrollWorkspaces(const ShellContext &shell) {
 
 f32 EditorShell::Impl::DrawSidebar(const ShellContext &shell, UiFrame &ui) {
   const ThemeTokens::Geometry &geometry = shell.theme.geometry;
-  const SidebarMode mode = StateOf(active).sidebar;
+  const SidebarMode mode = Sidebar();
   const f32 rail = geometry.sidebar_rail_px;
-  const f32 expanded = geometry.sidebar_expanded_px;
+  f32 &user_width = StateOf(active).compact_left_px;
+  const f32 expanded =
+      std::clamp(user_width > 0.0f ? user_width : geometry.sidebar_expanded_px, kMinLeftPx,
+                 std::max(kMinLeftPx, ImGui::GetMainViewport()->Size.x * 0.45f / shell.scale));
   const f32 target = mode == SidebarMode::Expanded ? expanded
                      : mode == SidebarMode::Rail   ? rail
                                                    : 0.0f;
-  if (!std::exchange(sidebar_placed, true))
-    sidebar_width.value = target;
+  if (!std::exchange(sidebar_placed, true) || sidebar_drag.active)
+    sidebar_width = Spring{.value = target};
   sidebar_width.Update(target, MotionDelta());
 
   const f32 width = std::max(sidebar_width.value, 0.0f);
@@ -832,7 +817,7 @@ f32 EditorShell::Impl::DrawSidebar(const ShellContext &shell, UiFrame &ui) {
 
   BeginBare("##shell_sidebar", ImVec2(0.0f, top), ImVec2(pixels, height), ImVec2(0.0f, 0.0f),
             ImGuiWindowFlags_NoBringToFrontOnFocus);
-  const SidebarModel model{workspaces, &workspaces[active], &compact_panels};
+  const SidebarModel model{workspaces, &workspaces[active], &shown, &Panels()};
   // While it moves, the layout changes half way and each one fades out towards that point.
   const f32 middle = 0.5f * (rail + expanded);
   const bool wide = width > middle;
@@ -849,6 +834,18 @@ f32 EditorShell::Impl::DrawSidebar(const ShellContext &shell, UiFrame &ui) {
                     ImVec2(shell.Px(rail) - 2.0f * gap, height - gap));
   }
   ImGui::PopStyleVar();
+  if (mode == SidebarMode::Expanded && wide)
+    DrawResizeEdge(shell,
+                   {.id = "##sidebar_resize",
+                    .edge = Edge::Left,
+                    .min = ImVec2(pixels - gap, top),
+                    .size = ImVec2(gap, height - gap),
+                    .free_edge = pixels,
+                    .smallest = shell.Px(kMinLeftPx),
+                    .largest = ImGui::GetMainViewport()->Size.x * 0.45f},
+                   user_width, sidebar_drag);
+  else
+    sidebar_drag.active = false;
   ScrollWorkspaces(shell);
   ImGui::End();
   return std::max(pixels, gap);
@@ -860,20 +857,20 @@ void EditorShell::Impl::DrawDock(const ShellContext &shell, UiFrame &ui, f32 lef
   const ImVec2 display = ImGui::GetMainViewport()->Size;
   const ImVec2 size(std::max(display.x - left - gap, 1.0f),
                     std::max(display.y - top - static_cast<f32>(status_height) - gap, 1.0f));
-  const size_t shown = loaded.value_or(active);
+  const size_t shown_index = loaded.value_or(active);
 
   BeginBare("##shell_dock", ImVec2(left, top), size, ImVec2(0.0f, 0.0f),
             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus);
   const ImGuiID dockspace = ImGui::GetID("##shell_dockspace");
   if (std::exchange(check_layout, false) &&
       (ImGui::DockBuilderGetNode(dockspace) == nullptr ||
-       StateOf(shown).layout_key != LayoutKey(workspaces[shown], panels, scale))) {
+       StateOf(shown_index).layout_key != LayoutKey(workspaces[shown_index], panels, scale))) {
     LOG_INFO(LogShell, "The saved layout of workspace '{}' is outdated; it starts from its file",
-             workspaces[shown].id);
+             workspaces[shown_index].id);
     ImGui::DockBuilderRemoveNode(dockspace);
   }
   if (ImGui::DockBuilderGetNode(dockspace) == nullptr)
-    BuildLayout(shell, dockspace, workspaces[shown], size);
+    BuildLayout(shell, dockspace, workspaces[shown_index], size);
   UpdateTabBars(panels, dockspace);
   // The gaps show the shell's background; a splitter shows only under the mouse. ImGui draws the
   // splitters of a dock space in the border color.
@@ -882,17 +879,38 @@ void EditorShell::Impl::DrawDock(const ShellContext &shell, UiFrame &ui, f32 lef
   ImGui::PopStyleColor();
   ImGui::End();
 
-  std::vector<std::string> closed_extra;
-  DrawPanelWindows(shell, ui, workspaces[shown], extra_panels, hidden_panels, locked_panels,
-                   compact_panels, closed_extra);
-  for (const std::string &id : closed_extra) {
-    extra_panels.erase(id);
+  const std::string to_maximize =
+      DrawPanelWindows(shell, ui, workspaces[shown_index], shown, Panels());
+  DrawPanelSurfaces(shell, dockspace, workspaces[shown_index], shown);
+  if (!maximized.empty())
+    DrawMaximized(shell, ui, ImVec2(left, top), size);
+  else if (!zen)
+    DrawHiddenTabs(shell, workspaces[shown_index], ImVec2(left, top), size, Panels());
+  if (!to_maximize.empty()) {
+    maximized = to_maximize;
+    fade = kFadeFrom;
   }
-  DrawPanelSurfaces(shell, dockspace, workspaces[shown], extra_panels, hidden_panels,
-                    compact_panels);
-  DrawCollapsedTabs(shell, workspaces[shown], ImVec2(left, top), size, hidden_panels,
-                    compact_panels);
   layout_drawn = true;
+}
+
+void EditorShell::Impl::DrawMaximized(const ShellContext &shell, UiFrame &ui, ImVec2 pos,
+                                      ImVec2 size) {
+  const PanelDesc *const panel = panels.FindPanel(maximized);
+  if (panel == nullptr) { // its module is gone
+    ShowAll();
+    return;
+  }
+  BeginBare("##shell_maximized", pos, size, ImVec2(0.0f, 0.0f),
+            ImGuiWindowFlags_NoBringToFrontOnFocus);
+  DrawPanelCard(shell, ui, *panel, pos, size, true, nullptr);
+  const f32 button = shell.Px(22.0f);
+  const f32 inset = shell.Px(3.0f);
+  ImGui::SetCursorScreenPos(ImVec2(pos.x + size.x - button - inset, pos.y + inset));
+  if (IconButton(shell, "##restore", ICON_LC_MINIMIZE_2, ImVec2(button, button)))
+    ShowAll();
+  ImGui::SetItemTooltip("Back to the layout  %s",
+                        ShortcutText(commands.Find("panel.maximize")).c_str());
+  ImGui::End();
 }
 
 std::optional<ImVec2> EditorShell::Impl::Pointer() const {
@@ -904,106 +922,16 @@ std::optional<ImVec2> EditorShell::Impl::Pointer() const {
   return std::nullopt;
 }
 
-void EditorShell::Impl::DrawDrawer(const ShellContext &shell, UiFrame &ui) {
-  WorkspaceState &ws_state = StateOf(active);
-  if (ws_state.sidebar != SidebarMode::Compact) {
-    drawer_open = false;
-    drawer_resizing = false;
-    drawer = Spring{};
-    return;
-  }
-  const ThemeTokens::Geometry &geometry = shell.theme.geometry;
-  const ImVec2 display = ImGui::GetMainViewport()->Size;
-  const f32 gap = shell.Px(geometry.content_gap_px);
-  const f32 top = static_cast<f32>(title_height);
-  const f32 min_w = shell.Px(kMinLeftDrawerPx);
-  const f32 max_w = std::max(display.x * 0.55f, min_w);
-  const f32 raw_w = ws_state.compact_left_px > 0.0f ? shell.Px(ws_state.compact_left_px)
-                                                    : shell.Px(geometry.sidebar_expanded_px);
-  const f32 width = std::round(std::clamp(raw_w, min_w, max_w));
-  const ImVec2 size(width, display.y - top - static_cast<f32>(status_height) - gap);
-  const std::optional<ImVec2> pointer = Pointer();
-  const bool below_title = pointer && pointer->y >= top;
-
-  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-    drawer_resizing = false;
-  }
-  if (!drawer_open) {
-    drawer_open = below_title && pointer->x < shell.Px(kHoverEdge) && !ImGui::IsAnyMouseDown();
-    drawer_idle = 0.0f;
-  } else {
-    // A popup, such as a menu, or an item held since it was pressed there keeps the drawer out.
-    ImGuiWindow *host = ImGui::FindWindowByName(kDrawerWindow);
-    const ImGuiContext &g = *context;
-    bool busy = host != nullptr && g.ActiveIdWindow != nullptr &&
-                ImGui::IsWindowWithinBeginStackOf(g.ActiveIdWindow, host);
-    for (const ImGuiPopupData &popup : g.OpenPopupStack) {
-      busy = busy || (host != nullptr && popup.Window != nullptr &&
-                      ImGui::IsWindowWithinBeginStackOf(popup.Window, host));
-    }
-    const bool inside = below_title && pointer->x < gap + width + shell.Px(4.0f);
-    drawer_idle = inside || busy || drawer_resizing ? 0.0f : drawer_idle + ui.DeltaSeconds();
-    drawer_open = drawer_idle * 1000.0f < geometry.compact_hover_delay_ms;
-  }
-  drawer.Update(drawer_open ? 1.0f : 0.0f, MotionDelta());
-  // Subtle left-edge indicator pill so the user can tell Compact Sidebar is available on hover.
-  if (drawer.value < 0.05f && size.y > shell.Px(64.0f)) {
-    const f32 pill_w = std::max(std::round(shell.Px(3.0f)), 2.0f);
-    const f32 pill_h = std::round(shell.Px(44.0f));
-    const f32 pill_x = std::round(shell.Px(2.0f));
-    const f32 pill_y = std::round(top + (size.y - pill_h) * 0.5f);
-    const bool near_edge = below_title && pointer->x < shell.Px(24.0f);
-    const ImU32 pill_col = near_edge ? Color(shell.theme.colors.accent, 0.85f)
-                                     : Color(shell.theme.colors.text_muted, 0.34f);
-    ImGui::GetForegroundDrawList()->AddRectFilled(
-        ImVec2(pill_x, pill_y), ImVec2(pill_x + pill_w, pill_y + pill_h), pill_col, pill_w * 0.5f);
-  }
-  if ((!drawer_open && drawer.value <= 0.0f) || size.y <= 0.0f) {
-    drawer_resizing = false;
-    return;
-  }
-
-  const f32 x = std::round(-width + (width + gap) * drawer.value);
-  BeginBare(kDrawerWindow, ImVec2(x, top), size, ImVec2(gap, gap),
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-  const ImVec2 min = ImGui::GetWindowPos();
-  DrawGlassSurface(*ImGui::GetWindowDrawList(), min, ImVec2(min.x + size.x, min.y + size.y),
-                   shell.Px(geometry.viewport_rounding_px), shell.theme);
-  DrawExpandedSidebar(shell, ui, {workspaces, &workspaces[active], &compact_panels},
-                      ImVec2(min.x + gap, min.y + gap),
-                      ImVec2(size.x - 2.0f * gap, size.y - 2.0f * gap), false);
-  if (drawer.value > 0.85f || drawer_resizing) {
-    const f32 grab = std::max(std::round(shell.Px(kResizeGrabPx)), 6.0f);
-    const f32 inset = shell.Px(geometry.viewport_rounding_px);
-    DrawDrawerResizeEdge(shell,
-                         {.id = "##left_drawer_resize",
-                          .handle_min = ImVec2(min.x + size.x - grab, min.y + inset),
-                          .handle_size = ImVec2(grab, std::max(size.y - 2.0f * inset, 1.0f)),
-                          .vertical_edge = true,
-                          .edge_coord = min.x + size.x,
-                          .anchor_coord = gap,
-                          .sign = 1.0f,
-                          .min_px = min_w,
-                          .max_px = max_w},
-                         ws_state.compact_left_px, drawer_resizing, drawer_resize_offset);
-  }
-  ScrollWorkspaces(shell);
-  ImGui::End();
-}
-
 void EditorShell::Impl::SyncPanelCommands() {
   for (const PanelDesc &panel : panels.Panels()) {
-    if (panel.id == "viewport" || !registered_panel_cmds.insert(panel.id).second) {
+    if (panel.id == "viewport" || !panel_commands.insert(panel.id).second)
       continue;
-    }
     const std::string id = panel.id;
-    const std::string title = panel.title;
-    const std::string icon = panel.icon;
     if (id != "console") {
       (void)AddCommand({.id = "panel.toggle." + id,
-                        .title = "Toggle " + title,
+                        .title = "Toggle " + panel.title,
                         .category = "Panels",
-                        .icon = icon,
+                        .icon = panel.icon,
                         .checked = [this, id](App &) { return IsPanelVisible(id); },
                         .run = [this, id](App &) -> VoidResult {
                           TogglePanel(id);
@@ -1011,315 +939,173 @@ void EditorShell::Impl::SyncPanelCommands() {
                         }});
     }
     (void)AddCommand({.id = "panel.compact." + id,
-                      .title = "Compact " + title + " to Edge",
+                      .title = "Auto-hide " + panel.title,
                       .category = "Panels",
                       .icon = ICON_LC_PANEL_RIGHT,
-                      .checked = [this, id](App &) { return compact_panels.contains(id); },
+                      .checked = [this, id](App &) { return Panels().auto_hide.contains(id); },
                       .run = [this, id](App &) -> VoidResult {
-                        ToggleCompactPanel(id);
+                        ShowAll();
+                        if (Panels().auto_hide.contains(id))
+                          Panels().Dock(workspaces[active], id);
+                        else
+                          Panels().AutoHide(id, DefaultEdge(id));
                         return {};
                       }});
-    if (panel.collapsible) {
-      (void)AddCommand({.id = "panel.collapsible." + id,
-                        .title = "Toggle Collapsible: " + title,
-                        .category = "Panels",
-                        .icon = icon,
-                        .checked = [this, id](App &) { return !locked_panels.contains(id); },
-                        .run = [this, id](App &) -> VoidResult {
-                          if (!locked_panels.erase(id)) {
-                            locked_panels.insert(id);
-                            hidden_panels.erase(id);
-                          }
-                          return {};
-                        }});
-    }
   }
 }
 
-void EditorShell::Impl::DrawSideDrawers(const ShellContext &shell, UiFrame &ui, f32 left) {
-  const Workspace &ws = workspaces[active];
-  const ThemeTokens::Geometry &geometry = shell.theme.geometry;
-  const f32 gap = shell.Px(geometry.content_gap_px);
+void EditorShell::Impl::DrawDrawers(const ShellContext &shell, UiFrame &ui, f32 left) {
+  const Workspace &workspace = workspaces[active];
+  WorkspaceState &entry = StateOf(active);
+  const f32 gap = shell.Px(shell.theme.geometry.content_gap_px);
   const f32 top = static_cast<f32>(title_height);
   const ImVec2 display = ImGui::GetMainViewport()->Size;
-  const f32 bottom_y = display.y - static_cast<f32>(status_height);
-  const f32 area_h = std::max(bottom_y - top - gap, 1.0f);
+  const f32 bottom = display.y - static_cast<f32>(status_height);
   const std::optional<ImVec2> pointer = Pointer();
-  const bool in_v = pointer && pointer->y >= top && pointer->y <= bottom_y;
-  const ImGuiContext &g = *context;
-
-  const auto is_window_busy = [&](const char *name) {
-    ImGuiWindow *host = ImGui::FindWindowByName(name);
-    bool busy = host != nullptr && g.ActiveIdWindow != nullptr &&
-                ImGui::IsWindowWithinBeginStackOf(g.ActiveIdWindow, host);
-    for (const ImGuiPopupData &popup : g.OpenPopupStack) {
-      busy = busy || (host != nullptr && popup.Window != nullptr &&
-                      ImGui::IsWindowWithinBeginStackOf(popup.Window, host));
-    }
-    return busy;
+  // The size that the user chose, or else the usual one, within the limits.
+  const auto sized = [&](DrawerDesc desc, f32 user_px, f32 usual, f32 smallest_px, f32 largest) {
+    desc.smallest = shell.Px(smallest_px);
+    desc.largest = std::max(largest, desc.smallest);
+    desc.size = std::round(
+        std::clamp(user_px > 0.0f ? shell.Px(user_px) : usual, desc.smallest, desc.largest));
+    return desc;
   };
 
-  const auto draw_drawer_contents = [&](const char *bar_id, CompactEdge edge,
-                                        const std::vector<const PanelDesc *> &list,
-                                        std::string &active_id, ImVec2 min, ImVec2 size) {
-    const f32 pad = shell.Px(6.0f);
-    ImGui::SetCursorScreenPos(ImVec2(min.x + pad, min.y + pad));
-    const PanelDesc *selected = nullptr;
-    std::string uncompact_id;
-    std::string close_id;
-    std::optional<std::pair<std::string, CompactEdge>> move_req;
-
-    constexpr ImGuiTabBarFlags kTabFlags = ImGuiTabBarFlags_AutoSelectNewTabs |
-                                           ImGuiTabBarFlags_Reorderable |
-                                           ImGuiTabBarFlags_FittingPolicyScroll;
-    if (ImGui::BeginTabBar(bar_id, kTabFlags)) {
-      for (const PanelDesc *panel : list) {
-        bool keep_compact = true;
-        const std::string tab_label = panel->title + "###ctab_" + panel->id;
-        if (ImGui::BeginTabItem(tab_label.c_str(), &keep_compact)) {
-          selected = panel;
-          active_id = panel->id;
-          ImGui::EndTabItem();
-        }
-        if (ImGui::BeginPopupContextItem(("##ctab_ctx_" + panel->id).c_str())) {
-          if (ImGui::MenuItem("Dock Back to Layout")) {
-            uncompact_id = panel->id;
-          }
-          const CompactEdge other =
-              edge == CompactEdge::Right ? CompactEdge::Bottom : CompactEdge::Right;
-          if (ImGui::MenuItem(other == CompactEdge::Right ? "Move to Right Edge"
-                                                          : "Move to Bottom Edge")) {
-            move_req = {panel->id, other};
-          }
-          ImGui::Separator();
-          if (ImGui::MenuItem("Close Panel")) {
-            close_id = panel->id;
-          }
-          ImGui::EndPopup();
-        }
-        if (!keep_compact) {
-          uncompact_id = panel->id;
-        }
-      }
-      if (ImGui::TabItemButton(ICON_LC_PIN "###cdock_pin",
-                               ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip)) {
-        if (selected != nullptr) {
-          uncompact_id = selected->id;
-        } else if (!active_id.empty()) {
-          uncompact_id = active_id;
-        }
-      }
-      ImGui::SetItemTooltip("Dock active panel back to layout");
-      ImGui::EndTabBar();
+  if (Sidebar() == SidebarMode::Compact) {
+    const DrawerDesc desc =
+        sized({.window = kDrawerWindow,
+               .edge = Edge::Left,
+               .min = ImVec2(0.0f, top),
+               .max = ImVec2(display.x, bottom),
+               .user_size = &entry.compact_left_px,
+               .padding = gap,
+               .handle = !zen},
+              entry.compact_left_px, shell.Px(shell.theme.geometry.sidebar_expanded_px), kMinLeftPx,
+              display.x * 0.45f);
+    if (BeginDrawer(shell, desc, left_drawer, pointer, ui.DeltaSeconds())) {
+      const ImVec2 min = ImGui::GetWindowPos();
+      const ImVec2 size = ImGui::GetWindowSize();
+      DrawExpandedSidebar(shell, ui, {workspaces, &workspaces[active], &shown, &Panels()},
+                          ImVec2(min.x + gap, min.y + gap),
+                          ImVec2(size.x - 2.0f * gap, size.y - 2.0f * gap), false);
+      ScrollWorkspaces(shell);
+      EndDrawer(shell, desc, left_drawer);
     }
+  } else {
+    left_drawer = {};
+  }
 
-    if (selected == nullptr && !list.empty()) {
-      selected = list.front();
-      active_id = selected->id;
+  const auto draw_panels = [&](const DrawerDesc &desc, Drawer &drawer) {
+    std::vector<const PanelDesc *> list; // in the order of the registry
+    for (const PanelDesc &panel : panels.Panels()) {
+      if (const auto it = shown.auto_hide.find(panel.id);
+          it != shown.auto_hide.end() && it->second == desc.edge)
+        list.push_back(&panel);
     }
-    if (selected != nullptr) {
-      const f32 body_y = ImGui::GetCursorScreenPos().y;
-      const ImVec2 body(size.x, std::max(min.y + size.y - body_y, 1.0f));
-      ImGui::SetCursorScreenPos(ImVec2(min.x, body_y));
-      ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-      if (selected->full_bleed) {
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-      }
-      if (ImGui::BeginChild(("##cdrawer_" + selected->id).c_str(), body,
-                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
-        selected->draw(ui);
-      }
-      ImGui::EndChild();
-      if (selected->full_bleed) {
-        ImGui::PopStyleVar();
-      }
-      ImGui::PopStyleColor();
-    }
-
-    if (!uncompact_id.empty()) {
-      compact_panels.erase(uncompact_id);
-      hidden_panels.erase(uncompact_id);
-    } else if (!close_id.empty()) {
-      compact_panels.erase(close_id);
-      if (IsWorkspacePanel(close_id)) {
-        hidden_panels.insert(close_id);
-      } else {
-        extra_panels.erase(close_id);
-      }
-    } else if (move_req) {
-      compact_panels[move_req->first] = move_req->second;
+    if (list.empty()) {
+      drawer = {};
+    } else if (BeginDrawer(shell, desc, drawer, pointer, ui.DeltaSeconds())) {
+      DrawDrawerTabs(ui, desc.edge, list, drawer.panel);
+      EndDrawer(shell, desc, drawer);
     }
   };
-
-  // Collect all compacted panels for each edge in deterministic registry order.
-  std::vector<const PanelDesc *> right_list;
-  std::vector<const PanelDesc *> bottom_list;
-  for (const PanelDesc &panel : panels.Panels()) {
-    if (const auto it = compact_panels.find(panel.id); it != compact_panels.end()) {
-      if (it->second == CompactEdge::Right) {
-        right_list.push_back(&panel);
-      } else {
-        bottom_list.push_back(&panel);
-      }
-    }
-  }
-
-  WorkspaceState &ws_state = StateOf(active);
-  if (!ImGui::IsMouseDown(ImGuiMouseButton_Left)) {
-    right_drawer_resizing = false;
-    bottom_drawer_resizing = false;
-  }
-
-  // Right compact drawer.
-  if (right_list.empty()) {
-    right_drawer_open = false;
-    right_drawer_resizing = false;
-    right_drawer = Spring{};
-  } else {
-    const f32 min_w = shell.Px(kMinRightDrawerPx);
-    const f32 max_w = std::max(display.x * 0.55f, min_w);
-    const f32 base_w = ws_state.compact_right_px > 0.0f ? shell.Px(ws_state.compact_right_px)
-                       : ws.right.size_px > 0.0f        ? shell.Px(ws.right.size_px)
-                                                        : shell.Px(320.0f);
-    const f32 width = std::round(std::clamp(base_w, min_w, max_w));
-    const bool near_right = in_v && pointer->x > display.x - shell.Px(24.0f);
-    if (!right_drawer_open) {
-      right_drawer_open =
-          (in_v && pointer->x > display.x - shell.Px(kHoverEdge) && !ImGui::IsAnyMouseDown()) ||
-          (near_right && ImGui::IsMouseClicked(ImGuiMouseButton_Left));
-      right_drawer_idle = 0.0f;
-    } else {
-      const bool inside = in_v && pointer->x > display.x - gap - width - shell.Px(4.0f);
-      right_drawer_idle = inside || is_window_busy(kRightDrawerWindow) || right_drawer_resizing
-                              ? 0.0f
-                              : right_drawer_idle + ui.DeltaSeconds();
-      right_drawer_open = right_drawer_idle * 1000.0f < geometry.compact_hover_delay_ms;
-    }
-    right_drawer.Update(right_drawer_open ? 1.0f : 0.0f, MotionDelta());
-    if (right_drawer.value < 0.05f && area_h > shell.Px(64.0f)) {
-      const f32 pill_w = std::max(std::round(shell.Px(3.0f)), 2.0f);
-      const f32 pill_h = std::round(shell.Px(44.0f));
-      const f32 pill_x = std::round(display.x - pill_w - shell.Px(2.0f));
-      const f32 pill_y = std::round(top + (area_h - pill_h) * 0.5f);
-      const ImU32 pill_col = near_right ? Color(shell.theme.colors.accent, 0.85f)
-                                        : Color(shell.theme.colors.text_muted, 0.34f);
-      ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(pill_x, pill_y),
-                                                    ImVec2(pill_x + pill_w, pill_y + pill_h),
-                                                    pill_col, pill_w * 0.5f);
-    }
-    if ((right_drawer_open || right_drawer.value > 0.0f) && area_h > 0.0f) {
-      const f32 x = std::round(display.x - (width + gap) * right_drawer.value);
-      const ImVec2 size(width, area_h);
-      BeginBare(kRightDrawerWindow, ImVec2(x, top), size, ImVec2(0.0f, 0.0f),
-                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-      const ImVec2 min = ImGui::GetWindowPos();
-      DrawGlassSurface(*ImGui::GetWindowDrawList(), min, ImVec2(min.x + size.x, min.y + size.y),
-                       shell.Px(geometry.viewport_rounding_px), shell.theme);
-      draw_drawer_contents("##right_compact_tabs", CompactEdge::Right, right_list,
-                           right_drawer_active, min, size);
-      if (right_drawer.value > 0.85f || right_drawer_resizing) {
-        const f32 grab = std::max(std::round(shell.Px(kResizeGrabPx)), 6.0f);
-        const f32 inset = shell.Px(geometry.viewport_rounding_px);
-        DrawDrawerResizeEdge(shell,
-                             {.id = "##right_drawer_resize",
-                              .handle_min = ImVec2(min.x, min.y + inset),
-                              .handle_size = ImVec2(grab, std::max(size.y - 2.0f * inset, 1.0f)),
-                              .vertical_edge = true,
-                              .edge_coord = min.x,
-                              .anchor_coord = display.x - gap,
-                              .sign = -1.0f,
-                              .min_px = min_w,
-                              .max_px = max_w},
-                             ws_state.compact_right_px, right_drawer_resizing,
-                             right_drawer_resize_offset);
-      }
-      ImGui::End();
-    } else {
-      right_drawer_resizing = false;
-    }
-  }
-
-  // Bottom compact drawer.
-  if (bottom_list.empty()) {
-    bottom_drawer_open = false;
-    bottom_drawer_resizing = false;
-    bottom_drawer = Spring{};
-  } else {
-    const f32 min_h = shell.Px(kMinBottomDrawerPx);
-    const f32 max_h = std::max(area_h * 0.65f, min_h);
-    const f32 raw_h = ws_state.compact_bottom_px > 0.0f ? shell.Px(ws_state.compact_bottom_px)
-                      : ws.bottom.size_px > 0.0f        ? shell.Px(ws.bottom.size_px)
-                      : ws.bottom.fraction > 0.0f       ? area_h * ws.bottom.fraction
-                                                        : shell.Px(300.0f);
-    const f32 height = std::round(std::clamp(raw_h, min_h, max_h));
-    const f32 width = std::max(display.x - left - gap, shell.Px(240.0f));
-    const bool in_h = pointer && pointer->x >= left && pointer->x <= display.x - gap;
-    const bool near_bottom =
-        in_h && pointer->y >= bottom_y - shell.Px(24.0f) && pointer->y <= bottom_y + shell.Px(4.0f);
-    if (!bottom_drawer_open) {
-      bottom_drawer_open = (in_h && pointer->y >= bottom_y - shell.Px(kHoverEdge) &&
-                            pointer->y <= bottom_y + shell.Px(4.0f) && !ImGui::IsAnyMouseDown()) ||
-                           (near_bottom && ImGui::IsMouseClicked(ImGuiMouseButton_Left));
-      bottom_drawer_idle = 0.0f;
-    } else {
-      const bool inside =
-          in_h && pointer->y >= bottom_y - gap - height - shell.Px(4.0f) && pointer->y <= bottom_y;
-      bottom_drawer_idle = inside || is_window_busy(kBottomDrawerWindow) || bottom_drawer_resizing
-                               ? 0.0f
-                               : bottom_drawer_idle + ui.DeltaSeconds();
-      bottom_drawer_open = bottom_drawer_idle * 1000.0f < geometry.compact_hover_delay_ms;
-    }
-    bottom_drawer.Update(bottom_drawer_open ? 1.0f : 0.0f, MotionDelta());
-    if (bottom_drawer.value < 0.05f && width > shell.Px(64.0f)) {
-      const f32 pill_w = std::round(shell.Px(44.0f));
-      const f32 pill_h = std::max(std::round(shell.Px(3.0f)), 2.0f);
-      const f32 pill_x = std::round(left + (width - pill_w) * 0.5f);
-      const f32 pill_y = std::round(bottom_y - pill_h - shell.Px(2.0f));
-      const ImU32 pill_col = near_bottom ? Color(shell.theme.colors.accent, 0.85f)
-                                         : Color(shell.theme.colors.text_muted, 0.34f);
-      ImGui::GetForegroundDrawList()->AddRectFilled(ImVec2(pill_x, pill_y),
-                                                    ImVec2(pill_x + pill_w, pill_y + pill_h),
-                                                    pill_col, pill_h * 0.5f);
-    }
-    if ((bottom_drawer_open || bottom_drawer.value > 0.0f) && width > 0.0f) {
-      const f32 y = std::round(bottom_y - (height + gap) * bottom_drawer.value);
-      const ImVec2 size(width, height);
-      BeginBare(kBottomDrawerWindow, ImVec2(left, y), size, ImVec2(0.0f, 0.0f),
-                ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
-      const ImVec2 min = ImGui::GetWindowPos();
-      DrawGlassSurface(*ImGui::GetWindowDrawList(), min, ImVec2(min.x + size.x, min.y + size.y),
-                       shell.Px(geometry.viewport_rounding_px), shell.theme);
-      draw_drawer_contents("##bottom_compact_tabs", CompactEdge::Bottom, bottom_list,
-                           bottom_drawer_active, min, size);
-      if (bottom_drawer.value > 0.85f || bottom_drawer_resizing) {
-        const f32 grab = std::max(std::round(shell.Px(kResizeGrabPx)), 6.0f);
-        const f32 inset = shell.Px(geometry.viewport_rounding_px);
-        DrawDrawerResizeEdge(shell,
-                             {.id = "##bottom_drawer_resize",
-                              .handle_min = ImVec2(min.x + inset, min.y),
-                              .handle_size = ImVec2(std::max(size.x - 2.0f * inset, 1.0f), grab),
-                              .vertical_edge = false,
-                              .edge_coord = min.y,
-                              .anchor_coord = bottom_y - gap,
-                              .sign = -1.0f,
-                              .min_px = min_h,
-                              .max_px = max_h},
-                             ws_state.compact_bottom_px, bottom_drawer_resizing,
-                             bottom_drawer_resize_offset);
-      }
-      ImGui::End();
-    } else {
-      bottom_drawer_resizing = false;
-    }
-  }
+  draw_panels(sized({.window = kRightDrawerWindow,
+                     .edge = Edge::Right,
+                     .min = ImVec2(left, top),
+                     .max = ImVec2(display.x, bottom),
+                     .user_size = &entry.compact_right_px},
+                    entry.compact_right_px,
+                    shell.Px(workspace.right.size_px > 0.0f ? workspace.right.size_px : 320.0f),
+                    kMinRightPx, display.x * 0.55f),
+              right_drawer);
+  const f32 height = bottom - top;
+  draw_panels(sized({.window = kBottomDrawerWindow,
+                     .edge = Edge::Bottom,
+                     .min = ImVec2(left, top),
+                     .max = ImVec2(display.x, bottom),
+                     .user_size = &entry.compact_bottom_px},
+                    entry.compact_bottom_px,
+                    workspace.bottom.size_px > 0.0f    ? shell.Px(workspace.bottom.size_px)
+                    : workspace.bottom.fraction > 0.0f ? height * workspace.bottom.fraction
+                                                       : shell.Px(300.0f),
+                    kMinBottomPx, height * 0.65f),
+              bottom_drawer);
 }
 
-// The drawers and the notices lie above floating panels, but never above a popup.
+// Fills the current window with the panels of a drawer.
+void EditorShell::Impl::DrawDrawerTabs(UiFrame &ui, Edge edge,
+                                       const std::vector<const PanelDesc *> &list,
+                                       std::string &front) {
+  const Workspace &workspace = workspaces[active];
+  const ImVec2 min = ImGui::GetWindowPos();
+  const ImVec2 size = ImGui::GetWindowSize();
+  const f32 pad = 6.0f * scale;
+  ImGui::SetCursorScreenPos(ImVec2(min.x + pad, min.y + pad));
+  const PanelDesc *selected = nullptr;
+  std::string to_dock;
+  std::string to_hide;
+  std::string to_move;
+  if (ImGui::BeginTabBar("##drawer_tabs", ImGuiTabBarFlags_AutoSelectNewTabs |
+                                              ImGuiTabBarFlags_Reorderable |
+                                              ImGuiTabBarFlags_FittingPolicyScroll)) {
+    for (const PanelDesc *panel : list) {
+      bool open = true;
+      if (ImGui::BeginTabItem((panel->title + "###ctab_" + panel->id).c_str(), &open)) {
+        selected = panel;
+        ImGui::EndTabItem();
+      }
+      if (ImGui::BeginPopupContextItem(("##ctab_ctx_" + panel->id).c_str())) {
+        if (ImGui::MenuItem("Keep Open"))
+          to_dock = panel->id;
+        if (ImGui::MenuItem(edge == Edge::Right ? "Auto-hide at the Bottom Edge"
+                                                : "Auto-hide at the Right Edge"))
+          to_move = panel->id;
+        if (ImGui::MenuItem("Hide"))
+          to_hide = panel->id;
+        ImGui::EndPopup();
+      }
+      if (!open)
+        to_hide = panel->id;
+    }
+    if (ImGui::TabItemButton(ICON_LC_PIN "###cdock_pin",
+                             ImGuiTabItemFlags_Trailing | ImGuiTabItemFlags_NoTooltip))
+      to_dock = selected != nullptr ? selected->id : front;
+    ImGui::SetItemTooltip("Keep this panel open");
+    ImGui::EndTabBar();
+  }
+  if (selected == nullptr)
+    selected = list.front();
+  front = selected->id;
+
+  const f32 body_y = ImGui::GetCursorScreenPos().y;
+  ImGui::SetCursorScreenPos(ImVec2(min.x, body_y));
+  ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+  if (selected->full_bleed)
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+  if (ImGui::BeginChild(("##cdrawer_" + selected->id).c_str(),
+                        ImVec2(size.x, std::max(min.y + size.y - body_y, 1.0f)),
+                        ImGuiChildFlags_AlwaysUseWindowPadding))
+    selected->draw(ui);
+  ImGui::EndChild();
+  if (selected->full_bleed)
+    ImGui::PopStyleVar();
+  ImGui::PopStyleColor();
+
+  if (!to_dock.empty())
+    Panels().Dock(workspace, to_dock);
+  else if (!to_hide.empty())
+    Panels().Hide(workspace, to_hide);
+  else if (!to_move.empty())
+    Panels().AutoHide(to_move, edge == Edge::Right ? Edge::Bottom : Edge::Right);
+}
+
+// The tabs of hidden panels, the drawers and the notices lie above floating panels, but never above
+// a popup.
 void EditorShell::Impl::RaiseOverlays() const {
   if (!context->OpenPopupStack.empty())
     return;
-  for (const char *name :
-       {kDrawerWindow, kRightDrawerWindow, kBottomDrawerWindow, kNoticesWindow}) {
+  for (const char *name : {kHiddenRightWindow, kHiddenBottomWindow, kDrawerWindow,
+                           kRightDrawerWindow, kBottomDrawerWindow, kNoticesWindow}) {
     if (ImGuiWindow *found = ImGui::FindWindowByName(name); found != nullptr && found->Active)
       ImGui::BringWindowToDisplayFront(found);
   }
@@ -1344,7 +1130,8 @@ void EditorShell::Impl::CollectClientRects() {
 void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
   scale = ui_scale;
   title_height = static_cast<i32>(std::round(kTitleBarHeight * ui_scale));
-  status_height = static_cast<i32>(std::round(kStatusBarHeight * ui_scale));
+  const bool status = state.status_bar && !zen;
+  status_height = status ? static_cast<i32>(std::round(kStatusBarHeight * ui_scale)) : 0;
   border = static_cast<i32>(std::round(kResizeBorder * ui_scale));
   client.clear();
   const ShellContext shell{app, commands, panels, notices, theme.Current(), ui_scale};
@@ -1355,17 +1142,22 @@ void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
   RunShortcuts(shell);
   SyncGradient();
   DrawTitle(shell);
+  shown = Shown();
+  fade = Damp(fade, 1.0f, kOverlaySpeed, MotionDelta());
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * fade);
   const f32 left = DrawSidebar(shell, ui);
   DrawDock(shell, ui, left);
-  if (DrawStatusBar(shell, scene, selection, workspaces[active].name, app.Query<LogStore>(),
-                    app.Query<GraphicsServices>())
-          .toggle_console) {
+  ImGui::PopStyleVar();
+  // The frame time is news while the game runs, and in the workspace that is about it.
+  const bool times = scene.Play() != PlayMode::Editing || workspaces[active].id == "profile";
+  if (status && DrawStatusBar(shell, scene, selection, times, app.Query<LogStore>(),
+                              app.Query<GraphicsServices>())
+                    .toggle_console) {
     TogglePanel("console");
   }
   for (const OverlayDesc &overlay : panels.Overlays())
     overlay.draw(ui);
-  DrawDrawer(shell, ui);
-  DrawSideDrawers(shell, ui, left);
+  DrawDrawers(shell, ui, left);
   palette.Draw(shell, {.workspaces = workspaces,
                        .scene = scene,
                        .directory = directory,
@@ -1376,6 +1168,11 @@ void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
   DrawUnsavedDialog(shell, unsaved);
   if (auto *recovery = app.Query<Recovery>())
     DrawRecoveryDialog(shell, *recovery, unsaved.IsAsking() || palette.IsOpen());
+  if (DrawNameDialog(shell, naming, name)) {
+    if (const VoidResult saved = SaveWorkspaceAs(name.data()); !saved)
+      notices.Post("workspace", NoticeLevel::Error, "The workspace is not saved",
+                   saved.error().message);
+  }
   DrawNotices(shell);
   RaiseOverlays();
   CollectClientRects();
@@ -1407,6 +1204,7 @@ Result<std::unique_ptr<EditorShell>> EditorShell::Create(const EditorShellDesc &
 
   MOSAIC_TRY_ASSIGN(Notifications *const notices, app.EmplaceResource<Notifications>());
   std::unique_ptr<Impl> impl(new Impl{.app = app,
+                                      .content = desc.content,
                                       .window = desc.window,
                                       .user_directory = std::string(desc.user_directory),
                                       .commands = *commands,
@@ -1417,7 +1215,7 @@ Result<std::unique_ptr<EditorShell>> EditorShell::Create(const EditorShellDesc &
                                       .selection = *selection,
                                       .project = *project,
                                       .notices = *notices});
-  MOSAIC_TRY(impl->Init(desc.content));
+  MOSAIC_TRY(impl->Init());
   return std::unique_ptr<EditorShell>(new EditorShell(std::move(impl)));
 }
 

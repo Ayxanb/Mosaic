@@ -42,6 +42,50 @@ constexpr std::array<std::string_view, 3> kModes = {"expanded", "rail", "compact
   return static_cast<f32>(*number);
 }
 
+// What a file says about panels is a preference: what cannot be read is left out.
+template <typename Add> void ForEachId(JsonView object, std::string_view key, Add add) {
+  const std::optional<JsonView> ids = object.Find(key);
+  if (!ids || !ids->IsArray())
+    return;
+  for (u64 i = 0u; i < ids->Size(); ++i) {
+    if (const auto id = ids->At(i).AsString())
+      add(std::string(*id));
+  }
+}
+
+[[nodiscard]] PanelLayout ReadPanels(JsonView object) {
+  PanelLayout panels;
+  ForEachId(object, "opened", [&](std::string id) { panels.opened.insert(std::move(id)); });
+  ForEachId(object, "hidden", [&](std::string id) { panels.hidden.insert(std::move(id)); });
+  ForEachId(object, "locked", [&](std::string id) { panels.locked.insert(std::move(id)); });
+  ForEachId(object, "auto_hide_right",
+            [&](const std::string &id) { panels.AutoHide(id, Edge::Right); });
+  ForEachId(object, "auto_hide_bottom",
+            [&](const std::string &id) { panels.AutoHide(id, Edge::Bottom); });
+  return panels;
+}
+
+[[nodiscard]] JsonValue WritePanels(const PanelLayout &panels) {
+  // Push and Set cannot fail on an array and an object.
+  const auto list = [](const auto &ids) {
+    JsonValue array = JsonValue::Array();
+    for (const std::string &id : ids)
+      (void)array.Push(JsonValue(std::string_view(id)));
+    return array;
+  };
+  JsonValue right = JsonValue::Array();
+  JsonValue bottom = JsonValue::Array();
+  for (const auto &[id, edge] : panels.auto_hide)
+    (void)(edge == Edge::Right ? right : bottom).Push(JsonValue(std::string_view(id)));
+  JsonValue object = JsonValue::Object();
+  (void)object.Set("opened", list(panels.opened));
+  (void)object.Set("hidden", list(panels.hidden));
+  (void)object.Set("locked", list(panels.locked));
+  (void)object.Set("auto_hide_right", std::move(right));
+  (void)object.Set("auto_hide_bottom", std::move(bottom));
+  return object;
+}
+
 } // namespace
 
 Result<UserState> LoadUserState(std::string_view file) {
@@ -60,6 +104,8 @@ Result<UserState> LoadUserState(std::string_view file) {
 
   UserState state;
   state.active = *active;
+  if (const auto shown = document.Find("status_bar"))
+    state.status_bar = shown->AsBool().value_or(true);
   if (const auto reduced = document.Find("reduce_motion"))
     state.reduce_motion = reduced->AsBool().value_or(false);
   workspaces->ForEachMember([&](std::string_view id, JsonView entry) {
@@ -73,10 +119,15 @@ Result<UserState> LoadUserState(std::string_view file) {
     const auto mode = std::ranges::find(kModes, sidebar.value_or(std::string()));
     if (!valid || !layout || !key || mode == kModes.end())
       return;
-    state.workspaces.emplace(std::string(id),
-                             WorkspaceState{static_cast<SidebarMode>(mode - kModes.begin()),
-                                            *std::move(layout), *std::move(key), *compact_left,
-                                            *compact_right, *compact_bottom});
+    const std::optional<JsonView> panels = entry.Find("panels");
+    state.workspaces.emplace(
+        std::string(id), WorkspaceState{.sidebar = static_cast<SidebarMode>(mode - kModes.begin()),
+                                        .layout = *std::move(layout),
+                                        .layout_key = *std::move(key),
+                                        .panels = panels ? ReadPanels(*panels) : PanelLayout{},
+                                        .compact_left_px = *compact_left,
+                                        .compact_right_px = *compact_right,
+                                        .compact_bottom_px = *compact_bottom});
   });
   return state;
 }
@@ -89,6 +140,7 @@ VoidResult SaveUserState(std::string_view file, const UserState &state) {
     (void)object.Set("sidebar", JsonValue(kModes[static_cast<size_t>(entry.sidebar)]));
     (void)object.Set("layout", JsonValue(std::string_view(entry.layout)));
     (void)object.Set("layout_key", JsonValue(std::string_view(entry.layout_key)));
+    (void)object.Set("panels", WritePanels(entry.panels));
     if (entry.compact_left_px > 0.0f)
       (void)object.Set("compact_left_px", JsonValue(static_cast<f64>(entry.compact_left_px)));
     if (entry.compact_right_px > 0.0f)
@@ -100,6 +152,7 @@ VoidResult SaveUserState(std::string_view file, const UserState &state) {
   JsonValue document = JsonValue::Object();
   (void)document.Set("schema_version", JsonValue(1));
   (void)document.Set("workspace", JsonValue(std::string_view(state.active)));
+  (void)document.Set("status_bar", JsonValue(state.status_bar));
   (void)document.Set("reduce_motion", JsonValue(state.reduce_motion));
   (void)document.Set("workspaces", std::move(workspaces));
 

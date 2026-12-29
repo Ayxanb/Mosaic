@@ -1,13 +1,12 @@
 #pragma once
 
 #include <string>
-#include <unordered_map>
-#include <unordered_set>
 
 #include <imgui.h>
 
 #include <mosaic/base/defines.hpp>
 
+#include "modules/editor_shell/panel_layout.hpp"
 #include "modules/editor_shell/shell_widgets.hpp"
 #include "modules/editor_shell/workspace.hpp"
 
@@ -33,26 +32,24 @@ void BuildLayout(const ShellContext &context, ImGuiID dockspace, const Workspace
 /// picture shows. Call before the dock space is drawn.
 void UpdateTabBars(const UiRegistry &panels, ImGuiID dockspace);
 
-/// The windows of every panel that the workspace names (unless hidden or compacted), plus any extra
-/// panels opened by the user. Returns panels whose close button was clicked among the extra set.
-void DrawPanelWindows(const ShellContext &context, UiFrame &ui, const Workspace &workspace,
-                      const std::unordered_set<std::string> &extra,
-                      std::unordered_set<std::string> &hidden,
-                      std::unordered_set<std::string> &locked,
-                      std::unordered_map<std::string, CompactEdge> &compact,
-                      std::vector<std::string> &closed_extra);
+/// The windows of the panels that `shown` has in the dock or floating. Their close buttons and
+/// menus change `own`. Returns the id of a panel that asked to be maximized, or nothing.
+[[nodiscard]] std::string DrawPanelWindows(const ShellContext &context, UiFrame &ui,
+                                           const Workspace &workspace, const PanelLayout &shown,
+                                           PanelLayout &own);
 
-/// Subtle edge restore pills for workspace panels that the user collapsed. Clicking a pill
-/// restores the panel immediately.
-void DrawCollapsedTabs(const ShellContext &context, const Workspace &workspace, ImVec2 dock_pos,
-                       ImVec2 dock_size, std::unordered_set<std::string> &hidden,
-                       const std::unordered_map<std::string, CompactEdge> &compact);
+/// A button at the edge of the dock for each hidden panel of the workspace, which shows it again.
+void DrawHiddenTabs(const ShellContext &context, const Workspace &workspace, ImVec2 dock_pos,
+                    ImVec2 dock_size, PanelLayout &own);
+inline constexpr const char *kHiddenRightWindow = "##shell_hidden_right";
+inline constexpr const char *kHiddenBottomWindow = "##shell_hidden_bottom";
+
+/// The panel whose window has the keyboard; null for none.
+[[nodiscard]] const PanelDesc *FocusedPanel(const UiRegistry &panels);
 
 /// The cards behind the docked panels and the glass behind the floating ones. Call after the panel
 /// windows of the frame.
 void DrawPanelSurfaces(const ShellContext &context, ImGuiID dockspace, const Workspace &workspace,
-                       const std::unordered_set<std::string> &extra,
-                       const std::unordered_set<std::string> &hidden,
-                       const std::unordered_map<std::string, CompactEdge> &compact);
+                       const PanelLayout &shown);
 
 } // namespace mosaic::editor

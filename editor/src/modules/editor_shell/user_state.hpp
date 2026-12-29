@@ -7,6 +7,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_shell/panel_layout.hpp"
 #include "modules/editor_shell/workspace.hpp"
 
 namespace mosaic::editor {
@@ -18,7 +19,8 @@ struct WorkspaceState {
   std::string layout{};
   /// What the layout was made from. A layout with another key is outdated.
   std::string layout_key{};
-  /// User-resized dimensions of compacted edge drawers at UI scale 1 (0 = default).
+  PanelLayout panels{};
+  /// Sizes of the sidebar and of the other two drawers at a UI scale of 1; 0 is the default.
   f32 compact_left_px = 0.0f;
   f32 compact_right_px = 0.0f;
   f32 compact_bottom_px = 0.0f;
@@ -27,6 +29,7 @@ struct WorkspaceState {
 
 struct UserState {
   std::string active{};
+  bool status_bar = true;
   bool reduce_motion = false; ///< Nothing in the interface moves by itself.
   std::map<std::string, WorkspaceState, std::less<>> workspaces{};
   bool operator==(const UserState &) const = default;

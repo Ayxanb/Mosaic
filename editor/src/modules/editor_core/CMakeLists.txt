@@ -36,6 +36,7 @@ editor_add_library(core
     entity_directory.hpp
     entity_snapshot.hpp
     file_actions.hpp
+    file_id.hpp
     file_dialogs.hpp
     fuzzy_match.hpp
     log_store.hpp
