@@ -67,7 +67,9 @@ Result<GameFile> ParseGameFile(std::string_view json_text) {
     return std::unexpected(Invalid("\"library\" is missing"));
   }
   MOSAIC_TRY_ASSIGN(const std::string_view path, library->AsString());
-  if (path.empty() || PathFromUtf8<fs::path>(path).is_absolute()) {
+  // Linux takes a path with a drive letter for a relative one, but the project is for each system.
+  const bool has_drive = path.size() > 1u && path[1] == ':';
+  if (path.empty() || has_drive || PathFromUtf8<fs::path>(path).is_absolute()) {
     return std::unexpected(Invalid("\"library\" must be a path relative to the project"));
   }
   GameFile file{.library = std::string(path)};
