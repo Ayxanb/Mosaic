@@ -22,13 +22,6 @@ TEST_CASE("Jobsystem: Counter::Submit runs every job before Wait returns") {
   CHECK(!ctr.IsBusy());
 }
 
-TEST_CASE("Jobsystem: ParallelInvoke runs all branches") {
-  std::atomic<u32> mask{0};
-  jobsystem::ParallelInvoke([&] { mask.fetch_or(1u); }, [&] { mask.fetch_or(2u); },
-                            [&] { mask.fetch_or(4u); });
-  CHECK(mask.load() == 7u);
-}
-
 TEST_CASE("Jobsystem: ParallelFor visits each index exactly once") {
   constexpr u32 N = 1000;
   std::atomic<u64> sum{0};

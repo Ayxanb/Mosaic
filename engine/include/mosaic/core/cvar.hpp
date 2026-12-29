@@ -245,9 +245,6 @@ struct CVarRegistry {
   /// nothing was saved yet.
   [[nodiscard]] MOSAIC_CORE_API VoidResult LoadFromFile(PathArg path);
 
-  /// Reset all Save-flagged CVars to their defaults.
-  MOSAIC_CORE_API void ResetAllToDefaults();
-
   /// Number of registered CVars.
   [[nodiscard]] MOSAIC_CORE_API u32 Count() const;
 

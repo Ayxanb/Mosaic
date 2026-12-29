@@ -104,20 +104,6 @@ u32 CVarRegistry::Count() const {
   return static_cast<u32>(impl.cvars.size());
 }
 
-void CVarRegistry::ResetAllToDefaults() {
-  auto &impl = *impl_;
-
-  std::vector<std::shared_ptr<ICVar>> snapshot;
-
-  {
-    std::scoped_lock lock{impl.mutex};
-    snapshot = impl.cvars;
-  }
-
-  for (const auto &cvar : snapshot)
-    cvar->ResetToDefault();
-}
-
 VoidResult CVarRegistry::SaveToFile(PathArg path) {
   if (path.Utf8().empty())
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "Saving cvars: empty path"});
