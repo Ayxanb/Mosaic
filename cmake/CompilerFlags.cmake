@@ -86,15 +86,6 @@ else()
       $<BUILD_INTERFACE:$<$<CONFIG:RelWithDebInfo>:-Wl,--pdb=>>
       $<BUILD_INTERFACE:$<$<CONFIG:Release>:-flto=thin>>
     )
-  elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT MINGW)
-    # Fat objects keep machine code beside the LTO data, so any ar and any consumer can use them.
-    target_compile_options(mosaic_build_config INTERFACE
-      $<BUILD_INTERFACE:$<$<CONFIG:Release>:-flto=auto>>
-      $<BUILD_INTERFACE:$<$<CONFIG:Release>:-ffat-lto-objects>>
-    )
-    target_link_options(mosaic_build_config INTERFACE
-      $<BUILD_INTERFACE:$<$<CONFIG:Release>:-flto=auto>>
-    )
   endif()
 endif()
 
