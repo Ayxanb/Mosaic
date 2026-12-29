@@ -1393,8 +1393,7 @@ void GpuScene::Submit(const RenderObject &obj) { queue_.push_back(obj); }
 
 void GpuScene::SubmitInstanced(MeshHandle mesh, MaterialHandle material,
                                std::span<const glm::mat4> transforms,
-                               std::span<const glm::mat4> prev_transforms,
-                               std::span<const u32> custom_data, u32 layer_mask,
+                               std::span<const glm::mat4> prev_transforms, u32 layer_mask,
                                bool casts_shadow) {
   if (transforms.empty()) {
     return;
@@ -1405,9 +1404,6 @@ void GpuScene::SubmitInstanced(MeshHandle mesh, MaterialHandle material,
   batch.transforms.assign(transforms.begin(), transforms.end());
   if (!prev_transforms.empty()) {
     batch.prev_transforms.assign(prev_transforms.begin(), prev_transforms.end());
-  }
-  if (!custom_data.empty()) {
-    batch.custom_data.assign(custom_data.begin(), custom_data.end());
   }
   batch.layer_mask = layer_mask;
   batch.casts_shadow = casts_shadow;

@@ -154,7 +154,6 @@ struct InstancedBatch {
   MaterialHandle material{};
   std::vector<glm::mat4> transforms{};
   std::vector<glm::mat4> prev_transforms{};
-  std::vector<u32> custom_data{};
   u32 layer_mask = 0xFFFFFFFFu;
   bool casts_shadow = true;
 };
@@ -262,8 +261,7 @@ public:
   void SubmitInstanced(MeshHandle mesh, MaterialHandle material,
                        std::span<const glm::mat4> transforms,
                        std::span<const glm::mat4> prev_transforms = {},
-                       std::span<const u32> custom_data = {}, u32 layer_mask = 0xFFFFFFFFu,
-                       bool casts_shadow = true);
+                       u32 layer_mask = 0xFFFFFFFFu, bool casts_shadow = true);
 
   void ClearQueue();
 

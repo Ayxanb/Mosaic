@@ -90,18 +90,22 @@ struct alignas(16) GpuInstanceData {
   glm::mat4 model{1.0f};
   glm::mat4 prev_model{1.0f};
   u32 object_index = 0u;
-  u32 custom_data = 0u;
-  u32 pad0 = 0u;
-  u32 pad1 = 0u;
+  u32 vertex_stream_slot = 0u;   ///< Replaces the draw's vertex buffer slot unless 0.
+  u32 prev_skinned_vb_slot = 0u; ///< Last frame's skinned vertices, for motion vectors; 0: none.
+  u32 flags = 0u;
 };
 static_assert(sizeof(GpuInstanceData) == 144u,
               "GpuInstanceData must match 144-byte shader layout in vertex_pull.slang.");
 static_assert(offsetof(GpuInstanceData, model) == 0u);
 static_assert(offsetof(GpuInstanceData, prev_model) == 64u);
 static_assert(offsetof(GpuInstanceData, object_index) == 128u);
-static_assert(offsetof(GpuInstanceData, custom_data) == 132u);
-static_assert(offsetof(GpuInstanceData, pad0) == 136u);
-static_assert(offsetof(GpuInstanceData, pad1) == 140u);
+static_assert(offsetof(GpuInstanceData, vertex_stream_slot) == 132u);
+static_assert(offsetof(GpuInstanceData, prev_skinned_vb_slot) == 136u);
+static_assert(offsetof(GpuInstanceData, flags) == 140u);
+
+/// Instance entry of a queued object whose material data is at `object_index`.
+[[nodiscard]] MOSAIC_GFX_3D_API GpuInstanceData MakeGpuInstance(const RenderObject &object,
+                                                                u32 object_index) noexcept;
 
 /// Where a bucket's surviving draws go: first element in the indirect buffer and index of its draw
 /// count.
