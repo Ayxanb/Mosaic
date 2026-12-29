@@ -117,36 +117,40 @@ void ReadStringField(JsonView obj, std::string_view key, std::string &target) {
   return true;
 }
 
-} // namespace
-
-std::string &ProjectConfig::SubdirFor(AssetKind kind) noexcept {
+// Of a constant or a changeable configuration.
+template <typename Config> [[nodiscard]] auto &Subdir(Config &config, AssetKind kind) noexcept {
+  auto &dirs = config.asset_dirs;
   switch (kind) {
   case AssetKind::Scene:
-    return asset_dirs.scenes;
+    return dirs.scenes;
   case AssetKind::AnimGraph:
-    return asset_dirs.animations;
+    return dirs.animations;
   case AssetKind::Material:
-    return asset_dirs.materials;
+    return dirs.materials;
   case AssetKind::Prefab:
-    return asset_dirs.prefabs;
+    return dirs.prefabs;
   case AssetKind::Shader:
-    return asset_dirs.shaders;
+    return dirs.shaders;
   case AssetKind::Mesh:
-    return asset_dirs.meshes;
+    return dirs.meshes;
   case AssetKind::Texture:
-    return asset_dirs.textures;
+    return dirs.textures;
   case AssetKind::Sound:
-    return asset_dirs.sounds;
+    return dirs.sounds;
   case AssetKind::Code:
-    return source_dir;
+    return config.source_dir;
   case AssetKind::Other:
     break;
   }
-  return asset_dirs.other;
+  return dirs.other;
 }
 
+} // namespace
+
+std::string &ProjectConfig::SubdirFor(AssetKind kind) noexcept { return Subdir(*this, kind); }
+
 std::string_view ProjectConfig::SubdirFor(AssetKind kind) const noexcept {
-  return const_cast<ProjectConfig *>(this)->SubdirFor(kind);
+  return Subdir(*this, kind);
 }
 
 std::string ProjectConfig::AssetDirectory(AssetKind kind) const {

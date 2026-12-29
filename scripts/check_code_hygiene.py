@@ -9,7 +9,16 @@ sys.dont_write_bytecode = True
 
 from _common import ROOT, blank_cpp_comments
 
-CODE_DIRS = ("engine/include/mosaic", "engine/src", "examples", "tests", "tools")
+CODE_DIRS = (
+    "editor/samples",
+    "editor/src",
+    "editor/tests",
+    "engine/include/mosaic",
+    "engine/src",
+    "examples",
+    "tests",
+    "tools",
+)
 EXTENSIONS = {".hpp", ".h", ".inl", ".cpp", ".c", ".cc"}
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s+([<"][^>"]+[>"])')

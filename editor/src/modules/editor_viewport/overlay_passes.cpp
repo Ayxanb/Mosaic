@@ -47,8 +47,7 @@ struct OutlinePush {
 
 [[nodiscard]] Result<rhi::PipelineHandle> CreateMask(rhi::RhiDevice &device, const Assets &assets) {
   MOSAIC_TRY_ASSIGN(const rhi::ShaderHandle vertex,
-                    gfx::LoadShaderModule(device, &assets,
-                                          "shaders/viewport_selection_mask.vertex",
+                    gfx::LoadShaderModule(device, &assets, "shaders/viewport_selection_mask.vertex",
                                           rhi::ShaderStage::Vertex, sizeof(MaskPush)));
   const Result<rhi::ShaderHandle> fragment =
       gfx::LoadShaderModule(device, &assets, "shaders/viewport_selection_mask.fragment",

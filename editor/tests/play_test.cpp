@@ -637,9 +637,9 @@ TEST_CASE("game build: a change of game.json does not reach the build that runs"
        {std::string("{"), std::string(R"({"library": "game.dll"})"),
         R"({"library": "game.dll", "build": )" + Commands({{"-E", "touch", "other"}}) + "}"}) {
     CAPTURE(changed);
-    Building editor("changing", Commands({{"-P", "wait.cmake"},
-                                          {"-E", "touch", "second"},
-                                          {"-E", "touch", "third"}}));
+    Building editor(
+        "changing",
+        Commands({{"-P", "wait.cmake"}, {"-E", "touch", "second"}, {"-E", "touch", "third"}}));
     Write(editor.dir / "wait.cmake",
           "file(WRITE started \"\")\nwhile(NOT EXISTS \"${CMAKE_CURRENT_LIST_DIR}/go\")\n"
           "  execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 0.05)\nendwhile()\n");
