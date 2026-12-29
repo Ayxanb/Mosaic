@@ -30,6 +30,8 @@ struct Camera2D {
 /// How SubmitScene2D turns a world into quads.
 struct Scene2DDesc {
   glm::vec2 viewport_px{0.0f};
+  /// Samples every texture. Renderer2DPass replaces 0 by a bilinear sampler of its own;
+  /// SubmitScene2D draws textures as plain white with it.
   u32 default_sampler_slot = 0u;
   /// Font for text whose font_path is empty or unresolved; null selects the built-in bitmap font.
   const gfx::HudFontAtlas *font_atlas = nullptr;

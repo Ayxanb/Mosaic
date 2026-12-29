@@ -975,10 +975,6 @@ TEST_CASE("VulkanPass: Renderer2DPass and HudRenderer (sprite, tilemap, particle
   }
   GpuTexture2D sprite_tex =
       rig.UploadRgba(8u, 8u, green_tex_px, rhi::Format::R8G8B8A8_UNORM_SRGB, false);
-  auto samp = CreateLinearClampSampler(*rig.device);
-  REQUIRE(samp.has_value());
-  auto samp_slot = rig.device->GetBindlessIndex(*samp, rhi::DescriptorTable::Sampler);
-  REQUIRE(samp_slot.has_value());
 
   ecs::World world;
   {
@@ -1031,7 +1027,6 @@ TEST_CASE("VulkanPass: Renderer2DPass and HudRenderer (sprite, tilemap, particle
   (void)pass.AddToGraph(*frame, {.target = target,
                                  .world = &world,
                                  .clear_color = {0.0f, 0.0f, 0.0f, 1.0f},
-                                 .scene = {.default_sampler_slot = *samp_slot},
                                  .overlay_hook = [](HudRenderer &hud) {
                                    hud.PushScissor(0, 0, kW / 2u, kH);
                                    hud.DrawRect(kW / 2u - 16.0f, 60.0f, 32.0f, 20.0f,
@@ -1054,10 +1049,10 @@ TEST_CASE("VulkanPass: Renderer2DPass and HudRenderer (sprite, tilemap, particle
   CHECK(inside_scissor.r > 200.0f);
   CHECK(outside_scissor.r < 10.0f);
   CHECK(sprite_px.g > 150.0f);
+  CHECK(sprite_px.r < 10.0f); /* the texture, sampled with the pass's own sampler, not white */
 
   rig.ctx.WaitIdle(*rig.device);
   DestroyTexture2D(*rig.device, sprite_tex);
-  (void)rig.device->Destroy(*samp);
   pass.Destroy();
 }
 

@@ -11,6 +11,7 @@
 #include <mosaic/gfx_2d/renderer_2d.hpp>
 #include <mosaic/gfx/hud_renderer.hpp>
 #include <mosaic/gfx/render_context.hpp>
+#include <mosaic/gfx/rhi_pass_utils.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace mosaic {
@@ -49,9 +50,9 @@ public:
   Renderer2DPass() = default;
   Renderer2DPass(const Renderer2DPass &) = delete;
   Renderer2DPass &operator=(const Renderer2DPass &) = delete;
-  Renderer2DPass(Renderer2DPass &&) noexcept = default;
-  Renderer2DPass &operator=(Renderer2DPass &&) noexcept = default;
-  ~Renderer2DPass() = default;
+  Renderer2DPass(Renderer2DPass &&other) noexcept;
+  Renderer2DPass &operator=(Renderer2DPass &&other) noexcept;
+  ~Renderer2DPass() noexcept { Destroy(); }
 
   [[nodiscard]] static Result<Renderer2DPass> Create(rhi::RhiDevice &device, const Assets &assets,
                                                      const Renderer2DPassDesc &desc = {});
@@ -69,7 +70,11 @@ public:
   [[nodiscard]] gfx::GraphHandle AddToGraph(gfx::FrameBuilder &frame, const Renderer2DInput &input);
 
 private:
+  rhi::RhiDevice *device_ = nullptr;
   gfx::HudRenderer hud_{};
+  /// Bilinear, clamped; used when Scene2DDesc::default_sampler_slot is 0.
+  gfx::MovableHandle<rhi::SamplerHandle> fallback_sampler_{};
+  u32 fallback_sampler_slot_ = 0u;
   u32 last_submitted_items_ = 0u;
 };
 
