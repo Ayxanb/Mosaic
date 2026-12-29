@@ -1,6 +1,6 @@
 # Mosaic Game
 
-A small complete game outside the engine's repository: a window, keyboard and gamepad actions, ECS entities, 3D rendering, a HUD, and settings in `content/game/config/game.json`. Move the cube onto every coin. Copy this directory to start your own game.
+A small complete game outside the engine's repository: a window, keyboard and gamepad actions, ECS entities, 3D rendering, a HUD, and settings in `content/game/config/game.json`. Move the cube onto every coin; F11 switches fullscreen. Copy this directory to start your own game.
 
 ```sh
 # Build and run. A Mosaic SDK is an installed build or a release archive.

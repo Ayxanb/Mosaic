@@ -1,5 +1,6 @@
 // A small complete game: move the cube onto every coin. It has a window, input actions for keyboard
 // and gamepad, ECS entities, 3D rendering, a HUD and settings that a mod can patch.
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <numbers>
@@ -7,6 +8,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 
 #include <mosaic/app/runtime_host.hpp>
 #include <mosaic/assets/assets.hpp>
@@ -23,6 +25,7 @@
 #include <mosaic/platform/gamepad.hpp>
 #include <mosaic/platform/input.hpp>
 #include <mosaic/platform/process.hpp>
+#include <mosaic/platform/window.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace {
@@ -45,9 +48,11 @@ struct Game {
   u32 move_x = 0u;
   u32 move_z = 0u;
   u32 restart = 0u;
+  u32 fullscreen = 0u;
   u32 quit = 0u;
 
   f32 move_speed = 6.0f;
+  bool vsync = true;
   ecs::Entity player = ecs::InvalidEntity;
   std::vector<ecs::Entity> coins;
   std::size_t collected = 0u;
@@ -61,6 +66,9 @@ struct Game {
     if (const auto speed = settings.value.Find("move_speed")) {
       MOSAIC_TRY_ASSIGN(const f64 value, speed->AsF64());
       move_speed = static_cast<f32>(value);
+    }
+    if (const auto wait = settings.value.Find("vsync")) {
+      MOSAIC_TRY_ASSIGN(vsync, wait->AsBool());
     }
     if (const auto count = settings.value.Find("coins")) {
       MOSAIC_TRY_ASSIGN(coin_count, count->AsU64());
@@ -79,6 +87,8 @@ struct Game {
     restart = actions.RegisterAction("Restart");
     actions.BindKey(restart, Keys::R);
     actions.BindGamepadButton(restart, input::GamepadButton::A);
+    fullscreen = actions.RegisterAction("Fullscreen");
+    actions.BindKey(fullscreen, Keys::F11);
     quit = actions.RegisterAction("Quit");
     actions.BindKey(quit, Keys::Escape);
   }
@@ -132,7 +142,8 @@ struct Game {
     MOSAIC_TRY_ASSIGN(device, rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
                                                       .app_name = host.Config().title}));
     MOSAIC_TRY(render.Initialize(*device, {.width = host.FrameState().window_width,
-                                           .height = host.FrameState().window_height}));
+                                           .height = host.FrameState().window_height,
+                                           .vsync = vsync}));
     MOSAIC_TRY_ASSIGN(pipeline, gfx_3d::Forward3DPipeline::Create(*device, assets));
     return BuildLevel(coin_count);
   }
@@ -143,6 +154,10 @@ struct Game {
     actions.UpdateActions(dt);
     if (actions.ActionPressed(quit)) {
       host.RequestExit();
+    }
+    if (actions.ActionPressed(fullscreen)) {
+      const window::WindowHandle shown = host.GetWindow();
+      window::SetFullscreen(shown, !window::IsFullscreen(shown));
     }
 
     ecs::World &world = ecs.GetWorld();
