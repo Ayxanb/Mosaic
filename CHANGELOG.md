@@ -9,6 +9,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Added
 
 - `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK.
+- `templates/mosaic-game` has a pause menu for display, language and key settings, which are kept for each player.
+- `assets::TextTable` reads translated text from `lang/<language>.json`, with a fallback language; packs can patch it.
+- `StepUI` moves the focus with the arrow keys, and with a gamepad through `UIFrameInput::navigate`.
+- `ActionMap::ListAxes` and `SetPrimaryAxisKeyBinding` rebind the keys of an axis.
 - `window::SetFullscreen` and `RenderContext::SetVsync` change the display settings while a game runs.
 - `BindCallbacks(state)` forwards the host callbacks to the methods of an object, `RenderContext::RenderFrame` runs one whole frame, and `Forward3DPipeline::AttachHotReload` and `ReloadChangedShaders` reload the built-in shaders.
 - `anim_gfx::GpuSkinnedMesh::RegisterWith` and `Submit` draw a skinned mesh, with one part per submesh.
@@ -16,6 +20,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Changed
 
+- `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.
 - `DecalPass`, `OutlinePass` and `Particle3DPass` are created from a descriptor, like the other passes.
 - `--dump-graphs` logs the frame graph only when it changes, and every sample with a `RenderContext` honors it. `gfx::FrameGraph::Execute` is no longer `const`.
 - SDL3, zlib, volk and Assimp are downloaded as release archives and checked against a SHA-256. An installed volk is no longer used. Sanitizer builds compile their own zlib, and AddressSanitizer covers the third-party libraries that the build compiles.

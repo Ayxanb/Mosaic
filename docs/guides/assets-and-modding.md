@@ -195,6 +195,21 @@ Supported patch extensions in `ResolvePatchedJson`:
 - Array directives: `$append`, `$prepend`, `$remove`.
 - `$mixins` composition with configurable `max_depth` (default `32`).
 
+### Translated text
+
+`assets::TextTable` (`<mosaic/assets/text_table.hpp>`) reads the game's text in one language from `lang/<language>.json`, a flat object of strings:
+
+```json
+{"menu.quit": "Quit", "score": "Coins {0} / {1}"}
+```
+
+```cpp
+MOSAIC_TRY_ASSIGN(const auto texts, mosaic::assets::TextTable::Load(assets, "de"));
+const std::string score = texts.Format("score", {"3", "8"});
+```
+
+Text that is not translated comes from the fallback language, English by default, and an unknown key is returned as is, so it shows on screen. A pack can patch a language or add one with its own `lang/<language>.json`. Draw the text with a `gfx::FontAtlas` made from a TrueType font that has the characters; the built-in bitmap font only has ASCII.
+
 ## 4. Standard Asset Formats & Loaders
 
 Per Axiom #4 (**Standard Formats First**), Mosaic ships and recommends standard formats:
