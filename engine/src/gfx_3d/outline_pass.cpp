@@ -48,9 +48,9 @@ OutlinePass &OutlinePass::operator=(OutlinePass &&other) noexcept {
 OutlinePass::~OutlinePass() noexcept { Destroy(); }
 
 Result<OutlinePass> OutlinePass::Create(rhi::RhiDevice &device, const Assets &assets,
-                                        rhi::Format color_format, rhi::Format depth_format) {
+                                        const OutlineDesc &desc) {
   OutlinePass pass;
-  if (auto r = pass.Init(device, assets, color_format, depth_format); !r) {
+  if (auto r = pass.Init(device, assets, desc.color_format, desc.depth_format); !r) {
     return std::unexpected(r.error());
   }
   return pass;

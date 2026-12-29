@@ -112,13 +112,15 @@ VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
         Adopt(water_, WaterSurfacePass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.enable_decals) {
-    MOSAIC_TRY(Adopt(decals_, DecalPass::Create(device, assets, scene_format)));
+    MOSAIC_TRY(Adopt(decals_, DecalPass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.enable_outlines) {
-    MOSAIC_TRY(Adopt(outlines_, OutlinePass::Create(device, assets, scene_format)));
+    MOSAIC_TRY(
+        Adopt(outlines_, OutlinePass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.enable_particles_3d) {
-    MOSAIC_TRY(Adopt(particles_3d_, Particle3DPass::Create(device, assets, scene_format)));
+    MOSAIC_TRY(Adopt(particles_3d_,
+                     Particle3DPass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.hdr_post) {
     MOSAIC_TRY(Adopt(post_, HdrPostProcessPass::Create(device, assets)));

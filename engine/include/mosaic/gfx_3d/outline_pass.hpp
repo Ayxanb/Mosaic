@@ -30,6 +30,12 @@ struct OutlineObject {
   f32 thickness = 0.03f;                     /// World-space extrusion distance along normal.
 };
 
+/// Target formats of OutlinePass, which its pipelines are built for.
+struct OutlineDesc {
+  rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT;
+  rhi::Format depth_format = rhi::Format::D32_FLOAT;
+};
+
 /// Per-frame inputs of OutlinePass.
 struct OutlineInput {
   const GpuScene *scene = nullptr;
@@ -53,10 +59,8 @@ public:
   OutlinePass &operator=(OutlinePass &&other) noexcept;
   ~OutlinePass() noexcept;
 
-  [[nodiscard]] static Result<OutlinePass>
-  Create(rhi::RhiDevice &device, const Assets &assets,
-         rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT,
-         rhi::Format depth_format = rhi::Format::D32_FLOAT);
+  [[nodiscard]] static Result<OutlinePass> Create(rhi::RhiDevice &device, const Assets &assets,
+                                                  const OutlineDesc &desc = {});
   void Destroy() noexcept;
   [[nodiscard]] bool IsValid() const noexcept { return device_ != nullptr; }
 

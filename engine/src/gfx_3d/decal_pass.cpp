@@ -52,9 +52,9 @@ DecalPass &DecalPass::operator=(DecalPass &&other) noexcept {
 DecalPass::~DecalPass() noexcept { Destroy(); }
 
 Result<DecalPass> DecalPass::Create(rhi::RhiDevice &device, const Assets &assets,
-                                    rhi::Format color_format) {
+                                    const DecalDesc &desc) {
   DecalPass pass;
-  if (auto r = pass.Init(device, assets, color_format); !r) {
+  if (auto r = pass.Init(device, assets, desc.color_format); !r) {
     return std::unexpected(r.error());
   }
   return pass;
