@@ -8,6 +8,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Added
 
+- `find_package(Mosaic)` warns when a project uses another compiler than the SDK was built with.
 - `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK.
 - `templates/mosaic-game` has a pause menu for display, language and key settings, which are kept for each player.
 - `assets::TextTable` reads translated text from `lang/<language>.json`, with a fallback language; packs can patch it.

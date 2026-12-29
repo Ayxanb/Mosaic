@@ -3,6 +3,21 @@
 @MOSAIC_SDK_FEATURE_FLAGS@set(MOSAIC_RHI_BACKEND "@MOSAIC_RHI_BACKEND@")
 set(MOSAIC_LINK_MODE "@MOSAIC_LINK_MODE@")
 
+# C++ libraries of another compiler fail to link with undefined symbols of the standard library, or
+# crash. Say what is wrong before that.
+if(CMAKE_CXX_COMPILER_ID)
+  string(REGEX MATCH "^[0-9]+" _mosaic_sdk_major "@CMAKE_CXX_COMPILER_VERSION@")
+  string(REGEX MATCH "^[0-9]+" _mosaic_your_major "${CMAKE_CXX_COMPILER_VERSION}")
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "@CMAKE_CXX_COMPILER_ID@"
+     OR NOT _mosaic_your_major STREQUAL _mosaic_sdk_major)
+    message(WARNING
+      "This Mosaic SDK was built with @CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@ and your "
+      "project uses ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}. They may not link. Configure "
+      "with the toolchain.cmake of the SDK, if scripts/setup.py made one, or build the SDK with your "
+      "compiler.")
+  endif()
+endif()
+
 set(MOSAIC_ENGINE_ROOT "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/mosaic")
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
