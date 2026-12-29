@@ -1,4 +1,5 @@
 #include "../rhi_copy.hpp"
+#include "../rhi_validate.hpp"
 
 #include <bit>
 #include <cstring>
@@ -289,8 +290,7 @@ NullBackend::CreateObject(const CreateInfo &info, std::span<NativeObject *const>
         } else if constexpr (std::is_same_v<T, SamplerDesc>) {
           return Descriptor(*object, DescriptorTable::Sampler);
         } else if constexpr (std::is_same_v<T, ShaderDesc>) {
-          if (desc.bytecode.empty())
-            return Invalid("Null shader requires non-empty bytecode");
+          MOSAIC_TRY(ValidateSpirv(desc));
         } else if constexpr (std::is_same_v<T, TransientHeapDesc>) {
           if (desc.memory_types != 0 && (desc.memory_types & 1u) == 0)
             return Invalid("Null heap requires device memory");

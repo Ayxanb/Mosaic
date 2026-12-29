@@ -257,8 +257,8 @@ Result<std::unique_ptr<Preview>> Preview::Create(const Assets &content,
   MOSAIC_TRY_ASSIGN(preview->texture_view_,
                     gfx::ShaderPipeline::CreateFullscreen(
                         device, content,
-                        {.vertex_spv = "shaders/asset_view.vertex.spv",
-                         .fragment_spv = "shaders/asset_view.fragment.spv",
+                        {.vertex_shader = "shaders/asset_view.vertex",
+                         .fragment_shader = "shaders/asset_view.fragment",
                          .color_format = rhi::Format::R8G8B8A8_UNORM,
                          .debug_name = "AssetView",
                          .block_sizes = {.push_constants = sizeof(AssetViewPush)}}));

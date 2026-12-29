@@ -903,12 +903,12 @@ Result<HudRenderer> HudRenderer::Create(rhi::RhiDevice &device, const Assets &as
 }
 
 VoidResult HudRenderer::Init(rhi::RhiDevice &device, const Assets &assets, const HudDesc &desc) {
-  auto vs_res = LoadShaderModule(device, assets, "assets/shaders/ui_quad.vertex.spv",
+  auto vs_res = LoadShaderModule(device, assets, "assets/shaders/ui_quad.vertex",
                                  rhi::ShaderStage::Vertex, sizeof(UiPushConstants));
   if (!vs_res) {
     return std::unexpected(vs_res.error());
   }
-  auto fs_res = LoadShaderModule(device, assets, "assets/shaders/ui_quad.fragment.spv",
+  auto fs_res = LoadShaderModule(device, assets, "assets/shaders/ui_quad.fragment",
                                  rhi::ShaderStage::Fragment, sizeof(UiPushConstants));
   if (!fs_res) {
     (void)device.Destroy(*vs_res);

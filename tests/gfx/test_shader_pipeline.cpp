@@ -194,24 +194,26 @@ TEST_SUITE("ShaderPipeline") {
     Assets assets;
     REQUIRE(assets.MountPack(tmp.path.string()).has_value());
 
-    CHECK_FALSE(ShaderPipeline::CreateMaterial(dev, assets, {.vertex_spv = "", .fragment_spv = "x"})
-                    .has_value());
+    CHECK_FALSE(
+        ShaderPipeline::CreateMaterial(dev, assets, {.vertex_shader = "", .fragment_shader = "x"})
+            .has_value());
     CHECK_FALSE(ShaderPipeline::CreateMaterial(
-                    dev, assets, {.vertex_spv = "assets/missing.spv", .fragment_spv = "x"})
+                    dev, assets, {.vertex_shader = "assets/missing", .fragment_shader = "x"})
                     .has_value());
     CHECK_FALSE(ShaderPipeline::CreateFullscreen(
                     dev, assets,
-                    {.vertex_spv = "assets/unaligned.spv", .fragment_spv = "assets/bad_magic.spv"})
+                    {.vertex_shader = "assets/unaligned", .fragment_shader = "assets/bad_magic"})
                     .has_value());
     CHECK_FALSE(ShaderPipeline::CreateFullscreen(
                     dev, assets,
-                    {.vertex_spv = "assets/bad_magic.spv", .fragment_spv = "assets/bad_magic.spv"})
+                    {.vertex_shader = "assets/bad_magic", .fragment_shader = "assets/bad_magic"})
                     .has_value());
-    CHECK_FALSE(ShaderPipeline::CreateCompute(dev, assets, {.compute_spv = "assets/bad_magic.spv"})
+    CHECK_FALSE(ShaderPipeline::CreateCompute(dev, assets, {.compute_shader = "assets/bad_magic"})
                     .has_value());
-    CHECK_FALSE(ShaderPipeline::CreateMaterial(
-                    dev, assets, {.vertex_spv = "x", .fragment_spv = "y", .color_formats = {}})
-                    .has_value());
+    CHECK_FALSE(
+        ShaderPipeline::CreateMaterial(
+            dev, assets, {.vertex_shader = "x", .fragment_shader = "y", .color_formats = {}})
+            .has_value());
   }
 
   TEST_CASE("Pipeline creation fails when C++ struct sizes contradict the shader sidecars") {
@@ -241,9 +243,9 @@ TEST_SUITE("ShaderPipeline") {
     Assets assets;
     REQUIRE(assets.MountPack(tmp.path.string()).has_value());
 
-    const std::array<std::string_view, 1> paths = {"assets/a.spv"};
+    const std::array<std::string_view, 1> paths = {"assets/a"};
     const auto check = [&](const ShaderBlockSizes &sizes) {
-      return ValidateShaderBlockSizes(assets, paths, sizes).has_value();
+      return ValidateShaderBlockSizes({}, assets, paths, sizes).has_value();
     };
     CHECK(check({}));
     CHECK(
@@ -254,30 +256,30 @@ TEST_SUITE("ShaderPipeline") {
     CHECK_FALSE(check({.uniform_blocks = {{"ObjectData", 128u}}}));
     CHECK_FALSE(check({.uniform_blocks = {{"Missing", 16u}}}));
 
-    const std::array<std::string_view, 1> bare = {"assets/bare.spv"};
-    CHECK(ValidateShaderBlockSizes(assets, bare, {}).has_value());
-    CHECK_FALSE(ValidateShaderBlockSizes(assets, bare, {.push_constants = 112u}).has_value());
+    const std::array<std::string_view, 1> bare = {"assets/bare"};
+    CHECK(ValidateShaderBlockSizes({}, assets, bare, {}).has_value());
+    CHECK_FALSE(ValidateShaderBlockSizes({}, assets, bare, {.push_constants = 112u}).has_value());
 
     const auto loads = [&](std::string_view path, u32 push_bytes) {
       return LoadShaderModule(dev, assets, path, rhi::ShaderStage::Compute, push_bytes).has_value();
     };
-    CHECK(loads("assets/a.spv", 0u));
-    CHECK(loads("assets/a.spv", 112u));
-    CHECK_FALSE(loads("assets/a.spv", 64u));
-    CHECK(loads("assets/bare.spv", 64u)); /* no sidecar, nothing to compare */
+    CHECK(loads("assets/a", 0u));
+    CHECK(loads("assets/a", 112u));
+    CHECK_FALSE(loads("assets/a", 64u));
+    CHECK(loads("assets/bare", 64u)); /* no sidecar, nothing to compare */
 
     const auto mismatch = ShaderPipeline::CreateCompute(
-        dev, assets, {.compute_spv = "assets/a.spv", .block_sizes = {.push_constants = 64u}});
+        dev, assets, {.compute_shader = "assets/a", .block_sizes = {.push_constants = 64u}});
     REQUIRE_FALSE(mismatch.has_value());
     CHECK(mismatch.error().category == ErrorCategory::InvalidArgument);
     CHECK_FALSE(ShaderPipeline::CreateMaterial(dev, assets,
-                                               {.vertex_spv = "assets/a.spv",
-                                                .fragment_spv = "assets/a.spv",
+                                               {.vertex_shader = "assets/a",
+                                                .fragment_shader = "assets/a",
                                                 .block_sizes = {.push_constants = 64u}})
                     .has_value());
     CHECK_FALSE(ShaderPipeline::CreateFullscreen(dev, assets,
-                                                 {.vertex_spv = "assets/a.spv",
-                                                  .fragment_spv = "assets/a.spv",
+                                                 {.vertex_shader = "assets/a",
+                                                  .fragment_shader = "assets/a",
                                                   .block_sizes = {.push_constants = 64u}})
                     .has_value());
   }
@@ -286,10 +288,10 @@ TEST_SUITE("ShaderPipeline") {
     Assets assets;
     if (!MountCookedShaders(assets))
       return;
-    const std::array<std::string_view, 2> paths = {"assets/shaders/forward_pbr.vertex.spv",
-                                                   "assets/shaders/forward_pbr.fragment.spv"};
+    const std::array<std::string_view, 2> paths = {"assets/shaders/forward_pbr.vertex",
+                                                   "assets/shaders/forward_pbr.fragment"};
     const auto result =
-        ValidateShaderBlockSizes(assets, paths,
+        ValidateShaderBlockSizes({}, assets, paths,
                                  {.push_constants = sizeof(gfx_3d::ForwardDrawPush),
                                   .uniform_blocks = {{"FrameUBO", sizeof(gfx_3d::FrameUniforms)}}});
     if (!result) {
@@ -343,14 +345,14 @@ TEST_SUITE("ShaderPipeline") {
     if (!MountCookedShaders(assets))
       return;
 
-    auto mat_res = ShaderPipeline::CreateMaterial(
-        dev, assets,
-        {
-            .vertex_spv = "assets/shaders/forward_pbr.vertex.spv",
-            .fragment_spv = "assets/shaders/forward_pbr.fragment.spv",
-            .blend_mode = MaterialBlendMode::Additive,
-            .debug_name = "TestCustomMaterial",
-        });
+    auto mat_res =
+        ShaderPipeline::CreateMaterial(dev, assets,
+                                       {
+                                           .vertex_shader = "assets/shaders/forward_pbr.vertex",
+                                           .fragment_shader = "assets/shaders/forward_pbr.fragment",
+                                           .blend_mode = MaterialBlendMode::Additive,
+                                           .debug_name = "TestCustomMaterial",
+                                       });
     REQUIRE(mat_res.has_value());
     CHECK(mat_res->IsValid());
     CHECK_FALSE(mat_res->IsCompute());
@@ -358,8 +360,8 @@ TEST_SUITE("ShaderPipeline") {
     auto fs_res = ShaderPipeline::CreateFullscreen(
         dev, assets,
         {
-            .vertex_spv = "assets/shaders/tonemap_post.vertex.spv",
-            .fragment_spv = "assets/shaders/tonemap_post.fragment.spv",
+            .vertex_shader = "assets/shaders/tonemap_post.vertex",
+            .fragment_shader = "assets/shaders/tonemap_post.fragment",
             .blend_mode = FullscreenBlendMode::AlphaBlend,
             .debug_name = "TestCustomFullscreen",
         });
@@ -370,7 +372,7 @@ TEST_SUITE("ShaderPipeline") {
     auto cs_res =
         ShaderPipeline::CreateCompute(dev, assets,
                                       {
-                                          .compute_spv = "assets/shaders/hzb_build.compute.spv",
+                                          .compute_shader = "assets/shaders/hzb_build.compute",
                                           .debug_name = "TestCustomCompute",
                                       });
     REQUIRE(cs_res.has_value());
@@ -390,7 +392,7 @@ TEST_SUITE("ShaderPipeline") {
     fs_res->AttachHotReload(reloader, dev);
 
     const rhi::PipelineHandle prev_handle = fs_res->Handle();
-    auto reload_ok = reloader.ReloadFileNow(dev, "tonemap_post.fragment.spv");
+    auto reload_ok = reloader.ReloadFileNow(dev, "tonemap_post.fragment");
     REQUIRE(reload_ok.has_value());
     CHECK(*reload_ok == true);
     CHECK(fs_res->IsValid());
@@ -399,7 +401,7 @@ TEST_SUITE("ShaderPipeline") {
     const rhi::PipelineHandle stable_handle = fs_res->Handle();
     const std::array<u32, 5> bad_spv = {0x12345678u, 0u, 0u, 1u, 0u};
     WriteBytes(watched_fs, bad_spv.data(), sizeof(bad_spv));
-    auto reload_bad = reloader.ReloadFileNow(dev, "tonemap_post.fragment.spv");
+    auto reload_bad = reloader.ReloadFileNow(dev, "tonemap_post.fragment");
     CHECK_FALSE(reload_bad.has_value());
     CHECK(fs_res->IsValid());
     CHECK(fs_res->Handle() == stable_handle);
@@ -427,11 +429,11 @@ TEST_SUITE("ShaderPipeline") {
     auto &dev = **dev_res;
     const test::StubShaders shaders;
     auto created = ShaderPipeline::CreateCompute(
-        dev, shaders.Get(), {.compute_spv = "assets/shaders/hzb_build.compute.spv"});
+        dev, shaders.Get(), {.compute_shader = "assets/shaders/hzb_build.compute"});
     REQUIRE(created.has_value());
 
     ScopedTempDir dir;
-    const std::array<u32, 5> spv = {kSpirvMagic, 0x00010500u, 0u, 1u, 0u};
+    const std::array<u32, 5> spv = {0x07230203u, 0x00010500u, 0u, 1u, 0u};
     WriteBytes(dir.path / "hzb_build.compute.spv", spv.data(), sizeof(spv));
     ShaderHotReloader reloader;
     REQUIRE(reloader.WatchDirectory(dir.path).has_value());
@@ -442,7 +444,7 @@ TEST_SUITE("ShaderPipeline") {
     REQUIRE(encoder.has_value());
     const rhi::PipelineHandle before = moved.Handle();
     REQUIRE(encoder->BindPipeline(before).has_value());
-    const auto reloaded = reloader.ReloadFileNow(dev, "hzb_build.compute.spv");
+    const auto reloaded = reloader.ReloadFileNow(dev, "hzb_build.compute");
     REQUIRE(reloaded.has_value());
     CHECK(*reloaded);
     CHECK(moved.Handle() != before);
@@ -450,7 +452,7 @@ TEST_SUITE("ShaderPipeline") {
     CHECK(dev.Submit(std::move(*encoder)).has_value());
 
     moved.Destroy(dev);
-    CHECK_FALSE(reloader.ReloadFileNow(dev, "hzb_build.compute.spv").has_value());
+    CHECK_FALSE(reloader.ReloadFileNow(dev, "hzb_build.compute").has_value());
   }
 
   TEST_CASE("ShaderPipeline releases its pipeline when destroyed or assigned over") {
@@ -466,7 +468,7 @@ TEST_SUITE("ShaderPipeline") {
     }
     auto &dev = **dev_res;
     const test::StubShaders shaders;
-    const ComputePipelineDesc desc{.compute_spv = "assets/shaders/hzb_build.compute.spv"};
+    const ComputePipelineDesc desc{.compute_shader = "assets/shaders/hzb_build.compute"};
     rhi::PipelineHandle first;
     rhi::PipelineHandle second;
     {

@@ -59,14 +59,14 @@ VoidResult SkyDomePass::Init(rhi::RhiDevice &device, const Assets &assets,
                              const SkyDomeDesc &desc) {
   device_ = &device;
 
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/sky_dome.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/sky_dome.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(SkyDomePush));
   if (!vs_res) {
     return std::unexpected(vs_res.error());
   }
   vertex_shader_ = *vs_res;
 
-  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/sky_dome.fragment.spv",
+  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/sky_dome.fragment",
                                       rhi::ShaderStage::Fragment, sizeof(SkyDomePush));
   if (!fs_res) {
     return std::unexpected(fs_res.error());

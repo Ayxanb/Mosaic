@@ -60,7 +60,7 @@ VoidResult OutlinePass::Init(rhi::RhiDevice &device, const Assets &assets, rhi::
                              rhi::Format depth_format) {
   device_ = &device;
 
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/outline.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/outline.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(OutlinePush));
   if (!vs_res) {
     Release(device);
@@ -68,7 +68,7 @@ VoidResult OutlinePass::Init(rhi::RhiDevice &device, const Assets &assets, rhi::
   }
   vs_ = *vs_res;
 
-  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/outline.fragment.spv",
+  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/outline.fragment",
                                       rhi::ShaderStage::Fragment, sizeof(OutlinePush));
   if (!fs_res) {
     Release(device);

@@ -19,15 +19,15 @@ namespace detail {
 struct ShaderSubscribers {
   struct Entry {
     u64 id = 0u;
-    std::string filename;
+    std::string name;
     rhi::ShaderStage stage = rhi::ShaderStage::Vertex;
     ShaderReloadCallback on_reload;
   };
   std::vector<Entry> entries;
   u64 next_id = 1u;
 
-  [[nodiscard]] bool Has(std::string_view filename) const {
-    return std::ranges::find(entries, filename, &Entry::filename) != entries.end();
+  [[nodiscard]] bool Has(std::string_view name) const {
+    return std::ranges::find(entries, name, &Entry::name) != entries.end();
   }
 };
 } /* namespace detail */
@@ -213,12 +213,12 @@ VoidResult ShaderHotReloader::Recompile(std::string_view source_file) {
 #endif
 }
 
-ShaderSubscription ShaderHotReloader::Subscribe(std::string filename, rhi::ShaderStage stage,
+ShaderSubscription ShaderHotReloader::Subscribe(std::string name, rhi::ShaderStage stage,
                                                 ShaderReloadCallback on_reload) {
   ShaderSubscription token;
   token.list_ = subscribers_;
   token.id_ = subscribers_->next_id++;
-  subscribers_->entries.push_back({token.id_, std::move(filename), stage, std::move(on_reload)});
+  subscribers_->entries.push_back({token.id_, std::move(name), stage, std::move(on_reload)});
   return token;
 }
 
@@ -248,13 +248,18 @@ u32 ShaderHotReloader::PollAndReload(rhi::RhiDevice &device, f32 dt_seconds) {
     }
   }
 
-  for (const auto &raw_name : incoming) {
+  const std::string_view extension = device.GetCaps().shader_extension;
+  for (std::string &raw_name : incoming) {
     if (raw_name == "*") {
       for (const auto &entry : subscribers_->entries) {
-        debounced_pending_[entry.filename] = debounce_seconds_;
+        debounced_pending_[entry.name] = debounce_seconds_;
       }
       continue;
     }
+    if (!raw_name.ends_with(extension)) {
+      continue;
+    }
+    raw_name.resize(raw_name.size() - extension.size());
 
     if (subscribers_->Has(raw_name)) {
       debounced_pending_[raw_name] = debounce_seconds_;
@@ -294,37 +299,25 @@ u32 ShaderHotReloader::PollAndReload(rhi::RhiDevice &device, f32 dt_seconds) {
   return reloaded;
 }
 
-Result<bool> ShaderHotReloader::ReloadFileNow(rhi::RhiDevice &device, const std::string &filename) {
+Result<bool> ShaderHotReloader::ReloadFileNow(rhi::RhiDevice &device, const std::string &name) {
   /* Snapshot the ids: callbacks may subscribe and unsubscribe. */
   std::vector<u64> targets;
   for (const auto &entry : subscribers_->entries) {
-    if (entry.filename == filename) {
+    if (entry.name == name) {
       targets.push_back(entry.id);
     }
   }
   if (targets.empty()) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
-                                 "Shader '" + filename + "' is not registered for hot reload"});
+                                 "Shader '" + name + "' is not registered for hot reload"});
   }
 
   std::vector<std::byte> bytes;
-  const std::filesystem::path full_path = ResolveShaderPath(shader_dir_utf8_, filename);
+  const rhi::DeviceCaps caps = device.GetCaps();
+  const std::filesystem::path full_path =
+      ResolveShaderPath(shader_dir_utf8_, std::string(name).append(caps.shader_extension));
   if (auto read_res = platform::fs::ReadFile(full_path, &bytes); !read_res)
     return std::unexpected(read_res.error());
-
-  if (bytes.empty() || (bytes.size() % sizeof(u32)) != 0u) {
-    return std::unexpected(
-        Error{ErrorCategory::ParseFailure,
-              "SPIR-V file '" + filename + "' is empty or not a multiple of 4 bytes"});
-  }
-
-  std::vector<u32> words(bytes.size() / sizeof(u32));
-  std::memcpy(words.data(), bytes.data(), bytes.size());
-
-  if (words[0] != gfx::kSpirvMagic) {
-    return std::unexpected(
-        Error{ErrorCategory::ParseFailure, "File '" + filename + "' has no SPIR-V magic header"});
-  }
 
   bool accepted = false;
   for (const u64 id : targets) {
@@ -336,20 +329,18 @@ Result<bool> ShaderHotReloader::ReloadFileNow(rhi::RhiDevice &device, const std:
     const rhi::ShaderStage stage = entry->stage;
     const ShaderReloadCallback callback = entry->on_reload;
 
-    rhi::ShaderDesc desc{};
-    desc.stage = stage;
-    desc.bytecode = std::as_bytes(std::span<const u32>{words});
-    const auto shader = device.CreateShader(desc);
+    const auto shader =
+        device.CreateShader({.stage = stage, .format = caps.shader_format, .bytecode = bytes});
     if (!shader) {
       return std::unexpected(shader.error().WithContext("Creating shader module"));
     }
-    if (callback && callback({.filename = filename,
+    if (callback && callback({.name = name,
                               .full_path = full_path.string(),
                               .stage = stage,
                               .new_shader = *shader})) {
       accepted = true;
     } else if (auto destroyed = device.Destroy(*shader); !destroyed) {
-      LOG_WARN(logcat::LogRender, "Destroying declined shader module for '{}' failed: {}", filename,
+      LOG_WARN(logcat::LogRender, "Destroying declined shader module for '{}' failed: {}", name,
                destroyed.error().message);
     }
   }

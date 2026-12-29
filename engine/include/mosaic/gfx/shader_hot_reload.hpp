@@ -20,7 +20,7 @@ namespace mosaic::gfx {
 
 /// Payload delivered to subscribers when a watched SPIR-V shader reloads on the GPU device.
 struct ShaderReloadEvent {
-  std::string filename;
+  std::string name; ///< As subscribed.
   std::string full_path{};
   rhi::ShaderStage stage = rhi::ShaderStage::Vertex;
   rhi::ShaderHandle new_shader{};
@@ -85,7 +85,7 @@ public:
   ShaderHotReloader(ShaderHotReloader &&) = delete;
   ShaderHotReloader &operator=(ShaderHotReloader &&) = delete;
 
-  /// Start watching shader_dir for modified .spv files. Replaces any active watch on success.
+  /// Start watching shader_dir for modified shader binaries. Replaces any active watch on success.
   [[nodiscard]] VoidResult WatchDirectory(PathArg shader_dir);
 
   /// Watch config.source_dir and recook the rules of a changed .slang file; a change to a file no
@@ -96,19 +96,20 @@ public:
   /// rule is tried; the first failure is returned.
   [[nodiscard]] VoidResult Recompile(std::string_view source_file);
 
-  /// Calls on_reload whenever the shader file reloads; keep the returned subscription. filename is
-  /// relative to the watched directory; an absolute path works with ReloadFileNow. Any number of
-  /// subscribers may share a file.
-  [[nodiscard]] ShaderSubscription Subscribe(std::string filename, rhi::ShaderStage stage,
+  /// Calls on_reload whenever the shader reloads; keep the returned subscription. name is the file
+  /// relative to the watched directory without the extension of the device's shaders, such as
+  /// "ui_quad.vertex"; an absolute path works with ReloadFileNow. Any number of subscribers may
+  /// share a shader.
+  [[nodiscard]] ShaderSubscription Subscribe(std::string name, rhi::ShaderStage stage,
                                              ShaderReloadCallback on_reload);
 
   /// Drain pending filesystem events, advance debounce timers by dt_seconds, and reload all ready
   /// shaders; callbacks run here. Returns the number of files at least one subscriber accepted.
   u32 PollAndReload(rhi::RhiDevice &device, f32 dt_seconds);
 
-  /// Read, validate and dispatch one subscribed shader file now. True if a subscriber accepted it;
+  /// Read, validate and dispatch one subscribed shader now. True if a subscriber accepted it;
   /// InvalidArgument when nobody subscribed to it.
-  [[nodiscard]] Result<bool> ReloadFileNow(rhi::RhiDevice &device, const std::string &filename);
+  [[nodiscard]] Result<bool> ReloadFileNow(rhi::RhiDevice &device, const std::string &name);
 
   /// Debounce delay in seconds (clamped to >= 0). Default is 0.15s.
   void SetDebounceSeconds(f32 seconds) noexcept;

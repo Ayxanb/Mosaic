@@ -452,9 +452,9 @@ TEST_SUITE("Forward3DPipeline") {
   TEST_CASE("Shader reload callbacks follow a rebuilt pipeline and survive its destruction") {
     Rig rig;
     const auto path = std::filesystem::temp_directory_path() / "mosaic_forward_3d_reload.frag.spv";
-    const std::array<u32, 5> spirv = {kSpirvMagic, 0x00010500u, 0u, 1u, 0u};
+    const std::array<u32, 5> spirv = {0x07230203u, 0x00010500u, 0u, 1u, 0u};
     REQUIRE(platform::fs::WriteFile(path, std::as_bytes(std::span{spirv})).has_value());
-    const std::string file = std::string(PathArg(path).Utf8());
+    const std::string file(PathArg(std::filesystem::path(path).replace_extension()).Utf8());
 
     ShaderHotReloader reloader;
     Forward3DPipeline pipeline;

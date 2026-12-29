@@ -205,7 +205,7 @@ TransformAabb(const glm::vec3 &local_min, const glm::vec3 &local_max,
 
 /// Creation descriptor for GpuCullPass.
 struct GpuCullDesc {
-  std::string_view shader_path = "assets/shaders/cull.compute.spv";
+  std::string_view shader_path = "assets/shaders/cull.compute";
   /// Initial capacity, non-zero; buffers grow on demand.
   u32 max_commands = 4096u;
 };

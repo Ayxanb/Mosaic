@@ -106,7 +106,7 @@ private:
 
 /// Creation descriptor for GpuSkinningPass.
 struct GpuSkinningDesc {
-  std::string_view shader_path = "assets/shaders/skinning.compute.spv";
+  std::string_view shader_path = "assets/shaders/skinning.compute";
 };
 
 /// One skinned mesh and its pose for this frame.

@@ -477,8 +477,8 @@ int main(int argc, char **argv) {
     if (!ctx.pipeline || pipeline_format != acq->format) {
       auto p_res = mosaic::gfx::ShaderPipeline::CreateMaterial(
           rhi, assets,
-          {.vertex_spv = "shaders/sandbox.vertex.spv",
-           .fragment_spv = "shaders/sandbox.fragment.spv",
+          {.vertex_shader = "shaders/sandbox.vertex",
+           .fragment_shader = "shaders/sandbox.fragment",
            .color_formats = {acq->format},
            .block_sizes = {.push_constants = sizeof(PushData)}});
       if (!p_res) {

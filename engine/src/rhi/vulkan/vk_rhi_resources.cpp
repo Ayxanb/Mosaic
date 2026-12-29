@@ -1,5 +1,7 @@
 #include "vk_rhi.hpp"
 
+#include "../rhi_validate.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -503,15 +505,8 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const SamplerDesc &desc) 
   return BindDescriptor(object, DescriptorTable::Sampler, &descriptor, nullptr);
 }
 VoidResult VulkanBackend::Create(VulkanObject &object, const ShaderDesc &desc) {
-  if (desc.format != ShaderBinaryFormat::Spirv)
-    return Invalid("Vulkan backend requires SPIR-V shader bytecode");
+  MOSAIC_TRY(ValidateSpirv(desc));
   const auto bytes = desc.bytecode;
-  if (bytes.size() < 5u * sizeof(u32) || (bytes.size() % sizeof(u32)) != 0u)
-    return Invalid("Invalid SPIR-V shader bytecode size");
-  u32 magic = 0u;
-  std::memcpy(&magic, bytes.data(), sizeof(u32));
-  if (magic != 0x07230203u)
-    return Invalid("Invalid SPIR-V shader magic number");
   std::vector<u32> aligned_words;
   const u32 *code_ptr = nullptr;
   if (reinterpret_cast<std::uintptr_t>(bytes.data()) % alignof(u32) == 0u) {

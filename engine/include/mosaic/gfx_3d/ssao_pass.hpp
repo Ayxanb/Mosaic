@@ -34,10 +34,10 @@ struct SsaoSettings {
 
 /// Creation descriptor for SsaoPass SPIR-V shader paths.
 struct SsaoDesc {
-  std::string_view ssao_vert_path = "assets/shaders/ssao.vertex.spv";
-  std::string_view ssao_frag_path = "assets/shaders/ssao.fragment.spv";
-  std::string_view blur_vert_path = "assets/shaders/ssao_blur.vertex.spv";
-  std::string_view blur_frag_path = "assets/shaders/ssao_blur.fragment.spv";
+  std::string_view ssao_vert_path = "assets/shaders/ssao.vertex";
+  std::string_view ssao_frag_path = "assets/shaders/ssao.fragment";
+  std::string_view blur_vert_path = "assets/shaders/ssao_blur.vertex";
+  std::string_view blur_frag_path = "assets/shaders/ssao_blur.fragment";
 };
 
 /// Push constants of ssao.slang (112 bytes).

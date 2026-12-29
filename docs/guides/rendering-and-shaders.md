@@ -289,8 +289,8 @@ public:
     MOSAIC_TRY_ASSIGN(pass.pipeline_,
                      mosaic::gfx::ShaderPipeline::CreateFullscreen(
                          device, assets,
-                         {.vertex_spv = "shaders/fade.vertex.spv",
-                          .fragment_spv = "shaders/fade.fragment.spv",
+                         {.vertex_shader = "shaders/fade.vertex",
+                          .fragment_shader = "shaders/fade.fragment",
                           .color_format = target_format,
                           .blend_mode = mosaic::gfx::FullscreenBlendMode::AlphaBlend,
                           .debug_name = "Fade",
@@ -389,13 +389,13 @@ add_custom_target(my_game_shaders DEPENDS ${_fade_shaders})
 add_dependencies(my_game my_game_shaders)
 ```
 
-The output directory is part of a content pack: mount `content/my_game` (it needs a `pack.json`) and load `shaders/fade.fragment.spv`.
+The output directory is part of a content pack: mount `content/my_game` (it needs a `pack.json`) and load `shaders/fade.fragment`. Shaders are named without the extension; the device adds the one of its format (`DeviceCaps::shader_extension`, `.spv` on Vulkan).
 
 Each stage compiles its `<stage>Main` entry point (`vertexMain`, `fragmentMain`, `computeMain`, `hullMain`, `domainMain`). To compile a different entry, pass `ENTRY_OVERRIDES fragment:fragmentMainOpaque`; the output keeps the `<NAME>.<stage>.spv` naming, so give the variant its own `NAME`.
 
 CMake compiles every shader with `mosaic-cook cook-shader`, which runs `slangc` and writes a depfile, so editing any `#include`d file rebuilds the shaders that use it. `mosaic-cook` is built for the host before any shader; this needs `MOSAIC_BUILD_TOOLS=ON` (or an installed `mosaic::cook`), and a cross build must set `MOSAIC_COOK_EXECUTABLE` to a host `mosaic-cook`. `MOSAIC_SHADER_TARGETS` selects `spirv`, `dxil` and/or `metal`.
 
-`ShaderPipeline` builds material, fullscreen and compute pipelines from those files. To build a pipeline on the RHI yourself, load modules with `mosaic::gfx::LoadShaderModule(device, assets, "shaders/fade.fragment.spv", rhi::ShaderStage::Fragment)`.
+`ShaderPipeline` builds material, fullscreen and compute pipelines from those files. To build a pipeline on the RHI yourself, load modules with `mosaic::gfx::LoadShaderModule(device, assets, "shaders/fade.fragment", rhi::ShaderStage::Fragment)`.
 
 ### Checking C++ and Slang struct sizes
 
@@ -404,8 +404,8 @@ Each `.spv` has a `.spv.json` sidecar with the size of its push-constant and uni
 ```cpp
 auto pipeline = mosaic::gfx::ShaderPipeline::CreateMaterial(
     device, assets,
-    {.vertex_spv = "shaders/water.vertex.spv",
-     .fragment_spv = "shaders/water.fragment.spv",
+    {.vertex_shader = "shaders/water.vertex",
+     .fragment_shader = "shaders/water.fragment",
      .block_sizes = {.push_constants = sizeof(mosaic::gfx_3d::ForwardDrawPush),
                      .uniform_blocks = {{"FrameUBO", sizeof(mosaic::gfx_3d::FrameUniforms)}}}});
 ```
@@ -459,7 +459,7 @@ Create the uploader once with `StagingUploader::Create(device)`. During a frame,
 `mosaic::gfx::LoadTexture2D(device, uploader, encoder, assets, "textures/albedo.ktx2")` reads a KTX2, DDS or image file from mounted packs, records its upload, and returns the bindless slot. Cook textures with [`mosaic-cook cook-texture`](../../tools/README.md). The KTX2 reader accepts only conforming files without supercompression. The FPS sample cooks its crate texture this way at build time (`examples/fps_sample/CMakeLists.txt`) and loads it from its pack.
 
 ### Runtime Shader Hot Reload
-`ShaderHotReloader` (`<mosaic/gfx/shader_hot_reload.hpp>`) watches a directory of `.spv` files. `Subscribe(file, stage, callback)` returns a `ShaderSubscription` that unsubscribes when destroyed; any number of subscribers may share a file, and each gets its own module. `ShaderPipeline::AttachHotReload` subscribes for you. Call `PollAndReload(device, dt)` once a frame, outside `BeginFrame`/`EndFrame`.
+`ShaderHotReloader` (`<mosaic/gfx/shader_hot_reload.hpp>`) watches a directory of compiled shaders. `Subscribe("fade.fragment", stage, callback)` returns a `ShaderSubscription` that unsubscribes when destroyed; any number of subscribers may share a shader, and each gets its own module. `ShaderPipeline::AttachHotReload` subscribes for you. Call `PollAndReload(device, dt)` once a frame, outside `BeginFrame`/`EndFrame`.
 
 `WatchSources` also recooks changed `.slang` files with `mosaic-cook` (blocking that one poll). A shader that fails to compile or load is logged and the previous pipeline stays. Destroying a replaced pipeline is safe while frames are in flight, because the RHI releases it only once the GPU is done.
 

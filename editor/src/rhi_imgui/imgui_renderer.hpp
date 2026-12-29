@@ -65,7 +65,7 @@ public:
   ImGuiRenderer &operator=(ImGuiRenderer &&) noexcept;
   ~ImGuiRenderer();
 
-  /// Loads shaders/imgui_ui.*.spv from `assets` and registers with the current ImGui context.
+  /// Loads shaders/imgui_ui from `assets` and registers with the current ImGui context.
   /// Targets passed later must have `target_format`.
   [[nodiscard]] static Result<ImGuiRenderer> Create(rhi::RhiDevice &device, const Assets &assets,
                                                     rhi::Format target_format);

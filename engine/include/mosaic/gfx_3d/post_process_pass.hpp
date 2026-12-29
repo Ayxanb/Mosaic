@@ -60,16 +60,16 @@ struct HdrPostProcessSettings {
 /// Shader paths and output format. Empty or unloadable TAA or FXAA paths leave that feature
 /// unavailable; the other shaders are required.
 struct HdrPostProcessDesc {
-  std::string_view bloom_downsample_vert_path = "assets/shaders/bloom_downsample.vertex.spv";
-  std::string_view bloom_downsample_frag_path = "assets/shaders/bloom_downsample.fragment.spv";
-  std::string_view bloom_upsample_vert_path = "assets/shaders/bloom_upsample.vertex.spv";
-  std::string_view bloom_upsample_frag_path = "assets/shaders/bloom_upsample.fragment.spv";
-  std::string_view tonemap_vert_path = "assets/shaders/tonemap_post.vertex.spv";
-  std::string_view tonemap_frag_path = "assets/shaders/tonemap_post.fragment.spv";
-  std::string_view taa_vert_path = "assets/shaders/taa_resolve.vertex.spv";
-  std::string_view taa_frag_path = "assets/shaders/taa_resolve.fragment.spv";
-  std::string_view fxaa_vert_path = "assets/shaders/fxaa_cas_post.vertex.spv";
-  std::string_view fxaa_frag_path = "assets/shaders/fxaa_cas_post.fragment.spv";
+  std::string_view bloom_downsample_vert_path = "assets/shaders/bloom_downsample.vertex";
+  std::string_view bloom_downsample_frag_path = "assets/shaders/bloom_downsample.fragment";
+  std::string_view bloom_upsample_vert_path = "assets/shaders/bloom_upsample.vertex";
+  std::string_view bloom_upsample_frag_path = "assets/shaders/bloom_upsample.fragment";
+  std::string_view tonemap_vert_path = "assets/shaders/tonemap_post.vertex";
+  std::string_view tonemap_frag_path = "assets/shaders/tonemap_post.fragment";
+  std::string_view taa_vert_path = "assets/shaders/taa_resolve.vertex";
+  std::string_view taa_frag_path = "assets/shaders/taa_resolve.fragment";
+  std::string_view fxaa_vert_path = "assets/shaders/fxaa_cas_post.vertex";
+  std::string_view fxaa_frag_path = "assets/shaders/fxaa_cas_post.fragment";
   rhi::Format output_format = rhi::Format::B8G8R8A8_UNORM_SRGB;
   /// Clamped to kMaxBloomMips; 0 disables bloom.
   u32 bloom_mip_count = 5u;

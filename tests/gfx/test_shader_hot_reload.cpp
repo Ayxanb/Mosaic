@@ -43,7 +43,7 @@ struct ScopedTempDir {
 
 [[maybe_unused]] std::vector<std::byte> MakeMinimalValidSpirv() {
   const std::array<u32, 5> words = {
-      gfx::kSpirvMagic, 0x00010500u, 0u, 1u, 0u,
+      0x07230203u, 0x00010500u, 0u, 1u, 0u,
   };
   std::vector<std::byte> bytes(words.size() * sizeof(u32));
   std::memcpy(bytes.data(), words.data(), bytes.size());
@@ -86,7 +86,7 @@ TEST_CASE("ShaderHotReloader rejects missing, empty, unaligned, and corrupt "
 
   /* Unregistered filename must fail without invoking callbacks. */
   {
-    auto res = reloader.ReloadFileNow(*device, "unregistered.spv");
+    auto res = reloader.ReloadFileNow(*device, "unregistered");
     CHECK_FALSE(res.has_value());
     CHECK(res.error().category == ErrorCategory::InvalidArgument);
     CHECK_FALSE(res.error().message.empty());
@@ -95,60 +95,57 @@ TEST_CASE("ShaderHotReloader rejects missing, empty, unaligned, and corrupt "
   }
 
   /* Missing file must fail without invoking callback. */
-  subscriptions.push_back(
-      reloader.Subscribe("missing.vert.spv", rhi::ShaderStage::Vertex, track_cb));
+  subscriptions.push_back(reloader.Subscribe("missing.vert", rhi::ShaderStage::Vertex, track_cb));
   {
-    auto res = reloader.ReloadFileNow(*device, "missing.vert.spv");
+    auto res = reloader.ReloadFileNow(*device, "missing.vert");
     CHECK_FALSE(res.has_value());
     CHECK_FALSE(res.error().message.empty());
     CHECK(callback_count == 0u);
     CHECK(reloader.TotalReloads() == 0u);
   }
 
-  /* Empty file must fail with ParseFailure without invoking callback. */
+  /* Empty file must fail without invoking callback. */
   const std::filesystem::path empty_path = tmp.path / "empty.frag.spv";
   REQUIRE(platform::fs::WriteFile(empty_path, std::span<const std::byte>{}).has_value());
-  subscriptions.push_back(
-      reloader.Subscribe("empty.frag.spv", rhi::ShaderStage::Fragment, track_cb));
+  subscriptions.push_back(reloader.Subscribe("empty.frag", rhi::ShaderStage::Fragment, track_cb));
   {
-    auto res = reloader.ReloadFileNow(*device, "empty.frag.spv");
+    auto res = reloader.ReloadFileNow(*device, "empty.frag");
     CHECK_FALSE(res.has_value());
-    CHECK(res.error().category == ErrorCategory::ParseFailure);
+    CHECK(res.error().category == ErrorCategory::InvalidArgument);
     CHECK_FALSE(res.error().message.empty());
     CHECK(callback_count == 0u);
     CHECK(reloader.TotalReloads() == 0u);
   }
 
-  /* Unaligned (non-multiple of 4 bytes) payload must fail with ParseFailure. */
+  /* Unaligned (non-multiple of 4 bytes) payload must fail. */
   const std::array<std::byte, 6> unaligned = {
       std::byte{0x03}, std::byte{0x02}, std::byte{0x23},
       std::byte{0x07}, std::byte{0x00}, std::byte{0x01},
   };
   REQUIRE(platform::fs::WriteFile(tmp.path / "unaligned.comp.spv", unaligned).has_value());
   subscriptions.push_back(
-      reloader.Subscribe("unaligned.comp.spv", rhi::ShaderStage::Compute, track_cb));
+      reloader.Subscribe("unaligned.comp", rhi::ShaderStage::Compute, track_cb));
   {
-    auto res = reloader.ReloadFileNow(*device, "unaligned.comp.spv");
+    auto res = reloader.ReloadFileNow(*device, "unaligned.comp");
     CHECK_FALSE(res.has_value());
-    CHECK(res.error().category == ErrorCategory::ParseFailure);
+    CHECK(res.error().category == ErrorCategory::InvalidArgument);
     CHECK_FALSE(res.error().message.empty());
     CHECK(callback_count == 0u);
     CHECK(reloader.TotalReloads() == 0u);
   }
 
-  /* Wrong SPIR-V magic word must fail with ParseFailure. */
+  /* Wrong SPIR-V magic word must fail. */
   const std::array<u32, 5> bad_magic = {
       0xDEADBEEFu, 0x00010500u, 0u, 1u, 0u,
   };
   std::vector<std::byte> bad_bytes(bad_magic.size() * sizeof(u32));
   std::memcpy(bad_bytes.data(), bad_magic.data(), bad_bytes.size());
   REQUIRE(platform::fs::WriteFile(tmp.path / "corrupt.frag.spv", bad_bytes).has_value());
-  subscriptions.push_back(
-      reloader.Subscribe("corrupt.frag.spv", rhi::ShaderStage::Fragment, track_cb));
+  subscriptions.push_back(reloader.Subscribe("corrupt.frag", rhi::ShaderStage::Fragment, track_cb));
   {
-    auto res = reloader.ReloadFileNow(*device, "corrupt.frag.spv");
+    auto res = reloader.ReloadFileNow(*device, "corrupt.frag");
     CHECK_FALSE(res.has_value());
-    CHECK(res.error().category == ErrorCategory::ParseFailure);
+    CHECK(res.error().category == ErrorCategory::InvalidArgument);
     CHECK_FALSE(res.error().message.empty());
     CHECK(callback_count == 0u);
     CHECK(reloader.TotalReloads() == 0u);
@@ -176,20 +173,20 @@ TEST_CASE("ShaderHotReloader invokes callback on valid SPIR-V and preserves "
   rhi::ShaderStage seen_stage = rhi::ShaderStage::Vertex;
   rhi::ShaderHandle owned_shader{};
 
-  subscriptions.push_back(reloader.Subscribe("mesh.frag.spv", rhi::ShaderStage::Fragment,
+  subscriptions.push_back(reloader.Subscribe("mesh.frag", rhi::ShaderStage::Fragment,
                                              [&](const ShaderReloadEvent &ev) -> bool {
                                                ++callback_count;
-                                               seen_name = ev.filename;
+                                               seen_name = ev.name;
                                                seen_stage = ev.stage;
                                                owned_shader = ev.new_shader;
                                                return true;
                                              }));
 
-  auto res = reloader.ReloadFileNow(*device, "mesh.frag.spv");
+  auto res = reloader.ReloadFileNow(*device, "mesh.frag");
   REQUIRE(res.has_value());
   CHECK(*res);
   CHECK(callback_count == 1u);
-  CHECK(seen_name == "mesh.frag.spv");
+  CHECK(seen_name == "mesh.frag");
   CHECK(seen_stage == rhi::ShaderStage::Fragment);
   CHECK(static_cast<bool>(owned_shader));
   CHECK(reloader.TotalReloads() == 1u);
@@ -221,14 +218,14 @@ TEST_CASE("ShaderHotReloader auto-destroys shader when callback returns "
   u32 callback_count = 0u;
   rhi::ShaderHandle rejected_shader{};
 
-  subscriptions.push_back(reloader.Subscribe("cull.comp.spv", rhi::ShaderStage::Compute,
+  subscriptions.push_back(reloader.Subscribe("cull.comp", rhi::ShaderStage::Compute,
                                              [&](const ShaderReloadEvent &ev) -> bool {
                                                ++callback_count;
                                                rejected_shader = ev.new_shader;
                                                return false;
                                              }));
 
-  auto res = reloader.ReloadFileNow(*device, "cull.comp.spv");
+  auto res = reloader.ReloadFileNow(*device, "cull.comp");
   REQUIRE(res.has_value());
   CHECK_FALSE(*res);
   CHECK(callback_count == 1u);
@@ -270,13 +267,13 @@ TEST_CASE("ShaderHotReloader WatchDirectory validation, PollAndReload, and "
   REQUIRE(platform::fs::WriteFile(tmp.path / "sky.vert.spv", valid_spv).has_value());
 
   rhi::ShaderHandle kept{};
-  subscriptions.push_back(reloader.Subscribe("sky.vert.spv", rhi::ShaderStage::Vertex,
+  subscriptions.push_back(reloader.Subscribe("sky.vert", rhi::ShaderStage::Vertex,
                                              [&](const ShaderReloadEvent &ev) -> bool {
                                                kept = ev.new_shader;
                                                return true;
                                              }));
 
-  auto reload_res = reloader.ReloadFileNow(*device, "sky.vert.spv");
+  auto reload_res = reloader.ReloadFileNow(*device, "sky.vert");
   REQUIRE(reload_res.has_value());
   CHECK(*reload_res);
   CHECK(reloader.TotalReloads() == 1u);
@@ -285,7 +282,7 @@ TEST_CASE("ShaderHotReloader WatchDirectory validation, PollAndReload, and "
 
   reloader.Clear();
   CHECK(reloader.TotalReloads() == 0u);
-  CHECK_FALSE(reloader.ReloadFileNow(*device, "sky.vert.spv").has_value());
+  CHECK_FALSE(reloader.ReloadFileNow(*device, "sky.vert").has_value());
 }
 
 TEST_CASE("ShaderHotReloader hands each subscriber its own module until its token goes") {
@@ -304,23 +301,23 @@ TEST_CASE("ShaderHotReloader hands each subscriber its own module until its toke
     seen.push_back(event.new_shader);
     return true;
   };
-  ShaderSubscription first = reloader->Subscribe("a.frag.spv", rhi::ShaderStage::Fragment, take);
-  ShaderSubscription second = reloader->Subscribe("a.frag.spv", rhi::ShaderStage::Fragment, take);
-  REQUIRE(reloader->ReloadFileNow(*device, "a.frag.spv").has_value());
+  ShaderSubscription first = reloader->Subscribe("a.frag", rhi::ShaderStage::Fragment, take);
+  ShaderSubscription second = reloader->Subscribe("a.frag", rhi::ShaderStage::Fragment, take);
+  REQUIRE(reloader->ReloadFileNow(*device, "a.frag").has_value());
   REQUIRE(seen.size() == 2u);
   CHECK_FALSE(seen[0] == seen[1]);
   CHECK(reloader->TotalReloads() == 1u);
 
   first = std::move(second); /* drops the first callback, keeps the second */
-  REQUIRE(reloader->ReloadFileNow(*device, "a.frag.spv").has_value());
+  REQUIRE(reloader->ReloadFileNow(*device, "a.frag").has_value());
   CHECK(seen.size() == 3u);
   first.Reset();
-  CHECK_FALSE(reloader->ReloadFileNow(*device, "a.frag.spv").has_value());
+  CHECK_FALSE(reloader->ReloadFileNow(*device, "a.frag").has_value());
   for (const rhi::ShaderHandle shader : seen) {
     CHECK(device->Destroy(shader).has_value());
   }
 
-  ShaderSubscription outlives = reloader->Subscribe("a.frag.spv", rhi::ShaderStage::Fragment, take);
+  ShaderSubscription outlives = reloader->Subscribe("a.frag", rhi::ShaderStage::Fragment, take);
   reloader.reset();
   outlives.Reset();
 #endif
@@ -335,7 +332,7 @@ TEST_CASE("Callbacks may unsubscribe, subscribe and clear the reloader during a 
   ScopedTempDir tmp;
   const auto path = tmp.path / "a.frag.spv";
   REQUIRE(platform::fs::WriteFile(path, MakeMinimalValidSpirv()).has_value());
-  const std::string file = std::string(PathArg(path).Utf8());
+  const std::string file(PathArg(std::filesystem::path(path).replace_extension()).Utf8());
   ShaderHotReloader reloader;
 
   u32 later_calls = 0u;

@@ -73,7 +73,7 @@ struct Hello3DState {
             {"ui_quad.slang", "ui_quad", Stage::Vertex, "vertexMain"},
             {"ui_quad.slang", "ui_quad", Stage::Fragment, "fragmentMain"}}};
     for (const auto &rule : recompile.rules) {
-      const char *stage = rule.stage == Stage::Vertex ? ".vertex.spv" : ".fragment.spv";
+      const char *stage = rule.stage == Stage::Vertex ? ".vertex" : ".fragment";
       shader_subscriptions.push_back(reloader.Subscribe(
           rule.name + stage, rule.stage, [this](const mosaic::gfx::ShaderReloadEvent &event) {
             (void)rhi->Destroy(event.new_shader); /* the pipeline loads its own */

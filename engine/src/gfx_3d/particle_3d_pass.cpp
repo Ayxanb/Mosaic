@@ -70,7 +70,7 @@ VoidResult Particle3DPass::Init(rhi::RhiDevice &device, const Assets &assets,
                                 rhi::Format color_format, rhi::Format depth_format) {
   device_ = &device;
 
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(Particle3DPush));
   if (!vs_res) {
     Release(device);
@@ -78,7 +78,7 @@ VoidResult Particle3DPass::Init(rhi::RhiDevice &device, const Assets &assets,
   }
   vs_ = *vs_res;
 
-  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.fragment.spv",
+  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.fragment",
                                       rhi::ShaderStage::Fragment, sizeof(Particle3DPush));
   if (!fs_res) {
     Release(device);

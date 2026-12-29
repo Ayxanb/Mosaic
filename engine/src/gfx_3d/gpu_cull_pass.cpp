@@ -264,9 +264,9 @@ GpuCullPass::~GpuCullPass() noexcept { Destroy(); }
 
 Result<GpuCullPass> GpuCullPass::Create(rhi::RhiDevice &device, const Assets &assets,
                                         const GpuCullDesc &desc) {
-  const std::string_view shader_spv_path = desc.shader_path;
+  const std::string_view shader_path = desc.shader_path;
   const u32 max_commands = desc.max_commands;
-  if (shader_spv_path.empty()) {
+  if (shader_path.empty()) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "GpuCullPass::Create: shader_path must not be empty",
@@ -279,8 +279,8 @@ Result<GpuCullPass> GpuCullPass::Create(rhi::RhiDevice &device, const Assets &as
     });
   }
 
-  auto shader_res = gfx::LoadShaderModule(device, &assets, shader_spv_path,
-                                          rhi::ShaderStage::Compute, sizeof(GpuCullPush));
+  auto shader_res = gfx::LoadShaderModule(device, &assets, shader_path, rhi::ShaderStage::Compute,
+                                          sizeof(GpuCullPush));
   if (!shader_res) {
     return std::unexpected(shader_res.error());
   }

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <bit>
+#include <cstring>
 
 #include "rhi_copy.hpp"
 
@@ -12,6 +13,18 @@ inline bool BufferRange(const BufferDesc &buffer, BufferUsage usage, u64 offset,
 
 inline bool MipRange(u32 available, u32 first, u32 count) {
   return first < available && (count == Remaining || (count && count <= available - first));
+}
+
+inline VoidResult ValidateSpirv(const ShaderDesc &desc) {
+  constexpr u32 kHeaderBytes = 5u * sizeof(u32);
+  const auto bytes = desc.bytecode;
+  u32 magic = 0u;
+  if (bytes.size() >= kHeaderBytes)
+    std::memcpy(&magic, bytes.data(), sizeof(magic));
+  if (desc.format != ShaderBinaryFormat::Spirv || magic != 0x07230203u ||
+      bytes.size() % sizeof(u32) != 0u)
+    return Invalid("Shader is not valid SPIR-V");
+  return {};
 }
 
 /* `supported` has bit 1 << mode set for each mode the surface offers, and is never empty. Without

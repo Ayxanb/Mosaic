@@ -216,6 +216,9 @@ struct DeviceCaps {
   /// Bindless table sizes, indexed by DescriptorTable; index 0 of each is reserved.
   std::array<u32, static_cast<size_t>(DescriptorTable::Count)> descriptor_capacity{};
   u32 push_constant_bytes = MaxPushConstants;
+  /// The shader binaries CreateShader takes, and the extension of files that hold them.
+  ShaderBinaryFormat shader_format = ShaderBinaryFormat::Spirv;
+  std::string_view shader_extension = ".spv";
   bool tile_local_read = false;
   bool tile_local_read_depth_stencil = false;
   bool tile_local_read_multisampled = false;
