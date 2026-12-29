@@ -22,6 +22,8 @@ class App;
 
 namespace mosaic::editor {
 
+struct AssetMove;
+
 /// Edits the materials of the project, one at a time, as a graph of their textures with the values
 /// beside it. What is edited is drawn at once on every entity that uses the material.
 class MaterialPanel {
@@ -37,6 +39,8 @@ public:
 
   /// Opens a material, after asking about unsaved changes of the open one, and shows the panel.
   void Open(std::string path);
+  /// Follows the material's file after a rename.
+  void Moved(const AssetMove &move);
   /// Makes a material under a name that is free, and opens it.
   void New();
   [[nodiscard]] VoidResult Save();

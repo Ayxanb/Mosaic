@@ -11,6 +11,7 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include "modules/editor_core/asset_drag.hpp"
+#include "modules/editor_core/asset_move.hpp"
 #include "modules/editor_core/file_dialogs.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
@@ -136,6 +137,24 @@ void FileActions::OpenSceneAsset(std::string_view path) {
     return;
   }
   OpenScene(std::move(file));
+}
+
+void FileActions::FollowScene(const AssetMove &move) {
+  auto &scene = *app_.Query<SceneDocument>();
+  if (scene.Path().empty()) {
+    return; // it has no file to read again
+  }
+  const auto normal = [](std::string_view path) {
+    const auto text = Native(path).lexically_normal().generic_u8string();
+    return std::string(text.begin(), text.end());
+  };
+  const std::string before = normal(scene.Path());
+  const std::string after = MovedPath(before, normal(move.from_disk), normal(move.to_disk));
+  if (after != before) {
+    Report("The scene cannot be opened", scene.Open(Utf8(Native(after).make_preferred())));
+  } else if (scene.IsDirty() || scene.IsOutdated()) {
+    Report("The scene cannot be opened", scene.Open(std::string(scene.Path())));
+  }
 }
 
 void FileActions::Remember() {

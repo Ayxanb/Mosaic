@@ -69,4 +69,12 @@ VoidResult UnsavedChanges::Answer(UnsavedAnswer answer) {
   return {};
 }
 
+void UnsavedChanges::Moved(const AssetMove &move) const {
+  for (const UnsavedDocument &document : documents_) {
+    if (document.moved) {
+      document.moved(move);
+    }
+  }
+}
+
 } // namespace mosaic::editor

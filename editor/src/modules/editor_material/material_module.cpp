@@ -94,7 +94,8 @@ VoidResult Activate(App &app) {
                          .save = [material]() -> Result<bool> {
                            MOSAIC_TRY(material->Save());
                            return true;
-                         }});
+                         },
+                         .moved = [material](const AssetMove &move) { material->Moved(move); }});
   }();
   if (!added) {
     (void)Deactivate(app);

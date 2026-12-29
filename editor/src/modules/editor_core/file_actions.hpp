@@ -14,6 +14,8 @@ class App;
 
 namespace mosaic::editor {
 
+struct AssetMove;
+
 inline constexpr std::string_view kSceneExtension = ".scene.json";
 
 /// What the user does with scene files and projects, for every panel that offers it. An action that
@@ -34,6 +36,8 @@ public:
   void OpenScene(std::string file);
   /// Opens a scene of the project by its virtual path.
   void OpenSceneAsset(std::string_view path);
+  /// Follows the scene's file after a rename, and reads it again when it was rewritten.
+  void FollowScene(const AssetMove &move);
   /// Opens the project in a directory and closes the scene of the previous one.
   void OpenProject(std::string directory);
   /// Makes a project in a directory, named after it, and opens it.

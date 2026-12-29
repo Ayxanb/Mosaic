@@ -7,11 +7,13 @@
 #include <unordered_set>
 #include <utility>
 
+#include <mosaic/base/hash.hpp>
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/platform/filesystem.hpp>
 #include <mosaic/scene/scene.hpp>
 
+#include "modules/editor_core/disk_version.hpp"
 #include "modules/editor_core/entity_snapshot.hpp"
 
 namespace mosaic::editor {
@@ -82,6 +84,7 @@ VoidResult SceneDocument::Open(std::string_view path) {
   CatchUp(world, World());
   World() = std::move(world);
   path_ = std::move(opened);
+  on_disk_ = base::Fnv1a64(text);
   return {};
 }
 
@@ -97,6 +100,9 @@ VoidResult SceneDocument::SaveAs(std::string_view path) {
   if (path.empty()) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "no file name given"});
   }
+  if (path == path_) {
+    MOSAIC_TRY(CheckUnchanged(path, on_disk_));
+  }
   EndPlay();
   MOSAIC_TRY_ASSIGN(const JsonValue document,
                     scene::SerializeScene(World(), FileOrder(World(), Roots()), registry_));
@@ -104,9 +110,12 @@ VoidResult SceneDocument::SaveAs(std::string_view path) {
   std::string target(path);
   MOSAIC_TRY(platform::fs::WriteFileAtomic(target, std::as_bytes(std::span(text))));
   path_ = std::move(target);
+  on_disk_ = base::Fnv1a64(text);
   undo_.MarkSaved();
   return {};
 }
+
+bool SceneDocument::IsOutdated() const { return !path_.empty() && HashFile(path_) != on_disk_; }
 
 VoidResult SceneDocument::BeginPlay(std::function<void()> on_end) {
   if (edited_) {

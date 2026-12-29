@@ -222,6 +222,33 @@ void AnimGraphPanel::Open(std::string path) {
   });
 }
 
+void AnimGraphPanel::ReadAgain(const std::string &path) {
+  const VoidResult opened = document_.Open(*app_.Query<ProjectManager>(), path);
+  if (auto *notices = app_.Query<Notifications>(); notices != nullptr && !opened) {
+    notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be read again",
+                  opened.error().message);
+  }
+}
+
+// Takes over what another program writes, as long as nothing here would be lost.
+void AnimGraphPanel::FollowFile() {
+  const auto *list = app_.Query<AssetList>();
+  if (list == nullptr || std::exchange(change_count_, list->change_count) == list->change_count) {
+    return;
+  }
+  if (document_.IsOpen() && !document_.IsDirty() && list->HasChanged(document_.Path()) &&
+      document_.IsOutdated(*app_.Query<ProjectManager>())) {
+    ReadAgain(std::string(document_.Path()));
+  }
+}
+
+void AnimGraphPanel::Moved(const AssetMove &move) {
+  const std::string path = MovedPath(document_.Path(), move.from, move.to);
+  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty())) {
+    ReadAgain(path);
+  }
+}
+
 void AnimGraphPanel::Update() {
   const std::string &root = app_.Query<ProjectManager>()->Root();
   if (root != root_) {
@@ -230,6 +257,7 @@ void AnimGraphPanel::Update() {
     clip_ = {};
     root_ = root;
   }
+  FollowFile();
   if (!reload_after_play_.empty() && app_.Query<SceneDocument>()->Play() == PlayMode::Editing) {
     for (const std::string &path : std::exchange(reload_after_play_, {})) {
       ReloadEntities(path);

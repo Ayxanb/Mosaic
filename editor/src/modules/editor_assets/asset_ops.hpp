@@ -12,6 +12,7 @@ class ProjectManager;
 
 struct RenameResult {
   u32 updated_files = 0u; ///< Number of JSON asset files whose references were rewritten.
+  u32 failed_files = 0u;  ///< Files that still have the old path, because writing them failed.
 };
 
 /// Resolves a virtual path inside Pack #0 (the project directory itself). Rejects closed projects,

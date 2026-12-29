@@ -11,6 +11,7 @@
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/platform/filesystem.hpp>
 
+#include "modules/editor_core/disk_version.hpp"
 #include "modules/editor_core/project.hpp"
 #include "node_graph/document_files.hpp"
 #include "modules/editor_anim_graph/graph_layout.hpp"
@@ -89,6 +90,7 @@ VoidResult GraphDocument::Open(const ProjectManager &project, std::string_view v
     places = ArrangeGraph(asset);
   }
   Start(std::string(virtual_path), {std::move(asset), std::move(places)});
+  on_disk_ = HashFile(project.DiskPath(path_));
   return {};
 }
 
@@ -119,6 +121,7 @@ VoidResult GraphDocument::Create(const ProjectManager &project, std::string_view
   GraphContent content = MakeEmptyGraph();
   MOSAIC_TRY(animation::SaveGraph(content.asset, file));
   Start(std::string(virtual_path), std::move(content));
+  on_disk_ = HashFile(file);
   return {};
 }
 
@@ -140,13 +143,19 @@ VoidResult GraphDocument::Save(const ProjectManager &project) {
   if (file.empty()) {
     return std::unexpected(Invalid(path_ + " is not in a directory of the project"));
   }
+  MOSAIC_TRY(CheckUnchanged(file, on_disk_));
   MOSAIC_TRY(animation::SaveGraph(*state_.asset, file));
+  on_disk_ = HashFile(file);
   const fs::path places = PlacesFile(project, path_);
   MOSAIC_TRY(platform::fs::CreateDirectories(places.parent_path()));
   const std::string text = WritePlaces(*state_.places).Dump(-1) + "\n";
   MOSAIC_TRY(platform::fs::WriteFileAtomic(places, std::as_bytes(std::span(text))));
   undo_.MarkSaved();
   return {};
+}
+
+bool GraphDocument::IsOutdated(const ProjectManager &project) const {
+  return IsOpen() && HashFile(project.DiskPath(path_)) != on_disk_;
 }
 
 void GraphDocument::SetLevel(const GraphPath &level) {

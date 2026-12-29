@@ -665,6 +665,44 @@ TEST_CASE("file actions: scenes and projects through dialogs") {
   files.OpenSceneAsset("assets/scenes/missing.scene.json");
   CHECK(notices.Active().size() == 1u);
 
+  // A rename takes the open scene along, and one that rewrites its file has it read again.
+  notices.Dismiss("files");
+  const fs::path scenes = game / "assets" / "scenes";
+  fs::rename(scenes, game / "assets" / "levels", ec);
+  REQUIRE_FALSE(ec);
+  unsaved.Moved({.from = "assets/scenes",
+                 .to = "assets/levels",
+                 .from_disk = Utf8(scenes),
+                 .to_disk = Utf8(game / "assets" / "levels")});
+  CHECK(scene.Path() == Utf8(game / "assets" / "levels" / "port.scene.json"));
+  CHECK(notices.Active().empty());
+  const u64 opened = scene.Generation();
+  const AssetMove elsewhere{.from = "a", .to = "b", .from_disk = "a", .to_disk = "b"};
+  unsaved.Moved(elsewhere);
+  CHECK(scene.Generation() == opened);
+  const fs::path file = PathFromUtf8<fs::path>(scene.Path());
+  Write(file, ReadAll(file) + "\n");
+  CHECK(scene.IsOutdated());
+  unsaved.Moved(elsewhere);
+  CHECK(scene.Generation() != opened);
+  CHECK_FALSE(scene.IsOutdated());
+
+  // Another program's version is replaced only when asked twice.
+  create();
+  const std::string theirs = ReadAll(file) + "\n";
+  Write(file, theirs);
+  CHECK_FALSE(commands.Run(*app, "scene.save"));
+  CHECK(scene.IsDirty());
+  CHECK(ReadAll(file) == theirs);
+  REQUIRE(commands.Run(*app, "scene.save"));
+  CHECK(ReadAll(file) != theirs);
+  fs::rename(game / "assets" / "levels", scenes, ec);
+  REQUIRE_FALSE(ec);
+  files.OpenSceneAsset("assets/scenes/port.scene.json");
+  REQUIRE(app->Query<UndoStack>()->Execute(
+      MakeDeleteEntities(ctx, std::vector<EditId>{ctx.directory.Order(scene.World()).back()})));
+  REQUIRE(commands.Run(*app, "scene.save"));
+
   create();
   REQUIRE(commands.Run(*app, "project.close"));
   CHECK(projects.IsOpen());

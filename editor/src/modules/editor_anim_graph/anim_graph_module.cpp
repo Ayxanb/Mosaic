@@ -69,7 +69,8 @@ VoidResult Activate(App &app) {
                          .save = [graph]() -> Result<bool> {
                            MOSAIC_TRY(graph->Save());
                            return true;
-                         }});
+                         },
+                         .moved = [graph](const AssetMove &move) { graph->Moved(move); }});
   }();
   if (!added) {
     (void)Deactivate(app);

@@ -3,6 +3,7 @@ editor_add_library(core
     code_editor.cpp
     code_project.cpp
     command_registry.cpp
+    disk_version.cpp
     editor_core_module.cpp
     entity_clipboard.cpp
     entity_commands.cpp
@@ -22,10 +23,12 @@ editor_add_library(core
     asset_drag.hpp
     asset_hooks.hpp
     asset_list.hpp
+    asset_move.hpp
     asset_preview.hpp
     code_editor.hpp
     code_project.hpp
     command_registry.hpp
+    disk_version.hpp
     editor_core_module.hpp
     entity_clipboard.hpp
     entity_commands.hpp

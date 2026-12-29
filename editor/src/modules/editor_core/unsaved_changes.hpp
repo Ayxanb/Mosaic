@@ -8,6 +8,8 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_move.hpp"
+
 namespace mosaic::editor {
 
 /// Something the user edits that can differ from its file.
@@ -17,6 +19,9 @@ struct UnsavedDocument {
   std::function<bool()> is_dirty{};
   /// Returns false when the user chose not to save after all, such as in a file dialog.
   std::function<Result<bool>()> save{};
+  /// Optional: files were renamed, and what other files say about them was rewritten. Follows its
+  /// own file, and reads it again when it is another now. What is not saved is lost.
+  std::function<void(const AssetMove &)> moved{};
 };
 
 enum class UnsavedAnswer : u8 { Save, Discard, Cancel };
@@ -39,6 +44,9 @@ public:
   [[nodiscard]] std::vector<std::string> Titles() const;
   /// Decides the question. When saving fails or is called off, the question stays.
   [[nodiscard]] VoidResult Answer(UnsavedAnswer answer);
+
+  /// Tells every document of a rename. Guard comes first.
+  void Moved(const AssetMove &move) const;
 
 private:
   [[nodiscard]] std::vector<const UnsavedDocument *> Dirty() const;

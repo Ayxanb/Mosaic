@@ -23,6 +23,7 @@
 #include "modules/editor_core/file_actions.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/unsaved_changes.hpp"
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
@@ -913,22 +914,12 @@ void AssetsPanel::DrawModals() {
       ImGui::CloseCurrentPopup();
     }
     if (confirm) {
-      const std::string next(modal_input_.data());
-      const Result<RenameResult> res = RenameAsset(project, modal_target_, next);
-      if (!res) {
-        if (notices) {
-          notices->Post("assets", NoticeLevel::Error, "Could not rename asset",
-                        res.error().message);
-        }
-      } else {
-        library_.Refresh();
-        selected_ = next;
-        if (notices && res->updated_files > 0u) {
-          notices->Post("assets", NoticeLevel::Info, "Updated references",
-                        std::format("Rewrote {} file(s).", res->updated_files));
-        }
-        ImGui::CloseCurrentPopup();
-      }
+      ImGui::CloseCurrentPopup();
+      // Open documents are read again afterwards, since their files may be rewritten.
+      app_->Query<UnsavedChanges>()->Guard(
+          {}, [this, from = modal_target_, to = std::string(modal_input_.data())] {
+            Rename(from, to);
+          });
     }
     ImGui::EndPopup();
   }
@@ -962,6 +953,39 @@ void AssetsPanel::DrawModals() {
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
+  }
+}
+
+void AssetsPanel::Rename(const std::string &from, const std::string &to) {
+  const ProjectManager &project = *app_->Query<ProjectManager>();
+  auto *notices = app_->Query<Notifications>();
+  const auto post = [&](NoticeLevel level, const char *title, std::string detail) {
+    if (notices != nullptr) {
+      notices->Post("assets", level, title, std::move(detail));
+    }
+  };
+  AssetMove move{.from = from, .to = to};
+  if (auto disk = ResolvePack0Path(project, from)) {
+    move.from_disk = std::move(*disk);
+  }
+  if (auto disk = ResolvePack0Path(project, to)) {
+    move.to_disk = std::move(*disk);
+  }
+  const Result<RenameResult> renamed = RenameAsset(project, from, to);
+  if (!renamed) {
+    post(NoticeLevel::Error, "Could not rename asset", renamed.error().message);
+    open_rename_modal_ = true; // with the path as it was typed
+    return;
+  }
+  library_.Refresh();
+  selected_ = to;
+  app_->Query<UnsavedChanges>()->Moved(move);
+  if (renamed->failed_files > 0u) {
+    post(NoticeLevel::Error, "Some references still have the old path",
+         std::format("{} file(s) could not be written.", renamed->failed_files));
+  } else if (renamed->updated_files > 0u) {
+    post(NoticeLevel::Info, "Updated references",
+         std::format("Rewrote {} file(s).", renamed->updated_files));
   }
 }
 

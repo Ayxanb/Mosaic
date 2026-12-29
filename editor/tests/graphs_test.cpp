@@ -259,6 +259,36 @@ TEST_CASE("a failed save keeps the old file") {
   CHECK(ReadAll(project.dir / "hero.animgraph") != before);
 }
 
+TEST_CASE("a graph that another program changed is replaced only when asked twice") {
+  Project project("outside_change");
+  const fs::path file = project.dir / "hero.animgraph";
+  GraphDocument document;
+  Require(document.Create(project.manager, "hero.animgraph"));
+  CHECK_FALSE(document.IsOutdated(project.manager));
+  const std::string mine = ReadAll(file);
+  const auto add = [&] {
+    Require(document.Edit("Add", [](GraphContent &content) -> VoidResult {
+      (void)AddNode(content, {}, NodeKind::RefPose, {});
+      return {};
+    }));
+  };
+  add();
+  const std::string theirs = mine + "\n";
+  std::ofstream(file, std::ios::binary) << theirs;
+  CHECK(document.IsOutdated(project.manager));
+  CHECK_FALSE(document.Save(project.manager));
+  CHECK(document.IsDirty());
+  CHECK(ReadAll(file) == theirs);
+  // A change after the warning is another one.
+  std::ofstream(file, std::ios::binary) << theirs << "\n";
+  CHECK_FALSE(document.Save(project.manager));
+  Require(document.Save(project.manager));
+  CHECK(ReadAll(file) != theirs);
+  CHECK_FALSE(document.IsOutdated(project.manager));
+  add();
+  Require(document.Save(project.manager));
+}
+
 TEST_CASE("undo and redo of every kind of edit give the exact graph") {
   Project project("undo");
   GraphDocument document;
@@ -824,6 +854,22 @@ TEST_CASE("a material: undo, redo, unsaved changes, saving and loading") {
     const auto own = Require(gfx_3d::ReadMaterialAsset(saved.View(), path));
     CHECK(own.metallic == 0.25f);
     CHECK(own.roughness == edited.asset.roughness);
+  }
+  SUBCASE("going back to the file can be undone") {
+    Require(document.Edit("Metallic", [](MaterialContent &content) -> VoidResult {
+      content.asset.metallic = 0.125f;
+      return {};
+    }));
+    const MaterialContent unsaved = document.Content();
+    Require(document.Revert(project.manager));
+    CHECK(document.Content() == edited);
+    CHECK_FALSE(document.IsDirty());
+    Require(document.History().Undo());
+    CHECK(document.Content() == unsaved);
+    CHECK(document.IsDirty());
+    Require(document.Save(project.manager));
+    Require(loaded.Open(project.manager, path));
+    CHECK(loaded.Content().asset.metallic == 0.125f);
   }
   SUBCASE("keys that the engine does not know are kept") {
     std::string text = ReadAll(file);

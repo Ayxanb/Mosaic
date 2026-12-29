@@ -27,6 +27,8 @@ class App;
 
 namespace mosaic::editor {
 
+struct AssetMove;
+
 /// Edits the animation graphs of the project, one at a time, and shows what the graph does in the
 /// selected entity while it runs.
 class AnimGraphPanel {
@@ -40,6 +42,8 @@ public:
 
   /// Opens a graph of the project, after asking about unsaved changes of the open one.
   void Open(std::string path);
+  /// Follows the graph's file after a rename.
+  void Moved(const AssetMove &move);
   /// Also makes the entities of the scene that use the file read it again.
   [[nodiscard]] VoidResult Save();
 
@@ -71,6 +75,8 @@ private:
   void SelectAll();
   void ShowProblem(const GraphProblem &problem);
   void Report(const VoidResult &result) const;
+  void ReadAgain(const std::string &path);
+  void FollowFile();
   void ReloadEntities(std::string_view path);
   /// The graph component of the selected entity, or null.
   [[nodiscard]] ecs::AnimationGraphComponent *Selected() const;
@@ -92,6 +98,7 @@ private:
   std::string shown_path_{};
   GraphPath shown_level_{};
   u64 shown_layout_ = 0u;
+  u64 change_count_ = 0u; ///< AssetList::change_count as last seen.
   std::vector<std::string> reload_after_play_{};
 
   GraphClip clip_{};

@@ -67,6 +67,8 @@ private:
   void RequestDelete(std::string_view path, bool is_dir);
   void DrawCreateMenu(std::string_view dir, bool from_folder);
   void DrawModals();
+  /// Renames a file or directory and lets open documents follow. Posts a notice either way.
+  void Rename(const std::string &from, const std::string &to);
 
   AssetLibrary &library_;
   Thumbnails &thumbnails_;

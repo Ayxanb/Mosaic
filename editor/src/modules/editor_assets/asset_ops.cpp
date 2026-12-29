@@ -250,6 +250,8 @@ Result<RenameResult> RenameAsset(const ProjectManager &project, std::string_view
       const std::string dumped = parsed->Dump(2) + "\n";
       if (platform::fs::WriteFileAtomic(it->path(), std::as_bytes(std::span(dumped)))) {
         ++result.updated_files;
+      } else {
+        ++result.failed_files;
       }
     }
   }

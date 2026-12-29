@@ -210,10 +210,7 @@ void MaterialPanel::FollowFile() {
     return;
   }
   change_count_ = list->change_count;
-  const bool wildcard =
-      std::ranges::find(list->changed, std::string_view("*")) != list->changed.end();
-  if (!document_.IsOpen() || document_.IsDirty() ||
-      (!wildcard && std::ranges::find(list->changed, document_.Path()) == list->changed.end())) {
+  if (!document_.IsOpen() || document_.IsDirty() || !list->HasChanged(document_.Path())) {
     return;
   }
   const ProjectManager &project = *app_.Query<ProjectManager>();
@@ -221,6 +218,13 @@ void MaterialPanel::FollowFile() {
   if (read && !(*read == document_.Content().asset)) {
     const std::string path = document_.Path();
     Report("The material cannot be read again", document_.Open(project, path));
+  }
+}
+
+void MaterialPanel::Moved(const AssetMove &move) {
+  const std::string path = MovedPath(document_.Path(), move.from, move.to);
+  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty())) {
+    Report("The material cannot be opened", document_.Open(*app_.Query<ProjectManager>(), path));
   }
 }
 
@@ -530,10 +534,8 @@ void MaterialPanel::DrawFileBar() {
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
                        std::max(ImGui::GetContentRegionAvail().x - width, 0.0f));
   ImGui::BeginDisabled(!document_.IsDirty());
-  if (QuietButton(kButtons[0], "Go back to what the file holds")) {
-    const std::string path = document_.Path();
-    Report("The material cannot be read again",
-           document_.Open(*app_.Query<ProjectManager>(), path));
+  if (QuietButton(kButtons[0], "Go back to what the file holds. Undo brings the changes back.")) {
+    Report("The material cannot be read again", document_.Revert(*app_.Query<ProjectManager>()));
   }
   ImGui::SameLine();
   if (QuietButton(kButtons[1])) {
