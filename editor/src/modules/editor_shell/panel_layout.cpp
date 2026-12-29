@@ -44,7 +44,7 @@ void PanelLayout::ToggleInSidebar(const Workspace &workspace, std::string_view i
                                   SidebarMode &sidebar) {
   const bool shown = IsInSidebar(workspace, id) && sidebar != SidebarMode::Rail;
   if (sidebar == SidebarMode::Rail) {
-    hidden.insert_range(workspace.sidebar_panels);
+    hidden.insert(workspace.sidebar_panels.begin(), workspace.sidebar_panels.end());
     sidebar = SidebarMode::Expanded;
   }
   if (!shown) {

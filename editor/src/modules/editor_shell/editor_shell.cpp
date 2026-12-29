@@ -101,7 +101,7 @@ void KeepBroken(const std::string &file) {
 /// How a workspace is before the user changes it.
 [[nodiscard]] WorkspaceState Initial(const Workspace &workspace) {
   WorkspaceState initial{.sidebar = workspace.sidebar};
-  initial.panels.hidden.insert_range(workspace.hidden);
+  initial.panels.hidden.insert(workspace.hidden.begin(), workspace.hidden.end());
   return initial;
 }
 
@@ -182,10 +182,10 @@ struct EditorShell::Impl {
     std::ranges::copy_if(
         workspace.sidebar_panels, std::inserter(layout.hidden, layout.hidden.end()),
         [&](const std::string &id) { return !Panels().IsInSidebar(workspace, id); });
-    layout.hidden.insert_range(workspace.right.panels);
-    layout.hidden.insert_range(workspace.bottom.panels);
+    layout.hidden.insert(workspace.right.panels.begin(), workspace.right.panels.end());
+    layout.hidden.insert(workspace.bottom.panels.begin(), workspace.bottom.panels.end());
     if (!maximized.empty())
-      layout.hidden.insert_range(workspace.center);
+      layout.hidden.insert(workspace.center.begin(), workspace.center.end());
     return layout;
   }
   [[nodiscard]] SidebarMode Sidebar() {

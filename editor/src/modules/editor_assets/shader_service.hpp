@@ -75,8 +75,8 @@ private:
   Setup setup_;
   Assets cache_{}; // the cache directory, for the pipelines to read
   std::unique_ptr<Jobs> jobs_;
-  std::vector<std::unique_ptr<Jobs>> abandoned_{}; // that still run for a project that was closed
-  // Without {}, for which GCC would need the complete Shader here.
+  // These two without {}, for which GCC would need the complete types here.
+  std::vector<std::unique_ptr<Jobs>> abandoned_; // that still run for a project that was closed
   std::map<std::string, std::unique_ptr<Shader>, std::less<>> shaders_;
   std::vector<std::string> unlisted_{};                   // changed, but new to the listing
   std::shared_ptr<const AssetSnapshot> unlisted_since_{}; // the snapshot that lacked them
