@@ -16,11 +16,11 @@ For module-level targets, ranks, and headers, see [Module Catalog](module-catalo
   - SDL3 windowing, multi-window support, borderless hit-testing (`window::SetHitTestCallback`), Windows Mica/Acrylic backdrop (`window::SetBackdropEffect`), DPI content scale (`window::GetContentScale`), IME text input area, clipboard, cursor lock/shapes, and zero-graphics headless stub (`MOSAIC_ENABLE_GFX=OFF`).
 - **Memory, Threading & Diagnostics (`mosaic::core`, `mosaic::stats`):**
   - Allocators: `TaggedHeapAllocator` (per-`AllocTag` tracking + `ScopedNoAllocGuard`), double-buffered `FrameAllocator` (2×4 MiB), per-worker `WorkerFrameArena` (2×256 KiB, up to 64 workers), `FrameScratch<T>`, `core::VmLinearArena` (single-threaded `Alloc` and lock-free `AllocConcurrent`).
-  - Work-stealing Chase-Lev `mosaic::jobsystem` (`High` / `Normal` / `Background` priorities, `ParallelFor`, `ParallelForRange`, `ParallelInvoke`, `Counter`, `SubmitMainThread` / `DrainMainThread`, deterministic `--mosaic-serial` mode).
+  - Work-stealing Chase-Lev `mosaic::jobsystem` (`High` / `Normal` / `Background` priorities, `ParallelFor`, `ParallelForRange`, `Counter`, `SubmitMainThread` / `DrainMainThread`, deterministic `--mosaic-serial` mode).
   - Asynchronous categorized logging (`<mosaic/base/logging.hpp>`) with file rotation (`.1`–`.3`), custom sinks, `--log=<spec>` runtime filtering, `LOG_ONCE` / `LOG_EVERY_SEC`, and lock-free 64-line crash breadcrumb ring.
   - Crash reporting (`<mosaic/core/crash_reporter.hpp>`): Windows minidumps and POSIX async-signal-safe crash logs with backtraces (`InstallThreadStack`).
   - Typed thread-safe `CVarRegistry` (`<mosaic/core/cvar.hpp>`) with JSON save/load.
-  - Profiling & stats: opt-in Tracy (`-DMOSAIC_ENABLE_TRACY=ON`, `PROFILE_ZONE*`, `PROFILE_PLOT`, `PROFILE_MESSAGE`), `FrameStats`, `FrameTimeHistory` (`p50`/`p95`/`p99`), and opt-in ECS system/query profiling (`MOSAIC_PROFILE_SYSTEMS`).
+  - Profiling & stats: opt-in Tracy (`-DMOSAIC_ENABLE_TRACY=ON`, `PROFILE_ZONE*`, `PROFILE_PLOT`, `PROFILE_MESSAGE`), `FrameTimeHistory` (`p50`/`p95`/`p99`), and opt-in ECS system/query profiling (`MOSAIC_PROFILE_SYSTEMS`).
 - **Application, Schedule & Modules (`mosaic::app`, `mosaic::modules`):**
   - Explicit single-process `App` and `RuntimeHost` with fixed-timestep accumulator (`FixedTimestepClock`), interpolation `alpha`, CLI flag parsing (`--headless`, `--width`, `--height`, `--max-frames`, `--fixed-dt`, `--target-fps`, `--log`, `--mosaic-serial`, `--dump-graphs`, `--capture-frame`), and `minimized_fps`.
   - Acyclic `ModuleDesc` graph resolution (`ResolveModuleGraph`), atomic `ModuleManager` activation with reverse-order rollback, `SemVer` / `HostApiRange()`, `kToolchainAbiHash`, and development C++ hot-reload (`ShadowCopyModuleLoader`, `mosaic_hot_reload_query`, `BindEcsHotReload`).
@@ -35,7 +35,7 @@ For module-level targets, ranks, and headers, see [Module Catalog](module-catalo
 - **Scenes, Prefabs & Binary Persistence (`mosaic::scene`, `mosaic::serialize`):**
   - Reflection-driven `serialize::TypeRegistry` with schema versioning and forward migrators (`RegisterMigrator`).
   - JSON scene serialization/instantiation (`InstantiateSceneFromJsonText` with atomic rollback on error) and `PrefabRegistry`.
-  - Versioned, FNV-1a-verified binary world persistence (`MOSW` format via `serialize::WorldSerializer` / `SaveWorldState` / `LoadWorldState`).
+  - Versioned, FNV-1a-verified binary world persistence (`MOSW` format via `serialize::SaveWorldToBlob` / `LoadWorldFromBlob`).
 
 ## 3. Rendering, RHI & Shaders
 
@@ -55,10 +55,10 @@ For module-level targets, ranks, and headers, see [Module Catalog](module-catalo
 
 ## 4. Gameplay Subsystems
 
-- **Physics (`mosaic::physics` — Jolt Physics, headless-safe):** Static/kinematic/dynamic rigid bodies, box/sphere/capsule/cylinder/convex/triangle-mesh/in-memory colliders, async collider cooking (`QueueColliderUpdate`), joints (`Fixed`, `Hinge`, `Distance`, `Point`), capsule `CharacterControllerComponent` (slopes, steps, crouch, coyote time, root motion), raycasts (`RayCast`/`RayCastAll`), sweeps/overlaps, collision layers, contact & trigger events, `Teleport`, floating-origin `ShiftOrigin`, and transform interpolation.
+- **Physics (`mosaic::physics` — Jolt Physics, headless-safe):** Static/kinematic/dynamic rigid bodies, box/sphere/capsule/cylinder/convex/triangle-mesh/in-memory colliders, async collider cooking (`QueueColliderUpdate`), joints (`Fixed`, `Hinge`, `Distance`, `Point`), capsule `CharacterControllerComponent` (slopes, steps, crouch, coyote time, root motion), raycasts (`RayCast`/`RayCastAll`), sweeps/overlaps, collision layers, contact & trigger events, `Teleport`, and transform interpolation.
 - **Spatial Audio (`mosaic::audio` — miniaudio + stb_vorbis, headless-safe):** WAV, FLAC, MP3, and Ogg Vorbis; 2D/3D one-shots (32-voice priority stealing) and `AudioSourceComponent`; Music/SFX/UI buses; LRU decoded cache + chunked streaming; low-pass occlusion (`SpatialOcclusion`); `AudioOutput::Device` / `Null` / `Offline`; JSON `AudioSettings`.
 - **Input (`mosaic::input`):** Named actions & axes (`ActionMap`), context stack (`PushContext`/`PopContext`), modifier chords, input buffering (`ConsumeBufferedAction`), up to 4 gamepads with deadzones and rumble/trigger rumble, mouse drag & wheel, UI capture flags, live rebinding, and JSON binding persistence (`SaveBindings`/`LoadBindings`).
-- **Skeletal Animation (`mosaic::animation`, headless-safe):** `AnimGraphBuilder` / `AnimGraphAsset` / `AnimGraphDef` / `AnimGraphContext` (`ClipSampler`, `Blend`, `BlendSpace1D`, `BlendSpace2D`, `StateMachine` with nested sub-graphs, `LayeredBlend`, `Additive`, `TwoBoneIK`, `FootIK`, `LookAt`, `Fabrik`, `RefPose`), inertialization & cross-fade transitions, sync groups, montages, animation notifies (`.animevents`), root motion extraction, and locomotion warping.
+- **Skeletal Animation (`mosaic::animation`, headless-safe):** `AnimGraphAsset` / `AnimGraphDef` / `AnimGraphContext` (`ClipSampler`, `Blend`, `BlendSpace1D`, `BlendSpace2D`, `StateMachine` with nested sub-graphs, `LayeredBlend`, `Additive`, `TwoBoneIK`, `FootIK`, `LookAt`, `Fabrik`, `RefPose`), inertialization & cross-fade transitions, sync groups, montages, animation notifies (`.animevents`), root motion extraction, and locomotion warping.
 - **AI & Navigation (`mosaic::ai`, headless-safe):** Recast/Detour `TiledNavMesh` with async background dirty-tile builds, dynamic obstacles, off-mesh links, area costs, path/raycast/surface queries; `NavigationSystem` & `NavMeshAgentComponent`; `CrowdAvoidanceSystem` & `LocalAvoidanceSolver`; `PerceptionSystem` (sight/hearing/LOS); `BehaviorTree` (`Sequence`, `Selector`, `Parallel`, decorators, `UtilitySelector`/`UtilityOption`, `Blackboard`, optional parallel `BehaviorTreeSystem`).
 - **Spatial Indexing (`mosaic::spatial`, header-only, headless-safe):** `DynamicBvh` and `SpatialHash3D` (layer masks, `QueryKNearest`, per-worker `SpatialQueryScratch`) sharing a unified query grammar (`QueryAabb`, `QuerySphere`, `QueryFrustum`, `QueryRay`, `QueryRayClosest`, `QueryNearest`).
 

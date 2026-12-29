@@ -1,10 +1,9 @@
 #pragma once
 
 // Leveled, categorized std::format logging interface: Priority, LogCategory,
-// the LOG_* macros, Flush(), and lock-free crash breadcrumbs. No sink/console
-// machinery here (that requires platform, which sits above this layer) -- only
-// the declarations platform code can link against; core/logging.hpp supplies
-// Initialize/Shutdown, the file sink, level specs and the category registry.
+// the LOG_* macros, Flush(), lock-free crash breadcrumbs, and the declarations
+// of Initialize/Shutdown, the file sink, level specs and the category registry.
+// The sinks are implemented in mosaic::core.
 //
 // Every log call names a LogCategory. Define one per subsystem at namespace
 // scope with MOSAIC_LOG_CATEGORY and log through it:

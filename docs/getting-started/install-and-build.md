@@ -19,7 +19,7 @@ Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphic
 
 CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. The build also accepts macOS (`AppleClang` 16+), which is not built or tested in CI. There is no console support: a port has to add its sources under `engine/src/platform`. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
 
-A graphical program needs a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, buffer device address, scalar block layout, indirect draw count and multi-draw indirect, shader draw parameters, and descriptor indexing with partially bound, update-after-bind, runtime-sized arrays. The exact list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
+A graphical program needs a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, scalar block layout, indirect draw count and multi-draw indirect, shader draw parameters, and descriptor indexing with partially bound, update-after-bind, runtime-sized arrays. The exact list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
 
 ## CMake Presets
 
@@ -117,7 +117,7 @@ Mosaic follows a pay-only-for-what-you-use module model. `cmake/MosaicOptions.cm
 | `MOSAIC_ENABLE_ANIM_GFX` | `ON` | `mosaic::anim_gfx` (GPU compute skinning bridge) |
 | `MOSAIC_ENABLE_AI` | `ON` | `mosaic::ai` (Recast/Detour, crowd, BT, nav grids; requires `ECS`) |
 | `MOSAIC_ENABLE_INPUT` | `ON` | `mosaic::input` (`ActionMap` and bindings) |
-| `MOSAIC_ENABLE_STATS` | `ON` | `mosaic::stats` (`FrameStats`, percentile history) |
+| `MOSAIC_ENABLE_STATS` | `ON` | `mosaic::stats` (frame-time percentiles) |
 | `MOSAIC_ENABLE_TRACY` | `OFF` | Tracy profiler integration |
 | `MOSAIC_ENABLE_SLANG_SHADERS` | `ON` | Offline `.slang` → `.spv` compilation |
 | `MOSAIC_ENABLE_IMPORTERS` | `ON` | Assimp import of `.fbx`, `.obj` and other source formats |
