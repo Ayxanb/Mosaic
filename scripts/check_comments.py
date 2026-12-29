@@ -25,6 +25,7 @@ SCAN_DIRS = (
     "engine/src",
     "engine/assets/shaders_slang",
     "examples",
+    "templates",
     "tests",
     "tools",
 )

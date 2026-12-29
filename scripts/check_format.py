@@ -27,6 +27,7 @@ DIRS = [
     "tests",
     "tools",
     "examples",
+    "templates",
 ]
 EXTS = {".cpp", ".hpp", ".h"}
 

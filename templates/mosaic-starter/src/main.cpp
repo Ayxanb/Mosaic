@@ -58,11 +58,11 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "AddStage failed: %s\n", r.error().message.c_str());
     return 1;
   }
-  if (auto r = app.MainSchedule().AddSystem(
-          "update", "tick", [&ticks](mosaic::App &) -> mosaic::VoidResult {
-            ++ticks;
-            return {};
-          });
+  if (auto r = app.MainSchedule().AddSystem("update", "tick",
+                                            [&ticks](mosaic::App &) -> mosaic::VoidResult {
+                                              ++ticks;
+                                              return {};
+                                            });
       !r) {
     std::fprintf(stderr, "AddSystem failed: %s\n", r.error().message.c_str());
     return 1;

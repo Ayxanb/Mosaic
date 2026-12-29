@@ -49,7 +49,7 @@ All build trees, compiled shaders, caches, and logs stay under the gitignored `b
 | `engine/` | Public C++23 headers (`include/mosaic/`), module sources (`src/`), Slang shaders (`assets/`), and vendored deps (`vendor/`) |
 | `editor/` | Standalone desktop editor built against the public Mosaic SDK ([editor/README.md](editor/README.md)) |
 | `examples/` | Playable and onboarding samples with controls ([examples/README.md](examples/README.md)) |
-| `templates/` | External consumer starter template (`templates/mosaic-starter/`) |
+| `templates/` | Projects to copy: `templates/mosaic-game/` (a small 3D game) and `templates/mosaic-starter/` (headless) |
 | `tools/` | Offline CLI tooling including `mosaic-cook` ([tools/README.md](tools/README.md)) |
 | `tests/` | Automated unit, contract, fuzz-smoke, and SDK consumer tests |
 | `cmake/` | CMake 3.25+ build modules, compiler flags, and isolated dependency wiring |

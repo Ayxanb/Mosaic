@@ -8,6 +8,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Added
 
+- `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK.
 - `BindCallbacks(state)` forwards the host callbacks to the methods of an object, `RenderContext::RenderFrame` runs one whole frame, and `Forward3DPipeline::AttachHotReload` and `ReloadChangedShaders` reload the built-in shaders.
 - `anim_gfx::GpuSkinnedMesh::RegisterWith` and `Submit` draw a skinned mesh, with one part per submesh.
 - Editor: the `library` in `game.json` needs no file extension; the platform's is added.
@@ -21,6 +22,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - `gfx_3d::GpuScene::SubmitInstanced` and `InstancedBatch` have no `custom_data` any more: no shader read it as such. The fields of `GpuInstanceData` are named as in the shaders.
 - Shaders are named without the file extension: `"shaders/fade.fragment"` instead of `"shaders/fade.fragment.spv"`. This applies to `gfx::LoadShaderModule`, the `ShaderPipeline` descriptors, whose `*_spv` fields are now `*_shader`, the `shader_path` fields of the compute passes, and `ShaderHotReloader`, whose event has `name` instead of `filename`. `rhi::DeviceCaps` has the `shader_format` and `shader_extension` of the device, and `gfx::ValidateShaderBlockSizes` takes the caps.
 - An example is built only when every module it uses is enabled.
+- `engine/modules.json` lists every module with the modules it requires, and the CMake options, build order, SDK dependencies and layering check follow it. Turning a module off also turns off the modules that need it instead of failing. An RHI backend is a directory with a `backend.cmake`.
 
 ### Removed
 
@@ -31,6 +33,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The unused vendored LZ4 and the prebuilt Assimp path under `engine/vendor/assimp/`.
 - `window::GetRequiredSurfaceExtensions` and `window::CreateNativeSurface`, which only the Vulkan backend could use.
 - `gfx::kSpirvMagic`.
+- `MOSAIC_RHI_IS_VULKAN` and `MOSAIC_USE_VOLK` in the installed CMake package; `MOSAIC_RHI_BACKEND` names the backend.
 - The CMake variables `MOSAIC_PLATFORM_NAME` and `MOSAIC_PLATFORM_DEF`. They selected no sources, so they could not add a platform.
 
 ### Fixed

@@ -103,26 +103,9 @@ See [`editor/README.md`](../../editor/README.md) for Linux/macOS editor presets,
 
 ## Key `MOSAIC_ENABLE_*` CMake Options
 
-Mosaic follows a pay-only-for-what-you-use module model. `cmake/MosaicOptions.cmake` declares these; presets override some of them (headless turns graphics and importers off, shipping turns off importers, file watching and tests).
+Mosaic follows a pay-only-for-what-you-use module model. `engine/modules.json` declares the module options and `cmake/MosaicOptions.cmake` the others; presets override some of them (headless turns graphics and importers off, shipping turns off importers, file watching and tests).
 
-An arrow points at what a module needs. To turn a module off, also turn off what points at it, or configuring stops with an error that names the option. Only `GFX=OFF` turns off `GFX_2D`, `GFX_3D` and `ANIM_GFX` by itself, and `GFX_3D=OFF` turns off `ANIM_GFX`. `input` and `stats` need none of the others.
-
-```mermaid
-flowchart BT
-    scene --> ecs["ecs, serialize"]
-    ui --> ecs
-    physics --> ecs
-    audio --> ecs
-    animation --> ecs
-    ai --> ecs
-    gfx --> rhi
-    gfx_2d --> gfx
-    gfx_2d --> ui
-    gfx_3d --> gfx
-    gfx_3d --> ecs
-    anim_gfx --> gfx_3d
-    anim_gfx --> animation
-```
+Turning a module off also turns off every module that needs it, and CMake prints which. The [dependency diagram](../ARCHITECTURE.md#acyclic-dependency-dag) shows what needs what; `input` and `stats` need only modules that are always on.
 
 | Option | Default | Controls |
 |---|---|---|
@@ -179,12 +162,8 @@ add_executable(my_game src/main.cpp)
 target_compile_features(my_game PRIVATE cxx_std_23)
 target_link_libraries(my_game PRIVATE mosaic::app mosaic::assets mosaic::ecs)
 
-# The engine's content pack (manifest and compiled shaders) must sit next to the executable.
-add_custom_command(TARGET my_game POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${MOSAIC_ENGINE_ROOT}/content/engine" "$<TARGET_FILE_DIR:my_game>/content/engine"
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/content/mygame" "$<TARGET_FILE_DIR:my_game>/content/mygame")
+# Puts content/engine and your packs next to the program, and packages the game on `cmake --install`.
+mosaic_add_game_content(my_game PACKS content/mygame)
 ```
 
 ```powershell
@@ -219,15 +198,14 @@ mosaic::VoidResult MountContent(mosaic::Assets &assets, const char *argv0) {
 
 1. Build both Mosaic and the game for release. The `win-mingw-shipping` preset gives a static ThinLTO SDK with importers and file watching off; build and install it the same way as above.
    Cook `.fbx`/`.obj` sources to `.glb` first, with `mosaic-cook cook-mesh` from a development build.
-2. Copy to an empty folder: the executable, `content/engine/`, your packs, and the runtime DLLs the executable imports. With LLVM-MinGW, list them with `llvm-readobj --coff-imports my_game.exe`.
+2. `cmake --install build --prefix dist` writes a folder with the program, the runtime libraries it loads, `content/` and Mosaic's license notices. Zip it, or point your installer at it. This needs `mosaic_add_game_content` in your `CMakeLists.txt`.
 3. Optionally zip your packs with `mosaic-cook pack-zip`; pass the `.zip` path to `MountPack`.
-4. Include Mosaic's `LICENSE` and `THIRD_PARTY_LICENSES.md`.
-5. Run the folder on a machine without your toolchain.
+4. Run the folder on a machine without your toolchain.
 
-`scripts/package_release.py` automates this for the bundled samples only, not for external projects. Logs and crash dumps go to the player's user data directory; see [Debugging & Profiling](../guides/debugging-and-profiling.md).
+Logs and crash dumps go to the player's user data directory; see [Debugging & Profiling](../guides/debugging-and-profiling.md). `scripts/package_release.py` packages the bundled samples.
 
 ### What is verified
 
-`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). None of them opens a window, so CI does not cover a graphical external game on screen.
+`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). It also builds both projects in `templates/`, installs them as a player would get them and runs them without the toolchain on `PATH`. `mosaic-game` opens a window, so it only runs with `--windowed`; CI does that on Lavapipe.
 
 Name the modules you link in `find_package(Mosaic CONFIG REQUIRED COMPONENTS ...)`: only their external packages are searched. Without `COMPONENTS`, all are.

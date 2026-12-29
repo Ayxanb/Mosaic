@@ -2,7 +2,7 @@
 
 Complete, codebase-verified inventory of everything currently implemented in **Mosaic** (`0.2.0`), followed by a clear split between **planned future capabilities** and **design non-goals**.
 
-For module-level targets, ranks, and headers, see [Module Catalog](module-catalog.md). For architectural invariants, see [Architecture](../ARCHITECTURE.md) and [Manifesto](../MANIFESTO.md).
+For module-level targets and headers, see [Module Catalog](module-catalog.md). For architectural invariants, see [Architecture](../ARCHITECTURE.md) and [Manifesto](../MANIFESTO.md).
 
 ## 1. Core Spine, Runtime & Tooling Foundation
 
@@ -83,7 +83,7 @@ Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.2
 ## 7. Examples, Starter Template, Presets & CI
 
 - **7 Runnable Samples (`examples/`):** `mosaic_headless`, `mosaic_dedicated_server`, `mosaic_hello_2d`, `mosaic_hello_3d`, `mosaic_vulkan_sandbox`, `mosaic_fps_sample` (with `--mod overdrive_patch`), and `mosaic_tps_sample`.
-- **External Consumer Template:** `templates/mosaic-starter/` (`find_package(Mosaic 0.2 CONFIG REQUIRED ...)`).
+- **Project Templates:** `templates/mosaic-game/` (window, input, 3D, HUD, mod-able settings) and `templates/mosaic-starter/` (headless), both over `find_package(Mosaic 0.2 CONFIG REQUIRED ...)`; `mosaic_add_game_content` packages a game with `cmake --install`.
 - **Build Presets & Automation:** 15 engine CMake presets (`win-mingw-*`, `win-msvc-debug`, `linux-gcc14-*`, `linux-vulkan-*`, `linux-clang-asan-ubsan`, `linux-clang-tsan`), 8 editor CMake presets (Windows, Linux, macOS), 20+ verification/packaging scripts (`scripts/verify.py`, `check_docs.py`, `check_layering.py`, `check_header_firewall.py`, `check_comments.py`, `check_code_hygiene.py`, `check_tree_hygiene.py`, `verify_sdk.py`, `install_sdk.py`, `package_sdk.py`, `package_release.py`, `golden_frames.py`, `smoke_run.py`, `setup.ps1`), and 3 GitHub Actions workflows (`ci.yml`, `editor-ci.yml`, `release.yml`).
 
 ## 8. Planned vs. Out of Scope by Design

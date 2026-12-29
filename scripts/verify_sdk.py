@@ -27,15 +27,21 @@ CONSUMERS: dict[str, tuple[str, ...]] = {
     "physics": ("PHYSICS",),
     "audio": ("AUDIO",),
     "mosaic-starter": (),
+    "mosaic-game": ("GFX", "GFX_3D", "INPUT", "SLANG_SHADERS"),
 }
 
 CONSUMER_SOURCES: dict[str, Path] = {
     "mosaic-starter": TEMPLATES_DIR / "mosaic-starter",
+    "mosaic-game": TEMPLATES_DIR / "mosaic-game",
 }
 
 CONSUMER_EXES: dict[str, str] = {
     "mosaic-starter": "mosaic_starter",
+    "mosaic-game": "mosaic_game",
 }
+
+# Consumers that open a window, with the arguments that make them end by themselves.
+WINDOWED: dict[str, tuple[str, ...]] = {"mosaic-game": ("--max-frames", "30")}
 
 
 def consumer_source(name: str) -> Path:
@@ -94,6 +100,36 @@ def toolchain_args(build: Path) -> list[str]:
     return [f"-D{key}={value}" for key, value in found.items()]
 
 
+def player_environment() -> dict[str, str]:
+    """An environment like that of a player: no toolchain or SDK on the search path."""
+    env = {k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "VULKAN_SDK")}
+    if os.name == "nt":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        env["PATH"] = os.pathsep.join((rf"{root}\System32", root))
+    else:
+        env["PATH"] = "/usr/bin:/bin"
+    return env
+
+
+def verify_shipped(name: str, out: Path, dist: Path, suffix: str, windowed: bool) -> None:
+    """Install a built game as a player would get it, and run it there."""
+    run("cmake", "--install", out, "--prefix", dist)
+    program = dist / f"{consumer_binary(name)}{suffix}"
+    for path in (program, dist / "content", dist / "licenses" / "mosaic" / "LICENSE"):
+        if not path.exists():
+            raise RuntimeError(f"{name}: the installed game lacks {path.relative_to(dist)}")
+    if name in WINDOWED and not windowed:
+        print("BUILT", name, "(run it with --windowed)", flush=True)
+        return
+    subprocess.run(
+        (program, *WINDOWED.get(name, ())),
+        check=True,
+        cwd=dist,
+        env=player_environment(),
+        timeout=300,
+    )
+
+
 def audit_sdk_layout(prefix: Path) -> list[str]:
     """Verify an installed SDK contains no pkgconfig, leaked vendor headers, or legacy/private libs."""
     errors: list[str] = []
@@ -142,7 +178,13 @@ def audit_sdk_layout(prefix: Path) -> list[str]:
     return errors
 
 
-def verify_prefix(prefix: Path, build: Path, work: Path, selected: list[str] | None = None) -> None:
+def verify_prefix(
+    prefix: Path,
+    build: Path,
+    work: Path,
+    selected: list[str] | None = None,
+    windowed: bool = False,
+) -> None:
     """Build and run the consumers against an installed SDK.
 
     build is the build tree the SDK was installed from; it only supplies the compilers and slangc.
@@ -186,8 +228,11 @@ def verify_prefix(prefix: Path, build: Path, work: Path, selected: list[str] | N
             *toolchain,
         )
         run("cmake", "--build", out, "--parallel", "3")
-        # A SHARED SDK keeps its DLLs in bin/; elsewhere the build RPATH finds them.
-        run(out / f"{consumer_binary(name)}{suffix}", cwd=out, path_prefix=prefix / "bin")
+        if name in CONSUMER_SOURCES:
+            verify_shipped(name, out, work / f"dist-{name}", suffix, windowed)
+        else:
+            # A SHARED SDK keeps its DLLs in bin/; elsewhere the build RPATH finds them.
+            run(out / f"{consumer_binary(name)}{suffix}", cwd=out, path_prefix=prefix / "bin")
         print("PASS", name, flush=True)
 
 
@@ -205,6 +250,11 @@ def main():
         choices=CONSUMERS,
         help="build only this consumer, repeatable (default: all the SDK's features allow)",
     )
+    parser.add_argument(
+        "--windowed",
+        action="store_true",
+        help="also run the consumers that open a window; needs a display and a Vulkan device",
+    )
     args = parser.parse_args()
     build = ROOT / "build" / args.preset
     if not (build / "CMakeCache.txt").exists():
@@ -220,7 +270,7 @@ def main():
             install_stage(build, stage)
             stage.rename(prefix)
         try:
-            verify_prefix(prefix, build, temp, args.consumer)
+            verify_prefix(prefix, build, temp, args.consumer, args.windowed)
         except ValueError as error:
             parser.error(str(error))
 

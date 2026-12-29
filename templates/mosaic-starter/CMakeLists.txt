@@ -14,9 +14,4 @@ target_link_libraries(mosaic_starter PRIVATE
   mosaic::assets
 )
 
-add_custom_target(copy_starter_content ALL
-  COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
-    "${CMAKE_CURRENT_SOURCE_DIR}/content"
-    "$<TARGET_FILE_DIR:mosaic_starter>/content"
-)
-add_dependencies(mosaic_starter copy_starter_content)
+mosaic_add_game_content(mosaic_starter PACKS content/base)

@@ -16,6 +16,7 @@ CODE_DIRS = (
     "engine/include/mosaic",
     "engine/src",
     "examples",
+    "templates",
     "tests",
     "tools",
 )

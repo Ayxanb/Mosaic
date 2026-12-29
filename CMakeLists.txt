@@ -129,6 +129,7 @@ install(EXPORT MosaicTargets
 install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/MosaicConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/MosaicConfigVersion.cmake"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MosaicGame.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SlangShaders.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Mosaic"
 )
@@ -144,4 +145,5 @@ if(MOSAIC_ENABLE_GFX)
 endif()
 
 configure_file("engine/assets/pack.json" "${PROJECT_BINARY_DIR}/bin/content/engine/pack.json" COPYONLY)
+install(FILES LICENSE THIRD_PARTY_LICENSES.md DESTINATION "${CMAKE_INSTALL_DATADIR}/mosaic")
 install(FILES "engine/assets/pack.json" DESTINATION "${CMAKE_INSTALL_DATADIR}/mosaic/content/engine")

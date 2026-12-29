@@ -21,7 +21,7 @@ mosaic/
 │   └── vendor/           # Isolated third-party deps (SYSTEM includes, zero public leakage)
 ├── editor/               # Standalone desktop editor built against the public Mosaic SDK
 ├── examples/             # hello_2d, hello_3d, headless, dedicated_server, vulkan_sandbox, fps_sample, tps_sample
-├── templates/            # External consumer starter template (mosaic-starter)
+├── templates/            # Projects to copy: mosaic-game (3D), mosaic-starter (headless)
 ├── tools/                # Offline CLI tools (mosaic-cook Slang shader compiler)
 ├── tests/                # Automated C++ unit, contract, and integration suite (mosaic_tests)
 ├── cmake/                # Toolchain flags, options, presets, and quality gate modules
@@ -33,40 +33,32 @@ mosaic/
 
 ### Acyclic Dependency DAG
 
-Higher ranks include lower ranks, never the reverse. A module may include any module of a lower rank, plus the same-rank edges drawn below. `scripts/check_layering.py` rejects upward includes, other edges within a rank, graphics includes from non-graphics modules (`rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `anim_gfx` are the graphics ones), and legacy `<engine/...>` paths. CMake link dependencies are narrower than what layering allows.
+[`engine/modules.json`](../engine/modules.json) lists every module with the modules it requires. A module may use what it requires, and what those require in turn, and nothing else. CMake takes the `MOSAIC_ENABLE_*` options, the build order and the SDK's package dependencies from this table and refuses to link anything it does not allow. `scripts/check_layering.py` holds every include, and the diagram below, to it. Only the modules marked as graphics (`rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `anim_gfx`) may require graphics.
 
 ```mermaid
 flowchart TD
-    subgraph R5["Rank 5"]
-        anim_gfx
-    end
-    subgraph R4["Rank 4"]
-        direction LR
-        gfx_2d --> ui ~~~ gfx_3d ~~~ physics ~~~ audio ~~~ animation ~~~ ai
-    end
-    subgraph R3["Rank 3"]
-        direction LR
-        scene -->|includes| serialize --> ecs
-        scene --> ecs
-        gfx
-        input
-    end
-    subgraph R2["Rank 2"]
-        direction LR
-        assets -->|includes| modules --> app
-    end
-    subgraph R1["Rank 1"]
-        direction LR
-        core ~~~ rhi ~~~ stats
-    end
-    subgraph R0["Rank 0"]
-        direction LR
-        math --> base
-        platform --> base
-        spatial --> base
-        spatial --> math
-    end
-    R5 ==> R4 ==> R3 ==> R2 ==> R1 ==> R0
+    anim_gfx --> gfx_3d & animation
+    gfx_3d --> gfx & ecs & spatial
+    gfx_2d --> gfx & ui
+    gfx --> rhi & assets
+    rhi --> platform
+    ai --> serialize & spatial
+    animation --> serialize & assets
+    audio --> serialize & assets
+    physics --> serialize & assets
+    ui --> ecs
+    scene --> serialize
+    serialize --> ecs & modules
+    ecs --> app
+    input --> modules
+    stats --> base
+    assets --> modules
+    modules --> app
+    app --> core
+    core --> platform & math
+    platform --> base
+    spatial --> math
+    math --> base
 ```
 
 - **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
@@ -152,7 +144,7 @@ All changes are gated by `scripts/verify.py` and tracked in [reference/ci-baseli
 
 | Gate | Command | Enforced Invariant |
 |---|---|---|
-| Acyclic Module DAG | `python scripts/check_layering.py --strict all` | Zero upward or undeclared edges, zero legacy `<engine/...>` includes |
+| Acyclic Module DAG | `python scripts/check_layering.py --strict all` | Zero undeclared edges, zero legacy `<engine/...>` includes |
 | Public Header Firewall | `python scripts/check_header_firewall.py` | Zero vendor/OS header leaks across public `mosaic/` headers under `-fno-exceptions -fno-rtti` |
 | Comment Standard | `python scripts/check_comments.py` | No AI/assistant names, session/workstream tags, or untracked `TODO`s in C++ and `.slang` comments |
 | Documentation Integrity | `python scripts/check_docs.py` | Scans maintained Markdown: zero broken links, C++23 lock, `docs/ARCHITECTURE.md < 400` lines, valid `#include <mosaic/...>` headers, valid presets, marked excerpts match `examples/` |
