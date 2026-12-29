@@ -189,7 +189,7 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
       const f32 hud_pad = 10.0f;
       const f32 hud_box_w = std::min(744.0f, static_cast<f32>(fb_w) - 28.0f);
       const f32 hud_box_h =
-          112.0f + (has_gpu_timings ? 36.0f : 0.0f) + (show_trace_msg ? 18.0f : 0.0f);
+          130.0f + (has_gpu_timings ? 36.0f : 0.0f) + (show_trace_msg ? 18.0f : 0.0f);
       hud.DrawRect(hud_x, hud_y, hud_box_w, hud_box_h, {0.05f, 0.07f, 0.11f, 0.78f});
 
       const f32 text_x = hud_x + hud_pad;
@@ -204,18 +204,20 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
       hud.DrawText(text_x, text_y, 1.6f, stat_line, {0.92f, 0.96f, 1.0f, 1.0f});
       text_y += 20.0f;
 
-      char status_line[256];
-      std::snprintf(status_line, sizeof(status_line),
-                    "%s  BLM:%s  LGT:%u  SSAO:%s  FX(F7):%s  TESS(F8):%s  AA(F9):%s  SHP(F10):%.2f "
-                    " POM(M):%s",
+      const glm::vec4 status_col =
+          cursor_locked ? glm::vec4{0.35f, 0.95f, 1.0f, 1.0f} : glm::vec4{1.0f, 0.78f, 0.28f, 1.0f};
+      char status_line[160];
+      std::snprintf(status_line, sizeof(status_line), "%s  BLM:%s  LGT:%u  SSAO:%s  FX(F7):%s",
                     cursor_locked ? "LOCKED" : "CLICK PLAY", bloom_enabled ? "ON" : "OFF",
                     last_active_lights, ssao_enabled ? "ON" : "OFF",
-                    world_fx_enabled ? "ON" : "OFF",
+                    world_fx_enabled ? "ON" : "OFF");
+      hud.DrawText(text_x, text_y, 1.4f, status_line, status_col);
+      text_y += 18.0f;
+      std::snprintf(status_line, sizeof(status_line),
+                    "TESS(F8):%s  AA(F9):%s  SHP(F10):%.2f  POM(M):%s",
                     !tessellation_supported ? "N/A" : (tessellation_enabled ? "ON" : "OFF"),
                     AaModeName(aa_mode), sharpen_strength, parallax_enabled ? "ON" : "OFF");
-      hud.DrawText(text_x, text_y, 1.4f, status_line,
-                   cursor_locked ? glm::vec4{0.35f, 0.95f, 1.0f, 1.0f}
-                                 : glm::vec4{1.0f, 0.78f, 0.28f, 1.0f});
+      hud.DrawText(text_x, text_y, 1.4f, status_line, status_col);
       text_y += 18.0f;
 
       const bool in_boost_zone = player_in_boost_zone || boost_zone_timer > 0.0f;
