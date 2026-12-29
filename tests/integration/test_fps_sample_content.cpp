@@ -132,6 +132,32 @@ TEST_CASE("The arena navmesh routes around a wall") {
   CHECK(widest > 6.0f);
 }
 
+TEST_CASE("The arena navmesh drops off the back of a deck and avoids the boost pad") {
+  ecs::World world;
+  AddStaticBox(world, {0.0f, -0.25f, 0.0f}, {36.0f, 0.5f, 36.0f});
+  for (const f32 x : {-10.5f, 10.5f}) {
+    AddStaticBox(world, {x, 0.9f, -4.5f}, {4.4f, 1.8f, 7.0f});
+  }
+  world::UpdateTransforms(world, 0u, true);
+
+  const auto mesh = fps_sample::BuildArenaNavMesh(world);
+  REQUIRE(mesh.has_value());
+  for (const f32 x : {-10.5f, 10.5f}) {
+    CAPTURE(x);
+    const glm::vec3 floor{x, 0.0f, -14.0f};
+    std::vector<ai::NavPathPoint> path;
+    REQUIRE(mesh->FindDetailedPath({x, 1.8f, -3.0f}, floor, path));
+    CHECK(glm::distance(path.back().position, floor) < 0.5f);
+    CHECK(std::ranges::count(path, true, &ai::NavPathPoint::is_off_mesh) == 1);
+    /* Only down: the decks have no stairs here, so there is no way up. */
+    REQUIRE(mesh->FindDetailedPath(floor, {x, 1.8f, -3.0f}, path));
+    CHECK(path.back().position.y < 1.0f);
+  }
+  std::vector<glm::vec3> around;
+  REQUIRE(mesh->FindPath({0.0f, 0.0f, 3.0f}, {0.0f, 0.0f, 8.0f}, around));
+  CHECK(around.size() > 2u);
+}
+
 TEST_CASE("The sentinel tree patrols, engages a detected target and flees when scattered") {
   ecs::World world;
   const ecs::Entity target = world.Create();

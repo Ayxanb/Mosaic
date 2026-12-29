@@ -47,6 +47,8 @@
 #include <mosaic/physics/module.hpp>
 #include <mosaic/physics/physics_events.hpp>
 #include <mosaic/physics/scene.hpp>
+#include <mosaic/platform/filesystem.hpp>
+#include <mosaic/platform/gamepad.hpp>
 #include <mosaic/platform/input.hpp>
 #include <mosaic/platform/window.hpp>
 #include <mosaic/rhi/renderdoc_hook.hpp>
@@ -71,6 +73,9 @@ constexpr glm::vec3 kBoostSensorPos{0.0f, 0.65f, 5.5f};
 constexpr f32 kDeckHeight = 1.80f;
 constexpr f32 kMouseSensitivity = 0.0022f;
 constexpr u32 kMaxProjectiles = 48u;
+constexpr f32 kProjectileFuseSec = 3.0f;
+constexpr f32 kBlastRadius = 3.5f;
+constexpr f32 kBlastImpulse = 22.0f;
 constexpr u32 kCascadeShadowRes = 1024u;
 constexpr u32 kPbrTextureSize = 256u;
 constexpr u32 kLayerWorld = 1u;
@@ -244,7 +249,11 @@ struct FpsSampleState {
   mosaic::ecs::Entity listener_entity{};
   mosaic::ecs::Entity boost_pad_entity{};
   mosaic::ecs::Entity boost_pad_visual_entity{};
+  /* Active while the cursor is locked; without it the clicks and keys belong to the desktop. */
+  u32 gameplay_context = mosaic::input::kInvalidId;
   u32 jump_action_id = mosaic::input::kInvalidId;
+  u32 fire_action_id = mosaic::input::kInvalidId;
+  u32 throw_action_id = mosaic::input::kInvalidId;
 
   /* FPS gameplay & camera state */
   f32 cam_yaw = 0.0f;
@@ -341,6 +350,12 @@ struct FpsSampleState {
     auto id_res = gpu_scene.CreateMaterial(mat);
     return id_res ? *id_res : mosaic::gfx_3d::MaterialHandle{};
   }
+
+  void SetupActions(std::string_view app_name);
+  void SetPlaying(bool playing);
+  void Detonate(mosaic::ecs::Entity projectile);
+  [[nodiscard]] glm::vec3 FreeSpawnPoint(const SentinelBotComponent &bot,
+                                         mosaic::ecs::Entity self) const;
 
   mosaic::VoidResult OnInit(mosaic::RuntimeHost &host);
   void OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt);

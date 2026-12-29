@@ -59,7 +59,9 @@ Both playable 3D samples share unified movement and live rendering toggles:
 | `W` / `A` / `S` / `D` | Move character | Move character |
 | `Mouse` / `Scroll` | Look | Orbit camera / zoom distance |
 | `Shift` / `Space` / `C` | Sprint / Jump / Crouch | Sprint / Jump / Crouch |
-| `LMB` / `RMB` | Primary fire / Physics projectile | Primary fire / Physics projectile |
+| `LMB` / `RMB` | Primary fire / Physics projectile that goes off after 3 s | Primary fire / Physics projectile |
+| Gamepad `RB` / `LB` / `A` | Fire / Projectile / Jump, with rumble | - |
+| `E` | - | Upper body gesture |
 | `R` | Reset arena state | Reset arena state |
 | `F1` | Debug draw | Debug draw |
 | `F2` / `F3` / `F4` | Bloom / Clustered lights / SSAO | Bloom / Clustered lights / SSAO |

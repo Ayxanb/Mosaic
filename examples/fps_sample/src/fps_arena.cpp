@@ -749,8 +749,7 @@ mosaic::VoidResult FpsSampleState::OnInit(mosaic::RuntimeHost &host) {
   vm_core_mat = CreateViewmodelMaterial({0.15f, 0.88f, 1.0f}, 0.20f, 0.15f, 2.5f, false);
   vm_flash_mat = CreateViewmodelMaterial({1.0f, 0.82f, 0.25f}, 0.20f, 0.0f, 2.5f, false);
 
-  jump_action_id = actions->RegisterAction("jump");
-  actions->BindKey(jump_action_id, mosaic::input::Keys::Space);
+  SetupActions(host.Config().title);
   RegisterArenaPrefabs(type_registry, prefab_registry, target_look);
 
   auto &world = ecs_runtime.GetWorld();

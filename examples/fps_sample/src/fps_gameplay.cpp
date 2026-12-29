@@ -2,6 +2,87 @@
 
 namespace fps_sample {
 
+/* Keys, mouse and gamepad for the same actions. The player's file wins over these defaults; the
+   first run writes it, so there is something to edit. */
+void FpsSampleState::SetupActions(std::string_view app_name) {
+  using mosaic::input::GamepadButton;
+  gameplay_context = actions->RegisterContext("gameplay");
+  jump_action_id = actions->RegisterAction("jump", gameplay_context);
+  fire_action_id = actions->RegisterAction("fire", gameplay_context);
+  throw_action_id = actions->RegisterAction("throw", gameplay_context);
+  actions->BindKey(jump_action_id, mosaic::input::Keys::Space);
+  actions->BindGamepadButton(jump_action_id, GamepadButton::A);
+  actions->BindButton(fire_action_id, mosaic::input::Buttons::Left);
+  actions->BindGamepadButton(fire_action_id, GamepadButton::RightShoulder);
+  actions->BindButton(throw_action_id, mosaic::input::Buttons::Right);
+  actions->BindGamepadButton(throw_action_id, GamepadButton::LeftShoulder);
+
+  const std::string file = mosaic::platform::fs::UserDataDir(app_name) + "/bindings.json";
+  auto loaded = actions->LoadBindings(file);
+  if (!loaded && loaded.error().category == mosaic::ErrorCategory::FileNotFound) {
+    loaded = actions->SaveBindings(file);
+  }
+  if (!loaded) {
+    std::fprintf(stderr, "[FPS] %s: %s\n", file.c_str(), loaded.error().message.c_str());
+  }
+}
+
+/* Locks the cursor and turns the gameplay actions on, or the reverse. */
+void FpsSampleState::SetPlaying(bool playing) {
+  mosaic::input::SetCursorLocked(playing);
+  actions->ResetContextStack();
+  if (playing) {
+    actions->PushContext(gameplay_context);
+  }
+}
+
+/* Pushes everything loose around the projectile away from it. */
+void FpsSampleState::Detonate(mosaic::ecs::Entity projectile) {
+  auto &world = ecs_runtime.GetWorld();
+  const glm::vec3 center = world.Get<mosaic::ecs::TransformComponent>(projectile).position;
+  std::array<mosaic::ecs::Entity, 64> touched{};
+  const u32 count =
+      physics_scene->OverlapSphere(center, kBlastRadius, touched, {.ignore_entity = projectile});
+  for (const mosaic::ecs::Entity e : std::span(touched).first(count)) {
+    const auto *body = world.TryGet<mosaic::ecs::RigidbodyComponent>(e);
+    if (body == nullptr || body->motion_type != mosaic::ecs::MotionType::Dynamic) {
+      continue;
+    }
+    const glm::vec3 away = world.Get<mosaic::ecs::TransformComponent>(e).position - center;
+    const f32 distance = glm::length(away);
+    const f32 falloff = std::max(0.2f, 1.0f - distance / kBlastRadius);
+    const glm::vec3 direction = distance > 1e-3f ? away / distance : glm::vec3(0.0f, 1.0f, 0.0f);
+    physics_scene->AddImpulse(world, e,
+                              (direction + glm::vec3(0.0f, 0.5f, 0.0f)) * kBlastImpulse * falloff);
+    if (auto *vis = world.TryGet<RenderVisual>(e)) {
+      vis->hit_flash = 1.0f;
+    }
+  }
+  if (audio_runtime->IsInitialized()) {
+    audio_runtime->PlayOneShot3D({.asset_path = "audio/hit.wav",
+                                  .position = center,
+                                  .bus = mosaic::ecs::AudioBus::SFX,
+                                  .pitch = 0.5f});
+  }
+  const f32 shake = 1.0f - glm::distance(center, cam_pos) / 10.0f;
+  if (shake > 0.0f) {
+    (void)mosaic::input::GamepadRumble(mosaic::input::PrimaryGamepad(), shake, 0.5f * shake, 220u);
+  }
+}
+
+/* Where a shot down drone comes back: its first patrol point that nothing stands in. */
+glm::vec3 FpsSampleState::FreeSpawnPoint(const SentinelBotComponent &bot,
+                                         mosaic::ecs::Entity self) const {
+  std::array<mosaic::ecs::Entity, 1> blocker{};
+  for (const glm::vec3 &point : bot.waypoints) {
+    if (physics_scene->OverlapBox(point, glm::vec3(0.5f), glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                                  blocker, {.ignore_entity = self}) == 0u) {
+      return point;
+    }
+  }
+  return bot.spawn_pos;
+}
+
 void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
   EnsureProfilerFrameStarted();
   PROFILE_SCOPE("FpsSample::OnFixedUpdate");
@@ -28,6 +109,16 @@ void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
     }
     proj.age += step_dt;
   }
+  std::erase_if(projectiles, [&](mosaic::ecs::Entity e) {
+    if (world.IsValid(e) && world.Get<ProjectileComponent>(e).age < kProjectileFuseSec) {
+      return false;
+    }
+    if (world.IsValid(e)) {
+      Detonate(e);
+      world.Destroy(e);
+    }
+    return true;
+  });
 
   /* Poll sensor trigger events for the arena boost pad */
   for (const mosaic::physics::TriggerEvent &ev : physics_scene->TriggerEvents()) {
@@ -41,6 +132,7 @@ void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
           world.Has<mosaic::ecs::CharacterControllerComponent>(player_entity)) {
         auto &cc = world.Get<mosaic::ecs::CharacterControllerComponent>(player_entity);
         cc.velocity.y = kBoostPadJumpSpeed;
+        (void)mosaic::input::GamepadRumble(mosaic::input::PrimaryGamepad(), 0.6f, 0.2f, 180u);
         player_in_boost_zone = true;
       } else if (world.IsValid(ev.other_entity) &&
                  world.Has<mosaic::ecs::RigidbodyComponent>(ev.other_entity)) {
@@ -88,7 +180,7 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
   /* Escape unlocks cursor first; pressing Escape while unlocked exits */
   if (mosaic::input::IsKeyPressed(mosaic::input::Keys::Escape)) {
     if (mosaic::input::IsCursorLocked()) {
-      mosaic::input::SetCursorLocked(false);
+      SetPlaying(false);
     } else {
       host.RequestExit(0);
       FinishProfilerFrame();
@@ -163,7 +255,7 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
 
   const bool cursor_locked = mosaic::input::IsCursorLocked();
   if (!cursor_locked && mosaic::input::IsButtonPressed(mosaic::input::Buttons::Left)) {
-    mosaic::input::SetCursorLocked(true);
+    SetPlaying(true);
   }
 
   /* Mouse look when cursor is locked */
@@ -274,9 +366,10 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
     btr.dirty = true;
   }
 
-  /* Left-click (locked): Multi-hit RayCastAll + AddImpulse + visible tracer */
-  if (cursor_locked && mosaic::input::IsButtonPressed(mosaic::input::Buttons::Left)) {
+  /* Fire: Multi-hit RayCastAll + AddImpulse + visible tracer */
+  if (actions->ActionPressed(fire_action_id)) {
     recoil = 1.0f;
+    (void)mosaic::input::GamepadRumbleTriggers(mosaic::input::PrimaryGamepad(), 0.0f, 0.7f, 60u);
     muzzle_flash = 1.0f;
     player_noise_timer = 0.45f;
     if (audio_runtime->IsInitialized()) {
@@ -314,7 +407,7 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
           away.y = 0.0f;
           const f32 away_len = glm::length(away);
           bot.scatter_dir = (away_len > 1e-4f) ? (away / away_len) : glm::vec3(1.0f, 0.0f, 0.0f);
-          btr.position = bot.spawn_pos;
+          btr.position = FreeSpawnPoint(bot, hit.entity);
           btr.dirty = true;
         }
         bot.scatter_timer = 1.0f;
@@ -361,8 +454,8 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
     }
   }
 
-  /* Right-click (locked): Spawn dynamic Jolt sphere projectile */
-  if (cursor_locked && mosaic::input::IsButtonPressed(mosaic::input::Buttons::Right)) {
+  /* Throw: Spawn dynamic Jolt sphere projectile, which goes off after its fuse */
+  if (actions->ActionPressed(throw_action_id)) {
     recoil = 1.0f;
     player_noise_timer = 0.45f;
     if (projectiles.size() >= kMaxProjectiles) {
