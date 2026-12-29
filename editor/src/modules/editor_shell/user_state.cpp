@@ -116,6 +116,7 @@ Result<UserState> LoadUserState(std::string_view file) {
     const auto compact_left = OptionalNonNegativeFloat(entry, "compact_left_px", valid);
     const auto compact_right = OptionalNonNegativeFloat(entry, "compact_right_px", valid);
     const auto compact_bottom = OptionalNonNegativeFloat(entry, "compact_bottom_px", valid);
+    const auto sidebar_lower = OptionalNonNegativeFloat(entry, "sidebar_lower_px", valid);
     const auto mode = std::ranges::find(kModes, sidebar.value_or(std::string()));
     if (!valid || !layout || !key || mode == kModes.end())
       return;
@@ -127,7 +128,8 @@ Result<UserState> LoadUserState(std::string_view file) {
                                         .panels = panels ? ReadPanels(*panels) : PanelLayout{},
                                         .compact_left_px = *compact_left,
                                         .compact_right_px = *compact_right,
-                                        .compact_bottom_px = *compact_bottom});
+                                        .compact_bottom_px = *compact_bottom,
+                                        .sidebar_lower_px = *sidebar_lower});
   });
   return state;
 }
@@ -147,6 +149,8 @@ VoidResult SaveUserState(std::string_view file, const UserState &state) {
       (void)object.Set("compact_right_px", JsonValue(static_cast<f64>(entry.compact_right_px)));
     if (entry.compact_bottom_px > 0.0f)
       (void)object.Set("compact_bottom_px", JsonValue(static_cast<f64>(entry.compact_bottom_px)));
+    if (entry.sidebar_lower_px > 0.0f)
+      (void)object.Set("sidebar_lower_px", JsonValue(static_cast<f64>(entry.sidebar_lower_px)));
     (void)workspaces.Set(id, std::move(object));
   }
   JsonValue document = JsonValue::Object();

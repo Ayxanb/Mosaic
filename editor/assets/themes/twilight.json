@@ -21,7 +21,7 @@
     "panel_rounding_px": 8.0,
     "control_rounding_px": 6.0,
     "sidebar_expanded_px": 248.0,
-    "sidebar_rail_px": 54.0,
+    "sidebar_rail_px": 48.0,
     "compact_hover_delay_ms": 600
   },
   "colors": {

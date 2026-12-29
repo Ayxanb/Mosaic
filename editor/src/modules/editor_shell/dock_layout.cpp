@@ -18,8 +18,9 @@ namespace {
 constexpr f32 kSmallestShare = 0.05f;
 constexpr f32 kLargestShare = 0.9f;
 
+// Its tab has the icon that stands for the panel in the rail.
 [[nodiscard]] std::string WindowName(const PanelDesc &panel) {
-  return std::format("{}###{}", panel.title, panel.id);
+  return std::format("{}###{}", PanelLabel(panel), panel.id);
 }
 
 [[nodiscard]] std::vector<const PanelDesc *> Existing(const UiRegistry &registry,
@@ -246,56 +247,6 @@ std::string DrawPanelWindows(const ShellContext &context, UiFrame &ui, const Wor
       draw(panel);
   }
   return maximize;
-}
-
-void DrawHiddenTabs(const ShellContext &context, const Workspace &workspace, ImVec2 dock_pos,
-                    ImVec2 dock_size, PanelLayout &own) {
-  const auto draw = [&](const char *window, const std::vector<std::string> &ids, ImVec2 pos,
-                        ImVec2 pivot, bool stacked) {
-    std::vector<const PanelDesc *> hidden = Existing(context.panels, ids);
-    std::erase_if(hidden,
-                  [&](const PanelDesc *panel) { return own.IsShown(workspace, panel->id); });
-    if (hidden.empty())
-      return;
-    const ThemeTokens &theme = context.theme;
-    ImGui::SetNextWindowPos(pos, ImGuiCond_Always, pivot);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(context.Px(4.0f), context.Px(4.0f)));
-    ImGui::Begin(window, nullptr,
-                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
-                     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
-                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoFocusOnAppearing |
-                     ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-    ImGui::PushStyleColor(ImGuiCol_Button, ToImVec4(theme.glass_overlays.surface));
-    ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme.colors.text_muted));
-    const PanelDesc *clicked = nullptr;
-    for (const PanelDesc *panel : hidden) {
-      if (!stacked && panel != hidden.front())
-        ImGui::SameLine();
-      const std::string label =
-          panel->icon.empty() ? std::format("{}##{}", panel->title, panel->id)
-                              : std::format("{}  {}##{}", panel->icon, panel->title, panel->id);
-      if (ImGui::Button(label.c_str(), ImVec2(0.0f, context.Px(24.0f))))
-        clicked = panel;
-      ImGui::SetItemTooltip("Show %s", panel->title.c_str());
-    }
-    ImGui::PopStyleColor(2);
-    ImGui::PopStyleVar();
-    ImGui::End();
-    ImGui::PopStyleVar(3);
-    if (clicked != nullptr)
-      own.Dock(workspace, clicked->id);
-  };
-  const f32 inset = context.Px(2.0f);
-  const ImVec2 max(dock_pos.x + dock_size.x - inset, dock_pos.y + dock_size.y - inset);
-  // Below the view cube of the viewport.
-  draw(kHiddenRightWindow, workspace.right.panels, ImVec2(max.x, dock_pos.y + dock_size.y * 0.3f),
-       ImVec2(1.0f, 0.0f), true);
-  std::vector<std::string> bottom = workspace.bottom.panels;
-  bottom.insert(bottom.end(), workspace.center.begin(), workspace.center.end());
-  draw(kHiddenBottomWindow, bottom, max, ImVec2(1.0f, 1.0f), false);
 }
 
 const PanelDesc *FocusedPanel(const UiRegistry &panels) {

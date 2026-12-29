@@ -24,6 +24,7 @@ struct WorkspaceState {
   f32 compact_left_px = 0.0f;
   f32 compact_right_px = 0.0f;
   f32 compact_bottom_px = 0.0f;
+  f32 sidebar_lower_px = 0.0f; ///< Height of the lower one of two panels in the sidebar.
   bool operator==(const WorkspaceState &) const = default;
 };
 

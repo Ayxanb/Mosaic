@@ -121,10 +121,10 @@ void SetColors(ImVec4 *colors, const ThemeTokens &tokens) {
   colors[ImGuiCol_InputTextCursor] = ToImVec4(tokens.colors.text_primary);
   colors[ImGuiCol_TabHovered] = veil(0.11f);
   colors[ImGuiCol_Tab] = clear;
-  colors[ImGuiCol_TabSelected] = veil(0.10f);
+  colors[ImGuiCol_TabSelected] = veil(0.07f);
   colors[ImGuiCol_TabSelectedOverline] = accent;
   colors[ImGuiCol_TabDimmed] = clear;
-  colors[ImGuiCol_TabDimmedSelected] = veil(0.06f);
+  colors[ImGuiCol_TabDimmedSelected] = veil(0.04f);
   colors[ImGuiCol_TabDimmedSelectedOverline] = veil(0.16f);
   colors[ImGuiCol_DockingPreview] = fade(tint, 0.35f);
   colors[ImGuiCol_DockingEmptyBg] = clear;
@@ -194,6 +194,7 @@ void ApplyEditorStyle(const ThemeTokens &tokens, f32 ui_scale) {
   style.FrameBorderSize = 1.0f;
   style.DockingSeparatorSize = geometry.content_gap_px;
   style.DisabledAlpha = 0.5f;
+  style.DockingNodeHasCloseButton = false; // every tab has its own
   style.ScaleAllSizes(ui_scale);
   // Scaling truncates, which would remove the hairlines below a scale of 1.
   for (f32 *border : {&style.WindowBorderSize, &style.ChildBorderSize, &style.PopupBorderSize,

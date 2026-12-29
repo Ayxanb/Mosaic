@@ -38,12 +38,6 @@ void UpdateTabBars(const UiRegistry &panels, ImGuiID dockspace);
                                            const Workspace &workspace, const PanelLayout &shown,
                                            PanelLayout &own);
 
-/// A button at the edge of the dock for each hidden panel of the workspace, which shows it again.
-void DrawHiddenTabs(const ShellContext &context, const Workspace &workspace, ImVec2 dock_pos,
-                    ImVec2 dock_size, PanelLayout &own);
-inline constexpr const char *kHiddenRightWindow = "##shell_hidden_right";
-inline constexpr const char *kHiddenBottomWindow = "##shell_hidden_bottom";
-
 /// The panel whose window has the keyboard; null for none.
 [[nodiscard]] const PanelDesc *FocusedPanel(const UiRegistry &panels);
 

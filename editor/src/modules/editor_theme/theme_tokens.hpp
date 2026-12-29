@@ -61,7 +61,7 @@ struct ThemeTokens {
     f32 panel_rounding_px = 8.0f;
     f32 control_rounding_px = 6.0f;
     f32 sidebar_expanded_px = 248.0f;
-    f32 sidebar_rail_px = 54.0f;
+    f32 sidebar_rail_px = 48.0f;
     f32 compact_hover_delay_ms = 600.0f;
     /// Times the usual room in and between controls. Optional in the file.
     f32 density = 1.0f;

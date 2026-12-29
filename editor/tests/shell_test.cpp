@@ -179,12 +179,12 @@ TEST_CASE("the shipped workspaces are the five of the editor") {
   CHECK(compose.sidebar == SidebarMode::Expanded);
   CHECK(compose.sidebar_panels == std::vector<std::string>{"outliner", "assets"});
   CHECK(compose.center == std::vector<std::string>{"viewport"});
-  CHECK(compose.right == DockRegion{.panels = {"inspector"}, .size_px = 300.0f});
+  CHECK(compose.right == DockRegion{.panels = {"inspector"}, .size_px = 320.0f});
   CHECK(compose.bottom == DockRegion{});
 
   const Workspace &lookdev = (*workspaces)[1];
   CHECK(lookdev.sidebar == SidebarMode::Rail);
-  CHECK(lookdev.right == DockRegion{.panels = {"inspector"}, .size_px = 300.0f});
+  CHECK(lookdev.right == DockRegion{.panels = {"inspector"}, .size_px = 320.0f});
   CHECK(lookdev.bottom == DockRegion{.panels = {"material_graph"}, .fraction = 0.45f});
 
   CHECK((*workspaces)[2].bottom == DockRegion{.panels = {"anim_graph"}, .fraction = 0.6f});
@@ -313,7 +313,8 @@ TEST_CASE("the user state reads back what was saved") {
                                  .layout_key = "1;viewport,",
                                  .compact_left_px = 340.0f,
                                  .compact_right_px = 410.0f,
-                                 .compact_bottom_px = 280.0f};
+                                 .compact_bottom_px = 280.0f,
+                                 .sidebar_lower_px = 190.0f};
   state.workspaces["lookdev"] = {.sidebar = SidebarMode::Rail};
   state.status_bar = false;
   state.workspaces["lookdev"].panels = {
@@ -389,6 +390,48 @@ TEST_CASE("panels are hidden, moved into drawers and brought back") {
   CHECK(layout == PanelLayout{});
 }
 
+TEST_CASE("panels of the sidebar come and go, and it folds when it would be empty") {
+  const Workspace workspace{.sidebar_panels = {"outliner", "assets"}, .center = {"viewport"}};
+  PanelLayout layout;
+  SidebarMode sidebar = SidebarMode::Expanded;
+  const auto shown = [&] {
+    std::string ids;
+    for (const std::string &id : workspace.sidebar_panels)
+      if (sidebar != SidebarMode::Rail && layout.IsInSidebar(workspace, id))
+        ids += id + " ";
+    return ids;
+  };
+  CHECK(shown() == "outliner assets ");
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  CHECK(shown() == "outliner ");
+  layout.ToggleInSidebar(workspace, "outliner", sidebar);
+  CHECK(sidebar == SidebarMode::Rail);
+  // Unfolded without a wish it has what it had last.
+  sidebar = SidebarMode::Expanded;
+  CHECK(shown() == "outliner ");
+  sidebar = SidebarMode::Rail;
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  CHECK(shown() == "assets ");
+  layout.ToggleInSidebar(workspace, "outliner", sidebar);
+  CHECK(shown() == "outliner assets ");
+
+  // Out of a drawer it goes back to the sidebar, and never floats as well.
+  layout.AutoHide("assets", Edge::Bottom);
+  CHECK(shown() == "outliner ");
+  CHECK(layout.IsShown(workspace, "assets"));
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  CHECK(shown() == "outliner assets ");
+  CHECK_FALSE(layout.IsShown(workspace, "assets"));
+  CHECK(layout == PanelLayout{});
+
+  // A sidebar that hides itself stays that way, even without panels.
+  sidebar = SidebarMode::Compact;
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  layout.ToggleInSidebar(workspace, "outliner", sidebar);
+  CHECK(sidebar == SidebarMode::Compact);
+  CHECK(shown().empty());
+}
+
 TEST_CASE("the layout key changes with the scale, the preset and the panels that exist") {
   Assets assets;
   MountSource(assets);
@@ -407,7 +450,7 @@ TEST_CASE("the layout key changes with the scale, the preset and the panels that
   const std::string with = LayoutKey(compose, panels, 1.0f);
   CHECK(with != without);
   CHECK(LayoutKey(compose, panels, 1.25f) != with);
-  compose.right.size_px = 320.0f;
+  compose.right.size_px = 340.0f;
   CHECK(LayoutKey(compose, panels, 1.0f) != with);
 }
 
@@ -493,6 +536,7 @@ TEST_CASE("the shell registers its commands, applies the keymaps and keeps the a
     CHECK(app->Query<Notifications>() != nullptr);
     CHECK(shortcut("palette.open") == "Ctrl+K");
     CHECK(shortcut("sidebar.compact") == "Ctrl+Alt+C");
+    CHECK(shortcut("sidebar.toggle") == "Ctrl+Alt+B");
     CHECK(shortcut("workspace.compose") == "Alt+1");
     CHECK(shortcut("workspace.profile") == "Alt+5");
     CHECK(shortcut("workspace.motion") == "");

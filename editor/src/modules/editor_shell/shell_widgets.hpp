@@ -19,6 +19,7 @@ class CommandRegistry;
 class Notifications;
 class UiRegistry;
 struct CommandDesc;
+struct PanelDesc;
 
 /// What the parts of the shell draw with. Lives for one frame.
 struct ShellContext {
@@ -42,12 +43,16 @@ void RunCommand(const ShellContext &context, std::string_view id);
 /// "Ctrl+K" of a command, empty without a shortcut.
 [[nodiscard]] std::string ShortcutText(const CommandDesc *command);
 
+/// The icon and the title of a panel.
+[[nodiscard]] std::string PanelLabel(const PanelDesc &panel);
+
 /// A theme color with the style's alpha, so that faded and disabled items fade.
 [[nodiscard]] ImU32 Color(const glm::vec4 &color, f32 alpha = 1.0f);
 
 struct ButtonLook {
   bool on = false;     ///< The state the button switches is on.
   bool filled = false; ///< A resting button has a background.
+  bool quiet = false;  ///< Its glyph is muted until the mouse is over it.
 };
 
 /// A rounded button with one centered glyph, at the cursor.

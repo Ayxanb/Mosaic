@@ -24,10 +24,42 @@ bool Names(const Workspace &workspace, std::string_view id) {
   return has(workspace.center) || has(workspace.right.panels) || has(workspace.bottom.panels);
 }
 
+bool BelongsInSidebar(const Workspace &workspace, std::string_view id) {
+  return std::ranges::find(workspace.sidebar_panels, id) != workspace.sidebar_panels.end();
+}
+
 bool PanelLayout::IsShown(const Workspace &workspace, std::string_view id) const {
   if (auto_hide.contains(id))
     return true;
+  if (BelongsInSidebar(workspace, id))
+    return false;
   return Names(workspace, id) ? !hidden.contains(id) : opened.contains(id);
+}
+
+bool PanelLayout::IsInSidebar(const Workspace &workspace, std::string_view id) const {
+  return BelongsInSidebar(workspace, id) && !auto_hide.contains(id) && !hidden.contains(id);
+}
+
+void PanelLayout::ToggleInSidebar(const Workspace &workspace, std::string_view id,
+                                  SidebarMode &sidebar) {
+  const bool shown = IsInSidebar(workspace, id) && sidebar != SidebarMode::Rail;
+  if (sidebar == SidebarMode::Rail) {
+    hidden.insert_range(workspace.sidebar_panels);
+    sidebar = SidebarMode::Expanded;
+  }
+  if (!shown) {
+    Erase(auto_hide, id);
+    Erase(hidden, id);
+    return;
+  }
+  hidden.emplace(id);
+  const bool empty = std::ranges::none_of(workspace.sidebar_panels, [&](const std::string &other) {
+    return IsInSidebar(workspace, other);
+  });
+  if (empty && sidebar == SidebarMode::Expanded) {
+    Erase(hidden, id);
+    sidebar = SidebarMode::Rail;
+  }
 }
 
 void PanelLayout::Toggle(const Workspace &workspace, std::string_view id) {
@@ -40,7 +72,7 @@ void PanelLayout::Toggle(const Workspace &workspace, std::string_view id) {
 void PanelLayout::Hide(const Workspace &workspace, std::string_view id) {
   Erase(auto_hide, id);
   Erase(opened, id);
-  if (Names(workspace, id))
+  if (Names(workspace, id) || BelongsInSidebar(workspace, id))
     hidden.emplace(id);
 }
 
@@ -54,7 +86,7 @@ void PanelLayout::AutoHide(std::string_view id, Edge edge) {
 void PanelLayout::Dock(const Workspace &workspace, std::string_view id) {
   Erase(auto_hide, id);
   Erase(hidden, id);
-  if (!Names(workspace, id))
+  if (!Names(workspace, id) && !BelongsInSidebar(workspace, id))
     opened.emplace(id);
 }
 

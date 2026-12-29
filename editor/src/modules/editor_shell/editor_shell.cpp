@@ -6,6 +6,7 @@
 #include <cmath>
 #include <filesystem>
 #include <format>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -135,6 +136,7 @@ struct EditorShell::Impl {
   Drawer right_drawer{}; // the auto-hidden panels
   Drawer bottom_drawer{};
   EdgeDrag sidebar_drag{};
+  EdgeDrag sidebar_divider{};
   f32 wheel = 0.0f;
   CommandPalette palette{};
   ShortcutEditor shortcuts{};
@@ -177,6 +179,9 @@ struct EditorShell::Impl {
       return Panels();
     const Workspace &workspace = workspaces[active];
     PanelLayout layout;
+    std::ranges::copy_if(
+        workspace.sidebar_panels, std::inserter(layout.hidden, layout.hidden.end()),
+        [&](const std::string &id) { return !Panels().IsInSidebar(workspace, id); });
     layout.hidden.insert_range(workspace.right.panels);
     layout.hidden.insert_range(workspace.bottom.panels);
     if (!maximized.empty())
@@ -187,7 +192,9 @@ struct EditorShell::Impl {
     return zen ? SidebarMode::Compact : StateOf(active).sidebar;
   }
   [[nodiscard]] bool IsPanelVisible(std::string_view id) {
-    return id == maximized || Shown().IsShown(workspaces[active], id);
+    const PanelLayout layout = Shown();
+    return id == maximized || layout.IsShown(workspaces[active], id) ||
+           (layout.IsInSidebar(workspaces[active], id) && Sidebar() != SidebarMode::Rail && !zen);
   }
   /// Goes back to the workspace's own arrangement. Every change of it starts with this.
   void ShowAll() {
@@ -200,7 +207,11 @@ struct EditorShell::Impl {
     const bool limited = zen || !maximized.empty();
     ShowAll();
     // Whoever asks for a panel that Zen conceals wants to see it.
-    if (!limited || !IsPanelVisible(id))
+    if (limited && IsPanelVisible(id))
+      return;
+    if (BelongsInSidebar(workspaces[active], id))
+      Panels().ToggleInSidebar(workspaces[active], id, StateOf(active).sidebar);
+    else
       Panels().Toggle(workspaces[active], id);
   }
   [[nodiscard]] Edge DefaultEdge(std::string_view id) const {
@@ -244,6 +255,7 @@ struct EditorShell::Impl {
   void DrawTitle(const ShellContext &shell);
   /// Returns the left edge of the dock space in pixels.
   [[nodiscard]] f32 DrawSidebar(const ShellContext &shell, UiFrame &ui);
+  [[nodiscard]] SidebarModel SidebarContent();
   void ScrollWorkspaces(const ShellContext &shell);
   void SyncPanelCommands();
   void DrawDock(const ShellContext &shell, UiFrame &ui, f32 left);
@@ -471,6 +483,9 @@ VoidResult EditorShell::Impl::AddCommands() {
                            ShowAll();
                            Panels().hidden.clear();
                            Panels().auto_hide.clear();
+                           if (StateOf(active).sidebar == SidebarMode::Rail &&
+                               !workspaces[active].sidebar_panels.empty())
+                             StateOf(active).sidebar = SidebarMode::Expanded;
                            return {};
                          }}));
   return AddCommand({.id = "layout.reset",
@@ -482,7 +497,7 @@ VoidResult EditorShell::Impl::AddCommands() {
                        entry.layout.clear();
                        ShowAll();
                        entry.compact_left_px = entry.compact_right_px = entry.compact_bottom_px =
-                           0.0f;
+                           entry.sidebar_lower_px = 0.0f;
                        entry.panels = Initial(workspaces[active]).panels;
                        reload = true;
                        return {};
@@ -788,6 +803,7 @@ void EditorShell::Impl::DrawTitle(const ShellContext &shell) {
                     .dirty = scene.IsDirty(),
                     .maximized = maximized,
                     .sidebar_expanded = Sidebar() == SidebarMode::Expanded,
+                    .play = scene.Play(),
                     .workspaces = workspaces,
                     .active_workspace = workspaces[active].id,
                     .is_panel_visible = [this](std::string_view id) { return IsPanelVisible(id); }},
@@ -830,17 +846,31 @@ void EditorShell::Impl::ScrollWorkspaces(const ShellContext &shell) {
   RunCommand(shell, "workspace." + workspaces[static_cast<size_t>(next)].id);
 }
 
+SidebarModel EditorShell::Impl::SidebarContent() {
+  return {.workspaces = workspaces,
+          .active = &workspaces[active],
+          .shown = &shown,
+          .own = &Panels(),
+          .is_visible = [this](std::string_view id) { return IsPanelVisible(id); },
+          .lower_px = &StateOf(active).sidebar_lower_px,
+          .divider = &sidebar_divider};
+}
+
 f32 EditorShell::Impl::DrawSidebar(const ShellContext &shell, UiFrame &ui) {
   const ThemeTokens::Geometry &geometry = shell.theme.geometry;
   const SidebarMode mode = Sidebar();
   const f32 rail = geometry.sidebar_rail_px;
   f32 &user_width = StateOf(active).compact_left_px;
-  const f32 expanded =
+  const f32 column =
       std::clamp(user_width > 0.0f ? user_width : geometry.sidebar_expanded_px, kMinLeftPx,
                  std::max(kMinLeftPx, ImGui::GetMainViewport()->Size.x * 0.45f / shell.scale));
-  const f32 target = mode == SidebarMode::Expanded ? expanded
-                     : mode == SidebarMode::Rail   ? rail
-                                                   : 0.0f;
+  const bool filled =
+      std::ranges::any_of(workspaces[active].sidebar_panels, [this](const std::string &id) {
+        return panels.FindPanel(id) != nullptr && shown.IsInSidebar(workspaces[active], id);
+      });
+  const f32 target = mode == SidebarMode::Compact              ? 0.0f
+                     : mode == SidebarMode::Expanded && filled ? rail + column
+                                                               : rail;
   if (!std::exchange(sidebar_placed, true) || sidebar_drag.active)
     sidebar_width = Spring{.value = target};
   sidebar_width.Update(target, MotionDelta());
@@ -855,30 +885,27 @@ f32 EditorShell::Impl::DrawSidebar(const ShellContext &shell, UiFrame &ui) {
 
   BeginBare("##shell_sidebar", ImVec2(0.0f, top), ImVec2(pixels, height), ImVec2(0.0f, 0.0f),
             ImGuiWindowFlags_NoBringToFrontOnFocus);
-  const SidebarModel model{workspaces, &workspaces[active], &shown, &Panels()};
-  // While it moves, the layout changes half way and each one fades out towards that point.
-  const f32 middle = 0.5f * (rail + expanded);
-  const bool wide = width > middle;
-  const f32 span = std::max(std::abs(middle - rail), 1.0f);
-  const f32 alpha = std::clamp(std::abs(width - middle) / span, 0.0f, 1.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * alpha);
-  if (wide) {
-    DrawExpandedSidebar(shell, ui, model, ImVec2(gap, top),
-                        ImVec2(shell.Px(expanded) - 2.0f * gap, height - gap), true);
-  } else {
-    // Below the rail's width it slides out to the left.
-    const f32 slide = std::min(pixels - std::round(shell.Px(rail)), 0.0f);
-    DrawRailSidebar(shell, model, ImVec2(gap + slide, top),
-                    ImVec2(shell.Px(rail) - 2.0f * gap, height - gap));
+  const SidebarModel model = SidebarContent();
+  // Below its own width the rail slides out to the left. The panels fade while they come and go.
+  const f32 rail_px = std::round(shell.Px(rail));
+  const f32 slide = std::min(pixels - rail_px, 0.0f);
+  const std::string clicked =
+      DrawRail(shell, model, ImVec2(gap + slide, top), ImVec2(rail_px - 2.0f * gap, height - gap));
+  if (pixels > rail_px) {
+    const f32 alpha = std::clamp((width - rail) / column, 0.0f, 1.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * alpha);
+    DrawSidebarPanels(shell, ui, model, ImVec2(rail_px, top),
+                      ImVec2(std::round(shell.Px(column)) - gap, height - gap), true);
+    ImGui::PopStyleVar();
   }
-  ImGui::PopStyleVar();
-  if (mode == SidebarMode::Expanded && wide)
+  if (target > rail && width > rail + 0.5f * column)
     DrawResizeEdge(shell,
                    {.id = "##sidebar_resize",
                     .edge = Edge::Left,
                     .min = ImVec2(pixels - gap, top),
                     .size = ImVec2(gap, height - gap),
                     .free_edge = pixels,
+                    .fixed_edge = rail_px,
                     .smallest = shell.Px(kMinLeftPx),
                     .largest = ImGui::GetMainViewport()->Size.x * 0.45f},
                    user_width, sidebar_drag);
@@ -886,6 +913,8 @@ f32 EditorShell::Impl::DrawSidebar(const ShellContext &shell, UiFrame &ui) {
     sidebar_drag.active = false;
   ScrollWorkspaces(shell);
   ImGui::End();
+  if (!clicked.empty())
+    TogglePanel(clicked);
   return std::max(pixels, gap);
 }
 
@@ -922,8 +951,6 @@ void EditorShell::Impl::DrawDock(const ShellContext &shell, UiFrame &ui, f32 lef
   DrawPanelSurfaces(shell, dockspace, workspaces[shown_index], shown);
   if (!maximized.empty())
     DrawMaximized(shell, ui, ImVec2(left, top), size);
-  else if (!zen)
-    DrawHiddenTabs(shell, workspaces[shown_index], ImVec2(left, top), size, Panels());
   if (!to_maximize.empty()) {
     maximized = to_maximize;
     fade = kFadeFrom;
@@ -984,7 +1011,7 @@ void EditorShell::Impl::SyncPanelCommands() {
                       .run = [this, id](App &) -> VoidResult {
                         ShowAll();
                         if (Panels().auto_hide.contains(id))
-                          Panels().Dock(workspaces[active], id);
+                          TogglePanel(id);
                         else
                           Panels().AutoHide(id, DefaultEdge(id));
                         return {};
@@ -1010,24 +1037,34 @@ void EditorShell::Impl::DrawDrawers(const ShellContext &shell, UiFrame &ui, f32 
   };
 
   if (Sidebar() == SidebarMode::Compact) {
+    // The rail and its panels as one card.
+    const f32 rail = shell.theme.geometry.sidebar_rail_px;
+    f32 user_px = entry.compact_left_px > 0.0f ? entry.compact_left_px + rail : 0.0f;
     const DrawerDesc desc =
         sized({.window = kDrawerWindow,
                .edge = Edge::Left,
                .min = ImVec2(0.0f, top),
                .max = ImVec2(display.x, bottom),
-               .user_size = &entry.compact_left_px,
+               .user_size = &user_px,
                .padding = gap,
                .handle = !zen},
-              entry.compact_left_px, shell.Px(shell.theme.geometry.sidebar_expanded_px), kMinLeftPx,
+              user_px, shell.Px(rail + shell.theme.geometry.sidebar_expanded_px), kMinLeftPx + rail,
               display.x * 0.45f);
     if (BeginDrawer(shell, desc, left_drawer, pointer, ui.DeltaSeconds())) {
       const ImVec2 min = ImGui::GetWindowPos();
       const ImVec2 size = ImGui::GetWindowSize();
-      DrawExpandedSidebar(shell, ui, {workspaces, &workspaces[active], &shown, &Panels()},
-                          ImVec2(min.x + gap, min.y + gap),
-                          ImVec2(size.x - 2.0f * gap, size.y - 2.0f * gap), false);
+      const f32 rail_px = std::round(shell.Px(rail));
+      const f32 height = size.y - 2.0f * gap;
+      const SidebarModel model = SidebarContent();
+      const std::string clicked = DrawRail(shell, model, ImVec2(min.x + gap, min.y + gap),
+                                           ImVec2(rail_px - 2.0f * gap, height));
+      DrawSidebarPanels(shell, ui, model, ImVec2(min.x + rail_px, min.y + gap),
+                        ImVec2(size.x - rail_px - gap, height), false);
       ScrollWorkspaces(shell);
       EndDrawer(shell, desc, left_drawer);
+      entry.compact_left_px = user_px > 0.0f ? user_px - rail : 0.0f;
+      if (!clicked.empty())
+        TogglePanel(clicked);
     }
   } else {
     left_drawer = {};
@@ -1088,7 +1125,7 @@ void EditorShell::Impl::DrawDrawerTabs(UiFrame &ui, Edge edge,
                                               ImGuiTabBarFlags_FittingPolicyScroll)) {
     for (const PanelDesc *panel : list) {
       bool open = true;
-      if (ImGui::BeginTabItem((panel->title + "###ctab_" + panel->id).c_str(), &open)) {
+      if (ImGui::BeginTabItem((PanelLabel(*panel) + "###ctab_" + panel->id).c_str(), &open)) {
         selected = panel;
         ImGui::EndTabItem();
       }
@@ -1130,20 +1167,19 @@ void EditorShell::Impl::DrawDrawerTabs(UiFrame &ui, Edge edge,
   ImGui::PopStyleColor();
 
   if (!to_dock.empty())
-    Panels().Dock(workspace, to_dock);
+    TogglePanel(to_dock); // from its drawer to its place
   else if (!to_hide.empty())
     Panels().Hide(workspace, to_hide);
   else if (!to_move.empty())
     Panels().AutoHide(to_move, edge == Edge::Right ? Edge::Bottom : Edge::Right);
 }
 
-// The tabs of hidden panels, the drawers and the notices lie above floating panels, but never above
-// a popup.
+// The drawers and the notices lie above floating panels, but never above a popup.
 void EditorShell::Impl::RaiseOverlays() const {
   if (!context->OpenPopupStack.empty())
     return;
-  for (const char *name : {kHiddenRightWindow, kHiddenBottomWindow, kDrawerWindow,
-                           kRightDrawerWindow, kBottomDrawerWindow, kNoticesWindow}) {
+  for (const char *name :
+       {kDrawerWindow, kRightDrawerWindow, kBottomDrawerWindow, kNoticesWindow}) {
     if (ImGuiWindow *found = ImGui::FindWindowByName(name); found != nullptr && found->Active)
       ImGui::BringWindowToDisplayFront(found);
   }
