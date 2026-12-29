@@ -295,7 +295,7 @@ void MaterialPanel::Draw() {
   }
   if (shown_path_ != document_.Path()) {
     shown_path_ = document_.Path();
-    canvas_.Frame();
+    canvas_.FrameAtOnce();
   }
   const ThemeTokens &theme = app_.Query<ThemeService>()->Current();
   if (ImGui::BeginChild("canvas", {room.x - fields - ImGui::GetStyle().ItemSpacing.x, 0.0f},
@@ -620,11 +620,10 @@ void MaterialPanel::AcceptDrop() {
         Open(std::string(path));
       } else {
         const glm::vec2 material = document_.Content().material;
-        const ImVec2 mouse = ImGui::GetMousePos();
-        const ImVec2 min = canvas_.ToScreen(material + glm::vec2(0.0f, NodeMetrics::kTitle));
-        const f32 row = (mouse.y - min.y) / Px(NodeMetrics::kRow);
-        const bool on_slot = mouse.x >= min.x && mouse.x < min.x + Px(kMaterialWidth) &&
-                             row >= 0.0f && row < static_cast<f32>(kMaterialSlots.size());
+        const glm::vec2 at = canvas_.ToPosition(ImGui::GetMousePos()) - material;
+        const f32 row = (at.y - NodeMetrics::kTitle) / NodeMetrics::kRow;
+        const bool on_slot = at.x >= 0.0f && at.x < kMaterialWidth && row >= 0.0f &&
+                             row < static_cast<f32>(kMaterialSlots.size());
         Edit(on_slot ? "Link Texture" : "Add Texture", [&](MaterialContent &content) -> VoidResult {
           if (on_slot) {
             content.asset.*kMaterialSlots[static_cast<size_t>(row)].map = path;

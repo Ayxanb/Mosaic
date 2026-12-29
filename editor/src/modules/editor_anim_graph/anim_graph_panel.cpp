@@ -355,7 +355,7 @@ void AnimGraphPanel::Draw() {
   if (shown_path_ != document_.Path() || shown_level_ != document_.Level()) {
     shown_path_ = document_.Path();
     shown_level_ = document_.Level();
-    canvas_.Frame();
+    canvas_.FrameAtOnce();
   }
   const ThemeTokens &theme = app_.Query<ThemeService>()->Current();
   if (ImGui::BeginChild("canvas", {room.x - fields - ImGui::GetStyle().ItemSpacing.x, height},
