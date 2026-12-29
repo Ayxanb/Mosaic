@@ -1,12 +1,15 @@
 #include "modules/editor_shell/unsaved_dialog.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <optional>
 #include <string>
 #include <vector>
 
+#include <imgui_internal.h>
+
 #include "modules/editor_core/notifications.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
@@ -16,6 +19,7 @@ namespace mosaic::editor {
 namespace {
 
 constexpr const char *kPopup = "##shell_unsaved";
+constexpr const char *kRecovery = "##shell_recovery";
 constexpr const char *kNotice = "unsaved";
 // Lengths at a UI scale of 1.
 constexpr f32 kWidth = 420.0f;
@@ -29,21 +33,19 @@ constexpr f32 kButtonHeight = 32.0f;
   return "Save changes to " + std::to_string(titles.size()) + " files?";
 }
 
-} // namespace
-
-void DrawUnsavedDialog(const ShellContext &context, UnsavedChanges &unsaved) {
-  constexpr ImGuiID kEnterId = 0x7a1b2c3du;
-  if (!unsaved.IsAsking()) {
-    ResetAnimFloat(kEnterId, 0.0f);
-    return;
+// A modal card with a title, sliding in. Call EndCard when it returns true.
+[[nodiscard]] bool BeginCard(const ShellContext &context, const char *popup, bool wanted,
+                             const std::string &title) {
+  const ImGuiID enter_id = ImHashStr(popup);
+  if (!wanted) {
+    ResetAnimFloat(enter_id, 0.0f);
+    return false;
   }
-  if (!ImGui::IsPopupOpen(kPopup)) {
-    ResetAnimFloat(kEnterId, 0.0f);
-    ImGui::OpenPopup(kPopup);
+  if (!ImGui::IsPopupOpen(popup)) {
+    ResetAnimFloat(enter_id, 0.0f);
+    ImGui::OpenPopup(popup);
   }
-
-  const f32 enter_t = AnimFloat(kEnterId, 1.0f, kOverlaySpeed, 0.0f);
-  const f32 eased = EaseOutCubic(enter_t);
+  const f32 eased = EaseOutCubic(AnimFloat(enter_id, 1.0f, kOverlaySpeed, 0.0f));
   const f32 slide_y = std::round((1.0f - eased) * context.Px(14.0f));
 
   const f32 padding = context.Px(kPadding);
@@ -56,71 +58,115 @@ void DrawUnsavedDialog(const ShellContext &context, UnsavedChanges &unsaved) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
   const bool visible =
-      ImGui::BeginPopupModal(kPopup, nullptr,
+      ImGui::BeginPopupModal(popup, nullptr,
                              ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                                  ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
                                  ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize);
   ImGui::PopStyleVar(2);
   if (!visible) {
     ImGui::PopStyleVar();
-    return;
+    return false;
   }
-
   const ImVec2 min = ImGui::GetWindowPos();
   const ImVec2 size = ImGui::GetWindowSize();
   DrawGlassSurface(*ImGui::GetWindowDrawList(), min, ImVec2(min.x + size.x, min.y + size.y),
                    ImGui::GetStyle().WindowRounding, context.theme, eased);
-
-  const std::vector<std::string> titles = unsaved.Titles();
   ImGui::PushTextWrapPos(0.0f);
   ImGui::PushFont(nullptr, context.theme.typography.base_size_px * 1.15f);
-  ImGui::TextUnformatted(Question(titles).c_str());
+  ImGui::TextUnformatted(title.c_str());
   ImGui::PopFont();
+  ImGui::PopTextWrapPos();
+  return true;
+}
+
+void EndCard(bool close) {
+  if (close)
+    ImGui::CloseCurrentPopup();
+  ImGui::EndPopup();
+  ImGui::PopStyleVar();
+}
+
+void DrawDetails(const ShellContext &context, const std::vector<std::string> &names,
+                 const char *consequence) {
+  ImGui::PushTextWrapPos(0.0f);
   ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(context.theme.colors.text_muted));
-  if (titles.size() > 1u) {
-    for (const std::string &title : titles)
-      ImGui::BulletText("%s", title.c_str());
-  }
-  ImGui::TextUnformatted("What is not saved is lost.");
+  for (const std::string &name : names)
+    ImGui::BulletText("%s", name.c_str());
+  ImGui::TextUnformatted(consequence);
   ImGui::PopStyleColor();
   ImGui::PopTextWrapPos();
   ImGui::Dummy(ImVec2(0.0f, context.Px(6.0f)));
+}
 
-  std::optional<UnsavedAnswer> answer;
+// The answers in one row: Escape gives the first, Enter the last. -1 without an answer.
+[[nodiscard]] int DrawAnswers(const ShellContext &context, const char *leave, const char *danger,
+                              const char *accept) {
+  const auto &colors = context.theme.colors;
   const f32 gap = ImGui::GetStyle().ItemSpacing.x;
   const f32 width = std::floor((ImGui::GetContentRegionAvail().x - 2.0f * gap) / 3.0f);
   const ImVec2 button(width, context.Px(kButtonHeight));
-  if (ImGui::Button("Cancel", button) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
-    answer = UnsavedAnswer::Cancel;
+  int answer = -1;
+  if (ImGui::Button(leave, button) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+    answer = 0;
   ImGui::SameLine();
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(context.theme.colors.danger, 0.24f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(context.theme.colors.danger, 0.38f));
-  if (ImGui::Button("Don't save", button))
-    answer = UnsavedAnswer::Discard;
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(colors.danger, 0.24f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(colors.danger, 0.38f));
+  if (ImGui::Button(danger, button))
+    answer = 1;
   ImGui::PopStyleColor(2);
   ImGui::SameLine();
-  ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(context.theme.colors.accent, 0.32f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                        WithAlpha(context.theme.colors.accent_hover, 0.46f));
-  ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(context.theme.colors.accent, 0.60f));
-  if (ImGui::Button("Save", button) ||
+  ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(colors.accent, 0.32f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(colors.accent_hover, 0.46f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(colors.accent, 0.60f));
+  if (ImGui::Button(accept, button) ||
       (!ImGui::IsAnyItemFocused() && ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
-    answer = UnsavedAnswer::Save;
+    answer = 2;
   ImGui::PopStyleColor(3);
   if (ImGui::IsWindowAppearing())
     ImGui::SetItemDefaultFocus();
+  return answer;
+}
 
-  if (answer) {
-    if (const VoidResult answered = unsaved.Answer(*answer); !answered)
+} // namespace
+
+void DrawUnsavedDialog(const ShellContext &context, UnsavedChanges &unsaved) {
+  const std::vector<std::string> titles = unsaved.Titles();
+  if (!BeginCard(context, kPopup, unsaved.IsAsking(), Question(titles)))
+    return;
+  DrawDetails(context, titles.size() > 1u ? titles : std::vector<std::string>{},
+              "What is not saved is lost.");
+  constexpr std::array kAnswers{UnsavedAnswer::Cancel, UnsavedAnswer::Discard, UnsavedAnswer::Save};
+  if (const int answer = DrawAnswers(context, "Cancel", "Don't save", "Save"); answer >= 0) {
+    if (const VoidResult answered = unsaved.Answer(kAnswers[static_cast<size_t>(answer)]);
+        !answered)
       context.notices.Post(kNotice, NoticeLevel::Error, "The changes are not saved",
                            answered.error().message);
     else
       context.notices.Dismiss(kNotice);
   }
-  if (!unsaved.IsAsking())
-    ImGui::CloseCurrentPopup();
-  ImGui::EndPopup();
-  ImGui::PopStyleVar();
+  EndCard(!unsaved.IsAsking());
+}
+
+void DrawRecoveryDialog(const ShellContext &context, Recovery &recovery, bool busy) {
+  const Recovery::Session *const found = recovery.Found();
+  // Another popup goes first; what was found can wait.
+  const bool wanted =
+      found != nullptr && !busy &&
+      (ImGui::IsPopupOpen(kRecovery) || !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup));
+  if (!BeginCard(context, kRecovery, wanted, "Bring back unsaved changes?"))
+    return;
+  std::vector<std::string> titles;
+  for (const Recovery::Document &document : found->documents)
+    titles.push_back(document.title);
+  DrawDetails(context, titles, "The editor closed unexpectedly before these were saved.");
+  const int answer = DrawAnswers(context, "Not now", "Discard", "Restore");
+  if (answer == 0)
+    recovery.Later();
+  else if (answer == 1)
+    recovery.Discard();
+  else if (answer == 2)
+    recovery.Restore();
+  EndCard(answer >= 0);
 }
 
 } // namespace mosaic::editor

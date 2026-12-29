@@ -38,6 +38,12 @@ public:
   /// file of the project.
   [[nodiscard]] VoidResult Save(const ProjectManager &project);
 
+  /// Writes the material and its places, as they are, to a file outside of the project.
+  [[nodiscard]] VoidResult WriteCopy(std::string_view file) const;
+  /// Opens the material at `virtual_path` and makes such a copy its unsaved state.
+  [[nodiscard]] VoidResult RestoreCopy(const ProjectManager &project, std::string_view file,
+                                       std::string_view virtual_path);
+
   [[nodiscard]] bool IsOpen() const noexcept { return !path_.empty(); }
   /// Virtual path of the file; empty when none is open.
   [[nodiscard]] const std::string &Path() const noexcept { return path_; }

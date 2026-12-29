@@ -27,7 +27,7 @@
 #include "modules/editor_core/file_actions.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
-#include "modules/editor_core/scene_document.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
 #include "modules/editor_shell/editor_shell.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
@@ -123,6 +123,8 @@ public:
                                                    .content = content_.assets,
                                                    .window = host.GetWindow(),
                                                    .user_directory = paths_.state}));
+    if (auto *recovery = app.Query<Recovery>(); recovery && !paths_.state.empty())
+      recovery->Start(paths_.state + "/recovery");
     // Only now is there somebody to show it.
     if (auto *files = app.Query<FileActions>())
       files->ReportConfig();
@@ -152,6 +154,8 @@ public:
   }
 
   void Render(RuntimeHost &host, const RuntimeFrameState &state) {
+    if (auto *recovery = host.GetApp().Query<Recovery>())
+      recovery->Update(static_cast<f32>(state.frame_dt));
     if (state.window_minimized) {
       frame_begun_.reset();
       return;
@@ -165,7 +169,9 @@ public:
                       drawn.error().message);
       }
       if (consecutive_draw_failures_ >= kMaxConsecutiveDrawFailures) {
-        SaveRecoveryDump(host.GetApp());
+        gave_up_ = true;
+        if (auto *recovery = host.GetApp().Query<Recovery>())
+          recovery->WriteNow();
         host.RequestExit(1);
       }
     } else {
@@ -178,6 +184,8 @@ public:
       return;
     render_.WaitIdle(*device_);
     shell_.reset();
+    if (auto *recovery = host.GetApp().Query<Recovery>(); recovery && !gave_up_)
+      recovery->Finish();
     if (auto stopped = module_manager_.DeactivateAll(host.GetApp()); !stopped)
       LOG_ERROR(LogEditor, "Module shutdown failed: {}", stopped.error().message);
     if (auto written = screenshot.Finish(); !written) {
@@ -372,24 +380,6 @@ private:
     }
   }
 
-  void SaveRecoveryDump(App &app) const {
-    auto *doc = app.Query<SceneDocument>();
-    if (!doc || !doc->IsDirty() || paths_.user.empty())
-      return;
-    const std::string recovery_path = paths_.user + "/recovery.scene.json";
-    if (const auto created = platform::fs::CreateDirectories(paths_.user); !created) {
-      LOG_ERROR(LogEditor, "Recovery directory failed: {}", created.error().message);
-      return;
-    }
-    const std::string previous_path = doc->Path();
-    if (const auto saved = doc->SaveAs(recovery_path); saved) {
-      LOG_WARN(LogEditor, "Saved unsaved scene recovery copy to '{}'", recovery_path);
-    } else {
-      LOG_ERROR(LogEditor, "Failed to save recovery copy to '{}' (original '{}'): {}",
-                recovery_path, previous_path, saved.error().message);
-    }
-  }
-
   EditorOptions options_{};
   std::span<const ModuleDesc> modules_{};
   EditorPaths paths_{};
@@ -415,6 +405,7 @@ private:
   std::optional<std::pair<OsBackdrop, ThemePolarity>> system_backdrop_{}; // as last applied
   bool see_through_ = false;
   u32 consecutive_draw_failures_ = 0u;
+  bool gave_up_ = false; // so the user was not asked about unsaved changes
   std::optional<Clock::time_point> frame_begun_{};
 };
 

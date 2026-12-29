@@ -22,6 +22,14 @@ struct UnsavedDocument {
   /// Optional: files were renamed, and what other files say about them was rewritten. Follows its
   /// own file, and reads it again when it is another now. What is not saved is lost.
   std::function<void(const AssetMove &)> moved{};
+  /// Optional, all or none: how Recovery keeps the unsaved changes and brings them back.
+  struct Copy {
+    std::function<std::string()> path{}; ///< Of the document's file; empty without one.
+    std::function<u64()> revision{};     ///< Changes with every edit.
+    std::function<VoidResult(const std::string &file)> write{};
+    /// Opens the document as `path`, with the changes that `file` has unsaved.
+    std::function<VoidResult(const std::string &file, const std::string &path)> restore{};
+  } copy{};
 };
 
 enum class UnsavedAnswer : u8 { Save, Discard, Cancel };
@@ -33,6 +41,9 @@ public:
   /// Fails with InvalidArgument on an empty or used id or a missing function.
   [[nodiscard]] VoidResult Add(UnsavedDocument document);
   bool Remove(std::string_view id) noexcept;
+  [[nodiscard]] const std::vector<UnsavedDocument> &Documents() const noexcept {
+    return documents_;
+  }
 
   /// Runs `then` at once when none of the documents in `ids` has unsaved changes, and otherwise
   /// when the user has saved or discarded them. No ids stand for every document. A later call

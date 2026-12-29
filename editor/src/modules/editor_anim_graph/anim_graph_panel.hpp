@@ -42,6 +42,8 @@ public:
 
   /// Opens a graph of the project, after asking about unsaved changes of the open one.
   void Open(std::string path);
+  /// GraphDocument::RestoreCopy for the open project.
+  [[nodiscard]] VoidResult RestoreCopy(const std::string &file, const std::string &path);
   /// Follows the graph's file after a rename.
   void Moved(const AssetMove &move);
   /// Also makes the entities of the scene that use the file read it again.

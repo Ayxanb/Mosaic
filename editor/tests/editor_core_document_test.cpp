@@ -1,6 +1,9 @@
 // Scene files, projects on disk and the editor.core module.
 #include <array>
+#include <chrono>
 #include <filesystem>
+#include <thread>
+#include <optional>
 #include <fstream>
 #include <string>
 #include <system_error>
@@ -17,6 +20,7 @@
 #include "modules/editor_core/file_dialogs.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
 
 namespace {
@@ -716,4 +720,150 @@ TEST_CASE("file actions: scenes and projects through dialogs") {
   files.OpenSceneAsset("assets/scenes/port.scene.json");
   CHECK(scene.World().EntityCount() == 2u);
   REQUIRE(modules.DeactivateAll(*app));
+}
+
+namespace {
+
+/// One run of the editor, without its window.
+struct Run {
+  ProjectManager projects;
+  Notifications notices;
+  std::optional<App> app;
+  ModuleManager modules;
+
+  explicit Run(const fs::path &engine) : projects(Utf8(engine)) {
+    auto made = App::Create({.install_crash_handler = false, .log_to_console = false});
+    REQUIRE(made);
+    app.emplace(std::move(*made));
+    REQUIRE(app->Provide(&projects));
+    REQUIRE(app->Provide(&notices));
+    const std::array catalog{EditorCoreModule()};
+    REQUIRE(modules.ActivateModules(*app, catalog));
+  }
+  ~Run() { CHECK(modules.DeactivateAll(*app)); }
+
+  SceneDocument &Scene() { return *app->Query<SceneDocument>(); }
+  Recovery &Copies() { return *app->Query<Recovery>(); }
+  void Create(const char *name) {
+    const EditContext ctx{Scene(), *app->Query<EntityDirectory>(), *app->Query<SelectionService>(),
+                          *app->Query<serialize::TypeRegistry>()};
+    REQUIRE(app->Query<UndoStack>()->Execute(MakeCreateEntity(ctx, {.name = name})));
+  }
+};
+
+[[nodiscard]] size_t Sessions(const fs::path &dir) {
+  std::error_code ec;
+  size_t count = 0u;
+  for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+    ++count;
+  }
+  return count;
+}
+
+} // namespace
+
+TEST_CASE("recovery: what a crashed run left comes back, unsaved") {
+  const fs::path dir = Scratch("recovery");
+  const fs::path engine = EnginePack(dir);
+  const fs::path copies = dir / "copies";
+  const std::string game = Utf8(dir / "game");
+  const std::string file = Utf8(dir / "game" / "assets" / "scenes" / "port.scene.json");
+
+  // Two runs crash: neither calls Finish. The second one had a scene without a file.
+  std::string saved;
+  {
+    Run run(engine);
+    run.Copies().Start(Utf8(copies));
+    REQUIRE(run.projects.Create(game, "my.game"));
+    run.Create("Saved");
+    REQUIRE(run.Scene().SaveAs(file));
+    saved = ReadAll(PathFromUtf8<fs::path>(file));
+    run.Copies().Update(Recovery::kCopySeconds);
+    CHECK(Sessions(copies) == 0u); // nothing is unsaved
+    run.Create("Lost");
+    run.Copies().Update(Recovery::kCopySeconds);
+    CHECK(Sessions(copies) == 1u);
+    CHECK(run.Scene().IsDirty());
+    CHECK(run.Scene().Path() == file);
+    CHECK(ReadAll(PathFromUtf8<fs::path>(file)) == saved);
+  }
+  Run run(engine);
+  run.Copies().Start(Utf8(copies));
+  CHECK(run.Copies().Found() == nullptr); // it may still be alive
+  run.Copies().Update(Recovery::kDeadSeconds);
+  REQUIRE(run.Copies().Found() != nullptr);
+  REQUIRE(run.Copies().Found()->documents.size() == 1u);
+  CHECK(run.Copies().Found()->documents[0].title == "port");
+
+  SUBCASE("restored") {
+    run.Copies().Restore();
+    CHECK(run.Copies().Found() == nullptr);
+    CHECK(run.projects.Root() == game);
+    CHECK(run.Scene().Path() == file);
+    CHECK(run.Scene().World().EntityCount() == 2u);
+    CHECK(run.Scene().IsDirty());
+    CHECK(Sessions(copies) == 1u); // the copy of this run
+    REQUIRE(run.Scene().Save());
+    CHECK(ReadAll(PathFromUtf8<fs::path>(file)) != saved);
+    // A saved document has no copy for longer than a beat.
+    run.Copies().Update(Recovery::kBeatSeconds);
+    CHECK(Sessions(copies) == 0u);
+  }
+  SUBCASE("after the question about what is open now") {
+    run.Create("Mine");
+    run.Copies().Restore();
+    UnsavedChanges &unsaved = *run.app->Query<UnsavedChanges>();
+    REQUIRE(unsaved.IsAsking());
+    CHECK(run.Scene().World().EntityCount() == 1u);
+    REQUIRE(unsaved.Answer(UnsavedAnswer::Discard));
+    CHECK(run.Scene().World().EntityCount() == 2u);
+  }
+  SUBCASE("discarded") {
+    run.Copies().Discard();
+    CHECK(Sessions(copies) == 0u);
+    CHECK_FALSE(run.projects.IsOpen());
+  }
+  SUBCASE("left for later") {
+    run.Copies().Later();
+    CHECK(run.Copies().Found() == nullptr);
+    CHECK(Sessions(copies) == 1u);
+  }
+  SUBCASE("copies that cannot be read stay") {
+    Write(run.Copies().Found()->directory / "scene.copy", "{");
+    run.Copies().Restore();
+    CHECK(Sessions(copies) == 1u);
+    REQUIRE(run.notices.Active().size() == 1u);
+    CHECK(run.notices.Active()[0].level == NoticeLevel::Error);
+  }
+}
+
+TEST_CASE("recovery: a run that is alive keeps its copies, and a clean end deletes them") {
+  const fs::path dir = Scratch("recovery_alive");
+  const fs::path engine = EnginePack(dir);
+  const fs::path copies = dir / "copies";
+  Run first(engine);
+  first.Copies().Start(Utf8(copies));
+  first.Create("A");
+  first.Copies().WriteNow();
+  REQUIRE(Sessions(copies) == 1u);
+
+  Run second(engine);
+  second.Copies().Start(Utf8(copies));
+  std::this_thread::sleep_for(std::chrono::milliseconds(20)); // so that the times differ
+  first.Copies().Update(Recovery::kBeatSeconds);
+  second.Copies().Update(Recovery::kDeadSeconds);
+  CHECK(second.Copies().Found() == nullptr);
+  CHECK(Sessions(copies) == 1u);
+
+  // While playing, the copy has the edited scene.
+  REQUIRE(first.Scene().BeginPlay({}));
+  first.Scene().World().Clear();
+  first.Copies().WriteNow();
+  first.Copies().Update(Recovery::kCopySeconds);
+  CHECK(first.Scene().Play() == PlayMode::Playing);
+  REQUIRE(first.Scene().WriteCopy(Utf8(dir / "other.json")));
+  CHECK(ReadAll(dir / "other.json").find("\"A\"") != std::string::npos);
+
+  first.Copies().Finish();
+  CHECK(Sessions(copies) == 0u);
 }

@@ -15,6 +15,7 @@ editor_add_library(core
     notifications.cpp
     project.cpp
     project_config.cpp
+    recovery.cpp
     scene_document.cpp
     selection.cpp
     undo_stack.cpp
@@ -41,6 +42,7 @@ editor_add_library(core
     notifications.hpp
     project.hpp
     project_config.hpp
+    recovery.hpp
     scene_document.hpp
     selection.hpp
     undo_stack.hpp

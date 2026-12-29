@@ -223,6 +223,18 @@ TEST_CASE("a graph of every kind survives saving, and its places too") {
   CHECK_FALSE(fs::exists(project.dir / "animations/hero.animgraph.tmp"));
   CHECK(fs::exists(project.dir / ".editor/graphs/animations/hero.animgraph.json"));
 
+  // A recovery copy brings back the graph and its places as an unsaved step.
+  const std::string copy = Utf8(project.dir / "graph.copy");
+  document.Move("Move", [](GraphPlaces &all) { all.nodes[2].position = {40.0f, 50.0f}; });
+  Require(document.WriteCopy(copy));
+  GraphDocument restored;
+  Require(restored.RestoreCopy(project.manager, copy, "animations/hero.animgraph"));
+  CHECK(Text(restored.Asset()) == Text(rich.asset));
+  CHECK(restored.Places() == document.Places());
+  CHECK(restored.IsDirty());
+  fs::remove(project.dir / "graph.copy");
+  fs::remove(project.dir / "graph.copy.places");
+
   GraphDocument again;
   Require(again.Open(project.manager, "animations/hero.animgraph"));
   CHECK(Text(again.Asset()) == Text(rich.asset));
@@ -854,6 +866,20 @@ TEST_CASE("a material: undo, redo, unsaved changes, saving and loading") {
     const auto own = Require(gfx_3d::ReadMaterialAsset(saved.View(), path));
     CHECK(own.metallic == 0.25f);
     CHECK(own.roughness == edited.asset.roughness);
+  }
+  SUBCASE("a recovery copy becomes the unsaved state again") {
+    Require(document.Edit("Loose", [](MaterialContent &content) -> VoidResult {
+      AddTexture(content, "textures/another.png", {5.0f, 6.0f});
+      content.asset.metallic = 0.5f;
+      return {};
+    }));
+    const std::string copy = Utf8(project.dir / "material.copy");
+    Require(document.WriteCopy(copy));
+    Require(loaded.RestoreCopy(project.manager, copy, path));
+    CHECK(loaded.Content() == document.Content());
+    CHECK(loaded.IsDirty());
+    Require(loaded.History().Undo());
+    CHECK(loaded.Content() == edited);
   }
   SUBCASE("going back to the file can be undone") {
     Require(document.Edit("Metallic", [](MaterialContent &content) -> VoidResult {

@@ -145,6 +145,34 @@ VoidResult MaterialDocument::Save(const ProjectManager &project) {
   return {};
 }
 
+VoidResult MaterialDocument::WriteCopy(std::string_view file) const {
+  JsonValue copy = JsonValue::Object();
+  MOSAIC_TRY_ASSIGN(JsonValue asset, gfx_3d::WriteMaterialAsset(state_->asset));
+  MOSAIC_TRY(copy.Set("material", std::move(asset)));
+  MOSAIC_TRY(copy.Set("places", WriteMaterialPlaces(*state_)));
+  return WriteText(PathFromUtf8<fs::path>(file), copy.Dump(-1) + "\n");
+}
+
+VoidResult MaterialDocument::RestoreCopy(const ProjectManager &project, std::string_view file,
+                                         std::string_view virtual_path) {
+  std::string text;
+  MOSAIC_TRY(platform::fs::ReadTextFile(file, &text));
+  MOSAIC_TRY_ASSIGN(const JsonValue copy, JsonValue::Parse(text));
+  const auto asset = copy.Find("material");
+  const auto places = copy.Find("places");
+  if (!asset || !places) {
+    return std::unexpected(Invalid("the copy is not one of a material"));
+  }
+  MaterialContent content;
+  MOSAIC_TRY_ASSIGN(content.asset, gfx_3d::ReadMaterialAsset(*asset, virtual_path));
+  MOSAIC_TRY(ReadMaterialPlaces(*places, content));
+  MOSAIC_TRY(Open(project, virtual_path));
+  return Edit("Restore Unsaved Changes", [&](MaterialContent &now) -> VoidResult {
+    now = std::move(content);
+    return {};
+  });
+}
+
 VoidResult MaterialDocument::Edit(std::string label,
                                   const std::function<VoidResult(MaterialContent &)> &change,
                                   u64 merge_key) {

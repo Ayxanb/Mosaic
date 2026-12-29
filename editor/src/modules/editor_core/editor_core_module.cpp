@@ -16,6 +16,7 @@
 #include "modules/editor_core/log_store.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
@@ -184,6 +185,9 @@ namespace {
 
 // Removes those of the module's resources that it registered, newest first.
 void Remove(App &app, int count) {
+  if (count > 14) {
+    app.RemoveResource<Recovery>();
+  }
   if (count > 13) {
     app.RemoveResource<CodeEditorService>();
   }
@@ -270,12 +274,21 @@ VoidResult Activate(App &app) {
     ++count;
     MOSAIC_TRY(app.EmplaceResource<CodeEditorService>());
     ++count;
-    MOSAIC_TRY(
-        unsaved->Add({.id = "scene",
-                      .title = [scene] { return scene->Title(); },
-                      .is_dirty = [scene] { return scene->IsDirty(); },
-                      .save = [files] { return files->SaveScene(); },
-                      .moved = [files](const AssetMove &move) { files->FollowScene(move); }}));
+    MOSAIC_TRY(app.EmplaceResource<Recovery>(app));
+    ++count;
+    MOSAIC_TRY(unsaved->Add(
+        {.id = "scene",
+         .title = [scene] { return scene->Title(); },
+         .is_dirty = [scene] { return scene->IsDirty(); },
+         .save = [files] { return files->SaveScene(); },
+         .moved = [files](const AssetMove &move) { files->FollowScene(move); },
+         .copy = {.path = [scene] { return scene->Path(); },
+                  .revision = [undo] { return undo->Changes(); },
+                  .write = [scene](const std::string &file) { return scene->WriteCopy(file); },
+                  .restore =
+                      [scene](const std::string &file, const std::string &path) {
+                        return scene->RestoreCopy(file, path);
+                      }}}));
     return AddCommands(*commands);
   }();
   if (!registered) {
@@ -285,7 +298,7 @@ VoidResult Activate(App &app) {
 }
 
 VoidResult Deactivate(App &app) {
-  Remove(app, 14);
+  Remove(app, 15);
   return {};
 }
 

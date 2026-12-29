@@ -88,14 +88,25 @@ VoidResult Activate(App &app) {
                          material->Open(material->OfSelected());
                          return {};
                        }}));
-    return unsaved->Add({.id = MaterialPanel::kId,
-                         .title = [material] { return material->Document().Path(); },
-                         .is_dirty = [material] { return material->Document().IsDirty(); },
-                         .save = [material]() -> Result<bool> {
-                           MOSAIC_TRY(material->Save());
-                           return true;
-                         },
-                         .moved = [material](const AssetMove &move) { material->Moved(move); }});
+    return unsaved->Add(
+        {.id = MaterialPanel::kId,
+         .title = [material] { return material->Document().Path(); },
+         .is_dirty = [material] { return material->Document().IsDirty(); },
+         .save = [material]() -> Result<bool> {
+           MOSAIC_TRY(material->Save());
+           return true;
+         },
+         .moved = [material](const AssetMove &move) { material->Moved(move); },
+         .copy = {.path = [material] { return material->Document().Path(); },
+                  .revision = [material] { return material->Document().History().Changes(); },
+                  .write =
+                      [material](const std::string &file) {
+                        return material->Document().WriteCopy(file);
+                      },
+                  .restore =
+                      [material](const std::string &file, const std::string &path) {
+                        return material->RestoreCopy(file, path);
+                      }}});
   }();
   if (!added) {
     (void)Deactivate(app);

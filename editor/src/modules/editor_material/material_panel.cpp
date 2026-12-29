@@ -221,6 +221,10 @@ void MaterialPanel::FollowFile() {
   }
 }
 
+VoidResult MaterialPanel::RestoreCopy(const std::string &file, const std::string &path) {
+  return document_.RestoreCopy(*app_.Query<ProjectManager>(), file, path);
+}
+
 void MaterialPanel::Moved(const AssetMove &move) {
   const std::string path = MovedPath(document_.Path(), move.from, move.to);
   if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty())) {

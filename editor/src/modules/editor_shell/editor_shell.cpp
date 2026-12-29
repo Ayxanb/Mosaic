@@ -33,6 +33,7 @@
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/log_store.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
@@ -1362,7 +1363,10 @@ void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
                        .selection = selection,
                        .project = project,
                        .cvars = app.Query<cvar::CVarRegistry>()});
-  DrawUnsavedDialog(shell, *app.Query<UnsavedChanges>());
+  UnsavedChanges &unsaved = *app.Query<UnsavedChanges>();
+  DrawUnsavedDialog(shell, unsaved);
+  if (auto *recovery = app.Query<Recovery>())
+    DrawRecoveryDialog(shell, *recovery, unsaved.IsAsking() || palette.IsOpen());
   DrawNotices(shell);
   RaiseOverlays();
   CollectClientRects();
