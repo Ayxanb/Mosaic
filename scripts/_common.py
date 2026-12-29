@@ -21,10 +21,10 @@ os.environ.setdefault("PYTHONDONTWRITEBYTECODE", "1")
 ROOT = Path(__file__).resolve().parent.parent
 
 # Sample executable -> the directory it owns under bin/content/. All also use content/engine.
-SAMPLE_CONTENT: dict[str, str] = {
+SAMPLE_CONTENT: dict[str, str | None] = {
     "mosaic_vulkan_sandbox": "sandbox",
     "mosaic_hello_2d": "hello_2d",
-    "mosaic_hello_3d": "hello_3d",
+    "mosaic_hello_3d": None,  # uses only the engine pack
     "mosaic_fps_sample": "fps_sample",
     "mosaic_tps_sample": "tps_sample",
 }
@@ -39,6 +39,11 @@ class PresetInfo:
     graphics: bool
     summary: str
     app_binary: str
+
+    @property
+    def has_tests(self) -> bool:
+        """Shipping presets turn MOSAIC_BUILD_TESTS off."""
+        return self.profile != "Release"
 
 
 PRESETS: dict[str, PresetInfo] = {

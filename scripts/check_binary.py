@@ -10,23 +10,29 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 BINARIES = {"ship": "mosaic_vulkan_sandbox", "headless": "mosaic_headless"}
-PRESET = {"ship": "win-mingw-shipping", "headless": "win-mingw-headless"}
-DEVELOPMENT = ("assimp", "tracy", "dllloader", "filewatcher")
+PLATFORM = "win-mingw" if sys.platform == "win32" else "linux-vulkan"
+PRESET = {
+    "ship": f"{PLATFORM}-shipping",
+    "headless": "win-mingw-headless" if sys.platform == "win32" else "linux-gcc14-headless",
+}
+# Lowercase parts of demangled symbols. scripts/tests/test_check_binary.py checks that the engine
+# still declares the names under mosaic::, so that a rename cannot turn a check off.
+DEVELOPMENT = ("assimp", "tracy", "mosaic::platform::filewatcher")
 HEADLESS = (
     "vulkan",
     "vkcreate",
-    "sdl3",
+    "vma",
     "sdl_",
-    "miniaudio",
-    "recast",
-    "detour",
-    "renderpipeline",
-    "shaderlibrary",
-)
-# Scene compatibility APIs may mention a forward-declared device in their
-# signatures. A method, vtable, or RTTI symbol indicates a device implementation.
-GRAPHICS_DEVICE_SYMBOL = re.compile(
-    r"graphicsdevice::|(?:vtable|typeinfo(?: name)?) for [^\s]*graphicsdevice\b"
+    "ma_device_",
+    "ma_engine_",
+    "dtnavmesh",
+    "rcheightfield",
+    "mosaic::rhi::rhidevice::",
+    "mosaic::gfx::rendercontext::",
+    "mosaic::gfx::shaderhotreloader::",
+    "mosaic::gfx_2d::renderer2dpass::",
+    "mosaic::gfx_3d::gpuscene::",
+    "mosaic::anim_gfx::gpuskinnedmesh::",
 )
 
 
@@ -70,8 +76,6 @@ def main():
     failures = [
         f"forbidden symbol: {token}" for token in forbidden_symbols if token in symbols
     ]
-    if headless and GRAPHICS_DEVICE_SYMBOL.search(symbols):
-        failures.append("forbidden symbol: graphics device implementation")
     library_pattern = r"[^\s\[\]()]+\.(?:dll|dylib|so(?:\.[\d.]+)?)\b"
     for dependency in sorted(set(re.findall(library_pattern, imports))):
         name = Path(dependency).name

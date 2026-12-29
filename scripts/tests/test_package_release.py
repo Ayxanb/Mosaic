@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 import tempfile
 import unittest
@@ -17,12 +18,13 @@ import package_release  # noqa: E402
 class PackageContentTests(unittest.TestCase):
     def test_each_sample_owns_the_content_directory_its_cmake_stages(self):
         for target, content in _common.SAMPLE_CONTENT.items():
-            sample = "vulkan_sandbox" if content == "sandbox" else content
+            sample = target.removeprefix("mosaic_")
             cmake = (_common.ROOT / "examples" / sample / "CMakeLists.txt").read_text(
                 encoding="utf-8"
             )
             self.assertIn(f"add_executable({target}", cmake)
-            self.assertIn(f"bin/content/{content}/pack.json", cmake)
+            staged = set(re.findall(r"bin/content/(\w+)/", cmake)) - {"mods"}
+            self.assertEqual(staged, {content} if content else set(), target)
             self.assertEqual(
                 "bin/content/mods" in cmake, target in package_release.SAMPLES_WITH_MODS
             )
