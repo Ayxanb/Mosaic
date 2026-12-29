@@ -114,6 +114,7 @@ target_link_libraries(host_render_check PRIVATE
 )
 target_compile_definitions(host_render_check PRIVATE
   "EDITOR_CHECK_PROJECT=\"${CMAKE_CURRENT_BINARY_DIR}/host_render_check_project/Harbor\""
+  "EDITOR_CHECK_RECOVERY=\"${CMAKE_CURRENT_BINARY_DIR}/host_render_check_recovery\""
 )
 add_dependencies(host_render_check editor_shaders editor_engine_content editor_base_content)
 

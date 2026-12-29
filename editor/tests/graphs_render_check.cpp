@@ -597,6 +597,20 @@ struct Check {
       Edit();
       return;
     }
+    if (scene == "drawer") {
+      // The graph slides up from the bottom edge while the pointer rests there.
+      if (frame == 10u) {
+        Run("panels.compact_bottom");
+      }
+      if (frame >= 20u) {
+        test::Script([] {
+          ImGuiIO &io = ImGui::GetIO();
+          io.AddMousePosEvent(io.DisplaySize.x * 0.5f,
+                              io.DisplaySize.y - 26.0f * ImGui::GetStyle().FontScaleMain);
+        });
+      }
+      return;
+    }
     if (scene == "graph" && frame == 40u) {
       Panel().Canvas().Select({1u});
     } else if (scene == "states" && frame == 40u) {

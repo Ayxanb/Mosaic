@@ -17,7 +17,7 @@ Engineering status notes for the Mosaic editor.
 
 - "Show in File Manager" manually through the OS shell.
 - "New Material" and the color picker interactively.
-- The recovery question after a real crash. Its parts are tested, but not a crashed run as a whole.
+- Pressing Restore in the recovery question after a real crash. The question itself was seen after one, and restoring is tested without a window.
 - Clicking a build error with the mouse. Reading the place and starting the code editor are tested.
 - Closing the editor window while a game build subprocess is running.
 - glTF and FBX models imported and placed directly inside scenes.

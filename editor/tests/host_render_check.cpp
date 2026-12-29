@@ -37,6 +37,7 @@
 #include "modules/editor_core/entity_commands.hpp"
 #include "modules/editor_core/entity_directory.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/undo_stack.hpp"
@@ -147,17 +148,12 @@ struct Check {
       if (frame > 10u)
         io.AddMousePosEvent(frame < 40u ? 3.0f : 120.0f * Scale(), height * 0.5f);
     }
-    if (scene == "right" || scene == "bottom") {
-      if (frame == 2u) {
-        // The material graph is at the bottom of its workspace.
-        Run(scene == "bottom" ? "workspace.lookdev" : "panels.compact_right");
-        Run("panels.compact_all");
-      }
+    if (scene == "right") {
+      if (frame == 2u)
+        Run("panels.compact_right");
       // Resting at the edge brings the drawer out; the same edge in passing does not.
-      const bool right = scene == "right";
       if (frame > 10u)
-        io.AddMousePosEvent(right ? width - 3.0f : width * 0.6f,
-                            right ? height * 0.5f : height - 27.0f * Scale());
+        io.AddMousePosEvent(width - 3.0f, height * 0.5f);
     }
     if (scene == "hidden" && frame == 2u) {
       Run("workspace.world");
@@ -204,6 +200,14 @@ struct Check {
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 34u);
       if (frame == 45u || frame == 47u)
         Key(input::Keys::F9, frame == 45u);
+    }
+    // "crash" ends without a goodbye while there are unsaved changes; "recovery" is the next start.
+    // It takes some seconds until the first run counts as dead.
+    if ((scene == "crash" || scene == "recovery") && frame == 2u)
+      app->Query<Recovery>()->Start(EDITOR_CHECK_RECOVERY);
+    if (scene == "crash" && frame == 6u) {
+      app->Query<Recovery>()->WriteNow();
+      std::_Exit(3);
     }
     if (scene == "menu") {
       if (frame == 5u)
