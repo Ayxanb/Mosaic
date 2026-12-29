@@ -220,7 +220,8 @@ TEST_CASE("a graph of every kind survives saving, and its places too") {
   const GraphPlaces places = document.Places();
   Require(document.Save(project.manager));
   CHECK_FALSE(document.IsDirty());
-  CHECK_FALSE(fs::exists(project.dir / "animations/hero.animgraph.tmp"));
+  // The graph alone, without a temporary file beside it.
+  CHECK(std::distance(fs::directory_iterator(project.dir / "animations"), {}) == 1);
   CHECK(fs::exists(project.dir / ".editor/graphs/animations/hero.animgraph.json"));
 
   // A recovery copy brings back the graph and its places as an unsaved step.
@@ -261,12 +262,15 @@ TEST_CASE("a failed save keeps the old file") {
     (void)AddNode(content, {}, NodeKind::RefPose, {});
     return {};
   }));
-  // A directory in the place of the neighbor file cannot be written to.
-  fs::create_directories(project.dir / "hero.animgraph.tmp/keep");
+  // Windows does not replace a read-only file, and other systems make none in such a directory.
+  const fs::perms write = fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+  fs::permissions(project.dir / "hero.animgraph", write, fs::perm_options::remove);
+  fs::permissions(project.dir, write, fs::perm_options::remove);
   CHECK_FALSE(document.Save(project.manager));
   CHECK(document.IsDirty());
   CHECK(ReadAll(project.dir / "hero.animgraph") == before);
-  fs::remove_all(project.dir / "hero.animgraph.tmp");
+  fs::permissions(project.dir, fs::perms::owner_write, fs::perm_options::add);
+  fs::permissions(project.dir / "hero.animgraph", fs::perms::owner_write, fs::perm_options::add);
   Require(document.Save(project.manager));
   CHECK(ReadAll(project.dir / "hero.animgraph") != before);
 }
