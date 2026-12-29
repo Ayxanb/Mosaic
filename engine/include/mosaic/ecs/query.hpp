@@ -796,9 +796,9 @@ private:
       return;
 
     detail::QueryProfileSession session;
-    const bool profile =
-        detail::SystemProfilingEnabled() && detail::CurrentNodeParallelAccum() != nullptr;
-    detail::QueryProfileSession *prof = profile ? &session : nullptr;
+    f64 *const node_accum =
+        detail::SystemProfilingEnabled() ? detail::CurrentNodeParallelAccum() : nullptr;
+    detail::QueryProfileSession *prof = node_accum ? &session : nullptr;
 
     if constexpr (Spec::kArchetypeDriven) {
       // Pre-mark column & archetype summary ticks on the calling thread for
@@ -812,7 +812,7 @@ private:
           self->ForEachArchetypeChunk(fn, m, 0u, rows, prof);
         }
         if (prof)
-          *detail::CurrentNodeParallelAccum() += session.Sum();
+          *node_accum += session.Sum();
         return;
       }
 
@@ -822,15 +822,16 @@ private:
         u32 end = 0u;
       };
       static constexpr size_t kInlineChunkTasks = 64u;
-      const u32 chunk = detail::ParallelQueryChunkEntities();
+      const u32 chunk = std::max(1u, detail::ParallelQueryChunkEntities());
       std::array<ChunkTask, kInlineChunkTasks> inline_tasks{};
       std::vector<ChunkTask> heap_tasks;
       size_t task_count = 0u;
 
       for (u32 m = 0u; m < self->matches_.Size(); ++m) {
         const u32 rows = self->archetypes_->ArchetypeAt(self->matches_[m].archetype_id).Count();
-        for (u32 b = 0u; b < rows; b += chunk) {
-          const ChunkTask task{m, b, std::min(b + chunk, rows)};
+        for (u32 b = 0u; b < rows;) {
+          const u32 step = std::min(chunk, rows - b);
+          const ChunkTask task{m, b, b + step};
           if (heap_tasks.empty() && task_count < kInlineChunkTasks) {
             inline_tasks[task_count++] = task;
           } else {
@@ -844,6 +845,7 @@ private:
             heap_tasks.push_back(task);
             ++task_count;
           }
+          b += step;
         }
       }
       if (task_count == 0u)
@@ -866,17 +868,17 @@ private:
       counter.Wait();
 
       if (prof)
-        *detail::CurrentNodeParallelAccum() += session.Sum();
+        *node_accum += session.Sum();
     } else {
       if (count <= detail::ParallelQueryMinEntities()) {
         self->ForEachSparseChunk(fn, 0u, static_cast<u32>(count), prof);
         if (prof)
-          *detail::CurrentNodeParallelAccum() += session.Sum();
+          *node_accum += session.Sum();
         return;
       }
 
-      const u32 chunk = detail::ParallelQueryChunkEntities();
-      const u32 nchunks = static_cast<u32>((count + chunk - 1u) / chunk);
+      const u32 chunk = std::max(1u, detail::ParallelQueryChunkEntities());
+      const u32 nchunks = static_cast<u32>((count - 1u) / chunk + 1u);
       Fn *fn_ptr = std::addressof(fn);
       jobsystem::Counter counter = {};
       for (u32 c = 0u; c + 1u < nchunks; ++c) {
@@ -892,7 +894,7 @@ private:
       counter.Wait();
 
       if (prof)
-        *detail::CurrentNodeParallelAccum() += session.Sum();
+        *node_accum += session.Sum();
     }
   }
 
@@ -1297,8 +1299,7 @@ private:
     if (prof) {
       const f64 ms =
           std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
-      const u32 wi = jobsystem::GetCurrentWorkerIndex();
-      prof->Add(wi == U32_MAX ? 0u : wi, ms);
+      prof->Add(jobsystem::GetCurrentWorkerIndex(), ms);
     }
   }
 
@@ -1321,8 +1322,7 @@ private:
     if (prof) {
       const f64 ms =
           std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
-      const u32 wi = jobsystem::GetCurrentWorkerIndex();
-      prof->Add(wi == U32_MAX ? 0u : wi, ms);
+      prof->Add(jobsystem::GetCurrentWorkerIndex(), ms);
     }
   }
 

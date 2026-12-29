@@ -842,3 +842,122 @@ TEST_CASE("SpatialHash3D const queries after boundary removal are safe concurren
     th.join();
   CHECK(ok.load() == 4u);
 }
+
+TEST_CASE("DynamicBvh maintains O(log N) AVL height and drops zero leaves on 600 nested boxes") {
+  mosaic::spatial::DynamicBvh bvh;
+  constexpr u32 kCount = 600u;
+  for (u32 i = 0u; i < kCount; ++i) {
+    const f32 hi = 1.0f + 0.01f * static_cast<f32>(i);
+    bvh.Insert(i, AABB{.min = {0.0f, 0.0f, 0.0f}, .max = {hi, hi, hi}});
+  }
+  CHECK(bvh.Validate());
+  /* AVL upper bound for 600 leaves is <= 15 (far below the old 300 degenerate height). */
+  CHECK(bvh.Height() <= 20);
+
+  /* QueryRay must visit all 600 leaves (previously dropped 89 leaves at sp == 256). */
+  std::vector<u64> ray_hits;
+  bvh.QueryRay({-1.0f, 0.5f, 0.5f}, {1.0f, 0.0f, 0.0f}, 100.0f,
+               [&](u64 id, f32) { ray_hits.push_back(id); });
+  CHECK(ray_hits.size() == kCount);
+
+  const auto closest = bvh.QueryRayClosest({-1.0f, 0.5f, 0.5f}, {1.0f, 0.0f, 0.0f}, 100.0f);
+  REQUIRE(closest.has_value());
+  CHECK(closest->id == 0u);
+
+  const auto nearest = bvh.QueryNearest({0.5f, 0.5f, 0.5f});
+  REQUIRE(nearest.has_value());
+  CHECK(nearest->id == 0u);
+}
+
+TEST_CASE("DynamicBvh and SpatialHash3D reject NaN frustum planes with 0 hits") {
+  mosaic::spatial::DynamicBvh bvh;
+  SpatialHash3D hash;
+  const AABB box = BoxFromCenter({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f});
+  bvh.Insert(1u, box);
+  hash.Insert(1u, box);
+
+  const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+  const std::array<glm::vec4, 6> nan_planes = {
+      glm::vec4{nan, 0.0f, 0.0f, 1.0f},   glm::vec4{-1.0f, 0.0f, 0.0f, 10.0f},
+      glm::vec4{0.0f, 1.0f, 0.0f, 10.0f}, glm::vec4{0.0f, -1.0f, 0.0f, 10.0f},
+      glm::vec4{0.0f, 0.0f, 1.0f, 10.0f}, glm::vec4{0.0f, 0.0f, -1.0f, 10.0f},
+  };
+
+  std::vector<u64> bvh_hits;
+  std::vector<u64> hash_hits;
+  bvh.QueryFrustum(nan_planes, Collect(bvh_hits));
+  hash.QueryFrustum(nan_planes, Collect(hash_hits));
+  CHECK(bvh_hits.empty());
+  CHECK(hash_hits.empty());
+}
+
+TEST_CASE("SpatialHash3D handles tiny cell_size QueryKNearest, NaN/negative radius, huge "
+          "QuerySphere, and out-of-range coordinates") {
+  /* 1. Tiny cell_size + huge max_radius must not trigger double->i64 overflow UB. */
+  {
+    SpatialHash3D hash(SpatialHash3DConfig{.cell_size = 0.001f});
+    hash.Insert(7u, BoxFromCenter({0.0f, 0.0f, 0.0f}, {0.0002f, 0.0002f, 0.0002f}));
+    std::vector<mosaic::spatial::NearestHit> hits;
+    hash.QueryKNearest({0.0f, 0.0f, 0.0f}, 1u, 1e16f, hits);
+    REQUIRE(hits.size() == 1u);
+    CHECK(hits[0].id == 7u);
+  }
+
+  /* 2. NaN and negative radii are rejected by Insert and Update. */
+  {
+    SpatialHash3D hash;
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    hash.Insert(1u, {0.0f, 0.0f, 0.0f}, nan);
+    hash.Insert(2u, {0.0f, 0.0f, 0.0f}, -5.0f);
+    CHECK(hash.Count() == 0u);
+
+    hash.Insert(3u, {1.0f, 2.0f, 3.0f}, 2.0f);
+    CHECK(hash.Count() == 1u);
+    CHECK_FALSE(hash.Update(3u, {1.0f, 2.0f, 3.0f}, nan));
+    CHECK_FALSE(hash.Update(3u, {1.0f, 2.0f, 3.0f}, -1.0f));
+    const auto b = hash.Bounds(3u);
+    REQUIRE(b.has_value());
+    CHECK(b->max.x == doctest::Approx(3.0f));
+  }
+
+  /* 3. Huge QuerySphere where center + radius overflows f32 still finds grid entries. */
+  {
+    SpatialHash3D hash;
+    hash.Insert(42u, BoxFromCenter({0.0f, 0.0f, 0.0f}, {1.0f, 1.0f, 1.0f}));
+    std::vector<u64> hits;
+    hash.QuerySphere({2e38f, 0.0f, 0.0f}, 2.5e38f, Collect(hits));
+    REQUIRE(hits.size() == 1u);
+    CHECK(hits[0] == 42u);
+  }
+
+  /* 4. Coordinates beyond i32 cell range route to oversized_slots_ and remain queryable. */
+  {
+    SpatialHash3D hash(SpatialHash3DConfig{.cell_size = 8.0f});
+    const AABB far_box{.min = {2e10f, 2e10f, 2e10f},
+                       .max = {2e10f + 1.0f, 2e10f + 1.0f, 2e10f + 1.0f}};
+    hash.Insert(99u, far_box);
+    CHECK(hash.OversizedCount() == 1u);
+    const auto hit =
+        hash.QueryRayClosest({2e10f - 5.0f, 2e10f + 0.5f, 2e10f + 0.5f}, {1.0f, 0.0f, 0.0f}, 20.0f);
+    REQUIRE(hit.has_value());
+    CHECK(hit->id == 99u);
+  }
+}
+
+TEST_CASE("DynamicBvh MakeFatAabb clamps extreme finite bounds and keeps SAH finite") {
+  mosaic::spatial::DynamicBvh bvh;
+  const AABB extreme{.min = {2.5e38f, -1.0f, -1.0f}, .max = {3.0e38f, 1.0f, 1.0f}};
+  bvh.Insert(1u, extreme);
+  bvh.Insert(2u, BoxFromCenter({-2.0e38f, 0.0f, 0.0f}, {1.0e20f, 1.0e20f, 1.0e20f}));
+  bvh.Update(1u, extreme, {1.0e38f, 0.0f, 0.0f});
+  CHECK(bvh.Validate());
+
+  const auto fat = bvh.FatBounds(1u);
+  REQUIRE(fat.has_value());
+  CHECK(std::isfinite(fat->min.x));
+  CHECK(std::isfinite(fat->max.x));
+  CHECK(std::isfinite(fat->min.y));
+  CHECK(std::isfinite(fat->max.y));
+  CHECK(std::isfinite(fat->min.z));
+  CHECK(std::isfinite(fat->max.z));
+}

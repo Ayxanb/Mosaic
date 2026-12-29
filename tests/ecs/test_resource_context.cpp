@@ -114,3 +114,49 @@ TEST_CASE("ResourceContext: lookups run alongside registration of other types") 
   reader.join();
   CHECK(misses == 0u);
 }
+
+TEST_CASE("ResourceContext: destructors may use the context while it drops them") {
+  struct PeerResource {
+    int magic = 1234;
+  };
+  struct ReentrantResource {
+    ResourceContext *ctx = nullptr;
+    bool *saw_null_peer = nullptr;
+    bool *removed_without_deadlock = nullptr;
+
+    ~ReentrantResource() {
+      if (ctx) {
+        if (saw_null_peer)
+          *saw_null_peer = (ctx->TryGet<PeerResource>() == nullptr);
+        ctx->Remove<PeerResource>();
+        if (removed_without_deadlock)
+          *removed_without_deadlock = true;
+      }
+    }
+  };
+
+  /* Case 1: Clear() destroys the newest first, outside mutex_. */
+  {
+    ResourceContext ctx;
+    bool saw_null_peer = false;
+    bool removed_ok = false;
+    ctx.Add<PeerResource>(0u);
+    ctx.Add<ReentrantResource>(0u, &ctx, &saw_null_peer, &removed_ok);
+    ctx.Clear();
+    CHECK_FALSE(saw_null_peer);
+    CHECK(removed_ok);
+  }
+
+  /* Case 2: Remove<T>() invokes deleter outside mutex_, allowing re-entrant Remove<U>(). */
+  {
+    ResourceContext ctx;
+    bool saw_null_peer = false;
+    bool removed_ok = false;
+    ctx.Add<PeerResource>(0u);
+    ctx.Add<ReentrantResource>(0u, &ctx, &saw_null_peer, &removed_ok);
+    ctx.Remove<ReentrantResource>();
+    CHECK_FALSE(saw_null_peer);
+    CHECK(removed_ok);
+    CHECK(ctx.TryGet<PeerResource>() == nullptr);
+  }
+}

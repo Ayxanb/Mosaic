@@ -82,10 +82,10 @@ private:
   [[nodiscard]] VoidResult RunPhase(App &app, SystemPhase phase);
 
   World world_;
-  SystemScheduler scheduler_;
-  ResourceContext resources_;
   CommandBuffer commands_;
   EventQueue events_;
+  ResourceContext resources_;
+  SystemScheduler scheduler_;
   ScopedScheduleAttachment attachment_;
   bool scheduler_built_ = false;
 };

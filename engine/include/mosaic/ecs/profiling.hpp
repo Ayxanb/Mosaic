@@ -26,6 +26,8 @@ MOSAIC_ECS_API void SetCurrentNodeParallelAccum(f64 *accum) noexcept;
 /// and MOSAIC_QUERY_CHUNK_ENTITIES.
 MOSAIC_ECS_API u64 ParallelQueryMinEntities() noexcept;
 MOSAIC_ECS_API u32 ParallelQueryChunkEntities() noexcept;
+MOSAIC_ECS_API u64 ParsePositiveU64(const char *value, u64 fallback) noexcept;
+MOSAIC_ECS_API u32 ClampQueryChunkEntities(u64 value) noexcept;
 
 /// Per-call timing slots, one per worker, so chunk jobs need no atomics. Lives on the caller's
 /// stack until the jobs finish.

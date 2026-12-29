@@ -464,3 +464,74 @@ TEST_CASE("CommandBuffer::Flush survives a hook that destroys the entity being c
   session.Add(U32_MAX, 3.0);
   CHECK(session.Sum() == doctest::Approx(7.0));
 }
+
+namespace {
+struct SparseKiller {
+  static constexpr mosaic::ecs::StorageMode kStorageMode = mosaic::ecs::StorageMode::Sparse;
+  int value = 0;
+};
+struct SparseVictim {
+  static constexpr mosaic::ecs::StorageMode kStorageMode = mosaic::ecs::StorageMode::Sparse;
+  int value = 0;
+};
+struct ArchA {
+  int a = 0;
+};
+struct ArchB {
+  int b = 0;
+};
+} /* namespace */
+
+TEST_CASE(
+    "ecs::World: add-hook destroying entity mid-CreateWith and mid-AttachBatch stops safely") {
+  /* Case 1: Type-erased CreateWith with two sparse components where the first add-hook destroys
+     the entity must not abort on the second sparse component or fire archetype hooks on dead e. */
+  {
+    mosaic::ecs::World world;
+    int victim_hooks = 0;
+    int arch_hooks = 0;
+    world.RegisterOnComponentAdded<SparseKiller>(
+        [](mosaic::ecs::World &w, mosaic::ecs::Entity e, void *) { w.Destroy(e); });
+    world.RegisterOnComponentAdded<SparseVictim>(
+        [](mosaic::ecs::World &, mosaic::ecs::Entity, void *u) { ++*static_cast<int *>(u); },
+        &victim_hooks);
+    world.RegisterOnComponentAdded<ArchA>(
+        [](mosaic::ecs::World &, mosaic::ecs::Entity, void *u) { ++*static_cast<int *>(u); },
+        &arch_hooks);
+
+    std::vector<mosaic::ecs::World::DefaultComponent> comps{
+        mosaic::ecs::World::DescribeDefaultComponent<SparseKiller>(),
+        mosaic::ecs::World::DescribeDefaultComponent<SparseVictim>(),
+        mosaic::ecs::World::DescribeDefaultComponent<ArchA>(),
+    };
+    std::sort(comps.begin(), comps.end(),
+              [](const auto &lhs, const auto &rhs) { return lhs.id < rhs.id; });
+
+    const mosaic::ecs::Entity e = world.CreateWith(comps);
+    CHECK_FALSE(world.IsValid(e));
+    CHECK(victim_hooks == 0);
+    CHECK(arch_hooks == 0);
+  }
+
+  /* Case 2: Templated CreateWith / AttachBatch where ArchA's first hook destroys the entity
+     must not invoke ArchA's second hook, ArchB's hook, or SparseVictim's hook. */
+  {
+    mosaic::ecs::World world;
+    int second_hooks = 0;
+    world.RegisterOnComponentAdded<ArchA>(
+        [](mosaic::ecs::World &w, mosaic::ecs::Entity e, void *) { w.Destroy(e); });
+    world.RegisterOnComponentAdded<ArchA>(
+        [](mosaic::ecs::World &, mosaic::ecs::Entity, void *u) { ++*static_cast<int *>(u); },
+        &second_hooks);
+    world.RegisterOnComponentAdded<ArchB>(
+        [](mosaic::ecs::World &, mosaic::ecs::Entity, void *u) { ++*static_cast<int *>(u); },
+        &second_hooks);
+    world.RegisterOnComponentAdded<SparseVictim>(
+        [](mosaic::ecs::World &, mosaic::ecs::Entity, void *u) { ++*static_cast<int *>(u); },
+        &second_hooks);
+
+    const mosaic::ecs::Entity e = world.CreateWith(ArchA{1}, ArchB{2}, SparseVictim{3});
+    CHECK_FALSE(world.IsValid(e));
+    CHECK(second_hooks == 0);
+  }
+}

@@ -109,17 +109,31 @@ void RebuildHierarchyDepthLevels(ecs::World &world) {
   h.depth_offsets[0] = 0;
 
   /* Level 0 = roots (no valid parent). */
+  std::vector<u8> visited;
+  const auto mark_visited = [&visited](ecs::Entity e) -> bool {
+    if (e.index >= visited.size())
+      visited.resize(static_cast<size_t>(e.index) + 1u, 0u);
+    if (visited[e.index] != 0u)
+      return false;
+    visited[e.index] = 1u;
+    return true;
+  };
+
+  u64 hierarchy_count = 0u;
   for (auto [e, hi] : world.View<const ecs::HierarchyComponent>()) {
+    ++hierarchy_count;
     if (!hi.parent.IsValid() || !world.IsValid(hi.parent)) {
-      h.depth_entity_storage.push_back(e);
-      h.parent_storage.push_back(ecs::InvalidEntity);
+      if (mark_visited(e)) {
+        h.depth_entity_storage.push_back(e);
+        h.parent_storage.push_back(ecs::InvalidEntity);
+      }
     }
   }
   h.depth_level_count = 1;
   h.depth_offsets[1] = static_cast<u32>(h.depth_entity_storage.size());
 
-  /* An entity has one slot in a sound hierarchy, so running out of slots means
-     the sibling links are cyclic or shared. */
+  /* An entity has one slot in a sound hierarchy, so revisiting an entity or
+     running out of slots means the sibling or parent links are cyclic or shared. */
   const u64 max_slots = world.EntityCount();
   bool corrupt = false;
   bool truncated = false;
@@ -142,7 +156,7 @@ void RebuildHierarchyDepthLevels(ecs::World &world) {
         const auto *chi = world.TryGetConst<ecs::HierarchyComponent>(child);
         ecs::Entity next = chi ? chi->next_sibling : ecs::InvalidEntity;
         if (world.IsValid(child)) {
-          if (h.depth_entity_storage.size() >= max_slots) {
+          if (h.depth_entity_storage.size() >= max_slots || !mark_visited(child)) {
             corrupt = true;
             break;
           }
@@ -158,6 +172,8 @@ void RebuildHierarchyDepthLevels(ecs::World &world) {
         h.depth_offsets[h.depth_level_count] != h.depth_offsets[h.depth_level_count - 1])
       truncated = true;
   }
+  if (!truncated && h.depth_entity_storage.size() < hierarchy_count)
+    corrupt = true;
   if (corrupt)
     LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Error, 10u,
                   "Transform hierarchy has cyclic or shared sibling links; some entities keep "

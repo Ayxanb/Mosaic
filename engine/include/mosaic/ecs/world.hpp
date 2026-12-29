@@ -192,8 +192,9 @@ public:
           world.sparse_.Replace(id, std::make_unique<SparseSet<T>>(std::move(*set)));
       };
       result.add_sparse = [](World &world, Entity entity) {
-        if (!world.Has<T>(entity)) // an added hook may have attached it already
-          world.Add<T>(entity);
+        if (world.IsValid(entity) &&
+            !world.Has<T>(entity)) // an added hook may have attached or destroyed it
+          world.AddSparseDiscard<T>(entity);
       };
     }
     return result;
@@ -231,6 +232,7 @@ public:
                          : std::span<const ComponentId>(heap_ids.data(), heap_ids.size());
 
     const Entity entity = Create();
+    const u64 start_instance_id = instance_id_;
     if (!ids.empty()) {
       const auto row = archetypes_.AllocateBatchRow(entity, ids, CurrentTick());
       auto &archetype = archetypes_.ArchetypeAt(row.archetype_id);
@@ -245,12 +247,19 @@ public:
         ++constructed;
       }
     }
-    for (const auto &component : components)
+    for (const auto &component : components) {
+      if (instance_id_ != start_instance_id || !IsValid(entity))
+        break;
       if (component.add_sparse)
         component.add_sparse(*this, entity);
+    }
     if (!on_component_added_hooks_.empty()) {
-      for (const ComponentId cid : ids)
-        InvokeComponentHooks(on_component_added_hooks_, cid, entity);
+      for (const ComponentId cid : ids) {
+        if (instance_id_ != start_instance_id || !IsValid(entity))
+          break;
+        if (HasById(entity, cid))
+          InvokeComponentHooks(on_component_added_hooks_, cid, entity, true);
+      }
     }
     return entity;
   }
@@ -818,10 +827,11 @@ private:
   }
 
   bool InvokeComponentHooks(const std::unordered_map<ComponentId, std::vector<HookEntry>> &table,
-                            ComponentId id, Entity entity) {
+                            ComponentId id, Entity entity, bool require_present = false) {
     const auto it = table.find(id);
     if (it == table.end() || it->second.empty())
       return false;
+    const u64 start_instance_id = instance_id_;
     constexpr size_t kInlineHooks = 16u;
     std::array<HookEntry, kInlineHooks> inline_hooks{};
     std::vector<HookEntry> heap_hooks;
@@ -834,17 +844,44 @@ private:
       heap_hooks = it->second;
       hooks = heap_hooks;
     }
-    for (const HookEntry &hook : hooks)
+    for (const HookEntry &hook : hooks) {
+      if (instance_id_ != start_instance_id || !entities_.IsValid(entity))
+        break;
+      if (require_present && !HasById(entity, id))
+        break;
       hook.fn(*this, entity, hook.user_data);
+    }
     return true;
+  }
+
+  template <ComponentType T, typename... Args>
+  void AddSparseDiscard(Entity entity, Args &&...args) {
+    AssertNoActiveQueries("World::Add");
+    MOSAIC_CHECK(IsValid(entity), "ecs::World::Add requires a live entity");
+    sparse_.GetOrCreate<T>(ComponentIdFor<T>())
+        .AddWithTick(entity, CurrentTick(), std::forward<Args>(args)...);
+    if (!on_component_added_hooks_.empty())
+      InvokeComponentHooks(on_component_added_hooks_, ComponentIdFor<T>(), entity, true);
   }
 
   template <typename T> void AttachBatchSparse(Entity e, T &&value) {
     using Raw = std::remove_cvref_t<T>;
     if constexpr (ComponentStorageMode<Raw>() == StorageMode::Sparse) {
       // Added hooks have run by now: one may have attached Raw or destroyed `e`.
-      if (IsValid(e))
-        Set<Raw>(e, std::forward<T>(value));
+      if (!IsValid(e))
+        return;
+      if (Raw *existing = TryGet<Raw>(e)) {
+        if constexpr (std::is_assignable_v<Raw &, T>) {
+          *existing = std::forward<T>(value);
+        } else if constexpr (std::is_move_assignable_v<Raw>) {
+          *existing = Raw(std::forward<T>(value));
+        } else {
+          std::destroy_at(existing);
+          ::new (existing) Raw(std::forward<T>(value));
+        }
+        return;
+      }
+      AddSparseDiscard<Raw>(e, std::forward<T>(value));
     }
   }
 
@@ -869,6 +906,7 @@ private:
   template <typename... Components> void AttachBatchImpl(Entity e, Components &&...values) {
     static_assert(detail::AreTypesUnique<std::remove_cvref_t<Components>...>::value,
                   "AttachBatchImpl requires unique component types");
+    const u64 start_instance_id = instance_id_;
     constexpr size_t kArchCount =
         ((ComponentStorageMode<std::remove_cvref_t<Components>>() == StorageMode::Archetype ? 1u
                                                                                             : 0u) +
@@ -883,11 +921,16 @@ private:
       auto &arch = archetypes_.ArchetypeAt(alloc.archetype_id);
       (ConstructBatchArchComponent(arch, alloc.row, std::forward<Components>(values)), ...);
       if (!on_component_added_hooks_.empty()) {
-        for (const ComponentId cid : ids)
-          InvokeComponentHooks(on_component_added_hooks_, cid, e);
+        for (const ComponentId cid : ids) {
+          if (instance_id_ != start_instance_id || !IsValid(e))
+            break;
+          if (HasById(e, cid))
+            InvokeComponentHooks(on_component_added_hooks_, cid, e, true);
+        }
       }
     }
-    (AttachBatchSparse(e, std::forward<Components>(values)), ...);
+    if (instance_id_ == start_instance_id && IsValid(e))
+      (AttachBatchSparse(e, std::forward<Components>(values)), ...);
   }
 
   EntityPool entities_;
