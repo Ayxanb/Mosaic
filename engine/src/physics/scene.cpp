@@ -1277,50 +1277,6 @@ void Scene::Teleport(ecs::World &world, ecs::Entity e, const glm::vec3 &position
   }
 }
 
-void Scene::ShiftOrigin(ecs::World &world, const glm::vec3 &offset) {
-  if (!impl_ || !impl_->initialized)
-    return;
-  if (offset == glm::vec3(0.0f))
-    return;
-
-  const JPH::Vec3 d(offset.x, offset.y, offset.z);
-  auto &bi = impl_->physics->GetBodyInterface();
-
-  /* Translate every body by -offset. SetPosition (position only) leaves
-     rotation and velocity untouched; DontActivate keeps sleeping bodies asleep,
-     preserving activation state. A pure translation, so warm-started contacts
-     stay valid. */
-  for (JPH::BodyID id : impl_->bodies) {
-    if (!bi.IsAdded(id))
-      continue;
-    bi.SetPosition(id, bi.GetPosition(id) - JPH::RVec3(d), JPH::EActivation::DontActivate);
-  }
-  for (auto &c : impl_->characters)
-    if (c)
-      c->SetPosition(c->GetPosition() - JPH::RVec3(d));
-
-  /* Shift world-anchored constraints (body_b invalid) so pinned anchors move
-     with the rebased origin. */
-  bool rebuild_world_joints = false;
-  for (auto [e, jc] : world.View<ecs::JointComponent>()) {
-    if (!jc.connected_entity.IsValid()) {
-      jc.anchor_b -= offset;
-      if (impl_->joints.find(PackEntity(e)) != impl_->joints.end())
-        rebuild_world_joints = true;
-    }
-  }
-  if (rebuild_world_joints)
-    SyncJoints(*impl_, world);
-
-  /* Shift the fixed-step interpolation history too, or EndFixedStep would blend
-     across the shift (a visible one-step teleport of every simulated body). */
-  for (auto [e, interp] : world.View<ecs::PhysicsInterpolationComponent>()) {
-    (void)e;
-    interp.prev_pos -= offset;
-    interp.curr_pos -= offset;
-  }
-}
-
 void Scene::OptimizeBroadPhase() {
   if (impl_ && impl_->initialized && impl_->physics)
     impl_->physics->OptimizeBroadPhase();
