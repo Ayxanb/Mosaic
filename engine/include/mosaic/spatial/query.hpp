@@ -77,7 +77,18 @@ template <typename Callback>
   }
 }
 
-/// True unless the box lies entirely behind one of the planes.
+/// True when all 6 frustum planes have finite components.
+[[nodiscard]] MOSAIC_INLINE bool
+FrustumPlanesFinite(std::span<const glm::vec4, 6> planes) noexcept {
+  for (const glm::vec4 &plane : planes) {
+    if (!std::isfinite(plane.x) || !std::isfinite(plane.y) || !std::isfinite(plane.z) ||
+        !std::isfinite(plane.w))
+      return false;
+  }
+  return true;
+}
+
+/// True unless the box lies entirely behind one of the planes (or any plane test is non-finite).
 [[nodiscard]] MOSAIC_INLINE bool AabbTouchesFrustum(const Aabb &box,
                                                     std::span<const glm::vec4, 6> planes) noexcept {
   for (const glm::vec4 &plane : planes) {
@@ -86,7 +97,7 @@ template <typename Callback>
         plane.y >= 0.0f ? box.max.y : box.min.y,
         plane.z >= 0.0f ? box.max.z : box.min.z,
     };
-    if (plane.x * p_vertex.x + plane.y * p_vertex.y + plane.z * p_vertex.z + plane.w < 0.0f)
+    if (!(plane.x * p_vertex.x + plane.y * p_vertex.y + plane.z * p_vertex.z + plane.w >= 0.0f))
       return false;
   }
   return true;

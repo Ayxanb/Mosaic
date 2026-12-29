@@ -118,11 +118,15 @@ public:
   /// Implicit conversion to T for transparent use in expressions.
   operator T() const noexcept(kIsAtomic) { return Value(); }
 
-  /// Clamps if the Clamp flag is set; silently ignored for a ReadOnly variable (use FromString or
-  /// SetF64 to get an error).
+  /// Clamps if the Clamp flag is set; silently ignored for a ReadOnly variable or a non-finite
+  /// floating-point value (use FromString or SetF64 to get an error).
   CVar &operator=(T v) {
     if (HasFlag(flags, CVarFlags::ReadOnly))
       return *this;
+    if constexpr (std::is_floating_point_v<T>) {
+      if (!std::isfinite(v))
+        return *this;
+    }
     if (HasFlag(flags, CVarFlags::Clamp))
       v = std::clamp(v, min, max);
     Store(std::move(v));

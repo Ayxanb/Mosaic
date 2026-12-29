@@ -19,6 +19,7 @@
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/serialize/component_metadata.hpp>
 #endif
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -116,8 +117,12 @@ TEST_CASE("Saved CVars keep their exact value and replace the file atomically") 
   REQUIRE(vars.Register<f64>("test.wide", "value", "test", 0.0, 0.0, 0.0).has_value());
   REQUIRE(vars.Find("test.small")->SetF64(static_cast<f64>(1.0e-7f)).has_value());
   REQUIRE(vars.Find("test.wide")->SetF64(1234.000000123456).has_value());
-  const std::filesystem::path file =
-      std::filesystem::temp_directory_path() / "mosaic_cvar_roundtrip.json";
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "mosaic_cvar_atomic_roundtrip";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  REQUIRE(std::filesystem::create_directories(dir, ec));
+  const std::filesystem::path file = dir / "mosaic_cvar_roundtrip.json";
   REQUIRE(vars.SaveToFile(file).has_value());
   vars.Find("test.small")->ResetToDefault();
   vars.Find("test.wide")->ResetToDefault();
@@ -125,18 +130,114 @@ TEST_CASE("Saved CVars keep their exact value and replace the file atomically") 
   CHECK(vars.Find("test.small")->AsF64() == static_cast<f64>(1.0e-7f));
   CHECK(vars.Find("test.wide")->AsF64() == 1234.000000123456);
 
-  /* A directory where the temporary file goes: an atomic save fails and leaves the old file. */
-  std::filesystem::path blocker = file;
-  blocker += ".tmp";
-  std::filesystem::create_directories(blocker);
+  /* Saving over an existing directory fails at atomic rename and cleans up its temp file. */
+  const std::filesystem::path dir_target = dir / "dir_blocker";
+  REQUIRE(std::filesystem::create_directories(dir_target, ec));
+  CHECK_FALSE(vars.SaveToFile(dir_target).has_value());
+  CHECK(std::filesystem::is_directory(dir_target, ec));
+
+  /* Blocking temp-file creation in the parent directory leaves the existing file untouched. */
   std::string before;
   std::string after;
   REQUIRE(platform::fs::ReadTextFile(file, &before).has_value());
   REQUIRE(vars.Find("test.wide")->SetF64(2.0).has_value());
-  CHECK_FALSE(vars.SaveToFile(file).has_value());
-  REQUIRE(platform::fs::ReadTextFile(file, &after).has_value());
-  CHECK(after == before);
-  std::filesystem::remove(blocker);
+#if !defined(MOSAIC_PLATFORM_WINDOWS)
+  {
+    std::filesystem::permissions(dir,
+                                 std::filesystem::perms::owner_write |
+                                     std::filesystem::perms::group_write |
+                                     std::filesystem::perms::others_write,
+                                 std::filesystem::perm_options::remove, ec);
+    struct RestorePerms {
+      std::filesystem::path path;
+      ~RestorePerms() {
+        std::error_code restore_ec;
+        std::filesystem::permissions(path, std::filesystem::perms::owner_write,
+                                     std::filesystem::perm_options::add, restore_ec);
+      }
+    } restore_perms{dir};
+    if (!ec && std::filesystem::status(dir, ec).permissions() != std::filesystem::perms::all) {
+      CHECK_FALSE(vars.SaveToFile(file).has_value());
+      REQUIRE(platform::fs::ReadTextFile(file, &after).has_value());
+      CHECK(after == before);
+    }
+  }
+#endif
+  u32 leftover_tmp = 0u;
+  for (const auto &entry : std::filesystem::directory_iterator(dir, ec)) {
+    if (entry.path().extension() == ".tmp")
+      ++leftover_tmp;
+  }
+  CHECK(leftover_tmp == 0u);
+  std::filesystem::remove_all(dir, ec);
+}
+
+TEST_CASE("CVar rejects non-finite registration bounds and assignment writes") {
+  cvar::CVarRegistry vars;
+  const f32 nan32 = std::numeric_limits<f32>::quiet_NaN();
+  const f32 inf32 = std::numeric_limits<f32>::infinity();
+  const f64 nan64 = std::numeric_limits<f64>::quiet_NaN();
+  const f64 inf64 = std::numeric_limits<f64>::infinity();
+
+  CHECK_FALSE(vars.Register<f32>("bad.nan_init", "d", "c", nan32, 0.0f, 1.0f).has_value());
+  CHECK_FALSE(vars.Register<f32>("bad.inf_low", "d", "c", 0.5f, -inf32, 1.0f).has_value());
+  CHECK_FALSE(vars.Register<f32>("bad.inf_high", "d", "c", 0.5f, 0.0f, inf32).has_value());
+  CHECK_FALSE(vars.Register<f64>("bad.nan_init64", "d", "c", nan64, 0.0, 1.0).has_value());
+  CHECK_FALSE(vars.Register<f64>("bad.inf_low64", "d", "c", 0.5, -inf64, 1.0).has_value());
+  CHECK_FALSE(vars.Register<f64>("bad.inf_high64", "d", "c", 0.5, 0.0, inf64).has_value());
+  CHECK(vars.Count() == 0u);
+
+  cvar::CVar<f32> fvar("local.f32", "d", "c", 2.5f, 0.0f, 10.0f,
+                       cvar::CVarFlags::Save | cvar::CVarFlags::Clamp);
+  fvar = nan32;
+  CHECK(fvar.Value() == doctest::Approx(2.5f));
+  fvar = inf32;
+  CHECK(fvar.Value() == doctest::Approx(2.5f));
+  fvar = -inf32;
+  CHECK(fvar.Value() == doctest::Approx(2.5f));
+  fvar = 20.0f;
+  CHECK(fvar.Value() == doctest::Approx(10.0f));
+
+  cvar::CVar<f64> dvar("local.f64", "d", "c", 3.5, 0.0, 10.0,
+                       cvar::CVarFlags::Save | cvar::CVarFlags::Clamp);
+  dvar = nan64;
+  CHECK(dvar.Value() == doctest::Approx(3.5));
+  dvar = inf64;
+  CHECK(dvar.Value() == doctest::Approx(3.5));
+  dvar = -inf64;
+  CHECK(dvar.Value() == doctest::Approx(3.5));
+}
+
+TEST_CASE("CVarRegistry SaveToFile and LoadFromFile release registry mutex before virtual calls") {
+  cvar::CVarRegistry vars;
+  REQUIRE(vars.Register<std::string>("io.label", "label", "test", "alpha", "", "").has_value());
+  REQUIRE(vars.Register<f64>("io.scale", "scale", "test", 1.5, 0.0, 10.0).has_value());
+
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() / "mosaic_cvar_concurrent_io.json";
+  REQUIRE(vars.SaveToFile(file).has_value());
+
+  auto label_var = vars.Find("io.label");
+  REQUIRE(label_var != nullptr);
+
+  std::atomic<bool> stop{false};
+  std::thread mutator([&] {
+    for (int i = 0; i < 200 && !stop.load(std::memory_order_acquire); ++i) {
+      (void)label_var->FromString((i % 2 == 0) ? "alpha" : "beta");
+      (void)vars.Register<i32>("io.ephemeral", "tmp", "test", i, 0, 1000, cvar::CVarFlags::None);
+      vars.Unregister("io.ephemeral");
+    }
+  });
+
+  for (int i = 0; i < 40; ++i) {
+    CHECK(vars.SaveToFile(file).has_value());
+    CHECK(vars.LoadFromFile(file).has_value());
+  }
+  stop.store(true, std::memory_order_release);
+  mutator.join();
+
+  const std::string final_label = label_var->ToString();
+  CHECK((final_label == "alpha" || final_label == "beta"));
   std::filesystem::remove(file);
 }
 

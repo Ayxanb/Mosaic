@@ -138,6 +138,12 @@ constexpr u64 ComputeToolchainAbiHash() noexcept {
 
 #if defined(__SANITIZE_ADDRESS__)
   h = detail::FnvMixByte(h, 1u);
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+  h = detail::FnvMixByte(h, 1u);
+#else
+  h = detail::FnvMixByte(h, 0u);
+#endif
 #else
   h = detail::FnvMixByte(h, 0u);
 #endif
@@ -146,6 +152,18 @@ constexpr u64 ComputeToolchainAbiHash() noexcept {
   h = detail::FnvMixByte(h, 1u);
 #elif defined(__has_feature)
 #if __has_feature(thread_sanitizer)
+  h = detail::FnvMixByte(h, 1u);
+#else
+  h = detail::FnvMixByte(h, 0u);
+#endif
+#else
+  h = detail::FnvMixByte(h, 0u);
+#endif
+
+#if defined(__SANITIZE_UNDEFINED__)
+  h = detail::FnvMixByte(h, 1u);
+#elif defined(__has_feature)
+#if __has_feature(undefined_behavior_sanitizer)
   h = detail::FnvMixByte(h, 1u);
 #else
   h = detail::FnvMixByte(h, 0u);
@@ -186,6 +204,12 @@ constexpr u64 ComputeToolchainAbiHash() noexcept {
   h = detail::FnvMixU64(h, static_cast<u64>(_ITERATOR_DEBUG_LEVEL) + 1u);
 #else
   h = detail::FnvMixU64(h, 0u);
+#endif
+
+#if defined(MOSAIC_SHARED_BUILD) && MOSAIC_SHARED_BUILD
+  h = detail::FnvMixByte(h, 1u);
+#else
+  h = detail::FnvMixByte(h, 0u);
 #endif
 
 #if defined(MOSAIC_NO_EXCEPTIONS)

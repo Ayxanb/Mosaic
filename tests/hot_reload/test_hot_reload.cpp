@@ -14,6 +14,7 @@
 #include <mosaic/ecs/ecs_runtime.hpp>
 #include <mosaic/ecs/registry_freeze.hpp>
 #include <mosaic/modules/hot_reload.hpp>
+#include <mosaic/platform/shared_library.hpp>
 #include <mosaic/serialize/hot_reload_binding.hpp>
 #include <mosaic/serialize/type_registry.hpp>
 
@@ -256,4 +257,147 @@ TEST_CASE("a module whose on_unload fails stays mapped") {
   loader.Unload(&*host.app);
   CHECK_FALSE(loader.IsLoaded());
   CHECK(host.controls.revision() == 1u);
+}
+
+TEST_CASE("AddressInLibrary stays valid after cwd change and unlinking the image") {
+  const fs::path dir = fs::temp_directory_path() / "mosaic_addr_in_lib_test";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  REQUIRE(fs::create_directories(dir, ec));
+
+  const fs::path built =
+      fs::path(MOSAIC_HOT_MODULE_DIR) / (std::string("hot_module_v1") + MOSAIC_HOT_MODULE_SUFFIX);
+  const fs::path copy_path = dir / (std::string("ephemeral") + MOSAIC_HOT_MODULE_SUFFIX);
+  fs::copy_file(built, copy_path, fs::copy_options::overwrite_existing, ec);
+  REQUIRE_FALSE(ec);
+
+  const fs::path prev_cwd = fs::current_path(ec);
+  REQUIRE_FALSE(ec);
+  struct CwdGuard {
+    fs::path prev;
+    ~CwdGuard() {
+      std::error_code restore_ec;
+      fs::current_path(prev, restore_ec);
+    }
+  } cwd_guard{prev_cwd};
+
+  /* Load using a relative path so path-based RTLD_NOLOAD would break on cwd change. */
+  fs::current_path(dir, ec);
+  REQUIRE_FALSE(ec);
+  platform::LibHandle lib =
+      platform::LoadSharedLibrary(std::string("./ephemeral") + MOSAIC_HOT_MODULE_SUFFIX);
+  REQUIRE(lib != nullptr);
+
+  void *sym = platform::GetSymbol(lib, "mosaic_hot_reload_query");
+  REQUIRE(sym != nullptr);
+  const auto *host_fn = reinterpret_cast<const void *>(&platform::AddressInLibrary);
+  CHECK(platform::AddressInLibrary(lib, sym));
+  CHECK_FALSE(platform::AddressInLibrary(lib, host_fn));
+
+  /* Change working directory and unlink the backing .so on POSIX while mapped. */
+  fs::current_path(prev_cwd, ec);
+  REQUIRE_FALSE(ec);
+#if !defined(MOSAIC_PLATFORM_WINDOWS)
+  CHECK(fs::remove(copy_path, ec));
+  CHECK_FALSE(fs::exists(copy_path, ec));
+#endif
+  CHECK(platform::AddressInLibrary(lib, sym));
+  CHECK_FALSE(platform::AddressInLibrary(lib, host_fn));
+
+  platform::UnloadSharedLibrary(lib);
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("concurrent loaders sharing a directory only sweep their own stem shadows") {
+  const fs::path dir = fs::temp_directory_path() / "mosaic_multi_loader_sweep";
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+  REQUIRE(fs::create_directories(dir, ec));
+
+  const fs::path built_v1 =
+      fs::path(MOSAIC_HOT_MODULE_DIR) / (std::string("hot_module_v1") + MOSAIC_HOT_MODULE_SUFFIX);
+  const fs::path built_v2 =
+      fs::path(MOSAIC_HOT_MODULE_DIR) / (std::string("hot_module_v2") + MOSAIC_HOT_MODULE_SUFFIX);
+  const fs::path mod_a = dir / (std::string("mod_a") + MOSAIC_HOT_MODULE_SUFFIX);
+  const fs::path mod_b = dir / (std::string("mod_b") + MOSAIC_HOT_MODULE_SUFFIX);
+  fs::copy_file(built_v1, mod_a, fs::copy_options::overwrite_existing, ec);
+  REQUIRE_FALSE(ec);
+  fs::copy_file(built_v2, mod_b, fs::copy_options::overwrite_existing, ec);
+  REQUIRE_FALSE(ec);
+
+  /* Seed an orphaned shadow for mod_b to confirm mod_b still sweeps its own stem. */
+  const fs::path orphan_b = dir / (std::string("mod_b.hot.1000-2000-1") + MOSAIC_HOT_MODULE_SUFFIX);
+  std::ofstream(orphan_b, std::ios::binary) << "stale";
+
+  ShadowCopyModuleLoader loader_a;
+  ShadowCopyModuleLoader loader_b;
+  REQUIRE(loader_a.LoadOrReload(mod_a.string(), nullptr));
+  REQUIRE(loader_b.LoadOrReload(mod_b.string(), nullptr));
+
+  u32 mod_a_shadows = 0u;
+  u32 mod_b_shadows = 0u;
+  for (const auto &entry : fs::directory_iterator(dir)) {
+    const std::string name = entry.path().filename().string();
+    if (name.starts_with("mod_a.hot.") && entry.path().extension() == MOSAIC_HOT_MODULE_SUFFIX)
+      ++mod_a_shadows;
+    if (name.starts_with("mod_b.hot.") && entry.path().extension() == MOSAIC_HOT_MODULE_SUFFIX)
+      ++mod_b_shadows;
+  }
+  CHECK(mod_a_shadows == 1u);
+  CHECK(mod_b_shadows == 1u);
+  CHECK_FALSE(fs::exists(orphan_b, ec));
+
+  loader_a.Unload(nullptr);
+  loader_b.Unload(nullptr);
+  fs::remove_all(dir, ec);
+}
+
+TEST_CASE("on_unload cleans up after a load that failed") {
+  Host host("mosaic_hot_reload_fail_onload");
+  ShadowCopyModuleLoader loader;
+  const ModuleId module_id = host.app->AllocateModuleId();
+  REQUIRE(serialize::BindEcsHotReload(loader, host.runtime, host.types, module_id));
+
+  host.controls.fail_revision = 1u;
+  host.controls.unload_calls = 0u;
+  host.Publish("hot_module_v1");
+
+  const VoidResult failed = loader.LoadOrReload(host.library.string(), &*host.app);
+  REQUIRE_FALSE(failed);
+  CHECK(failed.error().message == "load refused by the test");
+  CHECK(host.controls.unload_calls == 1u);
+  CHECK_FALSE(loader.IsLoaded());
+  CHECK(host.ShadowCount(MOSAIC_HOT_MODULE_SUFFIX) == 0u);
+  CHECK(host.types.Find("hot_module.health") == nullptr);
+
+  /* The same when on_load succeeds and after_reload fails. */
+  host.controls.fail_revision = 0u;
+  host.controls.unload_calls = 0u;
+  ReloadHooks hooks{};
+  hooks.module_id = module_id;
+  hooks.before_unload = [&](App &, void *image) {
+    host.runtime.GetWorld().RemoveHooksIf(
+        [](const void *code, void *lib) { return platform::AddressInLibrary(lib, code); }, image);
+    host.runtime.UnregisterModule(module_id);
+    host.types.UnregisterModule(module_id);
+  };
+  hooks.after_reload = [](App &) -> VoidResult {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument, "after_reload refused"});
+  };
+  loader.SetHooks(std::move(hooks));
+  const VoidResult after_failed = loader.LoadOrReload(host.library.string(), &*host.app);
+  REQUIRE_FALSE(after_failed);
+  CHECK(after_failed.error().message == "after_reload refused");
+  CHECK(host.controls.unload_calls == 1u);
+  CHECK_FALSE(loader.IsLoaded());
+}
+
+TEST_CASE("Toolchain ABI hash is deterministic and rejects mismatches") {
+  CHECK(kToolchainAbiHash != 0u);
+  CHECK(ComputeToolchainAbiHash() == kToolchainAbiHash);
+  CHECK(VerifyToolchainAbi(kToolchainAbiHash).has_value());
+  const VoidResult bad = VerifyToolchainAbi(kToolchainAbiHash ^ 1u);
+  REQUIRE_FALSE(bad.has_value());
+  CHECK(bad.error().category == ErrorCategory::InvalidArgument);
+  CHECK(bad.error().message.find("Toolchain ABI hash mismatch") != std::string::npos);
 }

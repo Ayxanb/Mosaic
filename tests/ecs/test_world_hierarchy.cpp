@@ -102,3 +102,39 @@ TEST_CASE("World hierarchy: cyclic sibling links cannot hang or overgrow the reb
   world::UpdateTransforms(world, 1);
   CHECK(world.Hierarchy().depth_entity_storage.size() <= world.EntityCount());
 }
+
+TEST_CASE("World hierarchy: shared child / sibling cycle deduplicates depth entries for parallel "
+          "propagation") {
+  ecs::World world;
+  const auto root1 = world.Create();
+  const auto root2 = world.Create();
+  world.Add<ecs::TransformComponent>(root1);
+  world.Add<ecs::WorldTransformComponent>(root1);
+  world.Add<ecs::TransformComponent>(root2);
+  world.Add<ecs::WorldTransformComponent>(root2);
+
+  /* Create >= 300 children so PropagateWorldTransforms enters the ParallelFor path (>= 256). */
+  ecs::Entity shared_child = ecs::InvalidEntity;
+  for (u32 i = 0u; i < 300u; ++i) {
+    const auto c = world.Create();
+    world.Add<ecs::TransformComponent>(c).position = {static_cast<f32>(i), 0.0f, 0.0f};
+    world.Add<ecs::WorldTransformComponent>(c);
+    world::SetParent(world, c, root1);
+    if (i == 0u)
+      shared_child = c;
+  }
+
+  /* Corrupt root2 to also point at shared_child, creating a dual-parented duplicate at depth 1. */
+  world.Add<ecs::HierarchyComponent>(root2).first_child = shared_child;
+  world.Hierarchy().NotifyDirty();
+
+  world::UpdateTransforms(world, 1);
+
+  const auto &storage = world.Hierarchy().depth_entity_storage;
+  u32 occurrences = 0u;
+  for (const ecs::Entity e : storage) {
+    if (e == shared_child)
+      ++occurrences;
+  }
+  CHECK(occurrences == 1u);
+}

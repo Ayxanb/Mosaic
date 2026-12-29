@@ -40,6 +40,8 @@ bool Initialize() {
       timeEndPeriod(1);
       s_timer_period_set = false;
     }
+    g_platform_state = {};
+    s_start_ticks = 0;
     return false;
   }
 

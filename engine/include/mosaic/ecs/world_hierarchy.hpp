@@ -72,24 +72,15 @@ inline void UnlinkEntityHierarchy(ecs::World &world, ecs::Entity e) {
   world.Hierarchy().NotifyDirty();
 }
 
-inline void OnHierarchyEntityDestroy(ecs::World &world, ecs::Entity e, void *) {
-  UnlinkEntityHierarchy(world, e);
-}
-
-inline void OnHierarchyComponentRemoved(ecs::World &world, ecs::Entity e, void *) {
-  UnlinkEntityHierarchy(world, e);
-}
+MOSAIC_ECS_API void OnHierarchyEntityDestroy(ecs::World &world, ecs::Entity e, void *);
+MOSAIC_ECS_API void OnHierarchyComponentRemoved(ecs::World &world, ecs::Entity e, void *);
 
 } // namespace detail
 
 /// Registers, once per world, the destroy and component-removal hooks that keep the links
 /// consistent. The parenting functions here call it; code that fills HierarchyComponent directly
 /// must call it itself.
-inline void EnsureHierarchyHooks(ecs::World &world) {
-  world.RegisterOnDestroy(&detail::OnHierarchyEntityDestroy, nullptr);
-  world.RegisterOnComponentRemoved<ecs::HierarchyComponent>(&detail::OnHierarchyComponentRemoved,
-                                                            nullptr);
-}
+MOSAIC_ECS_API void EnsureHierarchyHooks(ecs::World &world);
 
 /// TrySetParent() that treats failure as fatal. InvalidEntity makes `child` a root.
 MOSAIC_ECS_API void SetParent(ecs::World &world, ecs::Entity child, ecs::Entity parent);

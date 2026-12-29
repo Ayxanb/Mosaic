@@ -1,5 +1,6 @@
 #include <mosaic/ecs/profiling.hpp>
 
+#include <cerrno>
 #include <cstdlib>
 #include <cstring>
 
@@ -17,15 +18,31 @@ thread_local f64 *t_node_parallel_accum = nullptr;
 
 /* Parse a positive env override, falling back to the profiled default. */
 u64 EnvPositiveU64(const char *name, u64 fallback) noexcept {
-  if (const char *value = std::getenv(name)) {
-    char *end = nullptr;
-    const u64 parsed = std::strtoull(value, &end, 10);
-    if (end != value && *end == '\0' && parsed > 0)
-      return parsed;
-  }
-  return fallback;
+  return ParsePositiveU64(std::getenv(name), fallback);
 }
 } /* namespace */
+
+u64 ParsePositiveU64(const char *value, u64 fallback) noexcept {
+  if (!value)
+    return fallback;
+  while (*value == ' ' || *value == '\t')
+    ++value;
+  if (*value == '\0' || *value == '-' || *value == '+')
+    return fallback;
+  errno = 0;
+  char *end = nullptr;
+  const unsigned long long parsed = std::strtoull(value, &end, 10);
+  if (errno == ERANGE || end == value || *end != '\0' || parsed == 0ull)
+    return fallback;
+  return static_cast<u64>(parsed);
+}
+
+u32 ClampQueryChunkEntities(u64 value) noexcept {
+  constexpr u64 kMaxChunk = static_cast<u64>(U32_MAX / 2u);
+  if (value == 0u)
+    return 1u;
+  return static_cast<u32>(value > kMaxChunk ? kMaxChunk : value);
+}
 
 bool SystemProfilingEnabled() noexcept { return g_profile_systems_enabled; }
 
@@ -37,7 +54,7 @@ u64 ParallelQueryMinEntities() noexcept {
   return v;
 }
 u32 ParallelQueryChunkEntities() noexcept {
-  static const u32 v = static_cast<u32>(EnvPositiveU64("MOSAIC_QUERY_CHUNK_ENTITIES", 4096));
+  static const u32 v = ClampQueryChunkEntities(EnvPositiveU64("MOSAIC_QUERY_CHUNK_ENTITIES", 4096));
   return v;
 }
 

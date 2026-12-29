@@ -1,10 +1,33 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <mutex>
+#include <new>
 #include <system_error>
+#include <vector>
+
+#if defined(MOSAIC_PLATFORM_WINDOWS)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x0A000002 /* Windows 10 1607, for FileRenameInfoEx */
+#endif
+#include <windows.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 namespace mosaic::platform::fs {
 
@@ -102,6 +125,32 @@ VoidResult WriteNative(const std::filesystem::path &path, std::span<const std::b
   return {};
 }
 
+#if defined(MOSAIC_PLATFORM_WINDOWS)
+/* Renames the open file `tmp` over `path`. MoveFileEx refuses to replace a file that is open or
+   that another rename is replacing; the POSIX rename does neither, but only NTFS has it. */
+bool ReplaceWithOpenFile(HANDLE file, const std::filesystem::path &tmp,
+                         const std::filesystem::path &path) {
+  const std::wstring &name = path.native();
+  const size_t name_bytes = name.size() * sizeof(wchar_t);
+  std::vector<std::byte> storage(sizeof(FILE_RENAME_INFO) + name_bytes);
+  auto *info = ::new (storage.data()) FILE_RENAME_INFO{};
+  info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+  info->FileNameLength = static_cast<DWORD>(name_bytes);
+  std::memcpy(storage.data() + offsetof(FILE_RENAME_INFO, FileName), name.data(), name_bytes);
+
+  static std::mutex rename_mutex; /* NTFS still refuses some renames onto one name at a time */
+  std::lock_guard lock(rename_mutex);
+  if (::SetFileInformationByHandle(file, FileRenameInfoEx, info,
+                                   static_cast<DWORD>(storage.size())))
+    return true;
+  const DWORD error = ::GetLastError();
+  if (error != ERROR_INVALID_PARAMETER && error != ERROR_NOT_SUPPORTED &&
+      error != ERROR_INVALID_FUNCTION)
+    return false;
+  return ::MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+#endif
+
 } /* namespace */
 
 VoidResult WriteFile(PathArg path, std::span<const std::byte> data) {
@@ -113,23 +162,150 @@ VoidResult WriteTextFile(PathArg path, std::string_view text) {
 }
 
 VoidResult WriteFileAtomic(PathArg path_arg, std::span<const std::byte> data) {
+  static std::atomic<u64> g_atomic_write_seq{0u};
+
   const std::filesystem::path path = ToNative(path_arg);
-  std::filesystem::path tmp = path;
-  tmp += ".tmp";
-  if (VoidResult r = WriteNative(tmp, data); !r) {
-    std::error_code ec;
-    std::filesystem::remove(tmp, ec);
-    return r;
+  std::error_code dir_ec;
+  if (!path.parent_path().empty()) {
+    std::filesystem::create_directories(path.parent_path(), dir_ec);
+    if (dir_ec) {
+      return std::unexpected(
+          Error(ErrorCategory::IoFailure,
+                "cannot create parent directory for '" + Utf8(path) + "': " + dir_ec.message()));
+    }
   }
+
+#if defined(MOSAIC_PLATFORM_WINDOWS)
+  const unsigned long pid = static_cast<unsigned long>(::GetCurrentProcessId());
+  std::filesystem::path tmp;
+  HANDLE handle = INVALID_HANDLE_VALUE;
+  for (int attempt = 0; attempt < 64; ++attempt) {
+    const u64 seq = g_atomic_write_seq.fetch_add(1u, std::memory_order_relaxed);
+    tmp = path;
+    tmp += "." + std::to_string(pid) + "." + std::to_string(seq) + ".tmp";
+    handle = ::CreateFileW(tmp.c_str(), GENERIC_WRITE | DELETE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (handle != INVALID_HANDLE_VALUE)
+      break;
+    if (::GetLastError() != ERROR_FILE_EXISTS) {
+      return std::unexpected(
+          Error(ErrorCategory::IoFailure, "cannot create temp file '" + Utf8(tmp) + "'"));
+    }
+  }
+  if (handle == INVALID_HANDLE_VALUE) {
+    return std::unexpected(Error(ErrorCategory::IoFailure,
+                                 "cannot allocate unique temp file for '" + Utf8(path) + "'"));
+  }
+
+  const auto fail_win = [&](std::string msg) -> VoidResult {
+    if (handle != INVALID_HANDLE_VALUE) {
+      ::CloseHandle(handle);
+      handle = INVALID_HANDLE_VALUE;
+    }
+    ::DeleteFileW(tmp.c_str());
+    return std::unexpected(Error(ErrorCategory::IoFailure, std::move(msg)));
+  };
+
+  const u8 *ptr = reinterpret_cast<const u8 *>(data.data());
+  size_t remaining = data.size();
+  while (remaining > 0u) {
+    const DWORD chunk =
+        static_cast<DWORD>(remaining > static_cast<size_t>(std::numeric_limits<DWORD>::max())
+                               ? static_cast<size_t>(std::numeric_limits<DWORD>::max())
+                               : remaining);
+    DWORD written = 0u;
+    if (!::WriteFile(handle, ptr, chunk, &written, nullptr) || written == 0u) {
+      return fail_win("write failed for '" + Utf8(tmp) + "'");
+    }
+    ptr += written;
+    remaining -= static_cast<size_t>(written);
+  }
+  if (!::FlushFileBuffers(handle)) {
+    return fail_win("FlushFileBuffers failed for '" + Utf8(tmp) + "'");
+  }
+  if (!ReplaceWithOpenFile(handle, tmp, path)) {
+    const DWORD error = ::GetLastError();
+    return fail_win("rename '" + Utf8(tmp) + "' -> '" + Utf8(path) + "' failed with error " +
+                    std::to_string(error));
+  }
+  ::CloseHandle(handle);
+  return {};
+#else
+  const unsigned long pid = static_cast<unsigned long>(::getpid());
+  std::filesystem::path tmp;
+  int fd = -1;
+  for (int attempt = 0; attempt < 64; ++attempt) {
+    const u64 seq = g_atomic_write_seq.fetch_add(1u, std::memory_order_relaxed);
+    tmp = path;
+    tmp += "." + std::to_string(pid) + "." + std::to_string(seq) + ".tmp";
+    fd = ::open(tmp.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0644);
+    if (fd >= 0)
+      break;
+    if (errno != EEXIST) {
+      return std::unexpected(
+          Error(ErrorCategory::IoFailure,
+                "cannot create temp file '" + Utf8(tmp) + "': " + std::strerror(errno)));
+    }
+  }
+  if (fd < 0) {
+    return std::unexpected(Error(ErrorCategory::IoFailure,
+                                 "cannot allocate unique temp file for '" + Utf8(path) + "'"));
+  }
+
+  const auto fail_posix = [&](const std::string &what, int err) -> VoidResult {
+    if (fd >= 0) {
+      ::close(fd);
+      fd = -1;
+    }
+    std::error_code rm_ec;
+    std::filesystem::remove(tmp, rm_ec);
+    return std::unexpected(
+        Error(ErrorCategory::IoFailure, what + " '" + Utf8(tmp) + "': " + std::strerror(err)));
+  };
+
+  const char *ptr = reinterpret_cast<const char *>(data.data());
+  size_t remaining = data.size();
+  while (remaining > 0u) {
+    const ssize_t n = ::write(fd, ptr, remaining);
+    if (n < 0) {
+      if (errno == EINTR)
+        continue;
+      return fail_posix("write failed for", errno);
+    }
+    if (n == 0) {
+      return fail_posix("short write for", EIO);
+    }
+    ptr += n;
+    remaining -= static_cast<size_t>(n);
+  }
+
+  int sync_rc = 0;
+  do {
+    sync_rc = ::fsync(fd);
+  } while (sync_rc < 0 && errno == EINTR);
+  if (sync_rc < 0 && errno != EINVAL && errno != EROFS && errno != ENOTSUP) {
+    return fail_posix("fsync failed for", errno);
+  }
+
+  if (::close(fd) != 0) {
+    const int err = errno;
+    fd = -1;
+    return fail_posix("close failed for", err);
+  }
+  fd = -1;
+
   std::error_code ec;
   std::filesystem::rename(tmp, path, ec);
   if (ec) {
-    std::filesystem::remove(tmp, ec);
+    std::error_code rm_ec;
+    std::filesystem::remove(tmp, rm_ec);
     return std::unexpected(
         Error(ErrorCategory::IoFailure,
               "rename '" + Utf8(tmp) + "' -> '" + Utf8(path) + "' failed: " + ec.message()));
   }
   return {};
+#endif
 }
 
 bool Exists(PathArg path) {

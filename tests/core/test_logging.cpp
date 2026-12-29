@@ -433,3 +433,48 @@ TEST_CASE("logging: MOSAIC_VERIFY failure is logged once with its location") {
   REQUIRE(first != std::string::npos);
   CHECK(crumbs.find("verify_marker", first + 1u) == std::string::npos);
 }
+
+TEST_CASE("logging: RateLimitAllow rejects out-of-order future timestamps without underflow") {
+  const u64 now_ms = static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                          std::chrono::steady_clock::now().time_since_epoch())
+                                          .count()) +
+                     1u;
+  const u64 future_ms = now_ms + 60'000u;
+  std::atomic<u64> last_ms{future_ms};
+
+  CHECK_FALSE(mosaic::logging::detail::RateLimitAllow(last_ms, 1000u));
+  CHECK(last_ms.load(std::memory_order_relaxed) == future_ms);
+
+  /* Fresh call site allows exactly one thread across a concurrent burst. */
+  std::atomic<u64> shared_last{0u};
+  std::atomic<u32> allowed{0u};
+  std::vector<std::thread> racers;
+  for (int i = 0; i < 8; ++i) {
+    racers.emplace_back([&]() {
+      for (int k = 0; k < 64; ++k) {
+        if (mosaic::logging::detail::RateLimitAllow(shared_last, 60'000u))
+          allowed.fetch_add(1u, std::memory_order_relaxed);
+      }
+    });
+  }
+  for (auto &th : racers)
+    th.join();
+  CHECK(allowed.load() == 1u);
+}
+
+TEST_CASE(
+    "logging: duplicate LogCategory instances synchronize levels on construction and update") {
+  LogCategory first("TestDupSync", Priority::Info);
+  first.SetMinPriority(Priority::Error);
+
+  /* A second instance with the same name (as across shared libraries) inherits
+     the active level and stays synchronized on FindCategory()->SetMinPriority(). */
+  LogCategory second("TestDupSync", Priority::Trace);
+  CHECK(second.GetMinPriority() == Priority::Error);
+
+  LogCategory *found = FindCategory("TestDupSync");
+  REQUIRE(found != nullptr);
+  found->SetMinPriority(Priority::Warning);
+  CHECK(first.GetMinPriority() == Priority::Warning);
+  CHECK(second.GetMinPriority() == Priority::Warning);
+}

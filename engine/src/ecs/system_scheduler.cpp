@@ -373,13 +373,25 @@ void SystemScheduler::ExecuteSingleNode(u32 global_idx, const SystemContext &bas
   local_ctx.current_tick = local_ctx.world ? local_ctx.world->CurrentTick() : 0u;
 
   if (ecs::detail::SystemProfilingEnabled()) {
+    struct ScopedParallelAccum {
+      f64 *prev = nullptr;
+      explicit ScopedParallelAccum(f64 *next) noexcept
+          : prev(ecs::detail::CurrentNodeParallelAccum()) {
+        ecs::detail::SetCurrentNodeParallelAccum(next);
+      }
+      ~ScopedParallelAccum() noexcept { ecs::detail::SetCurrentNodeParallelAccum(prev); }
+      ScopedParallelAccum(const ScopedParallelAccum &) = delete;
+      ScopedParallelAccum &operator=(const ScopedParallelAccum &) = delete;
+    };
+
     f64 parallel_ms = 0.0;
-    ecs::detail::SetCurrentNodeParallelAccum(&parallel_ms);
     const auto t0 = std::chrono::steady_clock::now();
-    node.system->Execute(local_ctx);
+    {
+      const ScopedParallelAccum accum_guard(&parallel_ms);
+      node.system->Execute(local_ctx);
+    }
     const f64 ms =
         std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
-    ecs::detail::SetCurrentNodeParallelAccum(nullptr);
     node.accum_ms += ms;
     node.accum_parallel_ms += parallel_ms;
   } else {

@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -307,6 +308,8 @@ void SafeWriteAll(int fd, const char *buf, size_t len) noexcept {
   size_t offset = 0u;
   while (offset < len) {
     const ssize_t n = ::write(fd, buf + offset, len - offset);
+    if (n < 0 && errno == EINTR)
+      continue;
     if (n <= 0)
       break;
     offset += static_cast<size_t>(n);

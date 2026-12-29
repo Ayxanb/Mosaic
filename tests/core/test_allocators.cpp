@@ -87,6 +87,39 @@ TEST_CASE("VmLinearArena AllocConcurrent is thread-safe across multiple threads"
   CHECK(arena.UsedBytes() >= static_cast<u64>(kThreads * kPer) * sizeof(u64) * 4);
 }
 
+TEST_CASE(
+    "VmLinearArena preserves offset on failed AllocConcurrent and recommits after Reset(true)") {
+  const u64 page = platform::vm::PageSize();
+  core::VmLinearArena arena(page * 2u, page, true);
+  REQUIRE(arena.IsValid());
+
+  void *first = arena.AllocConcurrent(128u, 64u);
+  REQUIRE(first != nullptr);
+  const u64 used_after_first = arena.UsedBytes();
+  CHECK(used_after_first == 128u);
+  CHECK(arena.CommittedBytes() >= page);
+
+  /* Over-capacity concurrent allocation must fail without advancing offset. */
+  CHECK(arena.AllocConcurrent(arena.CapacityBytes(), 64u) == nullptr);
+  CHECK(arena.UsedBytes() == used_after_first);
+
+  /* Subsequent smaller allocation still fits after the failed request. */
+  void *second = arena.AllocConcurrent(128u, 64u);
+  REQUIRE(second != nullptr);
+  CHECK(arena.UsedBytes() == 256u);
+
+  /* Decommitting reset drops CommittedBytes to 0 and allows clean re-commit. */
+  arena.Reset(true);
+  CHECK(arena.UsedBytes() == 0u);
+  CHECK(arena.CommittedBytes() == 0u);
+
+  void *third = arena.AllocConcurrent(256u, 64u);
+  REQUIRE(third != nullptr);
+  std::memset(third, 0xA5, 256u);
+  CHECK(static_cast<const u8 *>(third)[255] == 0xA5);
+  CHECK(arena.CommittedBytes() >= page);
+}
+
 TEST_CASE("TaggedHeapAllocator accounts live/peak bytes per tag and detects leaks") {
   mosaic::TaggedHeapAllocator alloc;
   CHECK(alloc.HasZeroLeaks());

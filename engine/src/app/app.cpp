@@ -97,7 +97,7 @@ std::mutex s_jobsystem_mutex;
 u32 s_jobsystem_refs = 0u;
 bool s_jobsystem_owned = false;
 
-void AcquireJobSystem(u32 worker_count) {
+u32 AcquireJobSystem(u32 worker_count) {
   std::lock_guard<std::mutex> lock(s_jobsystem_mutex);
   if (s_jobsystem_refs == 0u) {
     if (mosaic::jobsystem::GetWorkerCount() == 0u) {
@@ -108,6 +108,7 @@ void AcquireJobSystem(u32 worker_count) {
     }
   }
   ++s_jobsystem_refs;
+  return mosaic::jobsystem::GetWorkerCount();
 }
 
 void ReleaseJobSystem() noexcept {
@@ -213,7 +214,12 @@ App::App(App &&other) noexcept
       frame_allocator_(std::move(other.frame_allocator_)),
       main_schedule_(std::move(other.main_schedule_)), services_(std::move(other.services_)),
       owned_resources_(std::move(other.owned_resources_)), next_module_id_(other.next_module_id_),
-      recorded_error_(std::move(other.recorded_error_)), shutdown_(other.shutdown_) {
+      shutdown_(other.shutdown_) {
+  {
+    std::lock_guard lock(other.error_mutex_);
+    recorded_error_ = std::move(other.recorded_error_);
+    other.recorded_error_.reset();
+  }
   other.allocator_ = nullptr;
   other.jobsystem_acquired_ = false;
   other.crash_handler_installed_ = false;
@@ -224,10 +230,13 @@ App::App(App &&other) noexcept
 
 App &App::operator=(App &&other) noexcept {
   if (this != &other) {
-    ReleaseJobSystemIfAcquired();
-    DestroyOwnedResources();
-    ReleaseCrashHandlerIfInstalled();
-    ReleaseLoggingIfInitialized();
+    (void)Shutdown();
+    /* Destroy frame arena and schedule before replacing owned_allocator_ so any
+     * allocations backed by this App's allocator finish while it is alive. */
+    services_.clear();
+    main_schedule_ = Schedule{};
+    frame_allocator_.reset();
+
     worker_threads_ = other.worker_threads_;
     app_root_ = std::move(other.app_root_);
     target_fps_ = other.target_fps_;
@@ -251,7 +260,11 @@ App &App::operator=(App &&other) noexcept {
     services_ = std::move(other.services_);
     owned_resources_ = std::move(other.owned_resources_);
     next_module_id_ = other.next_module_id_;
-    recorded_error_ = std::move(other.recorded_error_);
+    {
+      std::scoped_lock lock(error_mutex_, other.error_mutex_);
+      recorded_error_ = std::move(other.recorded_error_);
+      other.recorded_error_.reset();
+    }
     shutdown_ = other.shutdown_;
     other.allocator_ = nullptr;
     other.jobsystem_acquired_ = false;
@@ -263,12 +276,7 @@ App &App::operator=(App &&other) noexcept {
   return *this;
 }
 
-App::~App() noexcept {
-  ReleaseJobSystemIfAcquired();
-  DestroyOwnedResources();
-  ReleaseCrashHandlerIfInstalled();
-  ReleaseLoggingIfInitialized();
-}
+App::~App() noexcept { (void)Shutdown(); }
 
 void App::ReleaseJobSystemIfAcquired() noexcept {
   if (!jobsystem_acquired_) {
@@ -404,10 +412,10 @@ Result<App> App::Create(const AppConfig &cfg) {
     active_allocator = owned_allocator.get();
   }
 
-  const u32 effective_workers = cfg.serial_mode ? 0u : cfg.worker_threads;
+  u32 effective_workers = cfg.serial_mode ? 0u : cfg.worker_threads;
   bool jobsystem_acquired = false;
   if (effective_workers > 0u) {
-    AcquireJobSystem(effective_workers);
+    effective_workers = AcquireJobSystem(effective_workers);
     jobsystem_acquired = true;
   }
   auto frame_allocator = std::make_unique<FrameAllocator>();

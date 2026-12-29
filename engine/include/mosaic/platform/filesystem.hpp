@@ -35,8 +35,10 @@ MOSAIC_PLATFORM_API void SetReadOverlay(ReadOverlayFn fn);
 [[nodiscard]] MOSAIC_PLATFORM_API VoidResult WriteFile(PathArg path,
                                                        std::span<const std::byte> data);
 
-/// Writes `<path>.tmp` and renames it over the target, so readers never see a partial file.
-/// Concurrent writers of one path collide on the temporary; data is not fsynced.
+/// Writes a temporary file next to the target, flushes it to the disk and renames it over the
+/// target. Readers, and the disk after a power loss, have either the old or the new file. With
+/// several writers of one path the last one wins. On Windows this fails while another program holds
+/// the target open without sharing deletion.
 [[nodiscard]] MOSAIC_PLATFORM_API VoidResult WriteFileAtomic(PathArg path,
                                                              std::span<const std::byte> data);
 

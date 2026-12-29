@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <filesystem>
+#include <thread>
 
 using namespace mosaic;
 namespace fs = std::filesystem;
@@ -161,4 +162,66 @@ TEST_CASE("platform::fs ReadFile survives a control-character path and fails "
 
   std::string text;
   CHECK_FALSE(platform::fs::ReadTextFile(corrupt, &text));
+}
+
+TEST_CASE("platform::fs WriteFileAtomic takes relative paths and replaces the older file") {
+  const fs::path root = TempDir();
+  const fs::path dir = fs::relative(root) / "nested";
+  REQUIRE(dir.is_relative());
+  const std::string path = dir.generic_string() + "/state.bin";
+  const std::string older = "older content";
+  const std::string newer = "newer";
+  REQUIRE(platform::fs::WriteFileAtomic(path, std::as_bytes(std::span{older})));
+  REQUIRE(platform::fs::WriteFileAtomic(path, std::as_bytes(std::span{newer})));
+
+  std::string text;
+  REQUIRE(platform::fs::ReadTextFile(path, &text));
+  CHECK(text == newer);
+  CHECK(std::distance(fs::directory_iterator(dir), fs::directory_iterator()) == 1);
+
+  std::error_code ec;
+  fs::remove_all(root, ec);
+}
+
+TEST_CASE("platform::fs WriteFileAtomic handles concurrent writers to the same path cleanly") {
+  const fs::path dir = TempDir();
+  const fs::path target = dir / "shared_state.bin";
+
+  constexpr int kThreads = 8;
+  constexpr int kIters = 20;
+  std::atomic<u32> failures{0u};
+  std::vector<std::thread> writers;
+  writers.reserve(kThreads);
+
+  for (int t = 0; t < kThreads; ++t) {
+    writers.emplace_back([&, t]() {
+      const char fill = static_cast<char>('A' + t);
+      const std::string payload(512u, fill);
+      const auto bytes = std::as_bytes(std::span{payload.data(), payload.size()});
+      for (int i = 0; i < kIters; ++i) {
+        if (!platform::fs::WriteFileAtomic(target, bytes)) {
+          failures.fetch_add(1u, std::memory_order_relaxed);
+        }
+      }
+    });
+  }
+  for (auto &th : writers)
+    th.join();
+
+  CHECK(failures.load() == 0u);
+
+  std::string final_text;
+  REQUIRE(platform::fs::ReadTextFile(target, &final_text));
+  REQUIRE(final_text.size() == 512u);
+  CHECK(final_text == std::string(512u, final_text[0]));
+
+  u32 leftover_tmp = 0u;
+  for (const auto &entry : fs::directory_iterator(dir)) {
+    if (entry.path().extension() == ".tmp")
+      ++leftover_tmp;
+  }
+  CHECK(leftover_tmp == 0u);
+
+  std::error_code ec;
+  fs::remove_all(dir, ec);
 }

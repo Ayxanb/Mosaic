@@ -84,7 +84,7 @@ class SpatialHash3D {
 public:
   explicit SpatialHash3D(const SpatialHash3DConfig &cfg = {})
       : cell_size_(std::isfinite(cfg.cell_size) && cfg.cell_size > 1e-4f ? cfg.cell_size : 8.0f),
-        inv_cell_size_(1.0f / cell_size_),
+        inv_cell_size_(1.0 / static_cast<f64>(cell_size_)),
         max_cells_per_entry_(cfg.max_cells_per_entry > 0u ? cfg.max_cells_per_entry : 64u) {
     if (cfg.initial_bucket_count > 0u)
       cells_.reserve(cfg.initial_bucket_count);
@@ -96,19 +96,25 @@ public:
     auto coordinate = [&](float v) -> i32 {
       if (!std::isfinite(v))
         return 0;
-      return static_cast<i32>(
-          std::clamp(std::floor(double(v) * inv_cell_size_), -2147483647.0, 2147483646.0));
+      return static_cast<i32>(std::clamp(std::floor(static_cast<f64>(v) * inv_cell_size_),
+                                         -2147483647.0, 2147483646.0));
     };
     return {coordinate(p.x), coordinate(p.y), coordinate(p.z)};
   }
 
   [[nodiscard]] MOSAIC_INLINE world::AABB CellBounds(const SpatialCellCoord &c) const noexcept {
-    const glm::vec3 bmin{
-        static_cast<f32>(c.x) * cell_size_,
-        static_cast<f32>(c.y) * cell_size_,
-        static_cast<f32>(c.z) * cell_size_,
+    const f64 cs = static_cast<f64>(cell_size_);
+    const auto clamp_f32 = [](f64 v) noexcept -> f32 {
+      constexpr f64 kMax = static_cast<f64>(F32_MAX);
+      return static_cast<f32>(std::clamp(v, -kMax, kMax));
     };
-    return world::AABB{.min = bmin, .max = bmin + glm::vec3(cell_size_)};
+    return world::AABB{
+        .min = {clamp_f32(static_cast<f64>(c.x) * cs), clamp_f32(static_cast<f64>(c.y) * cs),
+                clamp_f32(static_cast<f64>(c.z) * cs)},
+        .max = {clamp_f32(static_cast<f64>(c.x + 1) * cs),
+                clamp_f32(static_cast<f64>(c.y + 1) * cs),
+                clamp_f32(static_cast<f64>(c.z + 1) * cs)},
+    };
   }
 
   void ReserveEntries(std::size_t count) {
@@ -129,8 +135,8 @@ public:
   }
 
   /// Insert an entry by 3D AABB. If `id` is already present, updates its bounds. Entries spanning
-  /// more than max_cells_per_entry cells are stored in oversized_slots_ to prevent hash-bucket
-  /// bloat.
+  /// more than max_cells_per_entry cells (or outside representable grid cell range) are stored in
+  /// oversized_slots_ to prevent hash-bucket bloat and cell clamping drift.
   void Insert(u64 id, const world::AABB &raw_bounds, u32 layer_mask = 0xFFFFFFFFu) {
     if (!ValidBounds(raw_bounds))
       return;
@@ -143,7 +149,7 @@ public:
 
     const SpatialCellCoord min_c = WorldToCell(bounds.min);
     const SpatialCellCoord max_c = WorldToCell(bounds.max);
-    const bool oversized = IsOversized(min_c, max_c);
+    const bool oversized = !FitsInGrid(bounds) || IsOversized(min_c, max_c);
 
     u32 slot = 0u;
     if (!free_slots_.empty()) {
@@ -170,8 +176,10 @@ public:
   }
 
   void Insert(u64 id, const glm::vec3 &center, f32 radius, u32 layer_mask = 0xFFFFFFFFu) {
-    const f32 r = std::max(0.0f, radius);
-    Insert(id, world::AABB{.min = center - glm::vec3(r), .max = center + glm::vec3(r)}, layer_mask);
+    if (!Finite(center) || !std::isfinite(radius) || radius < 0.0f)
+      return;
+    Insert(id, world::AABB{.min = center - glm::vec3(radius), .max = center + glm::vec3(radius)},
+           layer_mask);
   }
 
   bool SetLayerMask(u64 id, u32 layer_mask) noexcept {
@@ -203,8 +211,10 @@ public:
   }
 
   bool Update(u64 id, const glm::vec3 &center, f32 radius) {
-    const f32 r = std::max(0.0f, radius);
-    return Update(id, world::AABB{.min = center - glm::vec3(r), .max = center + glm::vec3(r)});
+    if (!Finite(center) || !std::isfinite(radius) || radius < 0.0f)
+      return false;
+    return Update(
+        id, world::AABB{.min = center - glm::vec3(radius), .max = center + glm::vec3(radius)});
   }
 
   /// Remove an entry by id (callers do not need to supply historical bounds).
@@ -288,11 +298,23 @@ public:
     if (live_count_ == 0u || layer_mask == 0u || !Finite(center) || !std::isfinite(radius) ||
         radius < 0.0f)
       return;
-    const f32 r2 = radius * radius;
-    VisitOverlaps(Aabb{.min = center - glm::vec3(radius), .max = center + glm::vec3(radius)}, cb,
-                  scratch, layer_mask, [&](const Aabb &bounds) noexcept {
-                    return PointToAABBDistanceSq(center, bounds) <= r2;
-                  });
+    const f64 r = static_cast<f64>(radius);
+    const f64 r2 = r * r;
+    const auto clamp_f32 = [](f64 v) noexcept -> f32 {
+      constexpr f64 kMax = static_cast<f64>(F32_MAX);
+      return static_cast<f32>(std::clamp(v, -kMax, kMax));
+    };
+    const Aabb box{
+        .min = {clamp_f32(static_cast<f64>(center.x) - r),
+                clamp_f32(static_cast<f64>(center.y) - r),
+                clamp_f32(static_cast<f64>(center.z) - r)},
+        .max = {clamp_f32(static_cast<f64>(center.x) + r),
+                clamp_f32(static_cast<f64>(center.y) + r),
+                clamp_f32(static_cast<f64>(center.z) + r)},
+    };
+    VisitOverlaps(box, cb, scratch, layer_mask, [&](const Aabb &bounds) noexcept {
+      return PointToAABBDistanceSqDouble(center, bounds) <= r2;
+    });
   }
 
   /// Tests every entry: a per-cell plane rejection would disagree with the per-box test near
@@ -300,6 +322,8 @@ public:
   template <typename Callback>
   void QueryFrustum(std::span<const glm::vec4, 6> planes, Callback &&cb,
                     u32 layer_mask = ~0u) const {
+    if (live_count_ == 0u || layer_mask == 0u || !detail::FrustumPlanesFinite(planes))
+      return;
     for (const Entry &e : entries_) {
       if (e.alive && (e.layer_mask & layer_mask) != 0u &&
           detail::AabbTouchesFrustum(e.bounds, planes)) {
@@ -538,7 +562,8 @@ public:
         const auto it = cells_.find(coord);
         if (it == cells_.end())
           return;
-        if (heap.size() == k && PointToAABBDistanceSq(pos, CellBounds(coord)) > search_r2)
+        if (heap.size() == k &&
+            PointToCellDistanceSqDouble(pos, coord) > static_cast<f64>(search_r2))
           return;
         for (const u32 slot : it->second)
           consider_slot(slot);
@@ -551,11 +576,11 @@ public:
       const i64 dz_max = std::max(std::abs(static_cast<i64>(center.z) - min_active_cell_.z),
                                   std::abs(static_cast<i64>(center.z) - max_active_cell_.z));
       const i64 max_active_shell = std::max({dx_max, dy_max, dz_max});
-      const i64 radius_shell =
-          (max_radius >= 1.8e19f)
-              ? max_active_shell
-              : static_cast<i64>(std::ceil(static_cast<double>(max_radius) * inv_cell_size_)) + 1;
-      const i64 max_shell = std::min(max_active_shell, radius_shell);
+      const f64 raw_radius_shell = std::ceil(static_cast<f64>(max_radius) * inv_cell_size_) + 1.0;
+      const i64 max_shell = (!std::isfinite(raw_radius_shell) ||
+                             raw_radius_shell >= static_cast<f64>(max_active_shell))
+                                ? max_active_shell
+                                : static_cast<i64>(raw_radius_shell);
 
       bool fell_back_to_scan = false;
       for (i64 shell = 0; shell <= max_shell; ++shell) {
@@ -602,25 +627,26 @@ public:
         if (shell == 0) {
           visit_cell(center);
         } else {
-          const i32 lo_x = static_cast<i32>(center.x - shell);
-          const i32 hi_x = static_cast<i32>(center.x + shell);
-          const i32 lo_y = static_cast<i32>(center.y - shell);
-          const i32 hi_y = static_cast<i32>(center.y + shell);
-          const i32 lo_z = static_cast<i32>(center.z - shell);
-          const i32 hi_z = static_cast<i32>(center.z + shell);
+          const i64 lo_x = static_cast<i64>(center.x) - shell;
+          const i64 hi_x = static_cast<i64>(center.x) + shell;
+          const i64 lo_y = static_cast<i64>(center.y) - shell;
+          const i64 hi_y = static_cast<i64>(center.y) + shell;
+          const i64 lo_z = static_cast<i64>(center.z) - shell;
+          const i64 hi_z = static_cast<i64>(center.z) + shell;
 
           for (i32 z = min_z; z <= max_z; ++z) {
-            const bool on_z = (z == lo_z || z == hi_z);
+            const bool on_z = (static_cast<i64>(z) == lo_z || static_cast<i64>(z) == hi_z);
             for (i32 y = min_y; y <= max_y; ++y) {
-              const bool on_yz = on_z || (y == lo_y || y == hi_y);
+              const bool on_yz =
+                  on_z || (static_cast<i64>(y) == lo_y || static_cast<i64>(y) == hi_y);
               if (on_yz) {
                 for (i32 x = min_x; x <= max_x; ++x)
                   visit_cell(SpatialCellCoord{x, y, z});
               } else {
                 if (lo_x >= min_x && lo_x <= max_x)
-                  visit_cell(SpatialCellCoord{lo_x, y, z});
+                  visit_cell(SpatialCellCoord{static_cast<i32>(lo_x), y, z});
                 if (hi_x != lo_x && hi_x >= min_x && hi_x <= max_x)
-                  visit_cell(SpatialCellCoord{hi_x, y, z});
+                  visit_cell(SpatialCellCoord{static_cast<i32>(hi_x), y, z});
               }
             }
           }
@@ -629,7 +655,7 @@ public:
 
       if (fell_back_to_scan) {
         for (const auto &[coord, slots] : cells_) {
-          if (PointToAABBDistanceSq(pos, CellBounds(coord)) > search_r2)
+          if (PointToCellDistanceSqDouble(pos, coord) > static_cast<f64>(search_r2))
             continue;
           for (const u32 slot : slots)
             consider_slot(slot);
@@ -679,6 +705,14 @@ private:
   static bool ValidBounds(const world::AABB &b) noexcept {
     return Finite(b.min) && Finite(b.max) && glm::all(glm::lessThanEqual(b.min, b.max));
   }
+  [[nodiscard]] bool FitsInGrid(const world::AABB &b) const noexcept {
+    const auto in_range = [&](f32 v) noexcept -> bool {
+      const f64 c = std::floor(static_cast<f64>(v) * inv_cell_size_);
+      return std::isfinite(c) && c >= -2147483647.0 && c <= 2147483646.0;
+    };
+    return in_range(b.min.x) && in_range(b.min.y) && in_range(b.min.z) && in_range(b.max.x) &&
+           in_range(b.max.y) && in_range(b.max.z);
+  }
   [[nodiscard]] bool IsOversized(const SpatialCellCoord &min_c,
                                  const SpatialCellCoord &max_c) const noexcept {
     const double dx = static_cast<double>(max_c.x) - static_cast<double>(min_c.x) + 1.0;
@@ -692,6 +726,42 @@ private:
     const glm::vec3 closest = glm::clamp(p, box.min, box.max);
     const glm::vec3 diff = p - closest;
     return glm::dot(diff, diff);
+  }
+
+  [[nodiscard]] static MOSAIC_INLINE f64
+  PointToAABBDistanceSqDouble(const glm::vec3 &p, const world::AABB &box) noexcept {
+    const auto axis_dist = [](f64 pv, f64 bmin, f64 bmax) noexcept -> f64 {
+      if (pv < bmin)
+        return bmin - pv;
+      if (pv > bmax)
+        return pv - bmax;
+      return 0.0;
+    };
+    const f64 dx =
+        axis_dist(static_cast<f64>(p.x), static_cast<f64>(box.min.x), static_cast<f64>(box.max.x));
+    const f64 dy =
+        axis_dist(static_cast<f64>(p.y), static_cast<f64>(box.min.y), static_cast<f64>(box.max.y));
+    const f64 dz =
+        axis_dist(static_cast<f64>(p.z), static_cast<f64>(box.min.z), static_cast<f64>(box.max.z));
+    return dx * dx + dy * dy + dz * dz;
+  }
+
+  [[nodiscard]] MOSAIC_INLINE f64
+  PointToCellDistanceSqDouble(const glm::vec3 &p, const SpatialCellCoord &c) const noexcept {
+    const f64 cs = static_cast<f64>(cell_size_);
+    const auto axis_dist = [cs](f64 pv, i32 ci) noexcept -> f64 {
+      const f64 bmin = static_cast<f64>(ci) * cs;
+      const f64 bmax = static_cast<f64>(ci + 1) * cs;
+      if (pv < bmin)
+        return bmin - pv;
+      if (pv > bmax)
+        return pv - bmax;
+      return 0.0;
+    };
+    const f64 dx = axis_dist(static_cast<f64>(p.x), c.x);
+    const f64 dy = axis_dist(static_cast<f64>(p.y), c.y);
+    const f64 dz = axis_dist(static_cast<f64>(p.z), c.z);
+    return dx * dx + dy * dy + dz * dz;
   }
 
   void ExpandActiveBounds(const SpatialCellCoord &min_c, const SpatialCellCoord &max_c) noexcept {
@@ -757,25 +827,25 @@ private:
     if (!bounds_valid_)
       return false;
 
-    const world::AABB active_box{
-        .min = {static_cast<f32>(min_active_cell_.x) * cell_size_,
-                static_cast<f32>(min_active_cell_.y) * cell_size_,
-                static_cast<f32>(min_active_cell_.z) * cell_size_},
-        .max = {static_cast<f32>(max_active_cell_.x + 1) * cell_size_,
-                static_cast<f32>(max_active_cell_.y + 1) * cell_size_,
-                static_cast<f32>(max_active_cell_.z + 1) * cell_size_},
-    };
+    const f64 cs = static_cast<f64>(cell_size_);
+    const f64 active_min[3] = {static_cast<f64>(min_active_cell_.x) * cs,
+                               static_cast<f64>(min_active_cell_.y) * cs,
+                               static_cast<f64>(min_active_cell_.z) * cs};
+    const f64 active_max[3] = {static_cast<f64>(max_active_cell_.x + 1) * cs,
+                               static_cast<f64>(max_active_cell_.y + 1) * cs,
+                               static_cast<f64>(max_active_cell_.z + 1) * cs};
 
-    f32 tmin = 0.0f;
-    f32 tmax = max_dist;
+    f64 tmin = 0.0;
+    f64 tmax = static_cast<f64>(max_dist);
     for (int a = 0; a < 3; ++a) {
-      const f32 inv_d = inv_dir[a];
-      if (inv_d == 0.0f) {
-        if (origin[a] < active_box.min[a] || origin[a] > active_box.max[a])
+      const f64 inv_d = static_cast<f64>(inv_dir[a]);
+      const f64 orig = static_cast<f64>(origin[a]);
+      if (inv_d == 0.0) {
+        if (orig < active_min[a] || orig > active_max[a])
           return false;
       } else {
-        f32 t0 = (active_box.min[a] - origin[a]) * inv_d;
-        f32 t1 = (active_box.max[a] - origin[a]) * inv_d;
+        f64 t0 = (active_min[a] - orig) * inv_d;
+        f64 t1 = (active_max[a] - orig) * inv_d;
         if (t0 > t1)
           std::swap(t0, t1);
         tmin = std::max(tmin, t0);
@@ -785,8 +855,9 @@ private:
       }
     }
 
-    out_t_start = tmin;
-    out_t_end = tmax;
+    constexpr f64 kMaxF32 = static_cast<f64>(F32_MAX);
+    out_t_start = static_cast<f32>(std::clamp(tmin, 0.0, kMaxF32));
+    out_t_end = static_cast<f32>(std::clamp(tmax, 0.0, kMaxF32));
     return true;
   }
 
@@ -881,7 +952,7 @@ private:
     Entry &e = entries_[slot];
     const SpatialCellCoord new_a = WorldToCell(new_bounds.min);
     const SpatialCellCoord new_b = WorldToCell(new_bounds.max);
-    const bool new_oversized = IsOversized(new_a, new_b);
+    const bool new_oversized = !FitsInGrid(new_bounds) || IsOversized(new_a, new_b);
     e.bounds = new_bounds;
 
     if (e.oversized && new_oversized) {
@@ -956,7 +1027,7 @@ private:
   }
 
   f32 cell_size_ = 8.0f;
-  f32 inv_cell_size_ = 0.125f;
+  f64 inv_cell_size_ = 0.125;
   u32 max_cells_per_entry_ = 64u;
 
   std::unordered_map<SpatialCellCoord, std::vector<u32>, SpatialCellHash> cells_;

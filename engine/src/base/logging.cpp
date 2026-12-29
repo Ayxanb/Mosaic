@@ -742,6 +742,7 @@ void FlushThreadMain() {
     }
 
     s.consumer_sleeping.store(true, std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
     const u64 deq = s.ring.dequeue_pos.load(std::memory_order_relaxed);
     const u64 enq = s.ring.enqueue_pos.load(std::memory_order_acquire);
     if (deq < enq || s.stop_requested.load(std::memory_order_acquire) ||
@@ -762,6 +763,10 @@ void FlushThreadMain() {
 }
 
 void WakeConsumer(LoggerState &s) {
+  /* Dekker fence pairs with ConsumerMain()'s consumer_sleeping store and
+     enqueue_pos re-check so producers cannot miss a sleeping consumer on
+     weakly ordered architectures. */
+  std::atomic_thread_fence(std::memory_order_seq_cst);
   if (s.consumer_sleeping.load(std::memory_order_seq_cst)) {
     std::scoped_lock lk(s.wake_mutex);
     s.wake_cv.notify_one();
@@ -912,6 +917,14 @@ LogCategory::LogCategory(const char *category_name, Priority default_level) noex
     : name(category_name != nullptr ? category_name : ""), default_priority(default_level),
       min_priority(default_level) {
   RegistryLock lock;
+  /* Inherit the active priority of any already-registered duplicate instance
+     (for example across shared-library boundaries with hidden visibility). */
+  for (LogCategory *c = g_registry_head; c != nullptr; c = c->next_registered) {
+    if (EqualsIgnoreCase(c->name, name)) {
+      min_priority.store(c->GetMinPriority(), std::memory_order_relaxed);
+      break;
+    }
+  }
   next_registered = g_registry_head;
   g_registry_head = this;
 }
@@ -923,6 +936,15 @@ LogCategory::~LogCategory() {
       *link = next_registered;
       break;
     }
+  }
+}
+
+void LogCategory::SetMinPriority(Priority p) noexcept {
+  min_priority.store(p, std::memory_order_relaxed);
+  RegistryLock lock;
+  for (LogCategory *c = g_registry_head; c != nullptr; c = c->next_registered) {
+    if (EqualsIgnoreCase(c->name, name))
+      c->min_priority.store(p, std::memory_order_relaxed);
   }
 }
 
@@ -950,7 +972,7 @@ std::vector<std::string> CategoryNames() {
 void ResetCategoryLevels() noexcept {
   RegistryLock lock;
   for (LogCategory *c = g_registry_head; c != nullptr; c = c->next_registered)
-    c->SetMinPriority(c->default_priority);
+    c->min_priority.store(c->default_priority, std::memory_order_relaxed);
 }
 
 Result<Priority> ParsePriority(std::string_view text) {
@@ -1026,7 +1048,7 @@ VoidResult ApplyLevelSpec(std::string_view spec) {
     RegistryLock lock;
     for (LogCategory *c = g_registry_head; c != nullptr; c = c->next_registered) {
       if (EqualsIgnoreCase(c->name, a.category))
-        c->SetMinPriority(a.level);
+        c->min_priority.store(a.level, std::memory_order_relaxed);
     }
   }
   return {};
@@ -1334,7 +1356,7 @@ bool RateLimitAllow(std::atomic<u64> &last_ms, u32 interval_ms) noexcept {
                                        .count()) +
                   1u;
   u64 prev = last_ms.load(std::memory_order_relaxed);
-  if (prev != 0u && now - prev < interval_ms)
+  if (prev != 0u && (now <= prev || now - prev < interval_ms))
     return false;
   return last_ms.compare_exchange_strong(prev, now, std::memory_order_relaxed);
 }

@@ -175,8 +175,12 @@ void *VmLinearArena::AllocConcurrent(u64 bytes, u64 align) noexcept {
     const u64 next = aligned + bytes;
     if (offset_.compare_exchange_weak(cur, next, std::memory_order_acq_rel,
                                       std::memory_order_relaxed)) {
-      if (!EnsureCommitted(next))
+      if (!EnsureCommitted(next)) {
+        u64 expected = next;
+        (void)offset_.compare_exchange_strong(expected, cur, std::memory_order_acq_rel,
+                                              std::memory_order_relaxed);
         return nullptr;
+      }
       return base_ + aligned;
     }
   }
@@ -190,8 +194,9 @@ void VmLinearArena::Reset(bool decommit) noexcept {
     offset_.store(0, std::memory_order_release);
     const u64 cur = committed_.load(std::memory_order_relaxed);
     if (cur > 0) {
-      (void)platform::vm::Decommit(base_, cur);
-      committed_.store(0, std::memory_order_release);
+      if (platform::vm::Decommit(base_, cur)) {
+        committed_.store(0, std::memory_order_release);
+      }
     }
     return;
   }
