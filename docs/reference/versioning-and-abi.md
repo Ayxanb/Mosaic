@@ -54,7 +54,7 @@ No release promises binary compatibility. Rebuild your game and every native mod
 - standard library (libc++, libstdc++ or MSVC STL) and its version
 - platform and architecture macros (Windows, Linux, Apple, MinGW, UCRT, x86_64, aarch64)
 - `NDEBUG`, `_DEBUG`, `_DLL`, `_MT`, the libstdc++ ABI and debug modes, and the MSVC iterator debug level
-- exceptions, RTTI, address and thread sanitizers, deterministic floating point, Tracy, Jolt double precision
+- exceptions, RTTI, address and thread sanitizers, deterministic floating point, Tracy
 - the size of `std::string`, `std::vector<int>`, `SemVer`, `SemVerRange` and `Error`, and the alignment of `SemVer`
 
 `ModuleDesc::abi_hash` and `HotReloadEntry::abi_hash` carry it, and a mismatch is rejected.
