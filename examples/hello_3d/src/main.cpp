@@ -3,10 +3,9 @@
    RhiDevice, RenderContext, FrameBuilder, GpuScene, EcsRenderSync,
    Forward3DPipeline, and reverse-order teardown. */
 
-#include <algorithm>
 #include <cstdio>
 #include <memory>
-#include <utility>
+#include <string>
 #include <vector>
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -25,8 +24,6 @@
 #include <mosaic/gfx/render_context.hpp>
 #include <mosaic/platform/input.hpp>
 #if defined(HELLO_3D_SHADER_HOT_RELOAD)
-#include <filesystem>
-
 #include <mosaic/gfx/shader_hot_reload.hpp>
 #include <mosaic/platform/process.hpp>
 #endif
@@ -49,60 +46,23 @@ struct Hello3DState {
   f32 spin_angle = 0.0f;
 #if defined(HELLO_3D_SHADER_HOT_RELOAD)
   mosaic::gfx::ShaderHotReloader reloader{};
-  std::vector<mosaic::gfx::ShaderSubscription> shader_subscriptions{};
-  bool shaders_changed = false;
 
-  /* Editing forward_pbr, sky_dome or ui_quad .slang (or a file they include) takes effect in the
-     running window. A shader that does not compile is reported and the old one stays. */
-  void WatchShaders() {
-    using Stage = mosaic::rhi::ShaderStage;
-    const std::filesystem::path exe{mosaic::platform::GetExecutablePath()};
-    const std::string built = (exe.parent_path() / "content/engine/assets/shaders").string();
-    mosaic::gfx::ShaderRecompileConfig recompile{
-        .source_dir = HELLO_3D_SHADER_SOURCES,
-        .output_dir = built,
-        .cook = HELLO_3D_COOK,
-        .slangc = HELLO_3D_SLANGC,
-        .include_dirs = {HELLO_3D_SHADER_SOURCES},
-        .rules = {
-            {"forward_pbr.slang", "forward_pbr", Stage::Vertex, "vertexMain"},
-            {"forward_pbr.slang", "forward_pbr", Stage::Fragment, "fragmentMain"},
-            {"forward_pbr.slang", "forward_pbr_opaque", Stage::Fragment, "fragmentMainOpaque"},
-            {"sky_dome.slang", "sky_dome", Stage::Vertex, "vertexMain"},
-            {"sky_dome.slang", "sky_dome", Stage::Fragment, "fragmentMain"},
-            {"ui_quad.slang", "ui_quad", Stage::Vertex, "vertexMain"},
-            {"ui_quad.slang", "ui_quad", Stage::Fragment, "fragmentMain"}}};
-    for (const auto &rule : recompile.rules) {
-      const char *stage = rule.stage == Stage::Vertex ? ".vertex" : ".fragment";
-      shader_subscriptions.push_back(reloader.Subscribe(
-          rule.name + stage, rule.stage, [this](const mosaic::gfx::ShaderReloadEvent &event) {
-            (void)rhi->Destroy(event.new_shader); /* the pipeline loads its own */
-            shaders_changed = true;
-            return true;
-          }));
-    }
-    auto watching = reloader.WatchDirectory(built);
-    if (watching) {
-      watching = reloader.WatchSources(std::move(recompile));
-    }
-    if (!watching) {
-      std::fprintf(stderr, "Shader hot reload is off: %s\n", watching.error().message.c_str());
-    }
-  }
-#endif
-
-  /* Only the sky and the HUD on top of forward PBR, tone mapped in the shader. */
-  mosaic::VoidResult CreatePipeline() {
-    MOSAIC_TRY_ASSIGN(pipeline,
-                      mosaic::gfx_3d::Forward3DPipeline::Create(*rhi, assets,
-                                                                {.shadows = false,
-                                                                 .clustered_lights = false,
-                                                                 .gpu_culling = false,
-                                                                 .ssao = false,
-                                                                 .hdr_post = false,
-                                                                 .debug_draw = false}));
+  /* Saving a .slang file takes effect in the running window. A shader that does not compile is
+     reported and the old one stays. */
+  mosaic::VoidResult WatchShaders() {
+    const std::string exe = mosaic::platform::GetExecutablePath();
+    const std::string built =
+        exe.substr(0u, exe.find_last_of("/\\") + 1u) + "content/engine/assets/shaders";
+    MOSAIC_TRY(reloader.WatchDirectory(built));
+    MOSAIC_TRY(reloader.WatchSources({.source_dir = HELLO_3D_SHADER_SOURCES,
+                                      .output_dir = built,
+                                      .cook = HELLO_3D_COOK,
+                                      .slangc = HELLO_3D_SLANGC,
+                                      .include_dirs = {HELLO_3D_SHADER_SOURCES}}));
+    pipeline.AttachHotReload(reloader);
     return {};
   }
+#endif
 
   mosaic::VoidResult OnInit(mosaic::RuntimeHost &host) {
     MOSAIC_TRY(assets.MountEngineDefaults(argv0 != nullptr ? argv0 : ""));
@@ -112,11 +72,7 @@ struct Hello3DState {
         .validation = false,
         .app_name = host.Config().title,
     };
-    auto dev_res = mosaic::rhi::RhiDevice::Create(dev_desc);
-    if (!dev_res) {
-      return std::unexpected(dev_res.error());
-    }
-    rhi = std::move(*dev_res);
+    MOSAIC_TRY_ASSIGN(rhi, mosaic::rhi::RhiDevice::Create(dev_desc));
 
     const mosaic::gfx::RenderContextConfig ctx_cfg{
         .width = host.FrameState().window_width,
@@ -126,37 +82,38 @@ struct Hello3DState {
         .create_swapchain = true,
     };
     MOSAIC_TRY(render_ctx.Initialize(*rhi, ctx_cfg));
-    MOSAIC_TRY(CreatePipeline());
+
+    /* Only the sky and the HUD on top of forward PBR, tone mapped in the shader. */
+    MOSAIC_TRY_ASSIGN(pipeline,
+                      mosaic::gfx_3d::Forward3DPipeline::Create(*rhi, assets,
+                                                                {.shadows = false,
+                                                                 .clustered_lights = false,
+                                                                 .gpu_culling = false,
+                                                                 .ssao = false,
+                                                                 .hdr_post = false,
+                                                                 .debug_draw = false}));
 #if defined(HELLO_3D_SHADER_HOT_RELOAD)
-    WatchShaders();
+    if (auto watching = WatchShaders(); !watching) {
+      std::fprintf(stderr, "Shader hot reload is off: %s\n", watching.error().message.c_str());
+    }
 #endif
 
     /* Upload unit box and ground plane meshes plus two PBR materials. */
-    auto box_res = gpu_scene.UploadMesh(*rhi, mosaic::assets::MakeBoxMesh(1.0f, 1.0f, 1.0f));
-    if (!box_res) {
-      return std::unexpected(box_res.error());
-    }
-    auto floor_res =
-        gpu_scene.UploadMesh(*rhi, mosaic::assets::MakePlaneMesh(16.0f, 16.0f, 1u, 1u));
-    if (!floor_res) {
-      return std::unexpected(floor_res.error());
-    }
-    auto cube_mat_res = gpu_scene.CreateMaterial({
-        .base_color = {0.22f, 0.68f, 0.96f, 1.0f},
-        .metallic = 0.15f,
-        .roughness = 0.35f,
-    });
-    if (!cube_mat_res) {
-      return std::unexpected(cube_mat_res.error());
-    }
-    auto floor_mat_res = gpu_scene.CreateMaterial({
-        .base_color = {0.32f, 0.36f, 0.42f, 1.0f},
-        .metallic = 0.0f,
-        .roughness = 0.80f,
-    });
-    if (!floor_mat_res) {
-      return std::unexpected(floor_mat_res.error());
-    }
+    MOSAIC_TRY_ASSIGN(const auto box_mesh,
+                      gpu_scene.UploadMesh(*rhi, mosaic::assets::MakeBoxMesh(1.0f, 1.0f, 1.0f)));
+    MOSAIC_TRY_ASSIGN(
+        const auto floor_mesh,
+        gpu_scene.UploadMesh(*rhi, mosaic::assets::MakePlaneMesh(16.0f, 16.0f, 1u, 1u)));
+    MOSAIC_TRY_ASSIGN(const auto cube_material, gpu_scene.CreateMaterial({
+                                                    .base_color = {0.22f, 0.68f, 0.96f, 1.0f},
+                                                    .metallic = 0.15f,
+                                                    .roughness = 0.35f,
+                                                }));
+    MOSAIC_TRY_ASSIGN(const auto floor_material, gpu_scene.CreateMaterial({
+                                                     .base_color = {0.32f, 0.36f, 0.42f, 1.0f},
+                                                     .metallic = 0.0f,
+                                                     .roughness = 0.80f,
+                                                 }));
 
     auto &world = ecs.GetWorld();
 
@@ -174,14 +131,14 @@ struct Hello3DState {
     floor_tr.position = {0.0f, 0.0f, 0.0f};
     world.Add<mosaic::ecs::RenderMeshRefComponent>(
         floor_e,
-        mosaic::ecs::RenderMeshRefComponent{.mesh = *floor_res, .material = *floor_mat_res});
+        mosaic::ecs::RenderMeshRefComponent{.mesh = floor_mesh, .material = floor_material});
 
     /* Rotating hero cube entity. */
     cube = world.Create();
     auto &cube_tr = mosaic::ecs::AddTransform(world, cube);
     cube_tr.position = {0.0f, 1.0f, 0.0f};
     world.Add<mosaic::ecs::RenderMeshRefComponent>(
-        cube, mosaic::ecs::RenderMeshRefComponent{.mesh = *box_res, .material = *cube_mat_res});
+        cube, mosaic::ecs::RenderMeshRefComponent{.mesh = box_mesh, .material = cube_material});
 
     /* Directional sun light entity. */
     const auto sun = world.Create();
@@ -205,11 +162,9 @@ struct Hello3DState {
     const f32 dt = static_cast<f32>(frame.frame_dt);
 #if defined(HELLO_3D_SHADER_HOT_RELOAD)
     (void)reloader.PollAndReload(*rhi, dt);
-    if (std::exchange(shaders_changed, false)) {
-      /* Outside a frame; on failure the previous pipeline stays. */
-      if (auto built = CreatePipeline(); !built) {
-        std::fprintf(stderr, "Shader reload failed: %s\n", built.error().message.c_str());
-      }
+    /* Between frames; on failure the previous passes stay. */
+    if (auto reloaded = pipeline.ReloadChangedShaders(assets); !reloaded) {
+      std::fprintf(stderr, "Shader reload failed: %s\n", reloaded.error().message.c_str());
     }
 #endif
     spin_angle += dt * 0.9f;
@@ -234,28 +189,13 @@ struct Hello3DState {
     mosaic::world::UpdateTransforms(ecs.GetWorld(), frame.frame_index, true);
   }
 
-  void OnResize(mosaic::RuntimeHost &, u32 width, u32 height) {
-    if (rhi && render_ctx.IsReady() && width > 0u && height > 0u) {
-      (void)render_ctx.Resize(*rhi, width, height);
-    }
+  mosaic::VoidResult OnResize(mosaic::RuntimeHost &, u32 width, u32 height) {
+    return render_ctx.Resize(*rhi, width, height);
   }
 
-  void OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFrameState &frame) {
-    if (!rhi || !render_ctx.IsReady()) {
-      return;
-    }
-
-    auto frame_res = render_ctx.BeginFrame(*rhi);
-    if (!frame_res) {
-      std::fprintf(stderr, "RenderContext::BeginFrame failed: %s\n",
-                   frame_res.error().message.c_str());
-      host.RequestExit(1);
-      return;
-    }
-
-    auto &fg = *frame_res;
-    if (!fg.IsSkipped()) {
-      const f32 aspect = static_cast<f32>(fg.Width()) / static_cast<f32>(std::max(fg.Height(), 1u));
+  mosaic::VoidResult OnRender(mosaic::RuntimeHost &, const mosaic::RuntimeFrameState &frame) {
+    return render_ctx.RenderFrame(*rhi, [&](mosaic::gfx::FrameBuilder &fg) -> mosaic::VoidResult {
+      const f32 aspect = static_cast<f32>(fg.Width()) / static_cast<f32>(fg.Height());
       mosaic::gfx_3d::EcsFrameInputs inputs{};
       mosaic::gfx_3d::EcsRenderSync::SyncFrame(ecs.GetWorld(), gpu_scene, lights, aspect, inputs);
 
@@ -265,26 +205,15 @@ struct Hello3DState {
       hud.DrawText(24.0f, 22.0f, 1.5f, "MOSAIC HELLO 3D", {0.95f, 0.98f, 1.0f, 1.0f});
       hud.DrawText(24.0f, 40.0f, 1.0f, "WASD: move cube | ESC: exit", {0.72f, 0.84f, 0.96f, 1.0f});
 
-      const mosaic::gfx_3d::Forward3DFrameInput input{
-          .scene = &gpu_scene,
-          .camera = inputs.camera,
-          .sun = inputs.sun,
-          .clear_color = {0.09f, 0.13f, 0.20f, 1.0f},
-      };
-      if (auto r = pipeline.AddToGraph(fg, input); !r) {
-        std::fprintf(stderr, "Forward3DPipeline::AddToGraph failed: %s\n",
-                     r.error().message.c_str());
-        host.RequestExit(1);
-        return;
-      }
+      MOSAIC_TRY(pipeline.AddToGraph(fg, {
+                                             .scene = &gpu_scene,
+                                             .camera = inputs.camera,
+                                             .sun = inputs.sun,
+                                             .clear_color = {0.09f, 0.13f, 0.20f, 1.0f},
+                                         }));
       screenshot.AddToGraph(*rhi, fg, fg.ImportSwapchain(), frame.frame_index);
-
-      if (auto er = render_ctx.EndFrame(*rhi, fg); !er) {
-        std::fprintf(stderr, "RenderContext::EndFrame failed: %s\n", er.error().message.c_str());
-        host.RequestExit(1);
-        return;
-      }
-    }
+      return {};
+    });
   }
 
   void OnShutdown(mosaic::RuntimeHost &host) {
@@ -323,24 +252,9 @@ int main(int argc, char **argv) {
   }
   cfg.fixed_frame_time = state.screenshot.Requested();
 
-  mosaic::RuntimeHostCallbacks callbacks{};
-  callbacks.on_init = [&state](mosaic::RuntimeHost &host) { return state.OnInit(host); };
-  callbacks.on_update = [&state](mosaic::RuntimeHost &host,
-                                 const mosaic::RuntimeFrameState &frame) {
-    state.OnUpdate(host, frame);
-  };
-  callbacks.on_resize = [&state](mosaic::RuntimeHost &host, u32 w, u32 h) {
-    state.OnResize(host, w, h);
-  };
-  callbacks.on_render = [&state](mosaic::RuntimeHost &host,
-                                 const mosaic::RuntimeFrameState &frame) {
-    state.OnRender(host, frame);
-  };
-  callbacks.on_shutdown = [&state](mosaic::RuntimeHost &host) { state.OnShutdown(host); };
-
   mosaic::RuntimeHost host;
-  if (auto res = host.Run(cfg, std::move(callbacks), argc, argv); !res) {
-    std::fprintf(stderr, "RuntimeHost::Run failed: %s\n", res.error().message.c_str());
+  if (auto run = host.Run(cfg, mosaic::BindCallbacks(state), argc, argv); !run) {
+    std::fprintf(stderr, "%s\n", run.error().message.c_str());
     return 1;
   }
   return host.ExitCode();

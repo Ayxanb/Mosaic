@@ -51,7 +51,7 @@ For module-level targets, ranks, and headers, see [Module Catalog](module-catalo
   - Opt-in composable passes & `Forward3DPipeline`: `ClusteredLightingPass` (16×9×24 clusters, up to 1024 lights), `GpuCullPass` (frustum + Hi-Z), `CascadeShadowPass` (4-cascade 2×2 D32 atlas), `DepthVelocityPass`, `HzbPyramidPass`, `SsaoPass` (half-res + blur), `ForwardPbrPass` (metallic-roughness PBR, IBL, optional tessellation & parallax), `SkyDomePass`, `HdrPostProcessPass` (TAA, bloom downsample/upsample, FXAA/CAS, tonemapping), `DebugDraw` (3D lines/boxes/spheres/axes), and isolated compute skinning (`anim_gfx::GpuSkinningPass`, 4-buffer ring).
   - 20 built-in Slang shaders under `engine/assets/shaders_slang/` compiled offline via `mosaic-cook`.
 - **2D Rendering & UI (`mosaic::gfx_2d`):**
-  - Zero-3D standalone `Renderer2DPass`, `Camera2D`, `SpriteComponent`, `SpriteAnimationComponent`, `TilemapComponent`, 2D `ParticleEmitterComponent` (`StepParticles2D` with curves and additive blending), and ECS UI layout/widgets (`UIRectComponent`, `PanelComponent`, `ButtonComponent`, `TextComponent`, `UICanvasComponent`, `UIVerticalBoxComponent`, `UIHorizontalBoxComponent`, `UpdateUILayoutAndButtons`).
+  - Zero-3D standalone `Renderer2DPass`, `Camera2D`, `SpriteComponent`, `SpriteAnimationComponent`, `TilemapComponent`, 2D `ParticleEmitterComponent` (`StepParticles2D` with curves and additive blending), and ECS UI layout/widgets (`UIRectComponent`, `PanelComponent`, `ButtonComponent`, `TextComponent`, `UICanvasComponent`, box, grid and scroll containers, `UICheckboxComponent`, `UISliderComponent`, `UITextInputComponent`, `UIStyleSheet`, `StepUI`).
 
 ## 4. Gameplay Subsystems
 
