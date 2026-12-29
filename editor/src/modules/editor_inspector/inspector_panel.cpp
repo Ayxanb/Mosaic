@@ -721,7 +721,6 @@ void InspectorPanel::DrawAddComponent() {
   }
   if (pressed || requested) {
     add_query_ = {};
-    addable_ = model_.Addable({});
     ImGui::OpenPopup("##add");
   }
   const f32 width = std::max(max.x - min.x, Px(220.0f));
@@ -735,13 +734,15 @@ void InspectorPanel::DrawAddComponent() {
   if (ImGui::IsWindowAppearing())
     ImGui::SetKeyboardFocusHere();
   ImGui::SetNextItemWidth(-1.0f);
-  if (SearchField("##query", "Search components", add_query_))
-    addable_ = model_.Addable(add_query_.data());
+  SearchField("##query", "Search components", add_query_);
+  // Listed in every frame: reloading game code frees the descriptions of its components.
+  const std::vector<const serialize::ComponentTypeDesc *> addable =
+      model_.Addable(add_query_.data());
   const serialize::ComponentTypeDesc *chosen = nullptr;
-  if (!addable_.empty() && ImGui::IsKeyPressed(ImGuiKey_Enter, false))
-    chosen = addable_.front();
+  if (!addable.empty() && ImGui::IsKeyPressed(ImGuiKey_Enter, false))
+    chosen = addable.front();
   std::string_view group;
-  for (const serialize::ComponentTypeDesc *type : addable_) {
+  for (const serialize::ComponentTypeDesc *type : addable) {
     if (group.data() == nullptr || type->group != group) {
       group = type->group;
       ImGui::TextDisabled("%s", type->group.c_str());
@@ -751,7 +752,7 @@ void InspectorPanel::DrawAddComponent() {
       chosen = type;
     ImGui::PopID();
   }
-  if (addable_.empty())
+  if (addable.empty())
     ImGui::TextDisabled("No components");
   if (chosen != nullptr) {
     Report(model_.Add(chosen->stable_name));

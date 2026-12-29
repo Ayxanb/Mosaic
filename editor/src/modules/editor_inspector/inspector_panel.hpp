@@ -69,7 +69,6 @@ private:
   glm::vec4 picked_{}; // what the open color picker holds, as shown
   std::array<char, 64> add_query_{};
   std::array<char, 64> entity_query_{};
-  std::vector<const serialize::ComponentTypeDesc *> addable_{};
   std::vector<std::pair<std::string, EditId>> choices_{}; // of the open entity picker
   std::vector<u32> choice_order_{};
   bool add_requested_ = false;
