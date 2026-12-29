@@ -47,6 +47,7 @@ mosaic_add_test_sources(assets
 
 target_compile_features(mosaic_tests PRIVATE cxx_std_23)
 target_compile_definitions(mosaic_tests PRIVATE
+  DOCTEST_CONFIG_USE_STD_HEADERS # MSVC prints a string_view only with <ostream>
   DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
   GLM_ENABLE_EXPERIMENTAL
   "MOSAIC_TEST_CMAKE=\"${CMAKE_COMMAND}\""

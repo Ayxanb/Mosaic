@@ -82,8 +82,8 @@ void WritePackManifest(const std::filesystem::path &pack_root) {
 }
 
 /* Name to byte offset of each member of a storage buffer struct in a SPIR-V module. */
-[[nodiscard]] std::map<std::string, u32> SpirvStructOffsets(std::span<const u32> words,
-                                                            std::string_view struct_name) {
+[[nodiscard]] std::map<std::string, std::size_t> SpirvStructOffsets(std::span<const u32> words,
+                                                                    std::string_view struct_name) {
   constexpr u32 kOpName = 5u;
   constexpr u32 kOpMemberName = 6u;
   constexpr u32 kOpMemberDecorate = 72u;
@@ -115,7 +115,7 @@ void WritePackManifest(const std::filesystem::path &pack_root) {
     }
     i += count;
   }
-  std::map<std::string, u32> result;
+  std::map<std::string, std::size_t> result;
   for (const auto &[member, offset] : offsets)
     if (std::ranges::contains(ids, member.first))
       result[names[member]] = offset;
@@ -305,14 +305,14 @@ TEST_SUITE("ShaderPipeline") {
       return;
     using gfx_3d::GpuInstanceData;
     using gfx_3d::GpuObjectData;
-    const std::map<std::string, u32> instance = {
+    const std::map<std::string, std::size_t> instance = {
         {"model", offsetof(GpuInstanceData, model)},
         {"prev_model", offsetof(GpuInstanceData, prev_model)},
         {"object_index", offsetof(GpuInstanceData, object_index)},
         {"vertex_stream_slot", offsetof(GpuInstanceData, vertex_stream_slot)},
         {"prev_skinned_vb_slot", offsetof(GpuInstanceData, prev_skinned_vb_slot)},
         {"flags", offsetof(GpuInstanceData, flags)}};
-    const std::map<std::string, u32> object = {
+    const std::map<std::string, std::size_t> object = {
         {"model", offsetof(GpuObjectData, model)},
         {"prevModel", offsetof(GpuObjectData, prev_model)},
         {"baseColor", offsetof(GpuObjectData, base_color)},
