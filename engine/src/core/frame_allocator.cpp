@@ -108,6 +108,16 @@ void ResetWorkerFrameArenas(u64 frame_index) noexcept {
   }
 }
 
+void ReleaseWorkerFrameArenas() noexcept {
+  for (WorkerStorage &worker : GetWorkerPool().workers) {
+    if (!worker.slot.initialized.exchange(false, std::memory_order_acq_rel))
+      continue;
+    for (core::VmLinearArena &arena : worker.slot.arenas)
+      arena.Release();
+    worker.slot.active.store(false, std::memory_order_release);
+  }
+}
+
 FrameAllocator::FrameAllocator() : FrameAllocator(ARENA_BYTES) {}
 
 FrameAllocator::FrameAllocator(u64 arena_bytes)

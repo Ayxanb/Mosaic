@@ -6,7 +6,12 @@
 #include <cstddef>
 #include <vector>
 
+#include <mosaic/ai/crowd_agent.hpp>
 #include <mosaic/ai/local_avoidance.hpp>
+#include <mosaic/ecs/components_core.hpp>
+#include <mosaic/ecs/world.hpp>
+
+using namespace mosaic;
 
 namespace {
 
@@ -148,3 +153,97 @@ TEST_SUITE("LocalAvoidance") {
   }
 
 } /* TEST_SUITE("LocalAvoidance") */
+
+TEST_CASE("LocalAvoidance and CrowdAgent guard NaN inputs and detect large-radius neighbors") {
+  const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+
+  /* LocalAvoidanceSolver: NaN agent must not produce NaN or poison neighbors. */
+  {
+    std::vector<ai::AvoidanceAgent> agents(2u);
+    agents[0].position = glm::vec3(nan, 0.0f, nan);
+    agents[0].velocity = glm::vec3(nan, 0.0f, 0.0f);
+    agents[0].preferred_velocity = glm::vec3(nan, 0.0f, 1.0f);
+    agents[0].radius = nan;
+    agents[0].max_speed = 4.0f;
+
+    agents[1].position = glm::vec3(0.0f, 0.0f, 0.0f);
+    agents[1].velocity = glm::vec3(1.0f, 0.0f, 0.0f);
+    agents[1].preferred_velocity = glm::vec3(1.0f, 0.0f, 0.0f);
+    agents[1].radius = 0.5f;
+    agents[1].max_speed = 4.0f;
+
+    std::vector<glm::vec3> out_vel;
+    ai::LocalAvoidanceSolver::ComputeVelocities(agents, out_vel);
+    REQUIRE(out_vel.size() == 2u);
+    for (const glm::vec3 &v : out_vel) {
+      CHECK(std::isfinite(v.x));
+      CHECK(std::isfinite(v.y));
+      CHECK(std::isfinite(v.z));
+    }
+  }
+
+  /* LocalAvoidanceSolver: overlapping large-radius agents beyond neighbor_dist
+     must still be detected and separated. */
+  {
+    std::vector<ai::AvoidanceAgent> agents(2u);
+    agents[0].position = glm::vec3(-3.0f, 0.0f, 0.0f);
+    agents[0].radius = 4.0f;
+    agents[0].max_speed = 5.0f;
+    agents[1].position = glm::vec3(3.0f, 0.0f, 0.0f);
+    agents[1].radius = 4.0f;
+    agents[1].max_speed = 5.0f;
+
+    std::vector<glm::vec3> out_vel;
+    ai::AvoidanceConfig cfg;
+    cfg.neighbor_dist = 3.5f;
+    ai::LocalAvoidanceSolver::ComputeVelocities(agents, out_vel, cfg);
+    REQUIRE(out_vel.size() == 2u);
+    CHECK(out_vel[0].x < 0.0f);
+    CHECK(out_vel[1].x > 0.0f);
+  }
+
+  /* CrowdAvoidanceSystem: NaN guard + large-agent radius neighbor detection. */
+  {
+    ecs::World world;
+    const ecs::Entity bad = world.Create();
+    world.Add<ecs::TransformComponent>(bad).position = glm::vec3(nan, 0.0f, nan);
+    auto &bad_agent = world.Add<ai::CrowdAgentComponent>(bad);
+    bad_agent.preferred_velocity = glm::vec3(nan, 0.0f, 0.0f);
+    bad_agent.radius = nan;
+
+    const ecs::Entity big_a = world.Create();
+    world.Add<ecs::TransformComponent>(big_a).position = glm::vec3(-3.0f, 0.0f, 0.0f);
+    auto &ca = world.Add<ai::CrowdAgentComponent>(big_a);
+    ca.radius = 4.0f;
+    ca.neighbor_radius = 3.0f;
+    ca.max_speed = 5.0f;
+
+    const ecs::Entity big_b = world.Create();
+    world.Add<ecs::TransformComponent>(big_b).position = glm::vec3(3.0f, 0.0f, 0.0f);
+    auto &cb = world.Add<ai::CrowdAgentComponent>(big_b);
+    cb.radius = 4.0f;
+    cb.neighbor_radius = 3.0f;
+    cb.max_speed = 5.0f;
+
+    ecs::CommandBuffer commands;
+    ecs::ResourceContext resources;
+    ecs::SystemContext ctx{
+        .world = &world,
+        .commands = commands,
+        .resources = resources,
+        .dt = 1.0f / 60.0f,
+    };
+    ai::CrowdAvoidanceSystem sys;
+    sys.Execute(ctx);
+
+    CHECK(std::isfinite(bad_agent.resolved_velocity.x));
+    CHECK(std::isfinite(bad_agent.resolved_velocity.y));
+    CHECK(std::isfinite(bad_agent.resolved_velocity.z));
+
+    CHECK(std::isfinite(ca.resolved_velocity.x));
+    CHECK(std::isfinite(cb.resolved_velocity.x));
+    CHECK(ca.resolved_velocity.x < 0.0f);
+    CHECK(cb.resolved_velocity.x > 0.0f);
+    CHECK(cb.resolved_velocity.x > 0.0f);
+  }
+}

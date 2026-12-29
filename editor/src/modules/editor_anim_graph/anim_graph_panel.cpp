@@ -210,16 +210,23 @@ VoidResult AnimGraphPanel::Save() {
 }
 
 void AnimGraphPanel::Open(std::string path) {
-  app_.Query<UnsavedChanges>()->Guard({kDocument}, [this, path = std::move(path)] {
-    const VoidResult opened = document_.Open(*app_.Query<ProjectManager>(), path);
-    if (opened) {
-      return;
-    }
-    if (auto *notices = app_.Query<Notifications>()) {
-      notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be opened",
-                    opened.error().message);
-    }
-  });
+  app_.Query<UnsavedChanges>()->Guard({kDocument},
+                                      [this, path = std::move(path)] { Reopen(path); });
+}
+
+void AnimGraphPanel::Reopen(const std::string &path) {
+  const VoidResult opened = document_.Open(*app_.Query<ProjectManager>(), path);
+  if (auto *notices = app_.Query<Notifications>(); notices != nullptr && !opened) {
+    notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be opened",
+                  opened.error().message);
+  }
+}
+
+void AnimGraphPanel::Renamed(const AssetRename &rename) {
+  const std::string path = rename.NewPath(document_.Path());
+  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty())) {
+    Reopen(path);
+  }
 }
 
 void AnimGraphPanel::Update() {

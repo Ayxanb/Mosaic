@@ -1,6 +1,8 @@
 #include <mosaic/gfx_3d/forward_3d_pipeline.hpp>
 
 #include <algorithm>
+#include <initializer_list>
+#include <memory>
 #include <string>
 #include <utility>
 
@@ -32,6 +34,8 @@ Forward3DPipeline &Forward3DPipeline::operator=(Forward3DPipeline &&other) noexc
     Destroy();
     device_ = std::exchange(other.device_, nullptr);
     config_ = other.config_;
+    shader_subscriptions_ = std::move(other.shader_subscriptions_);
+    shaders_changed_ = std::move(other.shaders_changed_);
     uniforms_ = std::move(other.uniforms_);
     reflection_uniforms_ = std::move(other.reflection_uniforms_);
     pbr_ = std::move(other.pbr_);
@@ -76,6 +80,62 @@ Result<Forward3DPipeline> Forward3DPipeline::Create(rhi::RhiDevice &device, cons
   return pipeline;
 }
 
+void Forward3DPipeline::AttachHotReload(gfx::ShaderHotReloader &reloader) {
+  using enum rhi::ShaderStage;
+  shader_subscriptions_.clear();
+  shaders_changed_ = std::make_shared<bool>(false);
+  const auto use = [&](bool enabled, const char *program,
+                       std::initializer_list<rhi::ShaderStage> stages) {
+    for (const rhi::ShaderStage stage : stages) {
+      if (enabled) {
+        shader_subscriptions_.push_back(reloader.Subscribe(
+            std::string(program) + "." + gfx::ShaderStageName(stage), stage,
+            [device = device_, changed = shaders_changed_](const gfx::ShaderReloadEvent &event) {
+              (void)device->Destroy(event.new_shader); /* the passes load their own */
+              *changed = true;
+              return true;
+            }));
+      }
+    }
+  };
+  const Forward3DConfig &cfg = config_;
+  use(true, "forward_pbr", {Vertex, Fragment});
+  use(true, "forward_pbr_opaque", {Fragment});
+  use(device_ != nullptr && device_->GetCaps().tessellation_shader, "forward_pbr_tess",
+      {Vertex, Hull, Domain});
+  use(cfg.sky, "sky_dome", {Vertex, Fragment});
+  use(cfg.shadows, "shadow_depth", {Vertex, Fragment});
+  use(cfg.clustered_lights, "cluster_cull", {Compute});
+  use(cfg.gpu_culling, "cull", {Compute});
+  use(cfg.gpu_culling, "depth_velocity", {Vertex, Fragment});
+  use(cfg.gpu_culling, "depth_velocity_depth_only", {Fragment});
+  use(cfg.gpu_culling, "hzb_build", {Compute});
+  use(cfg.ssao, "ssao", {Vertex, Fragment});
+  use(cfg.ssao, "ssao_blur", {Vertex, Fragment});
+  use(cfg.hdr_post, "bloom_downsample", {Vertex, Fragment});
+  use(cfg.hdr_post, "bloom_upsample", {Vertex, Fragment});
+  use(cfg.hdr_post, "tonemap_post", {Vertex, Fragment});
+  use(cfg.hdr_post, "taa_resolve", {Vertex, Fragment});
+  use(cfg.hdr_post, "fxaa_cas_post", {Vertex, Fragment});
+  use(cfg.enable_water, "water_surface", {Vertex, Fragment});
+  use(cfg.enable_decals, "decal", {Vertex, Fragment});
+  use(cfg.enable_outlines, "outline", {Vertex, Fragment});
+  use(cfg.enable_particles_3d, "particle_3d", {Vertex, Fragment});
+  use(cfg.debug_draw, "debug_line", {Vertex, Fragment});
+  use(cfg.hud, "ui_quad", {Vertex, Fragment});
+}
+
+Result<bool> Forward3DPipeline::ReloadChangedShaders(const Assets &assets) {
+  if (!IsValid() || !shaders_changed_ || !std::exchange(*shaders_changed_, false)) {
+    return false;
+  }
+  MOSAIC_TRY_ASSIGN(Forward3DPipeline rebuilt, Create(*device_, assets, config_));
+  rebuilt.shader_subscriptions_ = std::move(shader_subscriptions_);
+  rebuilt.shaders_changed_ = std::move(shaders_changed_);
+  *this = std::move(rebuilt);
+  return true;
+}
+
 VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
                                    const Forward3DConfig &cfg) {
   device_ = &device;
@@ -112,13 +172,15 @@ VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
         Adopt(water_, WaterSurfacePass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.enable_decals) {
-    MOSAIC_TRY(Adopt(decals_, DecalPass::Create(device, assets, scene_format)));
+    MOSAIC_TRY(Adopt(decals_, DecalPass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.enable_outlines) {
-    MOSAIC_TRY(Adopt(outlines_, OutlinePass::Create(device, assets, scene_format)));
+    MOSAIC_TRY(
+        Adopt(outlines_, OutlinePass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.enable_particles_3d) {
-    MOSAIC_TRY(Adopt(particles_3d_, Particle3DPass::Create(device, assets, scene_format)));
+    MOSAIC_TRY(Adopt(particles_3d_,
+                     Particle3DPass::Create(device, assets, {.color_format = scene_format})));
   }
   if (cfg.hdr_post) {
     MOSAIC_TRY(Adopt(post_, HdrPostProcessPass::Create(device, assets)));
@@ -133,6 +195,8 @@ VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
 }
 
 void Forward3DPipeline::Destroy() noexcept {
+  shader_subscriptions_.clear();
+  shaders_changed_.reset();
   hud_.Destroy();
   debug_.Destroy();
   post_.Destroy();

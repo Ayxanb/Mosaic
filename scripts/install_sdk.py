@@ -29,12 +29,7 @@ def install_sdk(preset: str, prefix: Path, *, verify: bool = False) -> None:
     with tempfile.TemporaryDirectory(dir=prefix.parent, prefix=".mosaic-sdk-stage-") as tmp_str:
         tmp = Path(tmp_str)
         stage = tmp / "sdk"
-        subprocess.run(
-            ["cmake", "--install", str(build), "--prefix", str(stage)],
-            check=True,
-        )
-        for pkgconfig in stage.glob("lib*/pkgconfig"):
-            shutil.rmtree(pkgconfig)
+        verify_sdk.install_stage(build, stage)
         for name in NOTICES:
             src = ROOT / name
             if src.is_file():

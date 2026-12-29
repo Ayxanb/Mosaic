@@ -30,11 +30,13 @@ else()
 endif()
 
 if(MOSAIC_ENABLE_GFX)
+  include(deps/SDL3)
   list(APPEND MOSAIC_PLATFORM_SRCS
     sdl3/gamepad_sdl3.cpp
     sdl3/input_sdl3.cpp
     sdl3/window_sdl3.cpp
   )
+  list(APPEND MOSAIC_PLATFORM_SRCS sdl3/surface_${MOSAIC_RHI_BACKEND}.cpp)
   if(MOSAIC_SHARED_LIBS)
     list(APPEND MOSAIC_PLATFORM_PRIV_DEPS $<BUILD_INTERFACE:vendor::sdl3>)
   else()

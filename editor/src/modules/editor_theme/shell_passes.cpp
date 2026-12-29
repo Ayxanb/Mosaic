@@ -119,8 +119,8 @@ Result<ShellPasses> ShellPasses::Create(rhi::RhiDevice &device, const Assets &as
   const auto create = [&](std::string_view name, u32 push_bytes) {
     return gfx::ShaderPipeline::CreateFullscreen(
         device, assets,
-        {.vertex_spv = std::format("shaders/{}.vertex.spv", name),
-         .fragment_spv = std::format("shaders/{}.fragment.spv", name),
+        {.vertex_shader = std::format("shaders/{}.vertex", name),
+         .fragment_shader = std::format("shaders/{}.fragment", name),
          .color_format = target_format,
          .debug_name = std::string(name),
          .block_sizes = {.push_constants = push_bytes}});

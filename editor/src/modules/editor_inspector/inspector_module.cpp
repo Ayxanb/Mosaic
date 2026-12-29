@@ -4,6 +4,7 @@
 
 #include <mosaic/app/app.hpp>
 
+#include "host/ui_frame.hpp"
 #include "host/ui_registry.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/scene_document.hpp"
@@ -50,7 +51,7 @@ VoidResult Activate(App &app) {
                                        .title = "Inspector",
                                        .icon = ICON_LC_SLIDERS_HORIZONTAL,
                                        .area = PanelArea::Right,
-                                       .draw = [panel](UiFrame &ui) { panel->Draw(ui); }});
+                                       .draw = [panel](UiFrame &ui) { panel->Draw(ui.GetApp()); }});
   if (added) {
     added = commands->Add(
         {.id = kAddCommand,

@@ -92,8 +92,8 @@ void GameBuild::Update() {
   output_.Finish();
   process_.reset();
   if (*code != 0) {
-    Fail(std::format("'{}' ended with code {}", library_.BuildCommands()[next_].front(), *code));
-  } else if (++next_ < library_.BuildCommands().size()) {
+    Fail(std::format("'{}' ended with code {}", commands_[next_].front(), *code));
+  } else if (++next_ < commands_.size()) {
     StartCommand();
   } else {
     output_.Add("Build succeeded.", OutputKind::Command);
@@ -116,19 +116,24 @@ void GameBuild::KeepNotice() {
 }
 
 void GameBuild::NotifyBuilding() {
-  Notify(app_, NoticeLevel::Info, "Building the game", library_.BuildCommands()[next_].front());
+  Notify(app_, NoticeLevel::Info, "Building the game", commands_[next_].front());
 }
 
 bool GameBuild::TakeFailure() noexcept { return std::exchange(failed_, false); }
 
 void GameBuild::Start() {
+  const auto commands = library_.BuildCommands();
+  if (commands.empty()) {
+    return; // game.json changed while the user was asked
+  }
+  commands_.assign(commands.begin(), commands.end());
   output_.Clear();
   next_ = 0u;
   StartCommand();
 }
 
 void GameBuild::StartCommand() {
-  const GameCommand &command = library_.BuildCommands()[next_];
+  const GameCommand &command = commands_[next_];
   const std::string &root = app_.Query<ProjectManager>()->Root();
   output_.Add(Line(command), OutputKind::Command);
   Result<platform::Process> started =

@@ -189,6 +189,16 @@ mosaic::Result<mosaic::ai::TiledNavMesh> BuildArenaNavMesh(const mosaic::ecs::Wo
   config.build.walkable_climb = 0.35f; /* the arena stairs rise 0.3 per step */
   MOSAIC_TRY_ASSIGN(mosaic::ai::TiledNavMesh mesh, mosaic::ai::TiledNavMesh::Create(config));
   mesh.SetStaticGeometry(std::move(vertices), std::move(indices));
+  /* Drones go around the boost pad, and drop off the back of both decks instead of walking all the
+     way round by the stairs and the ramp. */
+  (void)mesh.AddObstacle({.box = {.min = {-1.3f, -0.5f, 4.2f}, .max = {1.3f, 1.0f, 6.8f}}});
+  for (const f32 x : {-11.8f, 11.8f}) {
+    (void)mesh.AddOffMeshLink({.start = {x, 1.8f, -7.4f},
+                               .end = {x, 0.0f, -9.0f},
+                               .bidirectional = false,
+                               .area = mosaic::ai::NavArea::Jump,
+                               .flags = mosaic::ai::NavPolyFlags::Jump});
+  }
   mesh.RebuildAllSync();
   return mesh;
 }

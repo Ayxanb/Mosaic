@@ -412,6 +412,9 @@ public:
   /// Waits for this context's frames and resizes the swapchain; a zero size makes frames skip until
   /// the next Resize. Call it between frames.
   [[nodiscard]] VoidResult Resize(rhi::RhiDevice &device, u32 width, u32 height);
+  /// Turns waiting for the display on or off, recreating the swapchain. Call it between frames.
+  [[nodiscard]] VoidResult SetVsync(rhi::RhiDevice &device, bool vsync);
+  [[nodiscard]] bool Vsync() const noexcept { return swapchain_desc_.vsync; }
 
   /// Waits for the frame slot (kMaxFramesInFlight) and acquires the swapchain image. Only one
   /// FrameBuilder may be open at a time. An error is a device or setup failure; having nothing to
@@ -422,6 +425,18 @@ public:
   /// bracketing recording through present.
   [[nodiscard]] VoidResult EndFrame(rhi::RhiDevice &device, FrameBuilder &frame,
                                     rhi::RenderDocHook *renderdoc = nullptr);
+
+  /// One whole frame: BeginFrame, `record(FrameBuilder &)` returning VoidResult, and EndFrame.
+  /// `record` is not called while there is nothing to draw into, and its error abandons the frame.
+  template <typename Record>
+  [[nodiscard]] VoidResult RenderFrame(rhi::RhiDevice &device, Record &&record) {
+    MOSAIC_TRY_ASSIGN(FrameBuilder frame, BeginFrame(device));
+    if (frame.IsSkipped()) {
+      return {};
+    }
+    MOSAIC_TRY(std::forward<Record>(record)(frame));
+    return EndFrame(device, frame);
+  }
 
   /// Waits for the frames submitted by this context only.
   void WaitIdle(rhi::RhiDevice &device);

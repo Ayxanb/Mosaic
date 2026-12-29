@@ -1,7 +1,9 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,10 +92,14 @@ TEST_CASE("The overdrive mod patches the arena config and replaces two assets") 
   CHECK(before->walk_speed == doctest::Approx(6.5f));
   CHECK(after->walk_speed == doctest::Approx(9.5f));
   CHECK(after->chase_speed == doctest::Approx(6.5f));
-  CHECK(after->patrol_color != before->patrol_color);
+  CHECK(after->patrol_color == glm::vec3(1.0f, 0.2f, 0.9f)); /* from the $mixins file */
+  /* $append adds a route behind the base ones. */
+  REQUIRE(after->sentinel_routes.size() == before->sentinel_routes.size() + 1u);
+  CHECK(
+      std::ranges::equal(before->sentinel_routes,
+                         std::span(after->sentinel_routes).first(before->sentinel_routes.size())));
   /* Fields the patch does not name keep the base value. */
   CHECK(after->sprint_speed == before->sprint_speed);
-  CHECK(after->sentinel_count == before->sentinel_count);
   CHECK(after->patrol_speed == before->patrol_speed);
 
   const auto base_look = fps_sample::LoadTargetLook(plain);
@@ -130,6 +136,32 @@ TEST_CASE("The arena navmesh routes around a wall") {
     widest = std::max(widest, std::abs(point.x));
   }
   CHECK(widest > 6.0f);
+}
+
+TEST_CASE("The arena navmesh drops off the back of a deck and avoids the boost pad") {
+  ecs::World world;
+  AddStaticBox(world, {0.0f, -0.25f, 0.0f}, {36.0f, 0.5f, 36.0f});
+  for (const f32 x : {-10.5f, 10.5f}) {
+    AddStaticBox(world, {x, 0.9f, -4.5f}, {4.4f, 1.8f, 7.0f});
+  }
+  world::UpdateTransforms(world, 0u, true);
+
+  const auto mesh = fps_sample::BuildArenaNavMesh(world);
+  REQUIRE(mesh.has_value());
+  for (const f32 x : {-10.5f, 10.5f}) {
+    CAPTURE(x);
+    const glm::vec3 floor{x, 0.0f, -14.0f};
+    std::vector<ai::NavPathPoint> path;
+    REQUIRE(mesh->FindDetailedPath({x, 1.8f, -3.0f}, floor, path));
+    CHECK(glm::distance(path.back().position, floor) < 0.5f);
+    CHECK(std::ranges::count(path, true, &ai::NavPathPoint::is_off_mesh) == 1);
+    /* Only down: the decks have no stairs here, so there is no way up. */
+    REQUIRE(mesh->FindDetailedPath(floor, {x, 1.8f, -3.0f}, path));
+    CHECK(path.back().position.y < 1.0f);
+  }
+  std::vector<glm::vec3> around;
+  REQUIRE(mesh->FindPath({0.0f, 0.0f, 3.0f}, {0.0f, 0.0f, 8.0f}, around));
+  CHECK(around.size() > 2u);
 }
 
 TEST_CASE("The sentinel tree patrols, engages a detected target and flees when scattered") {

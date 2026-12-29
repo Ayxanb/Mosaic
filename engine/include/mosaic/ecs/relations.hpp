@@ -9,7 +9,7 @@
 
 #include <mosaic/base/defines.hpp>
 
-#include <mosaic/base/hash.hpp>
+#include <mosaic/base/type_id.hpp>
 
 namespace mosaic::ecs {
 
@@ -18,8 +18,8 @@ using RelationId = u32;
 
 inline constexpr RelationId kInvalidRelationId = U32_MAX;
 
-template <typename Rel> [[nodiscard]] constexpr RelationKey RelationKeyFor() noexcept {
-  return base::TypeNameHash<Rel>();
+template <typename Rel> [[nodiscard]] RelationKey RelationKeyFor() noexcept {
+  return TypeIdOf<Rel>();
 }
 
 /// Dense process-wide id for `key`; stores no pointers into modules. Thread-safe; a new key while

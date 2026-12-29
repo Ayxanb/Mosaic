@@ -143,7 +143,7 @@ struct ImGuiRenderer::Impl {
     const auto built = CreatePipeline(is_vertex ? event.new_shader : vertex_shader,
                                       is_vertex ? fragment_shader : event.new_shader);
     if (!built) {
-      LOG_WARN(LogImGui, "Reloading {} failed: {}", event.filename, built.error().message);
+      LOG_WARN(LogImGui, "Reloading {} failed: {}", event.name, built.error().message);
       return false;
     }
     rhi::ShaderHandle &shader = is_vertex ? vertex_shader : fragment_shader;
@@ -432,10 +432,10 @@ Result<ImGuiRenderer> ImGuiRenderer::Create(rhi::RhiDevice &device, const Assets
   impl.device = &device;
   impl.target_format = target_format;
   MOSAIC_TRY_ASSIGN(impl.vertex_shader,
-                    gfx::LoadShaderModule(device, assets, "shaders/imgui_ui.vertex.spv",
+                    gfx::LoadShaderModule(device, assets, "shaders/imgui_ui.vertex",
                                           rhi::ShaderStage::Vertex, sizeof(PushData)));
   MOSAIC_TRY_ASSIGN(impl.fragment_shader,
-                    gfx::LoadShaderModule(device, assets, "shaders/imgui_ui.fragment.spv",
+                    gfx::LoadShaderModule(device, assets, "shaders/imgui_ui.fragment",
                                           rhi::ShaderStage::Fragment, sizeof(PushData)));
   MOSAIC_TRY_ASSIGN(impl.sampler,
                     device.CreateBoundSampler({.debug_name = "ImGui",
@@ -479,8 +479,8 @@ void ImGuiRenderer::AttachHotReload(gfx::ShaderHotReloader &reloader) {
     return impl->Reload(event);
   };
   impl_->subscriptions = {
-      reloader.Subscribe("imgui_ui.vertex.spv", rhi::ShaderStage::Vertex, reload),
-      reloader.Subscribe("imgui_ui.fragment.spv", rhi::ShaderStage::Fragment, reload)};
+      reloader.Subscribe("imgui_ui.vertex", rhi::ShaderStage::Vertex, reload),
+      reloader.Subscribe("imgui_ui.fragment", rhi::ShaderStage::Fragment, reload)};
 }
 
 void ImGuiRenderer::Prepare(gfx::FrameBuilder &frame, const ImDrawData &draw_data) {

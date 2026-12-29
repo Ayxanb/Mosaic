@@ -1,7 +1,7 @@
 #include <doctest.h>
 
 #include <mosaic/base/check.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 
 #include <atomic>
 #include <chrono>

@@ -5,7 +5,7 @@
 // classification, With/Without/Added/Changed filters, const & Mut<T> change
 // tracking, per-archetype cached column-pointer iteration, hoisted SparseSet*
 // lookups, contiguous ForEachTable spans, parallel chunk execution, const
-// World::View<const T...> support, and graph-versioned CachedQuery.
+// World::View<const T...> support.
 
 #include <algorithm>
 #include <array>
@@ -510,15 +510,6 @@ public:
       : archetypes_(archetypes), sparse_(sparse), active_queries_(active_queries),
         current_tick_(current_tick), since_tick_(since_tick) {
     BuildMatch();
-  }
-
-  /// Constructor used by CachedQuery to reuse pre-matched archetype entries.
-  Query(ArchetypeStoragePtr archetypes, ComponentStoragePtr sparse, u32 current_tick,
-        u32 since_tick, std::span<const MatchedEntry> prematched,
-        std::atomic<u32> *active_queries = nullptr)
-      : archetypes_(archetypes), sparse_(sparse), active_queries_(active_queries),
-        current_tick_(current_tick), since_tick_(since_tick) {
-    InitFromPrematched(prematched);
   }
 
   class Iterator {
@@ -1057,31 +1048,6 @@ private:
     return true;
   }
 
-  void InitFromPrematched(std::span<const MatchedEntry> prematched) {
-    CacheSparsePointers();
-    if (!archetypes_)
-      return;
-    if (!SparseSetsAvailableAndPassSummary())
-      return;
-    if constexpr (AddedSparse::kSize > 0u) {
-      if (!SparseAddedSummaryPassesImpl(std::make_index_sequence<AddedSparse::kSize>{}))
-        return;
-    }
-    if constexpr (ChangedSparse::kSize > 0u) {
-      if (!SparseChangedSummaryPassesImpl(std::make_index_sequence<ChangedSparse::kSize>{}))
-        return;
-    }
-    for (const MatchedEntry &entry : prematched) {
-      const detail::Archetype &arch = archetypes_->ArchetypeAt(entry.archetype_id);
-      if (arch.retired || arch.Empty())
-        continue;
-      if (!ArchetypePassesSummaryTicks(entry, arch))
-        continue;
-      matches_.Push(entry);
-      total_entities_ += arch.Count();
-    }
-  }
-
   template <size_t... Is> void PickSmallestSparseImpl(std::index_sequence<Is...>) noexcept {
     ((base_sparse_ = !base_sparse_ || std::get<Is>(req_sparse_sets_)->size() < base_sparse_->size()
                          ? static_cast<BaseSparsePtr>(std::get<Is>(req_sparse_sets_))
@@ -1372,104 +1338,6 @@ private:
   typename SparsePtrTuple<ExcludedSparse>::Type excl_sparse_sets_{};
   typename SparsePtrTuple<AddedSparse>::Type added_sparse_sets_{};
   typename SparsePtrTuple<ChangedSparse>::Type changed_sparse_sets_{};
-};
-
-/// Keeps the matching archetypes between frames and rematches only after archetypes are created or
-/// retired.
-template <typename... Terms> class CachedQuery {
-public:
-  using QueryType = Query<Terms...>;
-  using Spec = typename QueryType::Spec;
-  using RequiredArch = typename QueryType::RequiredArch;
-  using ExcludedArch = typename QueryType::ExcludedArch;
-  using MatchedEntry = typename QueryType::MatchedEntry;
-  using ArchetypeStoragePtr = typename QueryType::ArchetypeStoragePtr;
-  using ComponentStoragePtr = typename QueryType::ComponentStoragePtr;
-
-  CachedQuery(ArchetypeStoragePtr archetypes, ComponentStoragePtr sparse,
-              std::atomic<u32> *active_queries = nullptr)
-      : archetypes_(archetypes), sparse_(sparse), active_queries_(active_queries) {
-    Refresh();
-  }
-
-  /// Rematches now; View() does this when needed.
-  void Refresh() {
-    if (!archetypes_)
-      return;
-    cached_version_ = archetypes_->GraphVersion();
-    cached_.clear();
-    if constexpr (Spec::kArchetypeDriven) {
-      MatchAllArchetypes(RequiredArch{});
-    }
-  }
-
-  /// A Query over the cached archetypes. Pass World::CurrentTick().
-  [[nodiscard]] QueryType View(u32 current_tick, u32 since_tick = 0u) {
-    if (archetypes_ && cached_version_ != archetypes_->GraphVersion())
-      Refresh();
-    if constexpr (Spec::kArchetypeDriven) {
-      return QueryType(archetypes_, sparse_, current_tick, since_tick, cached_, active_queries_);
-    } else {
-      return QueryType(archetypes_, sparse_, current_tick, since_tick, active_queries_);
-    }
-  }
-
-  [[nodiscard]] u64 CachedGraphVersion() const noexcept { return cached_version_; }
-  [[nodiscard]] u32 CachedArchetypeCount() const noexcept {
-    return static_cast<u32>(cached_.size());
-  }
-
-private:
-  template <typename... ExTs>
-  [[nodiscard]] static bool PassesExclusions(const detail::Archetype &arch,
-                                             detail::TypeList<ExTs...>) noexcept {
-    return ((!arch.Has(ComponentIdFor<ExTs>())) && ...);
-  }
-
-  template <typename... ReqTs> void MatchAllArchetypes(detail::TypeList<ReqTs...>) {
-    const std::array<ComponentId, sizeof...(ReqTs)> req_ids = {ComponentIdFor<ReqTs>()...};
-
-    std::span<const detail::ArchetypeColumnRef> smallest{};
-    bool have_smallest = false;
-    for (const ComponentId cid : req_ids) {
-      const auto refs = archetypes_->ArchetypesWithComponent(cid);
-      if (refs.empty())
-        return;
-      if (!have_smallest || refs.size() < smallest.size()) {
-        smallest = refs;
-        have_smallest = true;
-      }
-    }
-
-    for (const detail::ArchetypeColumnRef ref : smallest) {
-      const detail::Archetype &arch = archetypes_->ArchetypeAt(ref.archetype_id);
-      if (arch.retired)
-        continue;
-
-      MatchedEntry entry{};
-      entry.archetype_id = ref.archetype_id;
-      bool ok = true;
-      for (size_t i = 0u; i < req_ids.size(); ++i) {
-        const u32 col = arch.FindColumn(req_ids[i]);
-        if (col == U32_MAX) {
-          ok = false;
-          break;
-        }
-        entry.cols[i] = col;
-      }
-      if (!ok)
-        continue;
-      if (!PassesExclusions(arch, ExcludedArch{}))
-        continue;
-      cached_.push_back(entry);
-    }
-  }
-
-  ArchetypeStoragePtr archetypes_ = nullptr;
-  ComponentStoragePtr sparse_ = nullptr;
-  std::atomic<u32> *active_queries_ = nullptr;
-  u64 cached_version_ = 0u;
-  std::vector<MatchedEntry> cached_;
 };
 
 } // namespace mosaic::ecs

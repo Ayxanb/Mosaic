@@ -295,3 +295,50 @@ TEST_CASE("ui: focus traversal, Checkbox, Slider, and UTF-8 + IME TextInput") {
   CHECK(res.text_submitted_count == 1u);
   CHECK(world.Get<ecs::UITextInputComponent>(ti_ent).submitted);
 }
+
+TEST_CASE("ui: arrow keys and gamepad steps move focus by position and use the widget") {
+  ecs::World world;
+  const auto add_button = [&](glm::vec2 position) {
+    const ecs::Entity entity = world.Create();
+    auto &button = world.Add<ecs::ButtonComponent>(entity);
+    button.position = position;
+    button.size_px = {80.0f, 20.0f};
+    world.Add<ecs::UIFocusableComponent>(entity);
+    return entity;
+  };
+  /* Created out of order, so that position and not creation decides. */
+  const ecs::Entity bottom = add_button({10.0f, 100.0f});
+  const ecs::Entity top = add_button({10.0f, 10.0f});
+  const ecs::Entity right = add_button({200.0f, 10.0f});
+  const ecs::Entity slider = world.Create();
+  auto &value = world.Add<ecs::UISliderComponent>(slider);
+  value.position = {10.0f, 50.0f};
+  value.size_px = {80.0f, 20.0f};
+  value.step = 0.25f;
+  world.Add<ecs::UIFocusableComponent>(slider);
+
+  const auto step = [&](ui::UINavigation navigate) {
+    return ui::StepUI(
+        world,
+        {.viewport_px = {400.0f, 300.0f}, .mouse_px = {399.0f, 299.0f}, .navigate = navigate});
+  };
+  using enum ui::UINavigation;
+  CHECK(step(Up).focused_entity == bottom); /* Nothing had focus: the first in tab order. */
+  CHECK(step(Up).focused_entity == slider);
+  const auto moved = step(Right);
+  CHECK(moved.focused_entity == slider);
+  CHECK(moved.slider_changed_count == 1u);
+  CHECK(world.Get<ecs::UISliderComponent>(slider).value == doctest::Approx(0.25f));
+  CHECK(step(Up).focused_entity == top);
+  CHECK(step(Up).focused_entity == top); /* Nothing further up. */
+  CHECK(step(Right).focused_entity == right);
+  CHECK(step(Left).focused_entity == top);
+  const auto clicked = step(Activate);
+  CHECK(clicked.clicked_count == 1u);
+  CHECK(clicked.last_clicked == top);
+  CHECK(step(None).clicked_count == 0u);
+
+  const std::array<input::RawKeyEvent, 1> down = {{{input::Keys::Down, true, false}}};
+  CHECK(ui::StepUI(world, {.viewport_px = {400.0f, 300.0f}, .key_events = down}).focused_entity ==
+        slider);
+}

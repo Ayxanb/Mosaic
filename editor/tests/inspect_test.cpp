@@ -4,8 +4,12 @@
 #include <vector>
 
 #include <glm/trigonometric.hpp>
+#include <imgui.h>
+#include <imgui_internal.h>
 
 #include <mosaic/app/app.hpp>
+#include <mosaic/assets/assets.hpp>
+#include <mosaic/core/module_id.hpp>
 #include <mosaic/ecs/asset_guid.hpp>
 
 #include "host/ui_registry.hpp"
@@ -14,8 +18,10 @@
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_inspector/inspector_model.hpp"
 #include "modules/editor_inspector/inspector_module.hpp"
+#include "modules/editor_inspector/inspector_panel.hpp"
 #include "modules/editor_outliner/outliner_model.hpp"
 #include "modules/editor_outliner/outliner_module.hpp"
+#include "modules/editor_theme/theme_service.hpp"
 
 #include "editor_core_fixture.hpp"
 
@@ -84,6 +90,11 @@ struct Opaque {
 
 struct Marker {};
 
+/// Registered and taken away again while the list of components to add is open.
+struct Reloaded {
+  f32 value = 0.0f;
+};
+
 } // namespace test
 
 REFLECT_ENUM(::test::Mood, Calm, Busy, Loud)
@@ -125,6 +136,10 @@ REFLECT_FIELD(names)
 REFLECT_FIELD(stops)
 REFLECT_FIELD(moods)
 REFLECT_FIELD(nested)
+REFLECT_END()
+
+REFLECT_BEGIN(::test::Reloaded)
+REFLECT_FIELD(value)
 REFLECT_END()
 
 REFLECT_BEGIN(::test::Opaque)
@@ -583,6 +598,77 @@ TEST_CASE("the components to add are matched and grouped") {
   CHECK(names("qqq").empty());
 }
 
+TEST_CASE("the open list of components to add follows the registry") {
+  constexpr u16 kGame = 700u;
+  Inspected editor;
+  const EditId id = editor.Create("thing");
+  const auto reload_in = [&] {
+    const ModuleScope scope(kGame);
+    REQUIRE(editor.types.Register<Reloaded>("test.reloaded", "Reloaded", "Game"));
+  };
+  const auto has = [&] { return editor.World().Has<Reloaded>(editor.At(id)); };
+
+  Assets content;
+  REQUIRE(content.MountPack(EDITOR_SOURCE_ASSETS_DIR).has_value());
+  auto theme = ThemeService::Create(content, "twilight");
+  REQUIRE(theme.has_value());
+  auto app = App::Create({.install_crash_handler = false});
+  REQUIRE(app.has_value());
+  REQUIRE(app->Provide(theme->get()).has_value());
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+  io.DisplaySize = ImVec2(400.0f, 600.0f);
+  io.DeltaTime = 1.0f / 60.0f;
+
+  InspectorPanel panel(editor.ctx, editor.undo);
+  const auto frames = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      ImGui::NewFrame();
+      ImGui::SetNextWindowSize(io.DisplaySize);
+      ImGui::Begin("inspector");
+      panel.Draw(*app);
+      ImGui::End();
+      ImGui::EndFrame();
+    }
+  };
+  const auto open = [&] { return ImGui::GetCurrentContext()->OpenPopupStack.Size == 1; };
+  const auto search = [&] {
+    panel.RequestAddComponent();
+    frames(4);
+    REQUIRE(open());
+    io.AddInputCharactersUTF8("Reloaded");
+    frames(12);
+  };
+  const auto enter = [&] {
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    frames(2);
+    io.AddKeyEvent(ImGuiKey_Enter, false);
+    frames(2);
+  };
+
+  editor.selection.Set(std::vector{id});
+  frames(2);
+
+  // A type that a reload brings in is offered by the list that was open before.
+  search();
+  reload_in();
+  enter();
+  CHECK(has());
+  CHECK_FALSE(open());
+
+  // One that a reload takes away is not, and its description is not read again.
+  editor.Undo();
+  REQUIRE_FALSE(has());
+  search();
+  editor.types.UnregisterModule(kGame);
+  enter();
+  CHECK_FALSE(has());
+
+  ImGui::DestroyContext();
+}
+
 TEST_CASE("values are read again only when something changed") {
   Inspected editor;
   const EditId id = editor.Create("thing");
@@ -607,6 +693,26 @@ TEST_CASE("values are read again only when something changed") {
   CHECK_FALSE(editor.model.Refresh());
   editor.Run(MakeRemoveComponent(editor.ctx, id, "light"));
   CHECK(editor.model.Refresh());
+}
+
+TEST_CASE("overlays are updated in order, without being drawn") {
+  auto app = App::Create({.install_crash_handler = false, .log_to_console = false});
+  REQUIRE(app);
+  UiRegistry panels;
+  std::vector<std::pair<int, f32>> seen;
+  int drawn = 0;
+  const auto draw = [&](UiFrame &) { ++drawn; };
+  REQUIRE(panels.AddOverlay({.id = "late", .order = 2, .draw = draw, .update = [&](App &, f32 dt) {
+                               seen.emplace_back(2, dt);
+                             }}));
+  REQUIRE(panels.AddOverlay({.id = "none", .order = 1, .draw = draw}));
+  REQUIRE(panels.AddOverlay({.id = "early", .draw = draw, .update = [&](App &running, f32 dt) {
+                               CHECK(&running == &*app);
+                               seen.emplace_back(0, dt);
+                             }}));
+  panels.Update(*app, 0.25f);
+  CHECK(seen == std::vector<std::pair<int, f32>>{{0, 0.25f}, {2, 0.25f}});
+  CHECK(drawn == 0);
 }
 
 TEST_CASE("the modules register their panels and commands and take them back") {

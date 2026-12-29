@@ -1,9 +1,22 @@
 @PACKAGE_INIT@
 
 @MOSAIC_SDK_FEATURE_FLAGS@set(MOSAIC_RHI_BACKEND "@MOSAIC_RHI_BACKEND@")
-set(MOSAIC_RHI_IS_VULKAN @MOSAIC_RHI_IS_VULKAN@)
-set(MOSAIC_USE_VOLK "@MOSAIC_SDK_VOLK@")
 set(MOSAIC_LINK_MODE "@MOSAIC_LINK_MODE@")
+
+# C++ libraries of another compiler fail to link with undefined symbols of the standard library, or
+# crash. Say what is wrong before that.
+if(CMAKE_CXX_COMPILER_ID)
+  string(REGEX MATCH "^[0-9]+" _mosaic_sdk_major "@CMAKE_CXX_COMPILER_VERSION@")
+  string(REGEX MATCH "^[0-9]+" _mosaic_your_major "${CMAKE_CXX_COMPILER_VERSION}")
+  if(NOT CMAKE_CXX_COMPILER_ID STREQUAL "@CMAKE_CXX_COMPILER_ID@"
+     OR NOT _mosaic_your_major STREQUAL _mosaic_sdk_major)
+    message(WARNING
+      "This Mosaic SDK was built with @CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@ and your "
+      "project uses ${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION}. They may not link. Configure "
+      "with the toolchain.cmake of the SDK, if scripts/setup.py made one, or build the SDK with your "
+      "compiler.")
+  endif()
+endif()
 
 set(MOSAIC_ENGINE_ROOT "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/mosaic")
 include(CMakeFindDependencyMacro)
@@ -20,8 +33,7 @@ if(NOT MOSAIC_LINK_MODE STREQUAL "SHARED")
   endif()
 
   # External packages are searched only for what the requested COMPONENTS link (all of them when no
-  # component is named). Every compiled module reaches the platform layer, hence SDL3 in a graphical
-  # SDK; only the header-only foundation and the cook tool do not.
+  # component is named).
   function(_mosaic_components_need out_var)
     set(_needed FALSE)
     if(NOT Mosaic_FIND_COMPONENTS)
@@ -34,19 +46,9 @@ if(NOT MOSAIC_LINK_MODE STREQUAL "SHARED")
     endforeach()
     set(${out_var} ${_needed} PARENT_SCOPE)
   endfunction()
-  set(_mosaic_platform_free base math spatial build_config cook)
-  set(_mosaic_need_platform FALSE)
-  if(NOT Mosaic_FIND_COMPONENTS)
-    set(_mosaic_need_platform TRUE)
-  endif()
-  foreach(_mosaic_comp IN LISTS Mosaic_FIND_COMPONENTS)
-    if(NOT _mosaic_comp IN_LIST _mosaic_platform_free)
-      set(_mosaic_need_platform TRUE)
-    endif()
-  endforeach()
-  _mosaic_components_need(_mosaic_need_assets
-    assets animation audio physics gfx gfx_2d gfx_3d anim_gfx)
-  _mosaic_components_need(_mosaic_need_rhi rhi gfx gfx_2d gfx_3d anim_gfx)
+  _mosaic_components_need(_mosaic_need_platform @MOSAIC_SDK_USES_platform@)
+  _mosaic_components_need(_mosaic_need_assets @MOSAIC_SDK_USES_assets@)
+  _mosaic_components_need(_mosaic_need_rhi @MOSAIC_SDK_USES_rhi@)
 
   # MosaicTargets.cmake rejects the whole package when a target it names is missing, even one that no
   # requested component links. Such a target may be an empty stand-in.
@@ -86,19 +88,11 @@ if(NOT MOSAIC_LINK_MODE STREQUAL "SHARED")
     endif()
   endif()
 
-  if(_mosaic_need_rhi AND MOSAIC_RHI_IS_VULKAN)
-    if(MOSAIC_USE_VOLK)
-      if("@MOSAIC_SDK_SYSTEM_VOLK@")
-        find_dependency(volk CONFIG)
-      endif()
+  if(NOT "@MOSAIC_RHI_SDK_PACKAGE@" STREQUAL "")
+    if(_mosaic_need_rhi)
+      find_dependency(@MOSAIC_RHI_SDK_PACKAGE@)
     else()
-      find_dependency(Vulkan)
-    endif()
-  elseif(MOSAIC_RHI_IS_VULKAN)
-    if(MOSAIC_USE_VOLK AND "@MOSAIC_SDK_SYSTEM_VOLK@")
-      _mosaic_unneeded_dependency(volk volk::volk)
-    elseif(NOT MOSAIC_USE_VOLK)
-      _mosaic_unneeded_dependency(Vulkan Vulkan::Vulkan)
+      _mosaic_unneeded_dependency(@MOSAIC_RHI_SDK_PACKAGE@ @MOSAIC_RHI_SDK_TARGET@)
     endif()
   endif()
 
@@ -113,6 +107,7 @@ include("${CMAKE_CURRENT_LIST_DIR}/MosaicTargets.cmake")
 if(TARGET mosaic::cook AND NOT TARGET mosaic_cook)
   add_executable(mosaic_cook ALIAS mosaic::cook)
 endif()
+include("${CMAKE_CURRENT_LIST_DIR}/MosaicGame.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/SlangShaders.cmake")
 
 foreach(_mosaic_comp IN LISTS Mosaic_FIND_COMPONENTS)

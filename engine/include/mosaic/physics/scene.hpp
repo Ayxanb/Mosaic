@@ -169,11 +169,6 @@ public:
   void Teleport(ecs::World &world, ecs::Entity e, const glm::vec3 &position,
                 const glm::quat &rotation);
 
-  /// Translates all bodies, characters, world joint anchors and interpolation history by -offset,
-  /// keeping velocities. The caller must also run scene::RebaseOrigin at the same fixed-step
-  /// boundary.
-  void ShiftOrigin(ecs::World &world, const glm::vec3 &offset);
-
   /// Events of the last step, sorted by entity pair; valid until the next step or ResetWorld.
   [[nodiscard]] std::span<const ContactEvent> ContactEvents() const;
 

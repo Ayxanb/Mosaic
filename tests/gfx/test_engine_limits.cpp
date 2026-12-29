@@ -310,11 +310,12 @@ TEST_SUITE("EngineLimits") {
 
     serialize::TypeRegistry reg;
 
-    const std::vector<u8> snapshot_bytes = scene::SaveWorldState(src, reg);
+    std::vector<u8> snapshot_bytes;
+    serialize::SaveWorldToBlob(src, reg, snapshot_bytes);
     REQUIRE(!snapshot_bytes.empty());
 
     ecs::World dst;
-    const auto restored = scene::LoadWorldState(dst, reg, snapshot_bytes);
+    const auto restored = serialize::LoadWorldFromBlob(dst, reg, snapshot_bytes);
     REQUIRE(restored.has_value());
     CHECK(restored->entity_count == kSnapshotEntityCount);
     CHECK(dst.EntityCount() == kSnapshotEntityCount);
@@ -344,7 +345,7 @@ TEST_SUITE("EngineLimits") {
     std::vector<u8> corrupted = snapshot_bytes;
     corrupted[corrupted.size() / 2u] ^= 0x5Au;
     ecs::World bad_dst;
-    CHECK_FALSE(scene::LoadWorldState(bad_dst, reg, corrupted).has_value());
+    CHECK_FALSE(serialize::LoadWorldFromBlob(bad_dst, reg, corrupted).has_value());
   }
 
   TEST_CASE("Async asset streaming handles 200 mixed-priority requests across "

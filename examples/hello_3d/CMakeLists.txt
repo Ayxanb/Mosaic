@@ -26,5 +26,3 @@ endif()
 if(TARGET mosaic_slang_shaders)
   add_dependencies(mosaic_hello_3d mosaic_slang_shaders)
 endif()
-
-configure_file("pack.json" "${PROJECT_BINARY_DIR}/bin/content/hello_3d/pack.json" COPYONLY)

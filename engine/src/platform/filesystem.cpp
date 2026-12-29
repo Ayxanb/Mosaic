@@ -29,7 +29,11 @@ namespace {
 
 template <typename Container>
 VoidResult ReadStreamInto(const std::filesystem::path &path, Container *out) {
-  std::ifstream f(path, std::ios::binary | std::ios::ate);
+  /* POSIX opens a directory as a stream and reports a size of 2^63 - 1 for it. */
+  std::error_code ec;
+  std::ifstream f;
+  if (std::filesystem::is_regular_file(path, ec))
+    f.open(path, std::ios::binary | std::ios::ate);
   if (!f.is_open()) {
     return std::unexpected(Error(ErrorCategory::FileNotFound, "cannot open '" + Utf8(path) + "'"));
   }

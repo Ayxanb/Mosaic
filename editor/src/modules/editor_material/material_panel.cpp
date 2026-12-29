@@ -160,6 +160,15 @@ void MaterialPanel::New() {
   Start(std::move(path), true);
 }
 
+void MaterialPanel::Renamed(const AssetRename &rename) {
+  const std::string path = rename.NewPath(document_.Path());
+  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty() ||
+                             std::ranges::contains(rename.rewritten, path))) {
+    Report("The material cannot be opened again",
+           document_.Open(*app_.Query<ProjectManager>(), path));
+  }
+}
+
 VoidResult MaterialPanel::Save() {
   const ProjectManager &project = *app_.Query<ProjectManager>();
   MOSAIC_TRY(document_.Save(project));

@@ -1,5 +1,7 @@
 #include "vk_rhi.hpp"
 
+#include "../rhi_validate.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -25,8 +27,6 @@ VkBufferUsageFlags BufferFlags(BufferUsage usage) {
     flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
   if (Has(usage, BufferUsage::Storage))
     flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT;
-  if (Has(usage, BufferUsage::DeviceAddress))
-    flags |= VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
   return flags;
 }
 VkImageUsageFlags ImageFlags(TextureUsage usage) {
@@ -45,17 +45,6 @@ VkImageUsageFlags ImageFlags(TextureUsage usage) {
     flags |= VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
   return flags;
 }
-HeapKind HeapKindOf(MemoryAccess access) noexcept {
-  switch (access) {
-  case MemoryAccess::Upload:
-    return HeapKind::Upload;
-  case MemoryAccess::Readback:
-    return HeapKind::Readback;
-  case MemoryAccess::Device:
-  default:
-    return HeapKind::GpuOnly;
-  }
-}
 HeapKind HeapKindOf(TextureUsage usage) noexcept {
   if (Has(usage, TextureUsage::ColorAttachment) || Has(usage, TextureUsage::DepthStencilAttachment))
     return HeapKind::RenderTargetTransient;
@@ -63,13 +52,9 @@ HeapKind HeapKindOf(TextureUsage usage) noexcept {
 }
 MemoryRequirements RequirementsOf(const VkMemoryRequirements2 &requirements,
                                   const VkMemoryDedicatedRequirements &dedicated,
-                                  MemoryClass memory_class, HeapKind heap_kind) {
+                                  HeapKind heap_kind) {
   const auto &req = requirements.memoryRequirements;
-  return {req.size,
-          req.alignment,
-          req.memoryTypeBits,
-          memory_class,
-          dedicated.requiresDedicatedAllocation != 0,
+  return {req.size, req.alignment, req.memoryTypeBits, dedicated.requiresDedicatedAllocation != 0,
           heap_kind};
 }
 VkBorderColor ToVkBorderColor(const f32 color[4]) noexcept {
@@ -221,15 +206,6 @@ VoidResult VulkanBackend::CheckImage(const TextureDesc &desc, bool alias) const 
     return Invalid("Image dimensions or samples exceed Vulkan format limits");
   return {};
 }
-Result<MemoryRequirements> VulkanBackend::Requirements(const BufferDesc &desc) {
-  const auto info = BufferInfo(desc);
-  const VkDeviceBufferMemoryRequirements query{VK_STRUCTURE_TYPE_DEVICE_BUFFER_MEMORY_REQUIREMENTS,
-                                               nullptr, &info};
-  VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
-  VkMemoryRequirements2 requirements{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, &dedicated};
-  vkGetDeviceBufferMemoryRequirements(device, &query, &requirements);
-  return RequirementsOf(requirements, dedicated, MemoryClass::Buffer, HeapKindOf(desc.memory));
-}
 Result<MemoryRequirements> VulkanBackend::Requirements(const TextureDesc &desc) {
   if (auto supported = CheckImage(desc, true); !supported)
     return std::unexpected(supported.error());
@@ -239,7 +215,7 @@ Result<MemoryRequirements> VulkanBackend::Requirements(const TextureDesc &desc) 
   VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
   VkMemoryRequirements2 requirements{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, &dedicated};
   vkGetDeviceImageMemoryRequirements(device, &query, &requirements);
-  return RequirementsOf(requirements, dedicated, MemoryClass::OptimalImage, HeapKindOf(desc.usage));
+  return RequirementsOf(requirements, dedicated, HeapKindOf(desc.usage));
 }
 Result<std::unique_ptr<NativeObject>>
 VulkanBackend::CreateObject(const CreateInfo &info, std::span<NativeObject *const> dependencies,
@@ -248,7 +224,7 @@ VulkanBackend::CreateObject(const CreateInfo &info, std::span<NativeObject *cons
   auto result = std::visit(
       [&](const auto &desc) -> VoidResult {
         using T = std::decay_t<decltype(desc)>;
-        if constexpr (std::is_same_v<T, BufferDesc> || std::is_same_v<T, TextureDesc>)
+        if constexpr (std::is_same_v<T, TextureDesc>)
           return Create(*object, desc, dependencies, offset);
         else if constexpr (std::is_same_v<T, GraphicsPipelineDesc> ||
                            std::is_same_v<T, ComputePipelineDesc>)
@@ -267,53 +243,36 @@ VulkanBackend::CreateObject(const CreateInfo &info, std::span<NativeObject *cons
     return std::unexpected(result.error());
   return object;
 }
-VoidResult VulkanBackend::Create(VulkanObject &object, const BufferDesc &desc,
-                                 std::span<NativeObject *const> dependencies, u64 offset) {
+VoidResult VulkanBackend::Create(VulkanObject &object, const BufferDesc &desc) {
   if ((Has(desc.usage, BufferUsage::Uniform) &&
        desc.size > properties.limits.maxUniformBufferRange) ||
       (Has(desc.usage, BufferUsage::Storage) &&
        desc.size > properties.limits.maxStorageBufferRange))
     return Invalid("Buffer descriptor range exceeds device limits");
   const auto info = BufferInfo(desc);
-  if (dependencies.empty()) {
-    VmaAllocationCreateInfo alloc{};
-    if (desc.memory == MemoryAccess::Device) {
-      alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
-    } else if (desc.memory == MemoryAccess::Upload) {
-      /* Enable ReBAR DEVICE_LOCAL | HOST_VISIBLE placement when available while
-       * preserving guaranteed host mapping on non-ReBAR GPUs. */
-      alloc.usage = VMA_MEMORY_USAGE_AUTO;
-      alloc.flags =
-          VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
-      alloc.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
-    } else {
-      alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
-      alloc.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
-    }
-    VmaAllocationInfo mapped{};
-    if (auto result =
-            vmaCreateBuffer(allocator, &info, &alloc, &object.buffer, &object.allocation, &mapped);
-        result != VK_SUCCESS)
-      return VkError(result, "Allocate Vulkan buffer");
-    if (mapped.pMappedData && desc.memory != MemoryAccess::Device)
-      object.mapped = {static_cast<std::byte *>(mapped.pMappedData),
-                       static_cast<size_t>(desc.size)};
+  VmaAllocationCreateInfo alloc{};
+  if (desc.memory == MemoryAccess::Device) {
+    alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_DEVICE;
+  } else if (desc.memory == MemoryAccess::Upload) {
+    /* Enable ReBAR DEVICE_LOCAL | HOST_VISIBLE placement when available while
+     * preserving guaranteed host mapping on non-ReBAR GPUs. */
+    alloc.usage = VMA_MEMORY_USAGE_AUTO;
+    alloc.flags =
+        VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT;
+    alloc.requiredFlags = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT;
   } else {
-    object.placed = true;
-    auto heap = static_cast<VulkanObject *>(dependencies[0])->allocation;
-    if (auto result = vmaCreateAliasingBuffer2(allocator, heap, offset, &info, &object.buffer);
-        result != VK_SUCCESS)
-      return VkError(result, "Bind placed Vulkan buffer");
+    alloc.usage = VMA_MEMORY_USAGE_AUTO_PREFER_HOST;
+    alloc.flags = VMA_ALLOCATION_CREATE_MAPPED_BIT | VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT;
   }
+  VmaAllocationInfo mapped{};
+  if (auto result =
+          vmaCreateBuffer(allocator, &info, &alloc, &object.buffer, &object.allocation, &mapped);
+      result != VK_SUCCESS)
+    return VkError(result, "Allocate Vulkan buffer");
+  if (mapped.pMappedData && desc.memory != MemoryAccess::Device)
+    object.mapped = {static_cast<std::byte *>(mapped.pMappedData), static_cast<size_t>(desc.size)};
   if (!desc.debug_name.empty()) {
     SetDebugObjectName(VK_OBJECT_TYPE_BUFFER, VkHandleToU64(object.buffer), desc.debug_name);
-  }
-  if (Has(desc.usage, BufferUsage::DeviceAddress)) {
-    const VkBufferDeviceAddressInfo address_info{VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_INFO,
-                                                 nullptr, object.buffer};
-    object.address = vkGetBufferDeviceAddress(device, &address_info);
-    if (!object.address)
-      return Failure("Vulkan buffer has no device address");
   }
   const VkDescriptorBufferInfo buffer{object.buffer, 0, desc.size};
   if (Has(desc.usage, BufferUsage::Uniform))
@@ -503,15 +462,8 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const SamplerDesc &desc) 
   return BindDescriptor(object, DescriptorTable::Sampler, &descriptor, nullptr);
 }
 VoidResult VulkanBackend::Create(VulkanObject &object, const ShaderDesc &desc) {
-  if (desc.format != ShaderBinaryFormat::Spirv)
-    return Invalid("Vulkan backend requires SPIR-V shader bytecode");
+  MOSAIC_TRY(ValidateSpirv(desc));
   const auto bytes = desc.bytecode;
-  if (bytes.size() < 5u * sizeof(u32) || (bytes.size() % sizeof(u32)) != 0u)
-    return Invalid("Invalid SPIR-V shader bytecode size");
-  u32 magic = 0u;
-  std::memcpy(&magic, bytes.data(), sizeof(u32));
-  if (magic != 0x07230203u)
-    return Invalid("Invalid SPIR-V shader magic number");
   std::vector<u32> aligned_words;
   const u32 *code_ptr = nullptr;
   if (reinterpret_cast<std::uintptr_t>(bytes.data()) % alignof(u32) == 0u) {

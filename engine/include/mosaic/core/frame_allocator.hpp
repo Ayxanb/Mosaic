@@ -85,6 +85,7 @@ struct MOSAIC_CORE_API WorkerFrameArena {
 
 private:
   friend MOSAIC_CORE_API void ResetWorkerFrameArenas(u64 frame_index) noexcept;
+  friend MOSAIC_CORE_API void ReleaseWorkerFrameArenas() noexcept;
   friend struct WorkerArenaPool;
   u32 worker_index_ = 0;
 };
@@ -92,6 +93,10 @@ private:
 /// Rewinds every worker's buffer for `frame_index`. No job may be allocating or still using that
 /// buffer.
 MOSAIC_CORE_API void ResetWorkerFrameArenas(u64 frame_index) noexcept;
+
+/// Returns every worker arena to the system. jobsystem::Shutdown calls it once its threads have
+/// stopped, so the arenas live exactly as long as the job system.
+MOSAIC_CORE_API void ReleaseWorkerFrameArenas() noexcept;
 
 /// Function-local array of `count` uninitialized T from the calling worker's frame arena, falling
 /// back to the heap elsewhere or when the arena is full, so callers never handle exhaustion.

@@ -71,7 +71,7 @@ flowchart TD
 - [Assets & Modding (Pack #0)](guides/assets-and-modding.md) — Virtual filesystem, `pack.json`, `MountPackSet`, RFC 7396 JSON Merge Patch, loaders, `AssetCache`, and packaging with `mosaic-cook`.
 - [Rendering & Shaders](guides/rendering-and-shaders.md) — Reverse-Z convention, bindless `set = 0` descriptor tables, composable pass order, `FrameUniforms` helpers, `ForwardDrawPush` ABI, custom pipelines, Slang shaders, hot reload, and GPU timestamp rules.
 - [Gameplay Subsystems](guides/gameplay-subsystems.md) — Integration recipes for Jolt Physics, miniaudio Spatial Audio, Input `ActionMap`, Skeletal Animation & GPU skinning, AI/Navigation, and Spatial Indexing.
-- [Debugging & Profiling](guides/debugging-and-profiling.md) — Logging, crash breadcrumbs, Tracy, `FrameStats`, GPU pass timestamps, RenderDoc, sanitizers, and troubleshooting.
+- [Debugging & Profiling](guides/debugging-and-profiling.md) — Logging, crash breadcrumbs, Tracy, frame times, GPU pass timestamps, RenderDoc, sanitizers, and troubleshooting.
 - [Memory & Threading](guides/memory-and-threading.md) — Allocators, the job system, and a thread-safety table.
 - [FAQ & Cookbook](guides/faq-and-cookbook.md) — Short answers and small recipes.
 - [Editor and Tools Integration](guides/editor-and-tools-integration.md) — How the in-repo Mosaic Editor (`editor/`) and external tools link the public SDK, register tool modules, render offscreen, and draw UI overlays.
@@ -79,7 +79,7 @@ flowchart TD
 
 ### Reference
 - [What Mosaic Currently Supports](reference/capabilities.md) — Exhaustive, codebase-verified inventory of all supported engine, editor, tool, sample, and CI capabilities (plus planned vs. out-of-scope).
-- [Module Catalog & Maturity Matrix](reference/module-catalog.md) — Every CMake target, C++ namespace, `MOSAIC_ENABLE_*` toggle, DAG rank, headless safety, and honest maturity tier.
+- [Module Catalog & Maturity Matrix](reference/module-catalog.md) — Every CMake target, C++ namespace, `MOSAIC_ENABLE_*` toggle, headless safety, and honest maturity tier.
 - [CI Baselines](reference/ci-baselines.md) — Compiler settings, source gates, and what CI runs.
 - [Tools (`mosaic-cook`)](../tools/README.md) — Complete offline CLI reference.
 - [Verification Scripts](../scripts/README.md) — Static checks, build orchestration, and SDK verification.

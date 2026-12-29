@@ -393,6 +393,8 @@ struct ZipStreamWriter::Impl {
   u64 current_offset = 0;
   bool active = false;
   bool finished = false;
+  /* From an entry's first byte until it is recorded; one that failed leaves it set. */
+  bool entry_open = false;
   std::unordered_set<std::string, base::TransparentStringHash, base::TransparentStringEqual>
       seen_paths;
   std::vector<WrittenEntry> cd_entries;
@@ -418,6 +420,10 @@ struct ZipStreamWriter::Impl {
     if (!active || finished || !ofs.is_open()) {
       return std::unexpected(
           Error{ErrorCategory::InvalidArgument, "ZipStreamWriter is not open; call Begin() first"});
+    }
+    if (entry_open) {
+      return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                   "An earlier ZIP entry failed midway; start over with Begin()"});
     }
     if (cd_entries.size() >= std::numeric_limits<u16>::max()) {
       return std::unexpected(Error{ErrorCategory::InvalidArgument,
@@ -472,6 +478,7 @@ struct ZipStreamWriter::Impl {
     lfh.insert(lfh.end(), entry_path.begin(), entry_path.end());
     lfh.insert(lfh.end(), extra.begin(), extra.end());
 
+    entry_open = true;
     ofs.write(reinterpret_cast<const char *>(lfh.data()), static_cast<std::streamsize>(lfh.size()));
     if (!ofs.good()) {
       return std::unexpected(
@@ -510,6 +517,7 @@ struct ZipStreamWriter::Impl {
         .local_header_offset = static_cast<u32>(lfh_offset),
     });
     current_offset = end_offset;
+    entry_open = false;
     return {};
   }
 };
@@ -529,6 +537,7 @@ VoidResult ZipStreamWriter::Begin(std::string_view output_path_sv) {
   impl_->cd_entries.clear();
   impl_->current_offset = 0;
   impl_->finished = false;
+  impl_->entry_open = false;
   impl_->output_path = output_path_sv;
 
   impl_->ofs.open(impl_->TempPath(), std::ios::binary | std::ios::trunc);
@@ -549,8 +558,10 @@ VoidResult ZipStreamWriter::AddFileFromDisk(std::string_view entry_path,
   }
 
   const auto disk_path = PathFromUtf8<std::filesystem::path>(disk_path_sv);
+  std::error_code size_error;
+  const u64 source_bytes = std::filesystem::file_size(disk_path, size_error);
   std::ifstream ifs(disk_path, std::ios::binary);
-  if (!ifs.is_open()) {
+  if (size_error || !ifs.is_open()) {
     return std::unexpected(
         Error{ErrorCategory::IoFailure,
               "Failed to open source file for ZIP streaming: '" + std::string(disk_path_sv) + "'"});
@@ -667,6 +678,13 @@ VoidResult ZipStreamWriter::AddFileFromDisk(std::string_view entry_path,
     } while (rc != Z_STREAM_END);
   }
 
+  /* Some standard libraries report a failed read as the end of the file. */
+  if (ifs.bad() || uncompressed_bytes != source_bytes) {
+    return std::unexpected(
+        Error{ErrorCategory::IoFailure,
+              "Source file could not be read to its end: '" + std::string(disk_path_sv) + "'"});
+  }
+
   const u64 end_offset = lfh_offset + header_bytes + compressed_bytes;
   return impl_->PatchAndRecord(std::string(entry_path), method, lfh_offset, end_offset,
                                static_cast<u32>(crc), static_cast<u32>(compressed_bytes),
@@ -767,6 +785,11 @@ VoidResult ZipStreamWriter::Finish() {
   if (!impl_ || !impl_->active || impl_->finished || !impl_->ofs.is_open()) {
     return std::unexpected(
         Error{ErrorCategory::InvalidArgument, "ZipStreamWriter is not active or already finished"});
+  }
+  if (impl_->entry_open) {
+    impl_->Discard();
+    return std::unexpected(
+        Error{ErrorCategory::IoFailure, "ZIP archive discarded: one of its entries failed midway"});
   }
   constexpr u64 kMaxU32 = static_cast<u64>(std::numeric_limits<u32>::max());
   if (impl_->current_offset > kMaxU32) {

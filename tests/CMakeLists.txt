@@ -43,10 +43,12 @@ mosaic_add_test_sources(assets
   assets/test_loaders_and_cook.cpp
   assets/test_mesh_clip_import.cpp
   assets/test_mesh_gltf.cpp
+  assets/test_text_table.cpp
 )
 
 target_compile_features(mosaic_tests PRIVATE cxx_std_23)
 target_compile_definitions(mosaic_tests PRIVATE
+  DOCTEST_CONFIG_USE_STD_HEADERS # MSVC prints a string_view only with <ostream>
   DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
   GLM_ENABLE_EXPERIMENTAL
   "MOSAIC_TEST_CMAKE=\"${CMAKE_COMMAND}\""
@@ -65,6 +67,9 @@ target_link_libraries(mosaic_tests PRIVATE
 if(TARGET mosaic_cook_core)
   mosaic_add_test_sources(cook assets/test_mosaic_cook.cpp)
   target_link_libraries(mosaic_tests PRIVATE mosaic_cook_core)
+  add_dependencies(mosaic_tests mosaic_cook)
+  target_compile_definitions(mosaic_tests PRIVATE
+    "MOSAIC_TEST_COOK_EXECUTABLE=\"$<TARGET_FILE:mosaic_cook>\"")
 endif()
 
 if(MOSAIC_ENABLE_ECS)
@@ -137,9 +142,11 @@ if(MOSAIC_ENABLE_GFX_3D)
     gfx/test_forward_3d_pipeline.cpp
     gfx/test_ecs_render_sync.cpp
     gfx/test_mesh_assets.cpp
-    gfx/test_engine_limits.cpp
     gfx/test_world_passes.cpp
   )
+  if(MOSAIC_ENABLE_SCENE)
+    mosaic_add_test_sources(gfx_3d gfx/test_engine_limits.cpp)
+  endif()
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::gfx_3d
   )
@@ -161,6 +168,11 @@ if(MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   target_link_libraries(mosaic_tests PRIVATE mosaic::gfx_2d)
 endif()
 
+if(TARGET mosaic_slang_shaders)
+  add_dependencies(mosaic_tests mosaic_slang_shaders)
+  target_compile_definitions(mosaic_tests PRIVATE MOSAIC_TEST_HAS_SHADERS=1)
+endif()
+
 # Renders for scripts/golden_frames.py, which compares with tests/golden.
 if(MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   mosaic_add_test_sources(golden
@@ -169,10 +181,6 @@ if(MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   mosaic_add_test_sources(vulkan_passes
     gfx/test_vulkan_passes.cpp
   )
-  if(TARGET mosaic_slang_shaders)
-    add_dependencies(mosaic_tests mosaic_slang_shaders)
-    target_compile_definitions(mosaic_tests PRIVATE MOSAIC_GOLDEN_HAS_SHADERS=1)
-  endif()
   if(MOSAIC_ENABLE_ANIM_GFX)
     target_compile_definitions(mosaic_tests PRIVATE MOSAIC_VULKAN_PASSES_HAS_ANIM_GFX=1)
   endif()
@@ -200,11 +208,8 @@ if(MOSAIC_ENABLE_RHI)
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::rhi
   )
-  if(MOSAIC_RHI_IS_NULL)
-    target_compile_definitions(mosaic_tests PRIVATE MOSAIC_RHI_IS_NULL=1)
-  elseif(MOSAIC_RHI_IS_VULKAN)
-    target_compile_definitions(mosaic_tests PRIVATE MOSAIC_RHI_IS_VULKAN=1)
-  endif()
+  string(TOUPPER "${MOSAIC_RHI_BACKEND}" _backend)
+  target_compile_definitions(mosaic_tests PRIVATE MOSAIC_RHI_IS_${_backend}=1)
 endif()
 
 if(MOSAIC_ENABLE_PHYSICS)
@@ -352,7 +357,7 @@ set_tests_properties(mosaic_unit_coverage PROPERTIES
   ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 
 option(MOSAIC_BUILD_BENCHMARKS "Build performance benchmark suite (mosaic_bench)" OFF)
-if(MOSAIC_BUILD_BENCHMARKS AND MOSAIC_ENABLE_ECS)
+if(MOSAIC_BUILD_BENCHMARKS AND TARGET mosaic::scene)
   add_executable(mosaic_bench
     main.cpp
     bench/test_perf_bench.cpp
@@ -365,6 +370,8 @@ if(MOSAIC_BUILD_BENCHMARKS AND MOSAIC_ENABLE_ECS)
     MOSAIC_ENABLE_ECS=1
   )
   target_link_libraries(mosaic_bench PRIVATE
+    mosaic::scene
+    mosaic::serialize
     mosaic::ecs
     mosaic::core
     mosaic::platform

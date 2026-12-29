@@ -63,13 +63,15 @@ VoidResult Activate(App &app) {
     }
     MOSAIC_TRY(
         panels->AddOverlay({.id = kUpdate, .draw = [graph](UiFrame &) { graph->Update(); }}));
-    return unsaved->Add({.id = kGraphPanel,
-                         .title = [graph] { return graph->Document().Path(); },
-                         .is_dirty = [graph] { return graph->Document().IsDirty(); },
-                         .save = [graph]() -> Result<bool> {
-                           MOSAIC_TRY(graph->Save());
-                           return true;
-                         }});
+    return unsaved->Add(
+        {.id = kGraphPanel,
+         .title = [graph] { return graph->Document().Path(); },
+         .is_dirty = [graph] { return graph->Document().IsDirty(); },
+         .save = [graph]() -> Result<bool> {
+           MOSAIC_TRY(graph->Save());
+           return true;
+         },
+         .renamed = [graph](const AssetRename &rename) { graph->Renamed(rename); }});
   }();
   if (!added) {
     (void)Deactivate(app);

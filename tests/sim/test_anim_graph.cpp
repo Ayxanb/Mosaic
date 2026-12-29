@@ -1,13 +1,14 @@
 #include <doctest.h>
 
 #include <mosaic/animation/anim_graph.hpp>
-#include <mosaic/animation/anim_graph_builder.hpp>
 #include <mosaic/animation/animation_system.hpp>
 #include <mosaic/animation/clip_sampling.hpp>
 #include <mosaic/animation/components.hpp>
 #include <mosaic/animation/montage.hpp>
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/ecs/world.hpp>
+
+#include "anim_graph_builder.hpp"
 
 #include <filesystem>
 #include <fstream>

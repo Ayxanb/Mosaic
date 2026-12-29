@@ -281,33 +281,4 @@ Result<JsonValue> SerializeScene(const mosaic::ecs::World &world,
   });
 }
 
-void UpdateSceneTransforms(mosaic::ecs::World &world, u64 frame_index, bool capture_previous) {
-  mosaic::world::UpdateTransforms(world, frame_index, capture_previous);
-}
-
-std::vector<u8> SaveWorldState(const mosaic::ecs::World &world, const TypeRegistry &registry) {
-  std::vector<u8> blob;
-  mosaic::serialize::SaveWorldToBlob(world, registry, blob);
-  return blob;
-}
-
-Result<mosaic::serialize::WorldLoadSummary>
-LoadWorldState(mosaic::ecs::World &world, const TypeRegistry &registry, std::span<const u8> blob) {
-  auto summary = mosaic::serialize::LoadWorldFromBlob(world, registry, blob);
-  if (summary) {
-    LOG_INFO(logcat::LogScene,
-             "Loaded world state: {} entities, {} component records, {} relation edges, {} "
-             "migrations",
-             summary->entity_count, summary->component_records_loaded,
-             summary->relation_edges_loaded, summary->migrations_applied);
-    if (summary->component_types_skipped > 0u || summary->relation_types_skipped > 0u) {
-      LOG_WARN(logcat::LogScene,
-               "World state had {} component and {} relation types unknown to this build; "
-               "their data was skipped",
-               summary->component_types_skipped, summary->relation_types_skipped);
-    }
-  }
-  return summary;
-}
-
 } /* namespace mosaic::scene */

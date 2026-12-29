@@ -497,6 +497,7 @@ mosaic::ecs::Entity SpawnLightingBall(mosaic::ecs::World &world,
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(proj_e);
   col.shape = mosaic::ecs::ColliderShape::Sphere;
+  col.layer = kSeeThroughLayer;
   col.radius = 0.5f;
   col.restitution = 0.55f;
   col.friction = 0.30f;
@@ -1374,6 +1375,13 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     (void)SpawnSentinelBot(world, sentinel_routes[i], static_cast<f32>(i) * 0.78f);
   }
 
+  /* What the camera may look through gets a collision layer that the camera arm skips. */
+  for (auto [e, vis, col] : world.View<const RenderVisual, mosaic::ecs::ColliderComponent>()) {
+    (void)e;
+    if (!vis.blocks_camera || vis.blend_mode != mosaic::gfx::MaterialBlendMode::Opaque) {
+      col.layer = kSeeThroughLayer;
+    }
+  }
   return out;
 }
 

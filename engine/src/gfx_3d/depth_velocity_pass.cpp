@@ -75,20 +75,19 @@ VoidResult DepthVelocityPass::Init(rhi::RhiDevice &device, const Assets &assets)
   device_ = &device;
 
   MOSAIC_TRY([&]() -> VoidResult {
-    auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/depth_velocity.vertex.spv",
+    auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/depth_velocity.vertex",
                                         rhi::ShaderStage::Vertex, sizeof(DepthVelocityPush));
     if (!vs_res)
       return std::unexpected(vs_res.error());
     vs_ = *vs_res;
-    auto fs_res =
-        gfx::LoadShaderModule(device, assets, "assets/shaders/depth_velocity.fragment.spv",
-                              rhi::ShaderStage::Fragment, sizeof(DepthVelocityPush));
+    auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/depth_velocity.fragment",
+                                        rhi::ShaderStage::Fragment, sizeof(DepthVelocityPush));
     if (!fs_res)
       return std::unexpected(fs_res.error());
     fs_ = *fs_res;
-    if (auto dfs_res = gfx::LoadShaderModule(
-            device, assets, "assets/shaders/depth_velocity_depth_only.fragment.spv",
-            rhi::ShaderStage::Fragment, sizeof(DepthVelocityPush));
+    if (auto dfs_res = gfx::LoadShaderModule(device, assets,
+                                             "assets/shaders/depth_velocity_depth_only.fragment",
+                                             rhi::ShaderStage::Fragment, sizeof(DepthVelocityPush));
         dfs_res) {
       fs_depth_only_ = *dfs_res;
     }

@@ -77,6 +77,7 @@ constexpr f32 kSprintSpeed = 6.2f;
 constexpr f32 kJumpSpeed = 4.6f;
 constexpr f32 kJumpBufferWindowSec = 0.12f;
 constexpr f32 kMouseSensitivity = 0.0022f;
+constexpr u8 kSeeThroughLayer = 7u; /* collision layer that the camera arm ignores */
 /* Character meshes (Mixamo and the built-in mannequin) are modelled facing +Z;
    this turns them to the engine's -Z forward at yaw zero. */
 constexpr f32 kCharacterModelYawOffset = std::numbers::pi_v<f32>;
@@ -204,7 +205,7 @@ struct RenderVisual {
   mosaic::gfx::MaterialBlendMode blend_mode = mosaic::gfx::MaterialBlendMode::Opaque;
   bool double_sided = false;
   bool casts_shadow = true;
-  bool blocks_camera = true;
+  bool blocks_camera = true; /* read when the arena is spawned */
   bool allow_tessellation = false;
   bool allow_parallax = true;
   f32 hit_flash = 0.0f;
@@ -382,13 +383,7 @@ struct TpsSampleState {
   MixamoCharacter mixamo{};
   std::vector<mosaic::assets::AnimationClip> mixamo_clips{};
   bool using_gpu_skinning = false;
-  mosaic::gfx_3d::MeshHandle mixamo_mesh{};
-  struct MixamoSubmeshDraw {
-    mosaic::gfx_3d::MeshHandle mesh{};
-    u32 material_index = 0u;
-    mosaic::rhi::BufferHandle index_buffer{};
-  };
-  std::vector<MixamoSubmeshDraw> mixamo_submeshes{};
+  mosaic::gfx_3d::MeshHandle mixamo_mesh{}; /* only when skinning on the CPU */
   glm::mat4 prev_char_model{1.0f};
   bool has_prev_char_model = false;
 #if defined(MOSAIC_HAS_ANIM_GFX) && MOSAIC_HAS_ANIM_GFX

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include <mosaic/core/cvar.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 #include <mosaic/core/profiler.hpp>
 #include <mosaic/platform/filesystem.hpp>
 #include <mosaic/platform/input.hpp>
@@ -471,7 +471,8 @@ VoidResult RuntimeHost::Run(const RuntimeHostConfig &cfg, RuntimeHostCallbacks c
     }
   }
 
-  /* Frame graphs belong to the renderer, which passes App::DumpGraphs() to FrameGraphConfig. */
+  /* Frame graphs belong to the renderer, which passes App::DumpGraphs() to
+   * RenderContextConfig::frame_graph. */
   if (app_->DumpGraphs() && app_->MainSchedule().Compile()) {
     for (const std::string &stage : app_->MainSchedule().CompiledOrder())
       LOG_INFO(logcat::LogApp, "Schedule stage: {}", stage);

@@ -166,14 +166,14 @@ VoidResult ForwardPbrPass::Init(rhi::RhiDevice &device, const Assets &assets,
                                 const ForwardPbrDesc &desc) {
   device_ = &device;
 
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(ForwardDrawPush));
   if (!vs_res) {
     return std::unexpected(vs_res.error());
   }
   vertex_shader_ = *vs_res;
 
-  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr.fragment.spv",
+  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr.fragment",
                                       rhi::ShaderStage::Fragment, sizeof(ForwardDrawPush));
   if (!fs_res) {
     return std::unexpected(fs_res.error());
@@ -182,18 +182,18 @@ VoidResult ForwardPbrPass::Init(rhi::RhiDevice &device, const Assets &assets,
 
   /* Optional Early-Z opaque fragment shader (no discard); falls back to fragment_shader_. */
   if (auto ofs_res =
-          gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_opaque.fragment.spv",
+          gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_opaque.fragment",
                                 rhi::ShaderStage::Fragment, sizeof(ForwardDrawPush));
       ofs_res) {
     opaque_fragment_shader_ = *ofs_res;
   }
   /* Optional hardware tessellation stages; gracefully falls back when unsupported or unbuilt. */
   if (device.GetCaps().tessellation_shader) {
-    auto tvs = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_tess.vertex.spv",
+    auto tvs = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_tess.vertex",
                                      rhi::ShaderStage::Vertex, sizeof(ForwardDrawPush));
-    auto ths = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_tess.hull.spv",
+    auto ths = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_tess.hull",
                                      rhi::ShaderStage::Hull, sizeof(ForwardDrawPush));
-    auto tds = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_tess.domain.spv",
+    auto tds = gfx::LoadShaderModule(device, assets, "assets/shaders/forward_pbr_tess.domain",
                                      rhi::ShaderStage::Domain, sizeof(ForwardDrawPush));
     if (tvs && ths && tds) {
       tess_vs_ = *tvs;

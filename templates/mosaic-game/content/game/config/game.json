@@ -1,0 +1,5 @@
+{
+  "move_speed": 6.0,
+  "coins": 8,
+  "languages": ["en", "de"]
+}

@@ -65,6 +65,23 @@ TEST_CASE("platform::fs ReadFile/ReadTextFile on a missing path fail without "
   CHECK_FALSE(platform::fs::ReadTextFile(missing, &text));
 }
 
+TEST_CASE("platform::fs ReadFile/ReadTextFile on a directory return an error") {
+  const fs::path dir = TempDir();
+
+  std::vector<std::byte> bytes;
+  const VoidResult raw = platform::fs::ReadFile(dir, &bytes);
+  REQUIRE_FALSE(raw.has_value());
+  CHECK(raw.error().category == ErrorCategory::FileNotFound);
+
+  std::string text;
+  const VoidResult read = platform::fs::ReadTextFile(dir, &text);
+  REQUIRE_FALSE(read.has_value());
+  CHECK(read.error().category == ErrorCategory::FileNotFound);
+
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
 TEST_CASE("platform::fs Exists/IsDirectory/CreateDirectories/LastWriteTime") {
   const fs::path dir = TempDir();
   CHECK(platform::fs::IsDirectory(dir));

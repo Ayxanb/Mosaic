@@ -45,7 +45,6 @@ public:
       return;
     out_slot.peers.push_back(target);
     in_slot.peers.push_back(source);
-    ++t.epoch;
   }
 
   void Remove(RelationId rel, Entity source, Entity target) noexcept {
@@ -78,7 +77,6 @@ public:
         if (ins.empty())
           in_slot.owner = InvalidEntity;
       }
-      ++t.epoch;
     }
   }
 
@@ -120,10 +118,6 @@ public:
     return in_slot.peers;
   }
 
-  [[nodiscard]] u64 Epoch(RelationId rel) const noexcept {
-    return rel < tables_.size() ? tables_[rel].epoch : 0u;
-  }
-
   /// Cleans up all outgoing and incoming edges referencing `entity` (matching
   /// both index and generation).
   void RemoveEntity(Entity entity) noexcept {
@@ -152,7 +146,6 @@ private:
   struct RelationTable {
     std::vector<Slot> outgoing;
     std::vector<Slot> incoming;
-    u64 epoch = 0u;
   };
 
   static void ScrubOutgoingSlot(RelationTable &t, Slot &out_slot) noexcept {
@@ -167,7 +160,6 @@ private:
     }
     if (!out_slot.peers.empty()) {
       out_slot.peers.clear();
-      ++t.epoch;
     }
     out_slot.owner = InvalidEntity;
   }
@@ -184,7 +176,6 @@ private:
     }
     if (!in_slot.peers.empty()) {
       in_slot.peers.clear();
-      ++t.epoch;
     }
     in_slot.owner = InvalidEntity;
   }

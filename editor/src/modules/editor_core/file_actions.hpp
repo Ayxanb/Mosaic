@@ -8,6 +8,8 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_rename.hpp"
+
 namespace mosaic {
 class App;
 } // namespace mosaic
@@ -43,6 +45,9 @@ public:
   /// Saves the scene, asking for a file when it has none. False when the user chose none.
   [[nodiscard]] Result<bool> SaveScene();
   [[nodiscard]] Result<bool> SaveSceneAs();
+  /// Follows a renamed scene file. A scene that was rewritten, or whose changes were discarded, is
+  /// opened again, which ends its undo history.
+  void SceneRenamed(const AssetRename &rename);
   /// Ask for a file or directory and open it.
   [[nodiscard]] VoidResult ChooseScene();
   [[nodiscard]] VoidResult ChooseProject();

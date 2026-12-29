@@ -1,11 +1,9 @@
 #pragma once
 
 // Lock-free priority-laned Chase-Lev work-stealing job system with Counter
-// synchronization, main-thread pinned queue, and ParallelFor/ParallelForRange/
-// ParallelInvoke helpers.
+// synchronization, main-thread pinned queue, and ParallelFor/ParallelForRange helpers.
 
 #include <atomic>
-#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -147,30 +145,6 @@ MOSAIC_INLINE void ParallelForRange(u32 count, u32 min_grain, Fn &&fn,
         callable(range_begin, range_end);
       },
       priority);
-  ctr.Wait();
-}
-
-template <typename Last> MOSAIC_INLINE void ParallelInvoke(Last &&last) {
-  std::forward<Last>(last)();
-}
-
-namespace detail {
-template <typename Tuple, std::size_t... Is>
-MOSAIC_INLINE void SubmitParallelInvokePrefix(Counter &ctr, Tuple &tup,
-                                              std::index_sequence<Is...>) {
-  (ctr.Submit([f = std::get<Is>(tup)](const JobArgs &) mutable { f(); }), ...);
-}
-} // namespace detail
-
-template <typename... Fns>
-MOSAIC_INLINE void ParallelInvoke(Fns &&...fns)
-  requires(sizeof...(Fns) >= 2)
-{
-  constexpr u64 N = sizeof...(Fns);
-  auto tup = std::forward_as_tuple(std::forward<Fns>(fns)...);
-  Counter ctr = {};
-  detail::SubmitParallelInvokePrefix(ctr, tup, std::make_index_sequence<N - 1>{});
-  std::get<N - 1>(tup)();
   ctr.Wait();
 }
 

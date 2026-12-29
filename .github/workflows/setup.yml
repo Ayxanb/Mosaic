@@ -1,0 +1,62 @@
+name: Setup
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "install.ps1"
+      - "install.sh"
+      - "scripts/setup.py"
+      - "cmake/MosaicConfig.cmake.in"
+      - ".github/workflows/setup.yml"
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # The only job that builds the editor on Linux.
+  linux:
+    name: Linux from source
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout Mosaic
+        uses: actions/checkout@v7
+
+      - name: Set up Mosaic
+        run: ./install.sh
+
+      - name: Test the editor
+        working-directory: editor
+        run: PATH="$HOME/.local/bin:$PATH" ctest --preset linux-gcc14-debug --output-on-failure
+
+  windows:
+    name: Windows from source
+    runs-on: windows-latest
+    steps:
+      - name: Checkout Mosaic
+        uses: actions/checkout@v7
+
+      - name: Set up Mosaic
+        shell: powershell
+        run: .\install.ps1
+
+  release:
+    name: Published SDK (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Checkout Mosaic
+        uses: actions/checkout@v7
+
+      - name: Set up the published SDK
+        run: python scripts/setup.py --release

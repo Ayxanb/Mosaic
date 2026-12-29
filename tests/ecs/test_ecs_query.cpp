@@ -203,15 +203,13 @@ TEST_CASE("ecs::Query structural-mutation guard detects mutations across iterati
   CHECK(rec.last_op == "World::Create");
   CHECK_FALSE(world.IsIteratingQueries());
 
-  /* Query::ForEachTable and CachedQuery::View guard active iteration. */
-  auto cached = world.MakeCachedQuery<const QA>();
+  /* Query::ForEachTable guards active iteration. */
   bool saw_table = false;
-  cached.View(world.CurrentTick())
-      .ForEachTable([&](std::span<const ecs::Entity>, std::span<const QA>) {
-        CHECK(world.IsIteratingQueries());
-        saw_table = true;
-        (void)world.Create();
-      });
+  world.View<const QA>().ForEachTable([&](std::span<const ecs::Entity>, std::span<const QA>) {
+    CHECK(world.IsIteratingQueries());
+    saw_table = true;
+    (void)world.Create();
+  });
   CHECK(saw_table);
   CHECK(rec.count == 6);
   CHECK_FALSE(world.IsIteratingQueries());
@@ -234,7 +232,7 @@ TEST_CASE("ecs::Query structural-mutation guard detects mutations across iterati
 
   /* Deferred CommandBuffer mutations during iteration produce zero violations. */
   const int violations_before_deferred = rec.count;
-  const u64 epoch_before = world.StructuralEpoch();
+  const u64 entities_before = world.EntityCount();
   ecs::CommandBuffer commands;
   world.View<QA>().Each([&](ecs::Entity e, QA &a) {
     CHECK(world.IsIteratingQueries());
@@ -243,11 +241,11 @@ TEST_CASE("ecs::Query structural-mutation guard detects mutations across iterati
   });
   CHECK_FALSE(world.IsIteratingQueries());
   CHECK(rec.count == violations_before_deferred);
-  CHECK(world.StructuralEpoch() == epoch_before);
+  CHECK(world.EntityCount() == entities_before);
 
   commands.Flush(world);
   CHECK(rec.count == violations_before_deferred);
-  CHECK(world.StructuralEpoch() > epoch_before);
+  CHECK(world.EntityCount() > entities_before);
   CHECK(world.ComponentCount<QB>() > 0u);
 
   world.SetStructuralMutationViolationHandler(nullptr);

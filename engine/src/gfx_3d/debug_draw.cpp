@@ -285,12 +285,12 @@ Result<DebugDraw> DebugDraw::Create(rhi::RhiDevice &device, const Assets &assets
 
 VoidResult DebugDraw::Init(rhi::RhiDevice &device, const Assets &assets,
                            const DebugDrawDesc &desc) {
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/debug_line.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/debug_line.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(glm::mat4));
   if (!vs_res) {
     return std::unexpected(vs_res.error());
   }
-  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/debug_line.fragment.spv",
+  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/debug_line.fragment",
                                       rhi::ShaderStage::Fragment, sizeof(glm::mat4));
   if (!fs_res) {
     (void)device.Destroy(*vs_res);

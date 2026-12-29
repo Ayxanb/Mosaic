@@ -6,6 +6,75 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+
+- `install.ps1`, `install.sh` and `scripts/setup.py` set up Windows and Linux with one command: tools, SDK and editor, or with `--release` a published SDK and the compiler it needs. The SDK gets a `toolchain.cmake` for projects that use it.
+- `find_package(Mosaic)` warns when a project uses another compiler than the SDK was built with.
+- `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK.
+- `templates/mosaic-game` has a pause menu for display, language and key settings, which are kept for each player.
+- `assets::TextTable` reads translated text from `lang/<language>.json`, with a fallback language; packs can patch it.
+- `StepUI` moves the focus with the arrow keys, and with a gamepad through `UIFrameInput::navigate`.
+- `ActionMap::ListAxes` and `SetPrimaryAxisKeyBinding` rebind the keys of an axis.
+- `window::SetFullscreen` and `RenderContext::SetVsync` change the display settings while a game runs.
+- `BindCallbacks(state)` forwards the host callbacks to the methods of an object, `RenderContext::RenderFrame` runs one whole frame, and `Forward3DPipeline::AttachHotReload` and `ReloadChangedShaders` reload the built-in shaders.
+- `anim_gfx::GpuSkinnedMesh::RegisterWith` and `Submit` draw a skinned mesh, with one part per submesh.
+- Editor: the `library` in `game.json` needs no file extension; the platform's is added.
+
+### Changed
+
+- `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.
+- `DecalPass`, `OutlinePass` and `Particle3DPass` are created from a descriptor, like the other passes.
+- `--dump-graphs` logs the frame graph only when it changes, and every sample with a `RenderContext` honors it. `gfx::FrameGraph::Execute` is no longer `const`.
+- SDL3, zlib, volk and Assimp are downloaded as release archives and checked against a SHA-256. An installed volk is no longer used. Sanitizer builds compile their own zlib, and AddressSanitizer covers the third-party libraries that the build compiles.
+- `mosaic::TypeIdOf` is the only source of type identity. `base::TypeNameHash` is gone, `ecs::ComponentKeyFor`, `ResourceKeyFor` and `RelationKeyFor` are no longer `constexpr`, and `events::RegisterEventTypeID` takes a `TypeId`.
+- `gfx_3d::GpuScene::SubmitInstanced` and `InstancedBatch` have no `custom_data` any more: no shader read it as such. The fields of `GpuInstanceData` are named as in the shaders.
+- Shaders are named without the file extension: `"shaders/fade.fragment"` instead of `"shaders/fade.fragment.spv"`. This applies to `gfx::LoadShaderModule`, the `ShaderPipeline` descriptors, whose `*_spv` fields are now `*_shader`, the `shader_path` fields of the compute passes, and `ShaderHotReloader`, whose event has `name` instead of `filename`. `rhi::DeviceCaps` has the `shader_format` and `shader_extension` of the device, and `gfx::ValidateShaderBlockSizes` takes the caps.
+- An example is built only when every module it uses is enabled.
+- `engine/modules.json` lists every module with the modules it requires, and the CMake options, build order, SDK dependencies and layering check follow it. Turning a module off also turns off the modules that need it instead of failing. An RHI backend is a directory with a `backend.cmake`.
+
+### Removed
+
+- `setup.bat` and `scripts/setup.ps1`; use `install.ps1`.
+- `ui::UpdateUILayoutAndButtons`; call `ui::StepUI`.
+- `ecs::CommandBuffer::CreateDeferred` and `DeferredEntity`; pass the components to `Create`. Cached queries and the epochs behind them.
+- `scene::SaveWorldState`, `LoadWorldState` and `UpdateSceneTransforms`; call `serialize::SaveWorldToBlob`, `LoadWorldFromBlob` and `world::UpdateTransforms`.
+- `jobsystem::ParallelInvoke`, `CVarRegistry::ResetAllToDefaults`, `physics::PhysicsScene::ShiftOrigin`, `stats::FrameStats`, `animation::AnimGraphBuilder`, `<mosaic/core/logging.hpp>` (include `<mosaic/base/logging.hpp>`), `DispatchIndirect`, `BlitTexture`, `CreatePlacedBuffer` and `GetBufferDeviceAddress` of the RHI, and the option `MOSAIC_JOLT_DOUBLE_PRECISION`.
+- The unused vendored LZ4 and the prebuilt Assimp path under `engine/vendor/assimp/`.
+- `window::GetRequiredSurfaceExtensions` and `window::CreateNativeSurface`, which only the Vulkan backend could use.
+- `gfx::kSpirvMagic`.
+- `MOSAIC_RHI_IS_VULKAN` and `MOSAIC_USE_VOLK` in the installed CMake package; `MOSAIC_RHI_BACKEND` names the backend.
+- The CMake variables `MOSAIC_PLATFORM_NAME` and `MOSAIC_PLATFORM_DEF`. They selected no sources, so they could not add a platform.
+
+### Fixed
+
+- Editor: a `library` in `game.json` with a drive letter is refused on Linux too, not only on Windows.
+- Editor: it compiles on Linux with GCC 14.
+- Components, resources, services and events whose types have the same name in the anonymous namespaces of two files no longer share an id and corrupt each other. An ECS component id that is reused with another size or alignment aborts.
+- `platform::fs::ReadFile` and `ReadTextFile` return an error for a directory on POSIX instead of aborting.
+- Collecting garbage while another thread submits no longer marks the RHI device as lost.
+- GPU-driven cascade shadows no longer fail the frame in which the casters outgrow the indirect buffer.
+- `cmake --install` no longer deletes the `pkgconfig` directory of the install prefix.
+- Editor: reloading the game library while the "Add Component" list is open, or changing `game.json` during a build, no longer reads freed memory.
+- Configuring with `MOSAIC_ENABLE_AUDIO`, `AI`, `INPUT`, `STATS` or `SCENE` off no longer fails.
+- GPU-driven skinned meshes get motion vectors for their deformation.
+- Instanced batches submitted with `custom_data` no longer read another vertex buffer.
+- A windowed Vulkan device keeps `VK_KHR_portability_enumeration` enabled, which MoltenVK needs.
+- With the null RHI, windows are no longer created for Vulkan.
+- Configuring a Vulkan build stops with a clear message when the Vulkan headers are older than `1.4.321`, which cannot compile the engine.
+- Editor: a new game project is built with the compiler and build type of the editor, so that the editor can load it, and its library has the expected file name on macOS.
+- `mosaic-cook` accepts paths outside the system code page on Windows.
+- In a JSON patch, `$append`, `$prepend`, `$remove` and `null` next to a nested `$mixins` act on the base file instead of on the mixin.
+- Navigation agents, alone and in a crowd, cross off-mesh links instead of stopping where the link begins.
+- 2D sprites without a sampler of their own are sampled correctly.
+- Text typed in a frame that does not read it no longer appears in a later one.
+- `ZipStreamWriter::Finish` fails after an entry could not be written, instead of finishing a broken archive.
+- A component field too large for the world save format is rejected when it is compiled, instead of being saved wrong.
+- The memory of worker frame arenas is returned when the job system stops.
+- The hot-reload loader finds a library given by a relative path.
+- The POSIX crash handler no longer loads the unwinder inside the signal handler.
+- Editor: renaming an asset changes only fields that hold asset references, updates open documents, reports components it cannot check, and undoes everything if a file cannot be written.
+- Editor: game builds and library reloads continue while the window is minimized.
+
 ## [0.2.0] - 2026-12-27
 
 Initial tagged release. "Changed" and "removed" below are relative to the untagged 0.1.0 source tree.

@@ -15,6 +15,7 @@ mosaic_enable_hot_reload_host(mosaic_hot_reload_tests
 
 set(_hot_module_dir "${CMAKE_CURRENT_BINARY_DIR}/modules")
 target_compile_definitions(mosaic_hot_reload_tests PRIVATE
+  DOCTEST_CONFIG_USE_STD_HEADERS
   DOCTEST_CONFIG_NO_EXCEPTIONS_BUT_WITH_ALL_ASSERTS
   GLM_ENABLE_EXPERIMENTAL
   "MOSAIC_HOT_MODULE_DIR=\"${_hot_module_dir}\""

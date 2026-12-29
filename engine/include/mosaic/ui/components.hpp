@@ -47,7 +47,7 @@ struct TextComponent {
 };
 
 /// Screen-space button placed like UIRectComponent. Unstyled by default (zero hardcoded theme
-/// colors or sizes); hovered, pressed, and was_down are written by UpdateUILayoutAndButtons/StepUI.
+/// colors or sizes); hovered, pressed, and was_down are written by StepUI.
 struct ButtonComponent {
   std::string text;
   assets::AssetRef font_path;

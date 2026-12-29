@@ -58,9 +58,9 @@ Particle3DPass &Particle3DPass::operator=(Particle3DPass &&other) noexcept {
 Particle3DPass::~Particle3DPass() noexcept { Destroy(); }
 
 Result<Particle3DPass> Particle3DPass::Create(rhi::RhiDevice &device, const Assets &assets,
-                                              rhi::Format color_format, rhi::Format depth_format) {
+                                              const Particle3DDesc &desc) {
   Particle3DPass pass;
-  if (auto r = pass.Init(device, assets, color_format, depth_format); !r) {
+  if (auto r = pass.Init(device, assets, desc.color_format, desc.depth_format); !r) {
     return std::unexpected(r.error());
   }
   return pass;
@@ -70,7 +70,7 @@ VoidResult Particle3DPass::Init(rhi::RhiDevice &device, const Assets &assets,
                                 rhi::Format color_format, rhi::Format depth_format) {
   device_ = &device;
 
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(Particle3DPush));
   if (!vs_res) {
     Release(device);
@@ -78,7 +78,7 @@ VoidResult Particle3DPass::Init(rhi::RhiDevice &device, const Assets &assets,
   }
   vs_ = *vs_res;
 
-  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.fragment.spv",
+  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/particle_3d.fragment",
                                       rhi::ShaderStage::Fragment, sizeof(Particle3DPush));
   if (!fs_res) {
     Release(device);

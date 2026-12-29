@@ -39,6 +39,12 @@ static_assert(offsetof(GpuParticle3D, pos_size) == 0u);
 static_assert(offsetof(GpuParticle3D, color) == 16u);
 static_assert(offsetof(GpuParticle3D, meta) == 32u);
 
+/// Target formats of Particle3DPass, which its pipelines are built for.
+struct Particle3DDesc {
+  rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT;
+  rhi::Format depth_format = rhi::Format::D32_FLOAT;
+};
+
 /// Per-frame inputs of Particle3DPass.
 struct Particle3DInput {
   gfx::GraphHandle color_target{};
@@ -68,10 +74,8 @@ public:
   Particle3DPass &operator=(Particle3DPass &&other) noexcept;
   ~Particle3DPass() noexcept;
 
-  [[nodiscard]] static Result<Particle3DPass>
-  Create(rhi::RhiDevice &device, const Assets &assets,
-         rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT,
-         rhi::Format depth_format = rhi::Format::D32_FLOAT);
+  [[nodiscard]] static Result<Particle3DPass> Create(rhi::RhiDevice &device, const Assets &assets,
+                                                     const Particle3DDesc &desc = {});
   void Destroy() noexcept;
   [[nodiscard]] bool IsValid() const noexcept { return device_ != nullptr; }
 

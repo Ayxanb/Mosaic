@@ -2,9 +2,11 @@
 
 #include <array>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include <glm/mat4x4.hpp>
 #include <glm/vec4.hpp>
@@ -23,6 +25,7 @@
 #include <mosaic/gfx_3d/particle_3d_pass.hpp>
 #include <mosaic/gfx_3d/post_process_pass.hpp>
 #include <mosaic/gfx/render_context.hpp>
+#include <mosaic/gfx/shader_hot_reload.hpp>
 #include <mosaic/gfx_3d/render_passes.hpp>
 #include <mosaic/gfx_3d/ssao_pass.hpp>
 #include <mosaic/gfx_3d/water_surface_pass.hpp>
@@ -50,7 +53,7 @@ struct Forward3DConfig {
   bool sky = true;
   bool debug_draw = true;
   bool hud = true;
-  /// Opt-in Phase 3 world passes (default off; zero GPU resources when disabled).
+  /// World passes, the only features that are off by default.
   bool enable_water = false;
   bool enable_decals = false;
   bool enable_outlines = false;
@@ -220,6 +223,16 @@ public:
   [[nodiscard]] Result<gfx::GraphHandle> AddToGraph(gfx::FrameBuilder &frame,
                                                     const Forward3DFrameInput &in);
 
+  /// Subscribes to the built-in shaders this configuration uses, until the pipeline is destroyed.
+  /// Reloaded shaders take effect in ReloadChangedShaders. The subscriptions follow the pipeline
+  /// when it moves.
+  void AttachHotReload(gfx::ShaderHotReloader &reloader);
+  /// Creates the passes again if a subscribed shader reloaded since the last call; false if none
+  /// did. Call it between frames, after ShaderHotReloader::PollAndReload. On an error the pipeline
+  /// stays as it was. Settings changed on the passes themselves, queued debug and HUD primitives,
+  /// and pointers to passes are lost.
+  [[nodiscard]] Result<bool> ReloadChangedShaders(const Assets &assets);
+
   /// Drops TAA history and occlusion data for the next frame.
   void ResetHistory() noexcept { has_history_ = false; }
 
@@ -259,6 +272,10 @@ private:
 
   rhi::RhiDevice *device_ = nullptr;
   Forward3DConfig config_{};
+
+  std::vector<gfx::ShaderSubscription> shader_subscriptions_{};
+  /// Shared with the subscriptions, so that they need no pointer to this movable object.
+  std::shared_ptr<bool> shaders_changed_{};
 
   FrameUniformBuffer uniforms_{};
   FrameUniformBuffer reflection_uniforms_{};

@@ -1,10 +1,13 @@
 #pragma once
 
 #include <cmath>
+#include <concepts>
 #include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <variant>
 
 #include <mosaic/app/app.hpp>
@@ -217,5 +220,63 @@ private:
   bool exit_requested_ = false;
   i32 exit_code_ = 0;
 };
+
+namespace detail {
+template <typename Call> void RunHostHook(RuntimeHost &host, Call &&call) {
+  if constexpr (std::same_as<std::invoke_result_t<Call>, VoidResult>) {
+    if (VoidResult result = std::forward<Call>(call)(); !result) {
+      host.GetApp().RecordError(std::move(result.error()));
+      host.RequestExit(1);
+    }
+  } else {
+    static_assert(std::is_void_v<std::invoke_result_t<Call>>,
+                  "a RuntimeHost hook returns void or VoidResult");
+    std::forward<Call>(call)();
+  }
+}
+} // namespace detail
+
+/// Callbacks that forward to the methods of `state` called OnInit, OnFixedUpdate, OnUpdate,
+/// OnRender, OnEvent, OnResize and OnShutdown; it needs only those it uses. Their parameters are
+/// those of RuntimeHostCallbacks. OnInit returns VoidResult, the others void or VoidResult: an
+/// error is recorded on the App, so Run() returns it, and ends the loop with exit code 1. The
+/// methods must be public and not overloaded, and `state` must outlive Run().
+template <typename State> [[nodiscard]] RuntimeHostCallbacks BindCallbacks(State &state) {
+  RuntimeHostCallbacks out{};
+  if constexpr (requires { &State::OnInit; }) {
+    out.on_init = [&state](RuntimeHost &host) -> VoidResult { return state.OnInit(host); };
+  }
+  if constexpr (requires { &State::OnFixedUpdate; }) {
+    out.on_fixed_update = [&state](RuntimeHost &host, f64 fixed_dt) {
+      detail::RunHostHook(host, [&] { return state.OnFixedUpdate(host, fixed_dt); });
+    };
+  }
+  if constexpr (requires { &State::OnUpdate; }) {
+    out.on_update = [&state](RuntimeHost &host, const RuntimeFrameState &frame) {
+      detail::RunHostHook(host, [&] { return state.OnUpdate(host, frame); });
+    };
+  }
+  if constexpr (requires { &State::OnRender; }) {
+    out.on_render = [&state](RuntimeHost &host, const RuntimeFrameState &frame) {
+      detail::RunHostHook(host, [&] { return state.OnRender(host, frame); });
+    };
+  }
+  if constexpr (requires { &State::OnEvent; }) {
+    out.on_event = [&state](RuntimeHost &host, const RuntimeEvent &event) {
+      detail::RunHostHook(host, [&] { return state.OnEvent(host, event); });
+    };
+  }
+  if constexpr (requires { &State::OnResize; }) {
+    out.on_resize = [&state](RuntimeHost &host, u32 width, u32 height) {
+      detail::RunHostHook(host, [&] { return state.OnResize(host, width, height); });
+    };
+  }
+  if constexpr (requires { &State::OnShutdown; }) {
+    out.on_shutdown = [&state](RuntimeHost &host) {
+      detail::RunHostHook(host, [&] { return state.OnShutdown(host); });
+    };
+  }
+  return out;
+}
 
 } // namespace mosaic

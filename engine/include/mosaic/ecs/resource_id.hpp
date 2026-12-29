@@ -1,7 +1,7 @@
 #pragma once
 
 // Resource identity for scheduler-visible capability dependencies:
-// ResourceKey (u64, FNV-1a of the type's canonical compiler signature) ->
+// ResourceKey (the type's TypeId) ->
 // RegisterResourceId -> ResourceId (u32 dense, process-global).
 //
 // Mirrors component_id.hpp. The two registries are deliberately SEPARATE:
@@ -12,16 +12,16 @@
 
 #include <mosaic/base/defines.hpp>
 
-#include <mosaic/base/hash.hpp>
+#include <mosaic/base/type_id.hpp>
 
 namespace mosaic::ecs {
 
 using ResourceKey = u64;
 using ResourceId = u32;
 
-/// Key of T from its compiler type signature; const is ignored. Not stable across compilers.
-template <typename T> [[nodiscard]] constexpr ResourceKey ResourceKeyFor() noexcept {
-  return base::TypeNameHash<std::remove_const_t<T>>();
+/// Key of T; const is ignored. Never persist it.
+template <typename T> [[nodiscard]] ResourceKey ResourceKeyFor() noexcept {
+  return TypeIdOf<std::remove_const_t<T>>();
 }
 
 /// Returns the dense process-wide id for `key`, assigning one on first sight. Lives once in the

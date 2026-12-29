@@ -264,9 +264,9 @@ GpuCullPass::~GpuCullPass() noexcept { Destroy(); }
 
 Result<GpuCullPass> GpuCullPass::Create(rhi::RhiDevice &device, const Assets &assets,
                                         const GpuCullDesc &desc) {
-  const std::string_view shader_spv_path = desc.shader_path;
+  const std::string_view shader_path = desc.shader_path;
   const u32 max_commands = desc.max_commands;
-  if (shader_spv_path.empty()) {
+  if (shader_path.empty()) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "GpuCullPass::Create: shader_path must not be empty",
@@ -279,8 +279,8 @@ Result<GpuCullPass> GpuCullPass::Create(rhi::RhiDevice &device, const Assets &as
     });
   }
 
-  auto shader_res = gfx::LoadShaderModule(device, &assets, shader_spv_path,
-                                          rhi::ShaderStage::Compute, sizeof(GpuCullPush));
+  auto shader_res = gfx::LoadShaderModule(device, &assets, shader_path, rhi::ShaderStage::Compute,
+                                          sizeof(GpuCullPush));
   if (!shader_res) {
     return std::unexpected(shader_res.error());
   }
@@ -333,6 +333,13 @@ namespace {
 }
 
 } /* namespace */
+
+GpuInstanceData MakeGpuInstance(const RenderObject &object, u32 object_index) noexcept {
+  return {.model = object.model,
+          .prev_model = object.has_prev_model ? object.prev_model : object.model,
+          .object_index = object_index,
+          .prev_skinned_vb_slot = object.prev_skinned_vb_slot};
+}
 
 VoidResult GpuCullPass::EnsureCapacity(rhi::RhiDevice &device, u32 required_commands) {
   if (required_commands <= max_commands_ && commands_ring_.IsValid() && objects_ring_.IsValid() &&
@@ -674,15 +681,12 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
     for (std::size_t k = i; k < j; ++k) {
       const SortObj &item = scratch_sort_[k];
       u32 gpu_obj_index = 0u;
-      glm::mat4 model{1.0f};
-      glm::mat4 prev_model{1.0f};
-      u32 custom_val = 0u;
+      GpuInstanceData instance{};
       if (!item.is_instanced) {
         const RenderObject &obj = queue[item.obj_idx];
         gpu_obj_index = static_cast<u32>(scratch_objects_.size());
         scratch_objects_.push_back(BuildGpuObjectData(obj, item.mat, item.lod_level));
-        model = obj.model;
-        prev_model = obj.has_prev_model ? obj.prev_model : obj.model;
+        instance = MakeGpuInstance(obj, gpu_obj_index);
       } else {
         const InstancedBatch &batch = instanced[item.batch_idx];
         if (batch_obj_indices[item.batch_idx] == std::numeric_limits<u32>::max()) {
@@ -693,21 +697,15 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
           scratch_objects_.push_back(BuildGpuObjectData(stub, item.mat, 0u));
         }
         gpu_obj_index = batch_obj_indices[item.batch_idx];
-        model = batch.transforms[item.instance_idx];
-        prev_model = (item.instance_idx < batch.prev_transforms.size())
-                         ? batch.prev_transforms[item.instance_idx]
-                         : model;
-        custom_val = (item.instance_idx < batch.custom_data.size())
-                         ? batch.custom_data[item.instance_idx]
-                         : 0u;
+        instance.model = batch.transforms[item.instance_idx];
+        instance.prev_model = (item.instance_idx < batch.prev_transforms.size())
+                                  ? batch.prev_transforms[item.instance_idx]
+                                  : instance.model;
+        instance.object_index = gpu_obj_index;
       }
+      const glm::mat4 model = instance.model;
       const u32 inst_index = static_cast<u32>(scratch_instances_.size());
-      scratch_instances_.push_back(GpuInstanceData{
-          .model = model,
-          .prev_model = prev_model,
-          .object_index = gpu_obj_index,
-          .custom_data = custom_val,
-      });
+      scratch_instances_.push_back(instance);
       const auto [world_min, world_max] =
           TransformAabb(item.mesh->aabb_min, item.mesh->aabb_max, model);
       const glm::vec3 disp_pad((item.variant == 4u && item.mat != nullptr)
@@ -1269,6 +1267,14 @@ VoidResult GpuCullPass::DispatchCommands(rhi::RhiDevice &device, rhi::CommandEnc
   return {};
 }
 
+VoidResult GpuCullPass::Reserve(const GpuScene &scene, u32 views) {
+  std::size_t draws = scene.Queue().size();
+  for (const InstancedBatch &batch : scene.InstancedBatches()) {
+    draws += batch.transforms.size();
+  }
+  return EnsureCapacity(*device_, static_cast<u32>(std::min<std::size_t>(draws * views, U32_MAX)));
+}
+
 gfx::GraphHandle GpuCullPass::AddToGraph(gfx::FrameBuilder &frame, const GpuCullInput &input) {
   if (frame.IsSkipped() || !IsValid()) {
     return {};
@@ -1281,11 +1287,7 @@ gfx::GraphHandle GpuCullPass::AddToGraph(gfx::FrameBuilder &frame, const GpuCull
     }
     graph_commands_.assign(input.commands.begin(), input.commands.end());
   } else {
-    std::size_t required = input.scene->Queue().size();
-    for (const InstancedBatch &b : input.scene->InstancedBatches()) {
-      required += b.transforms.size();
-    }
-    if (auto r = EnsureCapacity(*device_, static_cast<u32>(required)); !r) {
+    if (auto r = Reserve(*input.scene, 1u); !r) {
       frame.Fail(r.error());
       return {};
     }

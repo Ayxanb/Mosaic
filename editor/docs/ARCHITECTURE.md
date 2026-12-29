@@ -72,7 +72,7 @@ The project's packs are mounted in the `Assets` owned by `ProjectManager`, apart
 
 `RuntimeHost` drives the loop. Work that is not drawing runs as systems in the `FrameUpdate` stage. `on_render` then does the following, all between `BeginFrame` and `EndFrame`:
 
-1. `RenderContext::BeginFrame`. A skipped frame (minimized) stops here and builds no UI.
+1. The `update` of each overlay, also while the window is minimized: this is where the play module polls game builds and reloads the game library. Then `RenderContext::BeginFrame`. A skipped frame (minimized) stops here and builds no UI.
 2. `ImGuiPlatform::NewFrame`, `ImGui::NewFrame`, then the shell draws the title bar, the sidebar, each visible panel and each overlay. They receive a `UiFrame`.
 3. A panel that shows rendered content adds its passes to `UiFrame::Graph()` while it draws, sized to the space it has this frame, and draws the result with `UiFrame::Texture(handle)`.
 4. `ImGui::Render`, then the host adds the composition passes and calls `EndFrame`.

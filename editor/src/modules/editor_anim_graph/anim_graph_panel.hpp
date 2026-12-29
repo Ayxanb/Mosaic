@@ -15,6 +15,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_rename.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "node_graph/graph_canvas.hpp"
 #include "modules/editor_anim_graph/graph_document.hpp"
@@ -42,11 +43,14 @@ public:
   void Open(std::string path);
   /// Also makes the entities of the scene that use the file read it again.
   [[nodiscard]] VoidResult Save();
+  /// Follows the open graph to its new name.
+  void Renamed(const AssetRename &rename);
 
   [[nodiscard]] GraphDocument &Document() noexcept { return document_; }
   [[nodiscard]] GraphCanvas &Canvas() noexcept { return canvas_; }
 
 private:
+  void Reopen(const std::string &path);
   void DrawFileBar();
   void DrawFileList();
   void DrawPath();

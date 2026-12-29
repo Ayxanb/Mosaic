@@ -18,4 +18,6 @@ if(TARGET mosaic_slang_shaders)
   add_dependencies(mosaic_hello_2d mosaic_slang_shaders)
 endif()
 
-configure_file("pack.json" "${PROJECT_BINARY_DIR}/bin/content/hello_2d/pack.json" COPYONLY)
+foreach(_file IN ITEMS pack.json ui/style.json)
+  configure_file("${_file}" "${PROJECT_BINARY_DIR}/bin/content/hello_2d/${_file}" COPYONLY)
+endforeach()

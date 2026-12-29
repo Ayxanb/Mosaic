@@ -2,53 +2,7 @@
 
 #include <mosaic/stats/frame_stats.hpp>
 
-#include <string>
-
 using namespace mosaic;
-
-TEST_CASE("FrameStats::ResetCounters clears per-frame counters but keeps timings") {
-  stats::FrameStats s;
-  s.draw_calls = 42;
-  s.instances = 7;
-  s.triangles = 1000;
-  s.batches_culled = 3;
-  s.objects_submitted = 5;
-  s.objects_skipped = 2;
-  s.lights_total = 4;
-  s.entities_total = 100;
-  s.shadow_skip = stats::ShadowSkip::NO_LIGHTS;
-  s.cpu_frame_ms = 16.6f;
-  s.gpu_geometry_ms = 3.2f;
-
-  s.ResetCounters();
-
-  CHECK(s.draw_calls == 0);
-  CHECK(s.instances == 0);
-  CHECK(s.triangles == 0);
-  CHECK(s.batches_culled == 0);
-  CHECK(s.objects_submitted == 0);
-  CHECK(s.objects_skipped == 0);
-  CHECK(s.lights_total == 0);
-  CHECK(s.entities_total == 0);
-  CHECK(s.shadow_skip == stats::ShadowSkip::RENDERED);
-
-  /* Timings are last-frame measurements the HUD still needs to read this frame
-   * - not reset. */
-  CHECK(s.cpu_frame_ms == doctest::Approx(16.6f));
-  CHECK(s.gpu_geometry_ms == doctest::Approx(3.2f));
-}
-
-TEST_CASE("stats::ToString names every ShadowSkip reason") {
-  CHECK(std::string(stats::ToString(stats::ShadowSkip::RENDERED)) == "rendered");
-  CHECK(std::string(stats::ToString(stats::ShadowSkip::NO_TARGETS)) == "no render targets");
-  CHECK(std::string(stats::ToString(stats::ShadowSkip::NO_LIGHTS)) == "no lights in context");
-  CHECK(std::string(stats::ToString(stats::ShadowSkip::NO_OPAQUE_GEOMETRY)).find("opaque") !=
-        std::string::npos);
-  CHECK(std::string(stats::ToString(stats::ShadowSkip::INVALID_PSO)).find("PSO") !=
-        std::string::npos);
-  CHECK(std::string(stats::ToString(stats::ShadowSkip::NO_CASTERS)).find("casting") !=
-        std::string::npos);
-}
 
 TEST_CASE("FrameTimeHistory reports percentiles, overruns, and evicts old samples") {
   stats::FrameTimeHistory history;

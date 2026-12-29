@@ -55,6 +55,7 @@ TEST_CASE("Window hooks work on a live window and refuse a dead one") {
   CHECK_FALSE(window::SetBackdropEffect(dead, window::BackdropEffect::None, true));
   CHECK_FALSE(window::SetHitTestCallback(dead, {}));
   CHECK_FALSE(window::SetTextInput(dead, true));
+  CHECK_FALSE(window::SetFullscreen(dead, true));
   CHECK_FALSE(window::SetTextInputArea(dead, 0, 0, 1u, 1u));
 
   const TestWindow opaque(320u, 200u);
@@ -112,6 +113,10 @@ TEST_CASE("Two windows are drawn from one device, each by its own render context
     if (frame == 3u)
       REQUIRE(panel_context.Resize(device, window::GetWidth(panel.handle),
                                    window::GetHeight(panel.handle)));
+    if (frame == 4u) {
+      REQUIRE(main_context.SetVsync(device, false));
+      CHECK_FALSE(main_context.Vsync());
+    }
     REQUIRE(ClearFrame(device, main_context, main_drawn));
     REQUIRE(ClearFrame(device, panel_context, panel_drawn));
   }

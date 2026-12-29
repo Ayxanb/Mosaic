@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <span>
 #include <vector>
 
 namespace mosaic::ui {
@@ -486,6 +488,34 @@ void ArrangeUI(ecs::World &world, glm::vec2 viewport_px) {
   }
 }
 
+namespace {
+
+/* The widget whose center is nearest along `direction`; sideways distance counts double. */
+[[nodiscard]] ecs::Entity NearestFocusable(const ecs::World &world, glm::vec2 viewport_px,
+                                           std::span<const ecs::Entity> focusables,
+                                           ecs::Entity from, glm::vec2 direction) {
+  const auto center = [&](ecs::Entity entity) {
+    glm::vec2 pos{0.0f}, size{0.0f};
+    (void)ResolveRect(world, entity, viewport_px, pos, size);
+    return pos + size * 0.5f;
+  };
+  const glm::vec2 origin = center(from);
+  ecs::Entity best = from;
+  f32 best_score = std::numeric_limits<f32>::max();
+  for (const ecs::Entity entity : focusables) {
+    const glm::vec2 delta = center(entity) - origin;
+    const f32 ahead = glm::dot(delta, direction);
+    const f32 score = ahead + 2.0f * glm::length(delta - direction * ahead);
+    if (ahead > 0.5f && score < best_score) {
+      best = entity;
+      best_score = score;
+    }
+  }
+  return best;
+}
+
+} /* namespace */
+
 UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
   MeasureUI(world, input.viewport_px);
   ArrangeUI(world, input.viewport_px);
@@ -572,12 +602,6 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     }
   }
 
-  for (const auto &fe : focusables) {
-    if (auto *foc = world.TryGet<ecs::UIFocusableComponent>(fe.entity))
-      foc->focused = (fe.entity == current_focus);
-  }
-  result.focused_entity = current_focus;
-
   auto key_triggered = [&](input::Keys k) -> bool {
     for (const auto &ke : input.key_events) {
       if (ke.pressed && ke.key == k)
@@ -585,6 +609,38 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     }
     return false;
   };
+  const bool activated = input.navigate == UINavigation::Activate ||
+                         key_triggered(input::Keys::Enter) || key_triggered(input::Keys::Space);
+  const bool go_left = input.navigate == UINavigation::Left || key_triggered(input::Keys::Left);
+  const bool go_right = input.navigate == UINavigation::Right || key_triggered(input::Keys::Right);
+
+  glm::vec2 direction{0.0f};
+  if (input.navigate == UINavigation::Up || key_triggered(input::Keys::Up)) {
+    direction.y = -1.0f;
+  } else if (input.navigate == UINavigation::Down || key_triggered(input::Keys::Down)) {
+    direction.y = 1.0f;
+  } else if ((go_left || go_right) && !world.Has<ecs::UISliderComponent>(current_focus) &&
+             !world.Has<ecs::UITextInputComponent>(current_focus)) {
+    direction.x = go_left ? -1.0f : 1.0f;
+  }
+  if (direction != glm::vec2{0.0f} && !focusables.empty()) {
+    if (current_focus == ecs::InvalidEntity) {
+      current_focus = focusables.front().entity;
+    } else {
+      std::vector<ecs::Entity> targets;
+      targets.reserve(focusables.size());
+      for (const auto &fe : focusables)
+        targets.push_back(fe.entity);
+      current_focus = NearestFocusable(world, input.viewport_px, targets, current_focus, direction);
+    }
+    result.want_capture_keyboard = true;
+  }
+
+  for (const auto &fe : focusables) {
+    if (auto *foc = world.TryGet<ecs::UIFocusableComponent>(fe.entity))
+      foc->focused = (fe.entity == current_focus);
+  }
+  result.focused_entity = current_focus;
 
   // 3. Retained ButtonComponent.
   for (auto [entity, btn] : world.View<ecs::ButtonComponent>()) {
@@ -604,8 +660,7 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     bool clicked = btn.pressed && !input.mouse_down && btn.hovered;
     btn.pressed = btn.hovered && input.mouse_down && (btn.pressed || !btn.was_down);
     btn.was_down = input.mouse_down;
-    if (entity == current_focus &&
-        (key_triggered(input::Keys::Enter) || key_triggered(input::Keys::Space))) {
+    if (entity == current_focus && activated) {
       clicked = true;
       result.want_capture_keyboard = true;
     }
@@ -632,8 +687,7 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     bool toggled = cb.pressed && !input.mouse_down && cb.hovered;
     cb.pressed = cb.hovered && input.mouse_down && (cb.pressed || !cb.was_down);
     cb.was_down = input.mouse_down;
-    if (entity == current_focus &&
-        (key_triggered(input::Keys::Space) || key_triggered(input::Keys::Enter))) {
+    if (entity == current_focus && activated) {
       toggled = true;
       result.want_capture_keyboard = true;
     }
@@ -675,11 +729,11 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     }
     if (entity == current_focus && hi > lo) {
       const f32 delta = (sl.step > 0.0f) ? sl.step : (hi - lo) * 0.05f;
-      if (key_triggered(input::Keys::Right)) {
+      if (go_right) {
         new_val = std::clamp(new_val + delta, lo, hi);
         result.want_capture_keyboard = true;
       }
-      if (key_triggered(input::Keys::Left)) {
+      if (go_left) {
         new_val = std::clamp(new_val - delta, lo, hi);
         result.want_capture_keyboard = true;
       }
@@ -797,16 +851,6 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
   }
 
   return result;
-}
-
-UIUpdateResult UpdateUILayoutAndButtons(ecs::World &world, glm::vec2 viewport_px,
-                                        glm::vec2 mouse_px, bool mouse_down) {
-  UIFrameInput frame{};
-  frame.viewport_px = viewport_px;
-  frame.mouse_px = mouse_px;
-  frame.mouse_down = mouse_down;
-  const UIFrameResult res = StepUI(world, frame);
-  return UIUpdateResult{res.clicked_count, res.last_clicked};
 }
 
 } /* namespace mosaic::ui */

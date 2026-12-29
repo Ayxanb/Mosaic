@@ -218,7 +218,7 @@ VoidResult CascadeShadowPass::Init(rhi::RhiDevice &device, const Assets &assets,
 
   device_ = &device;
 
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/shadow_depth.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/shadow_depth.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(ShadowPush));
   if (!vs_res) {
     return std::unexpected(vs_res.error());
@@ -286,9 +286,8 @@ VoidResult CascadeShadowPass::Init(rhi::RhiDevice &device, const Assets &assets,
   default_pipeline_ = *pipe_res;
 
   /* Optional alpha-clipped shadow pipelines (single-sided and double-sided). */
-  if (auto fs_res =
-          gfx::LoadShaderModule(device, assets, "assets/shaders/shadow_depth.fragment.spv",
-                                rhi::ShaderStage::Fragment, sizeof(ShadowPush));
+  if (auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/shadow_depth.fragment",
+                                          rhi::ShaderStage::Fragment, sizeof(ShadowPush));
       fs_res) {
     shadow_fs_ = *fs_res;
     rhi::GraphicsPipelineDesc ac_desc = pdesc;
@@ -730,6 +729,10 @@ gfx::GraphHandle CascadeShadowPass::AddIndirect(gfx::FrameBuilder &frame,
                                                 const CascadeShadowInput &input) {
   GpuCullPass &shadow_cull = *input.cull;
   if (!shadow_cull.IsValid()) {
+    return {};
+  }
+  if (auto r = shadow_cull.Reserve(*input.scene, 4u); !r) {
+    frame.Fail(r.error());
     return {};
   }
   const u64 ind_bytes = static_cast<u64>(std::max(shadow_cull.MaxCommands(), 1u)) *

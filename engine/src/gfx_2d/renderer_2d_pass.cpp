@@ -5,6 +5,7 @@
 
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/gfx_2d/renderer_2d.hpp>
+#include <mosaic/gfx/texture_utils.hpp>
 
 namespace mosaic::gfx_2d {
 
@@ -15,12 +16,36 @@ Result<Renderer2DPass> Renderer2DPass::Create(rhi::RhiDevice &device, const Asse
     return std::unexpected(hud.error());
   }
   Renderer2DPass pass;
+  pass.device_ = &device;
   pass.hud_ = std::move(*hud);
+  MOSAIC_TRY_ASSIGN(pass.fallback_sampler_, gfx::CreateLinearClampSampler(device));
+  MOSAIC_TRY_ASSIGN(
+      pass.fallback_sampler_slot_,
+      device.GetBindlessIndex(pass.fallback_sampler_.Get(), rhi::DescriptorTable::Sampler));
   return pass;
+}
+
+Renderer2DPass::Renderer2DPass(Renderer2DPass &&other) noexcept { *this = std::move(other); }
+
+Renderer2DPass &Renderer2DPass::operator=(Renderer2DPass &&other) noexcept {
+  if (this != &other) {
+    Destroy();
+    device_ = std::exchange(other.device_, nullptr);
+    hud_ = std::move(other.hud_);
+    fallback_sampler_ = std::move(other.fallback_sampler_);
+    fallback_sampler_slot_ = std::exchange(other.fallback_sampler_slot_, 0u);
+    last_submitted_items_ = std::exchange(other.last_submitted_items_, 0u);
+  }
+  return *this;
 }
 
 void Renderer2DPass::Destroy() noexcept {
   hud_.Destroy();
+  if (device_ != nullptr) {
+    fallback_sampler_.Destroy(*device_);
+    device_ = nullptr;
+  }
+  fallback_sampler_slot_ = 0u;
   last_submitted_items_ = 0u;
 }
 
@@ -57,6 +82,9 @@ gfx::GraphHandle Renderer2DPass::AddToGraph(gfx::FrameBuilder &frame,
         hud_.Clear();
         if (scene.viewport_px.x <= 0.0f || scene.viewport_px.y <= 0.0f) {
           scene.viewport_px = {static_cast<f32>(ctx.width), static_cast<f32>(ctx.height)};
+        }
+        if (scene.default_sampler_slot == 0u) {
+          scene.default_sampler_slot = fallback_sampler_slot_;
         }
         last_submitted_items_ = SubmitScene2D(*world, hud_, scene);
         if (overlay_hook) {

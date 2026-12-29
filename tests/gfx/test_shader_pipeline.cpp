@@ -1,23 +1,29 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/gfx/pass.hpp>
+#include <mosaic/gfx_3d/gpu_cull_pass.hpp>
 #include <mosaic/gfx_3d/render_passes.hpp>
 #include <mosaic/gfx/shader_hot_reload.hpp>
 #include <mosaic/gfx/rhi_pass_utils.hpp>
 #include <mosaic/gfx/shader_pipeline.hpp>
+#include <mosaic/platform/process.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 #include "test_stub_shaders.hpp"
@@ -61,21 +67,59 @@ void WritePackManifest(const std::filesystem::path &pack_root) {
   WriteBytes(pack_root / "pack.json", manifest.data(), manifest.size());
 }
 
-std::filesystem::path FindEngineContentDir() {
-  std::error_code ec;
-  const std::array<std::filesystem::path, 3> candidates = {
-      std::filesystem::current_path(ec) / "content" / "engine",
-      std::filesystem::current_path(ec) / "bin" / "content" / "engine",
-      std::filesystem::current_path(ec) / "build" / "win-mingw-debug" / "bin" / "content" /
-          "engine",
-  };
-  for (const auto &c : candidates) {
-    if (std::filesystem::is_regular_file(c / "assets" / "shaders" / "tonemap_post.fragment.spv",
-                                         ec)) {
-      return c;
+/* False when this build cooks no shaders. Shaders that were cooked but are not found are a failure.
+ */
+[[nodiscard]] bool MountCookedShaders(Assets &assets) {
+#if defined(MOSAIC_TEST_HAS_SHADERS) && MOSAIC_TEST_HAS_SHADERS
+  REQUIRE(assets.MountEngineDefaults(platform::GetExecutablePath()).has_value());
+  REQUIRE(assets.ReadBytes("assets/shaders/tonemap_post.fragment.spv").has_value());
+  return true;
+#else
+  (void)assets;
+  MESSAGE("Skipping: this build cooks no engine shaders");
+  return false;
+#endif
+}
+
+/* Name to byte offset of each member of a storage buffer struct in a SPIR-V module. */
+[[nodiscard]] std::map<std::string, std::size_t> SpirvStructOffsets(std::span<const u32> words,
+                                                                    std::string_view struct_name) {
+  constexpr u32 kOpName = 5u;
+  constexpr u32 kOpMemberName = 6u;
+  constexpr u32 kOpMemberDecorate = 72u;
+  constexpr u32 kDecorationOffset = 35u;
+  std::vector<u32> ids;
+  std::map<std::pair<u32, u32>, std::string> names;
+  std::map<std::pair<u32, u32>, u32> offsets;
+  for (size_t i = 5u; i < words.size();) {
+    const u32 count = words[i] >> 16u;
+    if (count == 0u || i + count > words.size())
+      break;
+    const auto text = [&](size_t first) {
+      return std::string(reinterpret_cast<const char *>(&words[i + first]));
+    };
+    switch (words[i] & 0xFFFFu) {
+    case kOpName:
+      if (text(2u).starts_with(struct_name))
+        ids.push_back(words[i + 1u]);
+      break;
+    case kOpMemberName:
+      names[{words[i + 1u], words[i + 2u]}] = text(3u);
+      break;
+    case kOpMemberDecorate:
+      if (words[i + 3u] == kDecorationOffset)
+        offsets[{words[i + 1u], words[i + 2u]}] = words[i + 4u];
+      break;
+    default:
+      break;
     }
+    i += count;
   }
-  return {};
+  std::map<std::string, std::size_t> result;
+  for (const auto &[member, offset] : offsets)
+    if (std::ranges::contains(ids, member.first))
+      result[names[member]] = offset;
+  return result;
 }
 
 } /* namespace */
@@ -150,24 +194,26 @@ TEST_SUITE("ShaderPipeline") {
     Assets assets;
     REQUIRE(assets.MountPack(tmp.path.string()).has_value());
 
-    CHECK_FALSE(ShaderPipeline::CreateMaterial(dev, assets, {.vertex_spv = "", .fragment_spv = "x"})
-                    .has_value());
+    CHECK_FALSE(
+        ShaderPipeline::CreateMaterial(dev, assets, {.vertex_shader = "", .fragment_shader = "x"})
+            .has_value());
     CHECK_FALSE(ShaderPipeline::CreateMaterial(
-                    dev, assets, {.vertex_spv = "assets/missing.spv", .fragment_spv = "x"})
+                    dev, assets, {.vertex_shader = "assets/missing", .fragment_shader = "x"})
                     .has_value());
     CHECK_FALSE(ShaderPipeline::CreateFullscreen(
                     dev, assets,
-                    {.vertex_spv = "assets/unaligned.spv", .fragment_spv = "assets/bad_magic.spv"})
+                    {.vertex_shader = "assets/unaligned", .fragment_shader = "assets/bad_magic"})
                     .has_value());
     CHECK_FALSE(ShaderPipeline::CreateFullscreen(
                     dev, assets,
-                    {.vertex_spv = "assets/bad_magic.spv", .fragment_spv = "assets/bad_magic.spv"})
+                    {.vertex_shader = "assets/bad_magic", .fragment_shader = "assets/bad_magic"})
                     .has_value());
-    CHECK_FALSE(ShaderPipeline::CreateCompute(dev, assets, {.compute_spv = "assets/bad_magic.spv"})
+    CHECK_FALSE(ShaderPipeline::CreateCompute(dev, assets, {.compute_shader = "assets/bad_magic"})
                     .has_value());
-    CHECK_FALSE(ShaderPipeline::CreateMaterial(
-                    dev, assets, {.vertex_spv = "x", .fragment_spv = "y", .color_formats = {}})
-                    .has_value());
+    CHECK_FALSE(
+        ShaderPipeline::CreateMaterial(
+            dev, assets, {.vertex_shader = "x", .fragment_shader = "y", .color_formats = {}})
+            .has_value());
   }
 
   TEST_CASE("Pipeline creation fails when C++ struct sizes contradict the shader sidecars") {
@@ -197,9 +243,9 @@ TEST_SUITE("ShaderPipeline") {
     Assets assets;
     REQUIRE(assets.MountPack(tmp.path.string()).has_value());
 
-    const std::array<std::string_view, 1> paths = {"assets/a.spv"};
+    const std::array<std::string_view, 1> paths = {"assets/a"};
     const auto check = [&](const ShaderBlockSizes &sizes) {
-      return ValidateShaderBlockSizes(assets, paths, sizes).has_value();
+      return ValidateShaderBlockSizes({}, assets, paths, sizes).has_value();
     };
     CHECK(check({}));
     CHECK(
@@ -210,51 +256,76 @@ TEST_SUITE("ShaderPipeline") {
     CHECK_FALSE(check({.uniform_blocks = {{"ObjectData", 128u}}}));
     CHECK_FALSE(check({.uniform_blocks = {{"Missing", 16u}}}));
 
-    const std::array<std::string_view, 1> bare = {"assets/bare.spv"};
-    CHECK(ValidateShaderBlockSizes(assets, bare, {}).has_value());
-    CHECK_FALSE(ValidateShaderBlockSizes(assets, bare, {.push_constants = 112u}).has_value());
+    const std::array<std::string_view, 1> bare = {"assets/bare"};
+    CHECK(ValidateShaderBlockSizes({}, assets, bare, {}).has_value());
+    CHECK_FALSE(ValidateShaderBlockSizes({}, assets, bare, {.push_constants = 112u}).has_value());
 
     const auto loads = [&](std::string_view path, u32 push_bytes) {
       return LoadShaderModule(dev, assets, path, rhi::ShaderStage::Compute, push_bytes).has_value();
     };
-    CHECK(loads("assets/a.spv", 0u));
-    CHECK(loads("assets/a.spv", 112u));
-    CHECK_FALSE(loads("assets/a.spv", 64u));
-    CHECK(loads("assets/bare.spv", 64u)); /* no sidecar, nothing to compare */
+    CHECK(loads("assets/a", 0u));
+    CHECK(loads("assets/a", 112u));
+    CHECK_FALSE(loads("assets/a", 64u));
+    CHECK(loads("assets/bare", 64u)); /* no sidecar, nothing to compare */
 
     const auto mismatch = ShaderPipeline::CreateCompute(
-        dev, assets, {.compute_spv = "assets/a.spv", .block_sizes = {.push_constants = 64u}});
+        dev, assets, {.compute_shader = "assets/a", .block_sizes = {.push_constants = 64u}});
     REQUIRE_FALSE(mismatch.has_value());
     CHECK(mismatch.error().category == ErrorCategory::InvalidArgument);
     CHECK_FALSE(ShaderPipeline::CreateMaterial(dev, assets,
-                                               {.vertex_spv = "assets/a.spv",
-                                                .fragment_spv = "assets/a.spv",
+                                               {.vertex_shader = "assets/a",
+                                                .fragment_shader = "assets/a",
                                                 .block_sizes = {.push_constants = 64u}})
                     .has_value());
     CHECK_FALSE(ShaderPipeline::CreateFullscreen(dev, assets,
-                                                 {.vertex_spv = "assets/a.spv",
-                                                  .fragment_spv = "assets/a.spv",
+                                                 {.vertex_shader = "assets/a",
+                                                  .fragment_shader = "assets/a",
                                                   .block_sizes = {.push_constants = 64u}})
                     .has_value());
   }
 
   TEST_CASE("Cooked forward PBR sidecars agree with the engine structs") {
-    const std::filesystem::path engine_content = FindEngineContentDir();
-    if (engine_content.empty()) {
-      MESSAGE("Skipping engine shader ABI test (content/engine shaders not present)");
-      return;
-    }
     Assets assets;
-    REQUIRE(assets.MountPack(engine_content.string()).has_value());
-    const std::array<std::string_view, 2> paths = {"assets/shaders/forward_pbr.vertex.spv",
-                                                   "assets/shaders/forward_pbr.fragment.spv"};
+    if (!MountCookedShaders(assets))
+      return;
+    const std::array<std::string_view, 2> paths = {"assets/shaders/forward_pbr.vertex",
+                                                   "assets/shaders/forward_pbr.fragment"};
     const auto result =
-        ValidateShaderBlockSizes(assets, paths,
+        ValidateShaderBlockSizes({}, assets, paths,
                                  {.push_constants = sizeof(gfx_3d::ForwardDrawPush),
                                   .uniform_blocks = {{"FrameUBO", sizeof(gfx_3d::FrameUniforms)}}});
     if (!result) {
       FAIL_CHECK(result.error().message);
     }
+  }
+
+  TEST_CASE("Cooked instance and object structs have the engine's fields at the engine's offsets") {
+    Assets assets;
+    if (!MountCookedShaders(assets))
+      return;
+    using gfx_3d::GpuInstanceData;
+    using gfx_3d::GpuObjectData;
+    const std::map<std::string, std::size_t> instance = {
+        {"model", offsetof(GpuInstanceData, model)},
+        {"prev_model", offsetof(GpuInstanceData, prev_model)},
+        {"object_index", offsetof(GpuInstanceData, object_index)},
+        {"vertex_stream_slot", offsetof(GpuInstanceData, vertex_stream_slot)},
+        {"prev_skinned_vb_slot", offsetof(GpuInstanceData, prev_skinned_vb_slot)},
+        {"flags", offsetof(GpuInstanceData, flags)}};
+    const std::map<std::string, std::size_t> object = {
+        {"model", offsetof(GpuObjectData, model)},
+        {"prevModel", offsetof(GpuObjectData, prev_model)},
+        {"baseColor", offsetof(GpuObjectData, base_color)},
+        {"emissiveColor", offsetof(GpuObjectData, emissive_color)},
+        {"materialParams", offsetof(GpuObjectData, material_params)},
+        {"texSlots", offsetof(GpuObjectData, tex_slots)},
+        {"meta", offsetof(GpuObjectData, meta)}};
+    const auto bytes = assets.ReadBytes("assets/shaders/depth_velocity.vertex.spv");
+    REQUIRE(bytes.has_value());
+    std::vector<u32> words(bytes->size() / sizeof(u32));
+    std::memcpy(words.data(), bytes->data(), words.size() * sizeof(u32));
+    CHECK(SpirvStructOffsets(words, "GpuInstanceData") == instance);
+    CHECK(SpirvStructOffsets(words, "GpuObjectData") == object);
   }
 
   TEST_CASE("ShaderPipeline creates Material, Fullscreen, Compute and supports hot-reload") {
@@ -270,23 +341,18 @@ TEST_SUITE("ShaderPipeline") {
     }
     auto &dev = **dev_res;
 
-    const std::filesystem::path engine_content = FindEngineContentDir();
-    if (engine_content.empty()) {
-      MESSAGE("Skipping real SPIR-V ShaderPipeline test (content/engine shaders not present)");
-      return;
-    }
-
     Assets assets;
-    REQUIRE(assets.MountPack(engine_content.string()).has_value());
+    if (!MountCookedShaders(assets))
+      return;
 
-    auto mat_res = ShaderPipeline::CreateMaterial(
-        dev, assets,
-        {
-            .vertex_spv = "assets/shaders/forward_pbr.vertex.spv",
-            .fragment_spv = "assets/shaders/forward_pbr.fragment.spv",
-            .blend_mode = MaterialBlendMode::Additive,
-            .debug_name = "TestCustomMaterial",
-        });
+    auto mat_res =
+        ShaderPipeline::CreateMaterial(dev, assets,
+                                       {
+                                           .vertex_shader = "assets/shaders/forward_pbr.vertex",
+                                           .fragment_shader = "assets/shaders/forward_pbr.fragment",
+                                           .blend_mode = MaterialBlendMode::Additive,
+                                           .debug_name = "TestCustomMaterial",
+                                       });
     REQUIRE(mat_res.has_value());
     CHECK(mat_res->IsValid());
     CHECK_FALSE(mat_res->IsCompute());
@@ -294,8 +360,8 @@ TEST_SUITE("ShaderPipeline") {
     auto fs_res = ShaderPipeline::CreateFullscreen(
         dev, assets,
         {
-            .vertex_spv = "assets/shaders/tonemap_post.vertex.spv",
-            .fragment_spv = "assets/shaders/tonemap_post.fragment.spv",
+            .vertex_shader = "assets/shaders/tonemap_post.vertex",
+            .fragment_shader = "assets/shaders/tonemap_post.fragment",
             .blend_mode = FullscreenBlendMode::AlphaBlend,
             .debug_name = "TestCustomFullscreen",
         });
@@ -306,7 +372,7 @@ TEST_SUITE("ShaderPipeline") {
     auto cs_res =
         ShaderPipeline::CreateCompute(dev, assets,
                                       {
-                                          .compute_spv = "assets/shaders/hzb_build.compute.spv",
+                                          .compute_shader = "assets/shaders/hzb_build.compute",
                                           .debug_name = "TestCustomCompute",
                                       });
     REQUIRE(cs_res.has_value());
@@ -316,19 +382,17 @@ TEST_SUITE("ShaderPipeline") {
 #if defined(MOSAIC_HAS_FILE_WATCHER)
     /* Hot-reload: valid updated SPIR-V swaps handle; corrupt SPIR-V preserves old handle. */
     ScopedTempDir watch_dir;
-    const std::filesystem::path src_fs =
-        engine_content / "assets" / "shaders" / "tonemap_post.fragment.spv";
     const std::filesystem::path watched_fs = watch_dir.path / "tonemap_post.fragment.spv";
-    std::error_code ec;
-    REQUIRE(std::filesystem::copy_file(src_fs, watched_fs,
-                                       std::filesystem::copy_options::overwrite_existing, ec));
+    const auto src_bytes = assets.ReadBytes("assets/shaders/tonemap_post.fragment.spv");
+    REQUIRE(src_bytes.has_value());
+    WriteBytes(watched_fs, src_bytes->data(), src_bytes->size());
 
     ShaderHotReloader reloader;
     REQUIRE(reloader.WatchDirectory(watch_dir.path).has_value());
     fs_res->AttachHotReload(reloader, dev);
 
     const rhi::PipelineHandle prev_handle = fs_res->Handle();
-    auto reload_ok = reloader.ReloadFileNow(dev, "tonemap_post.fragment.spv");
+    auto reload_ok = reloader.ReloadFileNow(dev, "tonemap_post.fragment");
     REQUIRE(reload_ok.has_value());
     CHECK(*reload_ok == true);
     CHECK(fs_res->IsValid());
@@ -337,7 +401,7 @@ TEST_SUITE("ShaderPipeline") {
     const rhi::PipelineHandle stable_handle = fs_res->Handle();
     const std::array<u32, 5> bad_spv = {0x12345678u, 0u, 0u, 1u, 0u};
     WriteBytes(watched_fs, bad_spv.data(), sizeof(bad_spv));
-    auto reload_bad = reloader.ReloadFileNow(dev, "tonemap_post.fragment.spv");
+    auto reload_bad = reloader.ReloadFileNow(dev, "tonemap_post.fragment");
     CHECK_FALSE(reload_bad.has_value());
     CHECK(fs_res->IsValid());
     CHECK(fs_res->Handle() == stable_handle);
@@ -365,11 +429,11 @@ TEST_SUITE("ShaderPipeline") {
     auto &dev = **dev_res;
     const test::StubShaders shaders;
     auto created = ShaderPipeline::CreateCompute(
-        dev, shaders.Get(), {.compute_spv = "assets/shaders/hzb_build.compute.spv"});
+        dev, shaders.Get(), {.compute_shader = "assets/shaders/hzb_build.compute"});
     REQUIRE(created.has_value());
 
     ScopedTempDir dir;
-    const std::array<u32, 5> spv = {kSpirvMagic, 0x00010500u, 0u, 1u, 0u};
+    const std::array<u32, 5> spv = {0x07230203u, 0x00010500u, 0u, 1u, 0u};
     WriteBytes(dir.path / "hzb_build.compute.spv", spv.data(), sizeof(spv));
     ShaderHotReloader reloader;
     REQUIRE(reloader.WatchDirectory(dir.path).has_value());
@@ -380,7 +444,7 @@ TEST_SUITE("ShaderPipeline") {
     REQUIRE(encoder.has_value());
     const rhi::PipelineHandle before = moved.Handle();
     REQUIRE(encoder->BindPipeline(before).has_value());
-    const auto reloaded = reloader.ReloadFileNow(dev, "hzb_build.compute.spv");
+    const auto reloaded = reloader.ReloadFileNow(dev, "hzb_build.compute");
     REQUIRE(reloaded.has_value());
     CHECK(*reloaded);
     CHECK(moved.Handle() != before);
@@ -388,7 +452,7 @@ TEST_SUITE("ShaderPipeline") {
     CHECK(dev.Submit(std::move(*encoder)).has_value());
 
     moved.Destroy(dev);
-    CHECK_FALSE(reloader.ReloadFileNow(dev, "hzb_build.compute.spv").has_value());
+    CHECK_FALSE(reloader.ReloadFileNow(dev, "hzb_build.compute").has_value());
   }
 
   TEST_CASE("ShaderPipeline releases its pipeline when destroyed or assigned over") {
@@ -404,7 +468,7 @@ TEST_SUITE("ShaderPipeline") {
     }
     auto &dev = **dev_res;
     const test::StubShaders shaders;
-    const ComputePipelineDesc desc{.compute_spv = "assets/shaders/hzb_build.compute.spv"};
+    const ComputePipelineDesc desc{.compute_shader = "assets/shaders/hzb_build.compute"};
     rhi::PipelineHandle first;
     rhi::PipelineHandle second;
     {

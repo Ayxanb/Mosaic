@@ -1,0 +1,19 @@
+{
+  "language": "English",
+  "on": "on",
+  "off": "off",
+  "score": "Coins {0} / {1}",
+  "won": "All coins collected! {0}: play again",
+  "menu.title": "Paused",
+  "menu.resume": "Resume",
+  "menu.fullscreen": "Fullscreen: {0}",
+  "menu.vsync": "Wait for display: {0}",
+  "menu.language": "Language: {0}",
+  "menu.left": "Move left: {0}",
+  "menu.right": "Move right: {0}",
+  "menu.up": "Move up: {0}",
+  "menu.down": "Move down: {0}",
+  "menu.restart": "Restart: {0}",
+  "menu.press_key": "press a key",
+  "menu.quit": "Quit"
+}

@@ -23,10 +23,11 @@ def package_inputs(source: Path, target: str, suffix: str) -> list[Path]:
     inputs = [
         source / f"{target}{suffix}",
         source / "content" / "engine",
-        source / "content" / SAMPLE_CONTENT[target],
     ]
     if target in SAMPLES_WITH_MODS:
         inputs.append(source / "content" / "mods")
+    if content := SAMPLE_CONTENT[target]:
+        inputs.append(source / "content" / content)
     return inputs
 
 

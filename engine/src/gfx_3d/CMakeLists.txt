@@ -1,9 +1,4 @@
 # 3D PBR scene, lighting, shadow, post-process, culling, and ECS sync passes.
-set(_gfx_3d_public_deps mosaic::gfx mosaic::ecs)
-if(TARGET mosaic::spatial)
-  list(APPEND _gfx_3d_public_deps mosaic::spatial)
-endif()
-
 mosaic_add_module(
   NAME gfx_3d
   SOURCES
@@ -27,5 +22,5 @@ mosaic_add_module(
     sky_dome_pass.cpp
     ssao_pass.cpp
     water_surface_pass.cpp
-  PUBLIC_DEPS ${_gfx_3d_public_deps}
+  PUBLIC_DEPS mosaic::gfx mosaic::ecs mosaic::spatial
 )

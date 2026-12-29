@@ -32,26 +32,8 @@ int main(int argc, char **argv) {
   }
   host_cfg.fixed_frame_time = state.screenshot.Requested();
 
-  mosaic::RuntimeHostCallbacks callbacks{};
-  callbacks.on_init = [&state](mosaic::RuntimeHost &host) { return state.OnInit(host); };
-  callbacks.on_fixed_update = [&state](mosaic::RuntimeHost &host, f64 fixed_dt) {
-    state.OnFixedUpdate(host, fixed_dt);
-  };
-  callbacks.on_update = [&state](mosaic::RuntimeHost &host,
-                                 const mosaic::RuntimeFrameState &frame) {
-    state.OnUpdate(host, frame);
-  };
-  callbacks.on_resize = [&state](mosaic::RuntimeHost &host, u32 w, u32 h) {
-    state.OnResize(host, w, h);
-  };
-  callbacks.on_render = [&state](mosaic::RuntimeHost &host,
-                                 const mosaic::RuntimeFrameState &frame) {
-    state.OnRender(host, frame);
-  };
-  callbacks.on_shutdown = [&state](mosaic::RuntimeHost &host) { state.OnShutdown(host); };
-
   mosaic::RuntimeHost host;
-  if (auto res = host.Run(host_cfg, std::move(callbacks), argc, argv); !res) {
+  if (auto res = host.Run(host_cfg, mosaic::BindCallbacks(state), argc, argv); !res) {
     std::fprintf(stderr, "RuntimeHost::Run failed: %s\n", res.error().message.c_str());
     return 1;
   }

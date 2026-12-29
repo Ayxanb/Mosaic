@@ -1,3 +1,4 @@
+#include "platform/sdl3/surface.hpp"
 #include "vk_rhi.hpp"
 
 #include "../rhi_log.hpp"
@@ -57,7 +58,7 @@ VulkanBackend::CreateSurface(window::WindowHandle window) const {
   if (!window::IsAlive(window))
     return Invalid("Invalid presentation window");
   auto created = std::make_shared<VulkanSurface>(instance, window);
-  if (!window::CreateNativeSurface(window::GetNativeHandle(window), instance, &created->handle))
+  if (!window::CreateVulkanSurface(window, instance, &created->handle))
     return Failure("Create Vulkan presentation surface");
   return created;
 }

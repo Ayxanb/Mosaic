@@ -63,7 +63,6 @@ void Integrate(std::span<f32> positions, std::span<const f32> velocities, f32 dt
 |---|---|
 | Loop over indices and wait | `ParallelFor(begin, end, group_size, fn)` |
 | Loop over chunks and wait (cheaper for tight loops) | `ParallelForRange(count, min_grain, fn)` |
-| Run a few different functions and wait | `ParallelInvoke(a, b, c)` |
 | Submit now, wait later | `Counter::Submit` or `Counter::Dispatch`, then `Counter::Wait` |
 | Hand a result back to the main thread | `SubmitMainThread(fn)`; the `App` drains the queue after running stages |
 

@@ -19,6 +19,9 @@
 #include <mosaic/assets/mesh_loader.hpp>
 #include <mosaic/assets/texture_loader.hpp>
 #include <mosaic/base/json.hpp>
+#include <mosaic/base/path_arg.hpp>
+#include <mosaic/modules/semver.hpp>
+#include <mosaic/platform/process.hpp>
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -611,6 +614,11 @@ TEST_SUITE("MosaicCook") {
     CHECK(*frame.Find("type_name")->AsString() == "Frame");
     CHECK(*frame.Find("binding")->AsU64() == 3u);
 
+    CHECK_FALSE(json->Contains("source"));
+    const auto named = JsonValue::Parse(cook::ReflectSpirv(spirv, "lit.slang").value());
+    REQUIRE(named.has_value());
+    CHECK(*named->Find("source")->AsString() == "lit.slang");
+
     CHECK_FALSE(cook::ReflectSpirv(spirv.first(19u)).has_value());
     CHECK_FALSE(cook::ReflectSpirv(spirv.first(spirv.size() - 4u)).has_value());
     words[0] = 0u;
@@ -766,6 +774,29 @@ TEST_SUITE("MosaicCook") {
     CHECK((reflected->contains("\"type_name\": \"Elem\"") ||
            reflected->contains("\"type_name\":\"Elem\"")));
     CHECK((reflected->contains("\"size\": 16") || reflected->contains("\"size\":16")));
+  }
+
+  TEST_CASE("The cook tool takes paths outside the system code page") {
+    const ScopedCookDir dir;
+    /* Cyrillic and Japanese: no single Windows code page but UTF-8 has both. */
+    const std::filesystem::path pack =
+        dir.path / u8"\u0438\u0433\u0440\u0430_\u65E5\u672C" / "pack";
+    REQUIRE(std::filesystem::create_directories(pack));
+    std::ofstream(pack / "pack.json", std::ios::binary)
+        << "{\"id\": \"test_pack\", \"version\": \"1.0.0\", \"host_api\": \""
+        << ToString(HostApiRange()) << "\"}";
+    const std::filesystem::path zip = pack.parent_path() / "out.zip";
+    for (const std::vector<std::string> &args :
+         {std::vector<std::string>{"validate-pack", std::string(PathArg(pack).Utf8())},
+          std::vector<std::string>{"pack-zip", std::string(PathArg(pack).Utf8()),
+                                   std::string(PathArg(zip).Utf8())}}) {
+      auto cook = platform::Process::Start(
+          {.program = MOSAIC_TEST_COOK_EXECUTABLE, .args = args, .capture_output = true});
+      REQUIRE(cook.has_value());
+      const i32 exit_code = cook->Wait();
+      CHECK_MESSAGE(exit_code == 0, cook->ReadOutput());
+    }
+    CHECK(std::filesystem::is_regular_file(zip));
   }
 
 } /* TEST_SUITE("MosaicCook") */

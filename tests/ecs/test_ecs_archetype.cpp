@@ -188,30 +188,6 @@ TEST_CASE("Hybrid ECS: With/Without filters, mixed Archetype+Sparse views, and "
   CHECK(world.Get<ArchPos>(e2).y == doctest::Approx(20.0f));
 }
 
-TEST_CASE("Hybrid ECS: CachedQuery auto-refreshes when new archetypes appear") {
-  ecs::World world;
-  auto cached = world.MakeCachedQuery<const ArchPos, ecs::Without<ArchVel>>();
-
-  const Entity a = world.CreateWith(ArchPos{1.0f, 0.0f, 0.0f});
-  CHECK(cached.View(world.CurrentTick()).Count() == 1u);
-  const u64 ver1 = cached.CachedGraphVersion();
-
-  /* Adding another entity to the SAME archetype does not change graph version.
-   */
-  const Entity b = world.CreateWith(ArchPos{2.0f, 0.0f, 0.0f});
-  (void)a;
-  (void)b;
-  CHECK(cached.View(world.CurrentTick()).Count() == 2u);
-  CHECK(cached.CachedGraphVersion() == ver1);
-
-  /* Creating a brand-new matching archetype ({ArchPos, ArchRich}) bumps graph
-   * version. */
-  (void)world.CreateWith(ArchPos{3.0f, 0.0f, 0.0f}, ArchRich{"new", {}});
-  CHECK(cached.View(world.CurrentTick()).Count() == 3u);
-  CHECK(cached.CachedGraphVersion() != ver1);
-  CHECK(cached.CachedArchetypeCount() == 2u);
-}
-
 TEST_CASE("Hybrid ECS: ResetComponent tears down archetype type cleanly and "
           "preserves siblings") {
   HotReloadableComp::live_instances = 0;
@@ -223,14 +199,12 @@ TEST_CASE("Hybrid ECS: ResetComponent tears down archetype type cleanly and "
   CHECK(HotReloadableComp::live_instances == 2);
   CHECK(world.ComponentCount<HotReloadableComp>() == 2u);
 
-  const u64 epoch_before = world.StorageEpoch<HotReloadableComp>();
   world.ResetComponent(ecs::ComponentIdFor<HotReloadableComp>());
 
   CHECK(HotReloadableComp::live_instances == 0);
   CHECK(world.ComponentCount<HotReloadableComp>() == 0u);
   CHECK_FALSE(world.Has<HotReloadableComp>(a));
   CHECK_FALSE(world.Has<HotReloadableComp>(b));
-  CHECK(world.StorageEpoch<HotReloadableComp>() > epoch_before);
 
   /* Surviving components on both entities remain intact. */
   CHECK(world.Get<ArchPos>(a).x == doctest::Approx(7.0f));

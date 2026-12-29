@@ -276,15 +276,8 @@ int main(int argc, char **argv) {
       server.rules_path = argv[i + 1];
   }
 
-  RuntimeHostCallbacks callbacks{};
-  callbacks.on_init = [&server](RuntimeHost &host) { return server.OnInit(host); };
-  callbacks.on_update = [&server](RuntimeHost &host, const RuntimeFrameState &frame) {
-    server.OnUpdate(host, frame);
-  };
-  callbacks.on_shutdown = [&server](RuntimeHost &host) { server.OnShutdown(host); };
-
   RuntimeHost host;
-  if (auto run = host.Run(config, std::move(callbacks), argc, argv); !run) {
+  if (auto run = host.Run(config, BindCallbacks(server), argc, argv); !run) {
     std::fprintf(stderr, "[server] %s\n", run.error().message.c_str());
     return 1;
   }

@@ -23,8 +23,8 @@ struct GameFile {
 };
 
 /// Reads a project's game.json, such as
-/// {"library": "build/game.dll", "build": [["cmake", "--build", "build"]]}. Fails with
-/// ParseFailure for anything else.
+/// {"library": "build/game", "build": [["cmake", "--build", "build"]]}. A library without an
+/// extension gets the platform's: .dll, .so or .dylib. Fails with ParseFailure for anything else.
 [[nodiscard]] Result<GameFile> ParseGameFile(std::string_view json_text);
 
 /// The code of the open project: a hot-reloadable library that registers components and systems

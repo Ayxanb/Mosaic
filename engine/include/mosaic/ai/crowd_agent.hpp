@@ -30,6 +30,8 @@ struct CrowdAgentComponent {
   glm::vec3 resolved_velocity{0.0f};
   u32 group_mask = 0xFFFFFFFFu;
   bool active = true;
+  /// Set by NavigationSystem on an off-mesh link: preferred_velocity is then used as it is.
+  bool on_link = false;
 };
 
 } // namespace mosaic::ai

@@ -40,22 +40,6 @@ AnimStore &Store() noexcept {
 
 } // namespace
 
-bool UiSpring::Settled(f32 target) const noexcept {
-  return std::abs(value - target) < 0.001f && std::abs(velocity) < 0.01f;
-}
-
-f32 UiSpring::Step(f32 target, f32 dt) noexcept {
-  const f32 clamped = std::clamp(dt, 0.0f, kMaxStepDt);
-  const f32 accel = stiffness * (target - value) - damping * velocity;
-  velocity += accel * clamped;
-  value += velocity * clamped;
-  if (Settled(target)) {
-    value = target;
-    velocity = 0.0f;
-  }
-  return value;
-}
-
 f32 SafeDeltaTime() noexcept {
   if (ImGui::GetCurrentContext() == nullptr) {
     return 1.0f / 60.0f;
@@ -77,12 +61,6 @@ f32 EaseOutCubic(f32 t) noexcept {
   const f32 c = std::clamp(t, 0.0f, 1.0f);
   const f32 inv = 1.0f - c;
   return 1.0f - inv * inv * inv;
-}
-
-f32 EaseOutQuart(f32 t) noexcept {
-  const f32 c = std::clamp(t, 0.0f, 1.0f);
-  const f32 inv = 1.0f - c;
-  return 1.0f - inv * inv * inv * inv;
 }
 
 f32 AnimFloat(ImGuiID id, f32 target, f32 speed, f32 initial) noexcept {

@@ -1,3 +1,7 @@
+if(MOSAIC_ENABLE_TRACY)
+  include(deps/Tracy)
+endif()
+
 set(MOSAIC_CORE_PRIV_DEPS $<BUILD_INTERFACE:mosaic_json_internal>)
 set(MOSAIC_CORE_SIMD_SRCS)
 set(core_simd_arch "${CMAKE_SYSTEM_PROCESSOR}")

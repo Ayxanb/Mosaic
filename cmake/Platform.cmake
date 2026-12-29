@@ -5,23 +5,10 @@ include(GNUInstallDirs)
 # Never append a debug postfix to Mosaic or FetchContent libraries.
 set(CMAKE_DEBUG_POSTFIX "" CACHE STRING "No debug postfix on Mosaic libraries" FORCE)
 
-# Target platform identification.
-# Cross-compile or console toolchain files may predefine MOSAIC_PLATFORM_NAME and MOSAIC_PLATFORM_DEF.
-if(NOT DEFINED MOSAIC_PLATFORM_NAME OR NOT DEFINED MOSAIC_PLATFORM_DEF)
-  if(WIN32)
-    set(MOSAIC_PLATFORM_NAME "Windows")
-    set(MOSAIC_PLATFORM_DEF  "MOSAIC_PLATFORM_WINDOWS")
-  elseif(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
-    set(MOSAIC_PLATFORM_NAME "macOS")
-    set(MOSAIC_PLATFORM_DEF  "MOSAIC_PLATFORM_MACOS")
-  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
-    set(MOSAIC_PLATFORM_NAME "Linux")
-    set(MOSAIC_PLATFORM_DEF  "MOSAIC_PLATFORM_LINUX")
-  else()
-    message(FATAL_ERROR
-      "Unsupported target platform '${CMAKE_SYSTEM_NAME}'. "
-      "Provide MOSAIC_PLATFORM_NAME and MOSAIC_PLATFORM_DEF in your toolchain file to add a port.")
-  endif()
+# The headers identify the platform themselves (mosaic/base/defines.hpp); a new port adds its sources
+# in engine/src/platform and its macro there.
+if(NOT CMAKE_SYSTEM_NAME MATCHES "^(Windows|Linux|Darwin)$")
+  message(FATAL_ERROR "Unsupported target platform '${CMAKE_SYSTEM_NAME}'.")
 endif()
 
 # Validate C++23-capable compiler family and minimum version (<format> requires GCC >= 13, Clang >= 17).

@@ -334,15 +334,15 @@ ClusteredLightingPass::~ClusteredLightingPass() noexcept { Destroy(); }
 Result<ClusteredLightingPass> ClusteredLightingPass::Create(rhi::RhiDevice &device,
                                                             const Assets &assets,
                                                             const ClusteredLightingDesc &desc) {
-  const std::string_view spv_path = desc.shader_path;
-  if (spv_path.empty()) {
+  const std::string_view shader_path = desc.shader_path;
+  if (shader_path.empty()) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
-        "ClusteredLightingPass::Create: spv_path must not be empty",
+        "ClusteredLightingPass::Create: shader_path must not be empty",
     });
   }
 
-  auto shader_res = gfx::LoadShaderModule(device, &assets, spv_path, rhi::ShaderStage::Compute,
+  auto shader_res = gfx::LoadShaderModule(device, &assets, shader_path, rhi::ShaderStage::Compute,
                                           sizeof(ClusterCullPush));
   if (!shader_res) {
     return std::unexpected(shader_res.error());

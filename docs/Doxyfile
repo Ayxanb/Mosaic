@@ -19,25 +19,4 @@ HAVE_DOT               = NO
 ENABLE_PREPROCESSING   = YES
 MACRO_EXPANSION        = YES
 EXPAND_ONLY_PREDEF     = YES
-PREDEFINED             = MOSAIC_AI_API= \
-                         MOSAIC_ANIMATION_API= \
-                         MOSAIC_ANIM_GFX_API= \
-                         MOSAIC_APP_API= \
-                         MOSAIC_ASSETS_API= \
-                         MOSAIC_AUDIO_API= \
-                         MOSAIC_BASE_API= \
-                         MOSAIC_CORE_API= \
-                         MOSAIC_ECS_API= \
-                         MOSAIC_GFX_2D_API= \
-                         MOSAIC_GFX_3D_API= \
-                         MOSAIC_GFX_API= \
-                         MOSAIC_INPUT_API= \
-                         MOSAIC_MODULES_API= \
-                         MOSAIC_PHYSICS_API= \
-                         MOSAIC_PLATFORM_API= \
-                         MOSAIC_RHI_API= \
-                         MOSAIC_SCENE_API= \
-                         MOSAIC_SERIALIZE_API= \
-                         MOSAIC_STATS_API= \
-                         MOSAIC_WORLD_API= \
-                         MOSAIC_INLINE=inline
+PREDEFINED             = MOSAIC_INLINE=inline

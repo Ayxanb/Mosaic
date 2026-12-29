@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import fnmatch
 import os
 import re
 import sys
@@ -67,6 +68,7 @@ ROOT_ALLOWED_DIRS = {
     "engine",
     "examples",
     "scripts",
+    "sdk",  # installed by scripts/setup.py; ignored by git
     "templates",
     "tests",
     "tools",
@@ -86,6 +88,21 @@ VENDOR_IMPL_UNITS = {
     "audio/stb_vorbis_impl.cpp",
     "physics/jolt_impl.cpp",
 }
+
+
+def listed_paths(cmake_file: Path) -> set[str]:
+    """Return every path-like word of a CMake file, without comments and variable prefixes."""
+    text = re.sub(r"#.*", "", cmake_file.read_text(encoding="utf-8", errors="replace"))
+    text = re.sub(r"\$\{\w+\}/", "", text)
+    text = re.sub(r"\$\{\w+\}", "*", text)
+    return set(re.findall(r"[\w./+*-]+", text))
+
+
+def is_listed(path: str, listed: set[str]) -> bool:
+    """Whether a file is listed, also as one choice of a name like sdl3/surface_${BACKEND}.cpp."""
+    return path in listed or any(
+        fnmatch.fnmatchcase(path, word) for word in listed if re.search(r"\w\*\.cpp$", word)
+    )
 
 
 def check_root(root: Path) -> list[str]:
@@ -184,7 +201,8 @@ def check_trees(root: Path, *, sloc_ceiling: int = SLOC_CEILING) -> list[str]:
                         f"{rel_file}: forbidden generated/stray artifact in source tree"
                     )
 
-    # Verify every engine/src/<module>/**/*.cpp is listed in its owning module's CMakeLists.txt.
+    # Verify every engine/src/<module>/**/*.cpp is listed in its owning module's CMakeLists.txt
+    # or a *.cmake file beside it.
     engine_src = root / "engine/src"
     if engine_src.is_dir():
         for mod_dir in sorted(p for p in engine_src.iterdir() if p.is_dir()):
@@ -197,13 +215,15 @@ def check_trees(root: Path, *, sloc_ceiling: int = SLOC_CEILING) -> list[str]:
                     f"engine/src/{mod_dir.name}: missing per-module CMakeLists.txt"
                 )
                 continue
-            cmake_text = cmake_file.read_text(encoding="utf-8", errors="replace")
+            listed = listed_paths(cmake_file).union(
+                *(listed_paths(part) for part in mod_dir.rglob("*.cmake"))
+            )
             for cpp in cpp_files:
                 rel_from_src = cpp.relative_to(engine_src).as_posix()
                 if rel_from_src in VENDOR_IMPL_UNITS:
                     continue
                 rel_from_mod = cpp.relative_to(mod_dir).as_posix()
-                if rel_from_mod not in cmake_text:
+                if not is_listed(rel_from_mod, listed):
                     errors.append(
                         f"engine/src/{rel_from_src}: unregistered source missing from engine/src/{mod_dir.name}/CMakeLists.txt"
                     )
@@ -213,14 +233,14 @@ def check_trees(root: Path, *, sloc_ceiling: int = SLOC_CEILING) -> list[str]:
     tests_dir = root / "tests"
     tests_cmake = tests_dir / "CMakeLists.txt"
     if tests_dir.is_dir() and tests_cmake.is_file():
-        tests_cmake_text = tests_cmake.read_text(encoding="utf-8", errors="replace")
+        listed = listed_paths(tests_cmake)
         excluded_test_dirs = {"hot_reload", "sdk_consumers"}
         for test_cpp in sorted(tests_dir.rglob("test_*.cpp")):
             rel_parts = test_cpp.relative_to(tests_dir).parts
             if rel_parts and rel_parts[0] in excluded_test_dirs:
                 continue
             rel_from_tests = test_cpp.relative_to(tests_dir).as_posix()
-            if rel_from_tests not in tests_cmake_text:
+            if rel_from_tests not in listed:
                 errors.append(
                     f"tests/{rel_from_tests}: unregistered test missing from tests/CMakeLists.txt"
                 )
@@ -233,16 +253,11 @@ def check_trees(root: Path, *, sloc_ceiling: int = SLOC_CEILING) -> list[str]:
             sample_src = sample_dir / "src"
             if not sample_cmake.is_file() or not sample_src.is_dir():
                 continue
-            sample_cmake_text = sample_cmake.read_text(
-                encoding="utf-8", errors="replace"
-            )
+            listed = listed_paths(sample_cmake)
             for cpp in sorted(sample_src.rglob("*.cpp")):
                 rel_from_sample = cpp.relative_to(sample_dir).as_posix()
                 rel_from_src = cpp.relative_to(sample_src).as_posix()
-                if (
-                    rel_from_sample not in sample_cmake_text
-                    and rel_from_src not in sample_cmake_text
-                ):
+                if rel_from_sample not in listed and rel_from_src not in listed:
                     errors.append(
                         f"examples/{sample_dir.name}/{rel_from_sample}: unregistered source missing from examples/{sample_dir.name}/CMakeLists.txt"
                     )
