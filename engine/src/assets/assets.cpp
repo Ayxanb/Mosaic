@@ -1060,6 +1060,39 @@ Result<PatchedJsonResult> Assets::ResolvePatchedJson(std::string_view virtual_pa
       return {};
     };
 
+    /* Mixins go onto the lower packs before the fields next to them, at every level, so that null
+       deletions and array directives act against the merged value and not against the mixin. */
+    auto apply_overlay = [&](auto &&apply_self, nlohmann::json &target, nlohmann::json overlay,
+                             u32 cur_depth) -> VoidResult {
+      if (!overlay.is_object()) {
+        MOSAIC_TRY(expand_mixins(expand_mixins, overlay, cur_depth));
+        return ApplyMergePatch(target, overlay, cur_depth, max_depth);
+      }
+      if (overlay.contains("$mixins")) {
+        MOSAIC_TRY_ASSIGN(const auto mixin_paths, parse_mixin_paths(overlay["$mixins"]));
+        nlohmann::json mixin_base = nlohmann::json::object();
+        for (const std::string &mp : mixin_paths) {
+          auto mx_res = self(self, mp, cur_depth + 1);
+          if (!mx_res)
+            return std::unexpected(std::move(mx_res.error()));
+          MOSAIC_TRY(ApplyMergePatch(mixin_base, mx_res->value, cur_depth + 1, max_depth));
+        }
+        MOSAIC_TRY(ApplyMergePatch(target, mixin_base, cur_depth, max_depth));
+        overlay.erase("$mixins");
+      }
+      for (auto it = overlay.begin(); it != overlay.end();) {
+        const auto below = target.is_object() ? target.find(it.key()) : target.end();
+        if (it->is_object() && target.is_object() && below != target.end() && below->is_object()) {
+          MOSAIC_TRY(apply_self(apply_self, *below, std::move(*it), cur_depth + 1));
+          it = overlay.erase(it);
+        } else {
+          MOSAIC_TRY(expand_mixins(expand_mixins, *it, cur_depth + 1));
+          ++it;
+        }
+      }
+      return ApplyMergePatch(target, overlay, cur_depth, max_depth);
+    };
+
     RawPatched result;
     bool has_base = false;
 
@@ -1120,38 +1153,8 @@ Result<PatchedJsonResult> Assets::ResolvePatchedJson(std::string_view virtual_pa
         }
         result.value = std::move(doc);
         has_base = true;
-      } else if (doc.is_object() && doc.contains("$mixins")) {
-        /* Apply overlay mixins before overlay fields so null deletions and array directives
-           inside the overlay still act against the merged lower packs. */
-        MOSAIC_TRY_ASSIGN(const auto mixin_paths, parse_mixin_paths(doc["$mixins"]));
-        nlohmann::json mixin_base = nlohmann::json::object();
-        for (const std::string &mp : mixin_paths) {
-          auto mx_res = self(self, mp, depth + 1);
-          if (!mx_res)
-            return std::unexpected(std::move(mx_res.error()));
-          MOSAIC_TRY(ApplyMergePatch(mixin_base, mx_res->value, depth + 1, max_depth));
-        }
-        doc.erase("$mixins");
-        for (auto &[key, val] : doc.items()) {
-          (void)key;
-          MOSAIC_TRY(expand_mixins(expand_mixins, val, depth + 1));
-        }
-        MOSAIC_TRY(ApplyMergePatch(result.value, mixin_base, depth, max_depth));
-        MOSAIC_TRY(ApplyMergePatch(result.value, doc, depth, max_depth));
       } else {
-        if (doc.is_object()) {
-          for (auto &[key, val] : doc.items()) {
-            (void)key;
-            MOSAIC_TRY(expand_mixins(expand_mixins, val, depth + 1));
-          }
-        } else if (doc.is_array()) {
-          for (auto &el : doc)
-            MOSAIC_TRY(expand_mixins(expand_mixins, el, depth + 1));
-        }
-        VoidResult patched = ApplyMergePatch(result.value, doc, depth, max_depth);
-        if (!patched) {
-          return std::unexpected(std::move(patched.error()));
-        }
+        MOSAIC_TRY(apply_overlay(apply_overlay, result.value, std::move(doc), depth));
       }
       result.applied_packs.push_back(m.pack_id);
     }

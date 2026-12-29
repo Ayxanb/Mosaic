@@ -768,6 +768,9 @@ TEST_SUITE("AssetsAndScene") {
     }
     write(base / "item.json", R"({"keep": 1, "drop_me": 2, "tags": ["base"]})");
     write(base / "mx.json", R"({"from_mixin": true})");
+    write(base / "nested.json", R"({"a": {"drop_me": 1, "keep": 2, "tags": ["base"]}})");
+    write(mod / "nested.json",
+          R"({"a": {"$mixins": "mx.json", "drop_me": null, "tags": {"$append": ["mod"]}}})");
     write(mod / "item.json",
           R"({"$mixins": "mx.json", "drop_me": null, "tags": {"$append": ["mod"]}})");
 
@@ -777,6 +780,11 @@ TEST_SUITE("AssetsAndScene") {
 
     const auto boom = assets.ResolvePatchedJson("l14.json", 64u);
     CHECK_FALSE(boom.has_value());
+
+    /* A mixin named deeper in a patch leaves the directives beside it intact. */
+    const auto nested = assets.ResolvePatchedJson("nested.json");
+    REQUIRE(nested.has_value());
+    CHECK(nested->value.Dump() == R"({"a":{"from_mixin":true,"keep":2,"tags":["base","mod"]}})");
 
     const auto merged = assets.ResolvePatchedJson("item.json");
     REQUIRE(merged.has_value());
