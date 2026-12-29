@@ -211,7 +211,7 @@ void CommandPalette::DrawResults(const ShellContext &context, const PaletteSourc
     highlight_y_ = target_y;
     highlight_valid_ = true;
   } else {
-    highlight_y_ = Damp(highlight_y_, target_y, kSelectSpeed * 1.5f, SafeDeltaTime());
+    highlight_y_ = Damp(highlight_y_, target_y, kSelectSpeed * 1.5f, MotionDelta());
   }
   const ImVec2 hl_min(list_origin.x, list_origin.y + highlight_y_);
   const ImVec2 hl_max(list_origin.x + list_width, hl_min.y + row);
@@ -318,7 +318,7 @@ void CommandPalette::Draw(const ShellContext &context, const PaletteSources &sou
   if (!open_)
     return;
 
-  open_t_ = Damp(open_t_, 1.0f, kOverlaySpeed, SafeDeltaTime());
+  open_t_ = Damp(open_t_, 1.0f, kOverlaySpeed, MotionDelta());
   const f32 eased = EaseOutCubic(open_t_);
   const f32 slide_y = std::round((1.0f - eased) * context.Px(14.0f));
 

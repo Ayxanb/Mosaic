@@ -537,6 +537,14 @@ VoidResult EditorShell::Impl::AddCommands() {
                            }
                            return {};
                          }}));
+  MOSAIC_TRY(AddCommand({.id = "view.reduce_motion",
+                         .title = "Reduce Motion",
+                         .category = "View",
+                         .checked = [this](App &) { return state.reduce_motion; },
+                         .run = [this](App &) -> VoidResult {
+                           state.reduce_motion = !state.reduce_motion;
+                           return {};
+                         }}));
   MOSAIC_TRY(AddCommand({.id = "panels.restore_all",
                          .title = "Restore All Panels",
                          .category = "View",
@@ -812,7 +820,7 @@ f32 EditorShell::Impl::DrawSidebar(const ShellContext &shell, UiFrame &ui) {
                                                    : 0.0f;
   if (!std::exchange(sidebar_placed, true))
     sidebar_width.value = target;
-  sidebar_width.Update(target, ui.DeltaSeconds());
+  sidebar_width.Update(target, MotionDelta());
 
   const f32 width = std::max(sidebar_width.value, 0.0f);
   const f32 pixels = std::round(shell.Px(width));
@@ -937,7 +945,7 @@ void EditorShell::Impl::DrawDrawer(const ShellContext &shell, UiFrame &ui) {
     drawer_idle = inside || busy || drawer_resizing ? 0.0f : drawer_idle + ui.DeltaSeconds();
     drawer_open = drawer_idle * 1000.0f < geometry.compact_hover_delay_ms;
   }
-  drawer.Update(drawer_open ? 1.0f : 0.0f, ui.DeltaSeconds());
+  drawer.Update(drawer_open ? 1.0f : 0.0f, MotionDelta());
   // Subtle left-edge indicator pill so the user can tell Compact Sidebar is available on hover.
   if (drawer.value < 0.05f && size.y > shell.Px(64.0f)) {
     const f32 pill_w = std::max(std::round(shell.Px(3.0f)), 2.0f);
@@ -1187,7 +1195,7 @@ void EditorShell::Impl::DrawSideDrawers(const ShellContext &shell, UiFrame &ui, 
                               : right_drawer_idle + ui.DeltaSeconds();
       right_drawer_open = right_drawer_idle * 1000.0f < geometry.compact_hover_delay_ms;
     }
-    right_drawer.Update(right_drawer_open ? 1.0f : 0.0f, ui.DeltaSeconds());
+    right_drawer.Update(right_drawer_open ? 1.0f : 0.0f, MotionDelta());
     if (right_drawer.value < 0.05f && area_h > shell.Px(64.0f)) {
       const f32 pill_w = std::max(std::round(shell.Px(3.0f)), 2.0f);
       const f32 pill_h = std::round(shell.Px(44.0f));
@@ -1261,7 +1269,7 @@ void EditorShell::Impl::DrawSideDrawers(const ShellContext &shell, UiFrame &ui, 
                                : bottom_drawer_idle + ui.DeltaSeconds();
       bottom_drawer_open = bottom_drawer_idle * 1000.0f < geometry.compact_hover_delay_ms;
     }
-    bottom_drawer.Update(bottom_drawer_open ? 1.0f : 0.0f, ui.DeltaSeconds());
+    bottom_drawer.Update(bottom_drawer_open ? 1.0f : 0.0f, MotionDelta());
     if (bottom_drawer.value < 0.05f && width > shell.Px(64.0f)) {
       const f32 pill_w = std::round(shell.Px(44.0f));
       const f32 pill_h = std::max(std::round(shell.Px(3.0f)), 2.0f);
@@ -1342,6 +1350,7 @@ void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
   const ShellContext shell{app, commands, panels, notices, theme.Current(), ui_scale};
 
   SyncPanelCommands();
+  SetReducedMotion(state.reduce_motion);
   notices.Update(ui.DeltaSeconds());
   RunShortcuts(shell);
   SyncGradient();

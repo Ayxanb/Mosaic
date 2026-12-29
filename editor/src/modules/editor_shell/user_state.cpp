@@ -60,6 +60,8 @@ Result<UserState> LoadUserState(std::string_view file) {
 
   UserState state;
   state.active = *active;
+  if (const auto reduced = document.Find("reduce_motion"))
+    state.reduce_motion = reduced->AsBool().value_or(false);
   workspaces->ForEachMember([&](std::string_view id, JsonView entry) {
     bool valid = true;
     const std::optional<std::string> sidebar = Text(entry, "sidebar");
@@ -98,6 +100,7 @@ VoidResult SaveUserState(std::string_view file, const UserState &state) {
   JsonValue document = JsonValue::Object();
   (void)document.Set("schema_version", JsonValue(1));
   (void)document.Set("workspace", JsonValue(std::string_view(state.active)));
+  (void)document.Set("reduce_motion", JsonValue(state.reduce_motion));
   (void)document.Set("workspaces", std::move(workspaces));
 
   const auto directory = PathFromUtf8<std::filesystem::path>(file).parent_path();

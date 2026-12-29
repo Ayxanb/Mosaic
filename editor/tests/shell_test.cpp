@@ -242,7 +242,7 @@ TEST_CASE("the spring takes the same path however time is divided") {
 
 TEST_CASE("the spring comes to rest on its target and overshoots as its constants say") {
   // With a damping ratio of 26 / (2 sqrt(280)) the first overshoot is 2.06 percent.
-  Spring spring;
+  Spring spring{.damping = 26.0f};
   f32 highest = 0.0f;
   for (int frame = 0; frame < 240; ++frame) {
     spring.Update(1.0f, 1.0f / 120.0f);
@@ -296,6 +296,7 @@ TEST_CASE("the user state reads back what was saved") {
 
   UserState state;
   state.active = "lookdev";
+  state.reduce_motion = true;
   state.workspaces["compose"] = {.sidebar = SidebarMode::Compact,
                                  .layout = "[Window][###viewport]\nPos=1,2\n",
                                  .layout_key = "1;viewport,",

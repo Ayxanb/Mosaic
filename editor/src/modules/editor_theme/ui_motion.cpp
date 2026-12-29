@@ -12,6 +12,7 @@ namespace mosaic::editor {
 namespace {
 
 constexpr f32 kMaxStepDt = 0.05f;
+constexpr f32 kEndless = 1000.0f; // seconds
 constexpr f32 kSnapEpsilon = 0.0005f;
 constexpr int kStaleFrames = 180;
 constexpr int kPruneInterval = 120;
@@ -23,6 +24,7 @@ struct AnimEntry {
 
 struct AnimStore {
   ImGuiContext *context = nullptr;
+  bool reduced = false;
   int last_prune_frame = 0;
   std::unordered_map<ImGuiID, AnimEntry> entries{};
 };
@@ -34,41 +36,33 @@ AnimStore &Store() noexcept {
     store.entries.clear();
     store.context = current;
     store.last_prune_frame = 0;
+    store.reduced = false;
   }
   return store;
 }
 
 } // namespace
 
-bool UiSpring::Settled(f32 target) const noexcept {
-  return std::abs(value - target) < 0.001f && std::abs(velocity) < 0.01f;
-}
-
-f32 UiSpring::Step(f32 target, f32 dt) noexcept {
-  const f32 clamped = std::clamp(dt, 0.0f, kMaxStepDt);
-  const f32 accel = stiffness * (target - value) - damping * velocity;
-  velocity += accel * clamped;
-  value += velocity * clamped;
-  if (Settled(target)) {
-    value = target;
-    velocity = 0.0f;
+void SetReducedMotion(bool reduced) noexcept {
+  if (ImGui::GetCurrentContext() != nullptr) {
+    Store().reduced = reduced;
   }
-  return value;
 }
 
-f32 SafeDeltaTime() noexcept {
+bool ReducedMotion() noexcept { return ImGui::GetCurrentContext() != nullptr && Store().reduced; }
+
+f32 MotionDelta() noexcept {
   if (ImGui::GetCurrentContext() == nullptr) {
     return 1.0f / 60.0f;
   }
-  return std::clamp(ImGui::GetIO().DeltaTime, 0.0f, kMaxStepDt);
+  return Store().reduced ? kEndless : std::clamp(ImGui::GetIO().DeltaTime, 0.0f, kMaxStepDt);
 }
 
 f32 Damp(f32 current, f32 target, f32 speed, f32 dt) noexcept {
   if (std::abs(target - current) <= kSnapEpsilon) {
     return target;
   }
-  const f32 clamped_dt = std::clamp(dt, 0.0f, kMaxStepDt);
-  const f32 factor = 1.0f - std::exp(-speed * clamped_dt);
+  const f32 factor = 1.0f - std::exp(-speed * std::max(dt, 0.0f));
   const f32 next = current + (target - current) * factor;
   return std::abs(target - next) <= kSnapEpsilon ? target : next;
 }
@@ -77,12 +71,6 @@ f32 EaseOutCubic(f32 t) noexcept {
   const f32 c = std::clamp(t, 0.0f, 1.0f);
   const f32 inv = 1.0f - c;
   return 1.0f - inv * inv * inv;
-}
-
-f32 EaseOutQuart(f32 t) noexcept {
-  const f32 c = std::clamp(t, 0.0f, 1.0f);
-  const f32 inv = 1.0f - c;
-  return 1.0f - inv * inv * inv * inv;
 }
 
 f32 AnimFloat(ImGuiID id, f32 target, f32 speed, f32 initial) noexcept {
@@ -108,13 +96,13 @@ f32 AnimFloat(ImGuiID id, f32 target, f32 speed, f32 initial) noexcept {
     const f32 start = initial >= 0.0f ? initial : target;
     auto [inserted, _] = store.entries.emplace(id, AnimEntry{start, frame});
     if (initial >= 0.0f) {
-      inserted->second.value = Damp(start, target, speed, SafeDeltaTime());
+      inserted->second.value = Damp(start, target, speed, MotionDelta());
     }
     return inserted->second.value;
   }
 
   if (it->second.last_frame != frame) {
-    it->second.value = Damp(it->second.value, target, speed, SafeDeltaTime());
+    it->second.value = Damp(it->second.value, target, speed, MotionDelta());
     it->second.last_frame = frame;
   }
   return it->second.value;

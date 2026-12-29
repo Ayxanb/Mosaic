@@ -27,6 +27,7 @@ struct WorkspaceState {
 
 struct UserState {
   std::string active{};
+  bool reduce_motion = false; ///< Nothing in the interface moves by itself.
   std::map<std::string, WorkspaceState, std::less<>> workspaces{};
   bool operator==(const UserState &) const = default;
 };

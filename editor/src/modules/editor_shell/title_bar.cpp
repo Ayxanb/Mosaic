@@ -281,6 +281,8 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
     command_item("viewport.free_camera");
     command_item("viewport.game_camera");
     command_item("layout.reset");
+    ImGui::Separator();
+    command_item("view.reduce_motion");
     if (context.commands.Find("theme.studio") != nullptr) {
       ImGui::Separator();
       command_item("theme.studio");
