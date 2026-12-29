@@ -16,6 +16,7 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/ecs_runtime.hpp>
 #include <mosaic/ecs/transforms.hpp>
+#include <mosaic/gfx/frame_capture.hpp>
 #include <mosaic/gfx/render_context.hpp>
 #include <mosaic/gfx_3d/components.hpp>
 #include <mosaic/gfx_3d/ecs_render_sync.hpp>
@@ -44,6 +45,7 @@ struct Game {
   gfx_3d::GpuScene scene;
   gfx_3d::Forward3DPipeline pipeline;
   std::vector<gfx_3d::GpuLight> lights;
+  gfx::ScreenshotOption screenshot;
 
   u32 move_x = 0u;
   u32 move_z = 0u;
@@ -108,9 +110,7 @@ struct Game {
     MOSAIC_TRY_ASSIGN(const auto plane,
                       scene.UploadMesh(*device, assets::MakePlaneMesh(20.0f, 20.0f, 1u, 1u)));
     MOSAIC_TRY_ASSIGN(const auto blue, scene.CreateMaterial({.base_color = {0.2f, 0.6f, 1, 1}}));
-    MOSAIC_TRY_ASSIGN(const auto gold, scene.CreateMaterial({.base_color = {1, 0.75f, 0.2f, 1},
-                                                             .metallic = 0.8f,
-                                                             .roughness = 0.3f}));
+    MOSAIC_TRY_ASSIGN(const auto gold, scene.CreateMaterial({.base_color = {1, 0.6f, 0.05f, 1}}));
     MOSAIC_TRY_ASSIGN(const auto gray,
                       scene.CreateMaterial({.base_color = {0.3f, 0.34f, 0.4f, 1}}));
 
@@ -198,7 +198,7 @@ struct Game {
     return render.Resize(*device, width, height);
   }
 
-  VoidResult OnRender(RuntimeHost &, const RuntimeFrameState &) {
+  VoidResult OnRender(RuntimeHost &, const RuntimeFrameState &state) {
     return render.RenderFrame(*device, [&](gfx::FrameBuilder &frame) -> VoidResult {
       const f32 aspect = static_cast<f32>(frame.Width()) / static_cast<f32>(frame.Height());
       gfx_3d::EcsFrameInputs view;
@@ -213,15 +213,20 @@ struct Game {
       hud.DrawText(24.0f, 24.0f, 2.0f, score, {1, 1, 1, 1});
       MOSAIC_TRY(pipeline.AddToGraph(
           frame, {.scene = &scene, .camera = view.camera, .sun = view.sun, .lights = lights}));
+      screenshot.AddToGraph(*device, frame, frame.ImportSwapchain(), state.frame_index);
       return {};
     });
   }
 
-  void OnShutdown(RuntimeHost &) {
+  void OnShutdown(RuntimeHost &host) {
     if (!device) {
       return;
     }
     render.WaitIdle(*device);
+    if (auto saved = screenshot.Finish(); !saved) {
+      std::fprintf(stderr, "%s\n", saved.error().message.c_str());
+      host.RequestExit(1);
+    }
     pipeline.Destroy();
     scene.DestroyAll(*device);
     render.Destroy(*device);
@@ -237,6 +242,11 @@ int main(int argc, char **argv) {
   RuntimeHostConfig config;
   config.title = "Mosaic Game";
   config.resizable = true;
+  if (auto parsed = game.screenshot.ParseArgs(argc, argv); !parsed) {
+    std::fprintf(stderr, "%s\n", parsed.error().message.c_str());
+    return 1;
+  }
+  config.fixed_frame_time = game.screenshot.Requested();
   if (auto run = host.Run(config, BindCallbacks(game), argc, argv); !run) {
     std::fprintf(stderr, "%s\n", run.error().message.c_str());
     return 1;

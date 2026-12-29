@@ -68,6 +68,11 @@ class VerifySdkTests(unittest.TestCase):
             probe = "import os, sys; sys.exit(os.environ['PATH'].split(os.pathsep)[0] != sys.argv[1])"
             verify_sdk.run(sys.executable, "-c", probe, tmp, path_prefix=tmp)
 
+    def test_a_picture_of_one_color_is_blank(self):
+        black = verify_sdk.Image(2, 2, 3, bytes(12))
+        self.assertTrue(verify_sdk.is_blank(black))
+        self.assertFalse(verify_sdk.is_blank(black._replace(pixels=bytes(11) + b"\x01")))
+
     def test_shader_consumer_needs_the_cook_tool(self):
         features = {"GFX", "GFX_3D", "SLANG_SHADERS"}
         self.assertIn("gfx_3d", verify_sdk.select_consumers(features, has_cook=True))

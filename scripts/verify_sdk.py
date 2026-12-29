@@ -15,6 +15,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 
+from compare_images import Image, read_png  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 CONSUMERS_DIR = ROOT / "tests" / "sdk_consumers"
 TEMPLATES_DIR = ROOT / "templates"
@@ -40,8 +42,9 @@ CONSUMER_EXES: dict[str, str] = {
     "mosaic-game": "mosaic_game",
 }
 
-# Consumers that open a window, with the arguments that make them end by themselves.
-WINDOWED: dict[str, tuple[str, ...]] = {"mosaic-game": ("--max-frames", "30")}
+# Consumers that open a window. They end by themselves and save a screenshot with WINDOWED_ARGS.
+WINDOWED = ("mosaic-game",)
+WINDOWED_ARGS = ("--max-frames", "30", "--screenshot", "shot.png", "--screenshot-frame", "20")
 
 
 def consumer_source(name: str) -> Path:
@@ -111,6 +114,11 @@ def player_environment() -> dict[str, str]:
     return env
 
 
+def is_blank(image: Image) -> bool:
+    """Whether all pixels are the same."""
+    return image.pixels == image.pixels[: image.channels] * (image.width * image.height)
+
+
 def verify_shipped(name: str, out: Path, dist: Path, suffix: str, windowed: bool) -> None:
     """Install a built game as a player would get it, and run it there."""
     run("cmake", "--install", out, "--prefix", dist)
@@ -122,12 +130,14 @@ def verify_shipped(name: str, out: Path, dist: Path, suffix: str, windowed: bool
         print("BUILT", name, "(run it with --windowed)", flush=True)
         return
     subprocess.run(
-        (program, *WINDOWED.get(name, ())),
+        (program, *(WINDOWED_ARGS if name in WINDOWED else ())),
         check=True,
         cwd=dist,
         env=player_environment(),
         timeout=300,
     )
+    if name in WINDOWED and is_blank(read_png(dist / "shot.png")):
+        raise RuntimeError(f"{name}: the game drew nothing: its screenshot has a single color")
 
 
 def audit_sdk_layout(prefix: Path) -> list[str]:

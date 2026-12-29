@@ -206,6 +206,6 @@ Logs and crash dumps go to the player's user data directory; see [Debugging & Pr
 
 ### What is verified
 
-`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). It also builds both projects in `templates/`, installs them as a player would get them and runs them without the toolchain on `PATH`. `mosaic-game` opens a window, so it only runs with `--windowed`; CI does that on Lavapipe.
+`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). It also builds both projects in `templates/`, installs them as a player would get them and runs them without the toolchain on `PATH`. `mosaic-game` opens a window, so it only runs with `--windowed`, which also rejects a game that draws nothing; CI does that on Lavapipe.
 
 Name the modules you link in `find_package(Mosaic CONFIG REQUIRED COMPONENTS ...)`: only their external packages are searched. Without `COMPONENTS`, all are.
