@@ -35,6 +35,11 @@ if(MOSAIC_ENABLE_GFX)
     sdl3/input_sdl3.cpp
     sdl3/window_sdl3.cpp
   )
+  if(MOSAIC_RHI_IS_VULKAN)
+    list(APPEND MOSAIC_PLATFORM_SRCS sdl3/surface_vulkan.cpp)
+  else()
+    list(APPEND MOSAIC_PLATFORM_SRCS sdl3/surface_null.cpp)
+  endif()
   if(MOSAIC_SHARED_LIBS)
     list(APPEND MOSAIC_PLATFORM_PRIV_DEPS $<BUILD_INTERFACE:vendor::sdl3>)
   else()

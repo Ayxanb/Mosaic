@@ -59,9 +59,6 @@ void Maximize(WindowHandle) {}
 void Restore(WindowHandle) {}
 bool IsMaximized(WindowHandle) { return false; }
 
-std::span<const char *const> GetRequiredSurfaceExtensions() { return {}; }
-bool CreateNativeSurface(void *, void *, void *) { return false; }
-
 } /* namespace mosaic::window */
 
 namespace mosaic::input {

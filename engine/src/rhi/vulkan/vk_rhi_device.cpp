@@ -1,3 +1,4 @@
+#include "platform/sdl3/surface.hpp"
 #include "vk_rhi.hpp"
 
 #include <algorithm>
@@ -171,7 +172,7 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   if (desc.presentation_window.IsValid()) {
     if (!window::IsAlive(desc.presentation_window))
       return Invalid("Invalid presentation window");
-    const auto platform_extensions = window::GetRequiredSurfaceExtensions();
+    const auto platform_extensions = window::GetVulkanSurfaceExtensions();
     if (platform_extensions.empty())
       return Failure("Vulkan surface extensions are unavailable");
     extensions.insert(extensions.end(), platform_extensions.begin(), platform_extensions.end());

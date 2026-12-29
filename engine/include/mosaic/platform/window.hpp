@@ -1,7 +1,6 @@
 #pragma once
 
 #include <functional>
-#include <span>
 #include <string>
 #include <string_view>
 
@@ -141,13 +140,5 @@ MOSAIC_PLATFORM_API void Minimize(WindowHandle h);
 MOSAIC_PLATFORM_API void Maximize(WindowHandle h);
 MOSAIC_PLATFORM_API void Restore(WindowHandle h);
 MOSAIC_PLATFORM_API bool IsMaximized(WindowHandle h);
-
-/// Vulkan instance extensions the window backend needs; empty on failure.
-MOSAIC_PLATFORM_API std::span<const char *const> GetRequiredSurfaceExtensions();
-
-/// Creates a VkSurfaceKHR: native_window is a GetNativeHandle result, native_instance a VkInstance
-/// and out_native_surface a VkSurfaceKHR*.
-MOSAIC_PLATFORM_API bool CreateNativeSurface(void *native_window, void *native_instance,
-                                             void *out_native_surface);
 
 } // namespace mosaic::window

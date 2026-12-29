@@ -58,6 +58,7 @@ mosaic_add_module(
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/rhi/types.hpp"
   PUBLIC_DEPS mosaic::core
   PRIVATE_DEPS ${MOSAIC_RHI_PRIV_DEPS}
+  INTERNAL_SRC_ACCESS
 )
 
 if(MOSAIC_RHI_IS_VULKAN AND MOSAIC_VULKAN_NO_PROTOTYPES)
