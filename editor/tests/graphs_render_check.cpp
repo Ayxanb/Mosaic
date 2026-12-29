@@ -684,7 +684,9 @@ int main(int argc, char **argv) {
                            ModuleDesc{.id = "check.graphs",
                                       .version = {0, 1, 0},
                                       .host_api = HostApiRange(),
-                                      .deps = {{.id = "editor.viewport"}, {.id = "editor.graphs"}},
+                                      .deps = {{.id = "editor.viewport"},
+                                               {.id = "editor.anim_graph"},
+                                               {.id = "editor.material"}},
                                       .activate = &Activate,
                                       .deactivate = &Deactivate}};
   return RunEditor(argc, argv, modules);
