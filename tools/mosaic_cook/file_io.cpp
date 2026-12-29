@@ -5,6 +5,8 @@
 #include <string>
 #include <system_error>
 
+#include <mosaic/platform/filesystem.hpp>
+
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -68,13 +70,7 @@ fs::path MakeSiblingTempPath(const fs::path &target, std::string_view tag) {
 
 VoidResult RenameOver(const fs::path &temp_path, const fs::path &dest_path) {
   std::error_code ec;
-#ifdef _WIN32
-  if (!MoveFileExW(temp_path.c_str(), dest_path.c_str(), MOVEFILE_REPLACE_EXISTING)) {
-    ec = std::error_code(static_cast<int>(GetLastError()), std::system_category());
-  }
-#else
   fs::rename(temp_path, dest_path, ec);
-#endif
   if (ec) {
     return std::unexpected(
         Error{ErrorCategory::IoFailure, "Failed to rename '" + temp_path.string() + "' to '" +
@@ -85,28 +81,7 @@ VoidResult RenameOver(const fs::path &temp_path, const fs::path &dest_path) {
 
 VoidResult WriteFileAtomic(const fs::path &dest_path, std::span<const u8> data) {
   MOSAIC_TRY(CreateParentDirs(dest_path));
-  ScopedFileCleanup temp_file{MakeSiblingTempPath(dest_path, "mosaic_cook")};
-  {
-    std::ofstream out(temp_file.path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-      return std::unexpected(
-          Error{ErrorCategory::IoFailure,
-                "Failed to open temporary output file: " + temp_file.path.string()});
-    }
-    if (!data.empty()) {
-      out.write(reinterpret_cast<const char *>(data.data()),
-                static_cast<std::streamsize>(data.size()));
-    }
-    out.close();
-    if (out.fail()) {
-      return std::unexpected(
-          Error{ErrorCategory::IoFailure,
-                "Failed while writing temporary output file: " + temp_file.path.string()});
-    }
-  }
-  MOSAIC_TRY(RenameOver(temp_file.path, dest_path));
-  temp_file.path.clear();
-  return {};
+  return platform::fs::WriteFileAtomic(dest_path, std::as_bytes(data));
 }
 
 VoidResult WriteTextAtomic(const fs::path &dest_path, std::string_view text) {
