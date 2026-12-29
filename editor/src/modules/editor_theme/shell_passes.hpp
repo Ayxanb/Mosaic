@@ -24,6 +24,8 @@ struct ShellBackdropInput {
   const ThemeTokens::Backdrop *backdrop = nullptr;
   /// 1 while the window has focus, 0 when it does not; values between blend the desaturation.
   f32 focus = 1.0f;
+  /// Where the lights are on their way, 0 to 1. Their ways are closed, so 1 is 0 again.
+  f32 light_phase = 0.0f;
   /// The target's alpha is not shown, as with an opaque swapchain: write alpha 1 and the full
   /// gradient instead of the premultiplied tint.
   bool opaque_target = false;

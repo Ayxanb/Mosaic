@@ -420,6 +420,19 @@ void ThemeStudio::DrawBackdrop(ThemeTokens &tokens) {
   }
   ImGui::Checkbox("Grey without the focus", &backdrop.grey_out_inactive);
 
+  Heading("Drifting light");
+  f32 intensity = backdrop.light_intensity * 100.0f;
+  const f32 intensity_shown = intensity;
+  Slider("Strength", intensity, 0.0f, 100.0f, "%.0f%%");
+  if (intensity != intensity_shown) {
+    backdrop.light_intensity = intensity / 100.0f;
+  }
+  Slider("Speed", backdrop.light_speed, 0.0f, 4.0f, "%.1fx");
+  constexpr std::array kLights = {"First light", "Second light", "Third light"};
+  for (u32 i = 0u; i < backdrop.lights.count; ++i) {
+    Color(kLights[i], backdrop.lights.stops[i], false);
+  }
+
   Heading("Glass");
   Slider("Blur", tokens.glass_overlays.blur_radius_px, 0.0f, 64.0f, "%.0f px");
   Color("Surface", tokens.glass_overlays.surface, true);

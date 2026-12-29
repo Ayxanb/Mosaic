@@ -176,7 +176,9 @@ TEST_CASE("an own theme is saved, saved again, and there at the next start") {
   const auto theme = Require(ThemeService::Create(fresh.assets, id));
   CHECK(theme->Loaded() == tokens);
   const std::vector<ThemeEntry> entries = theme->Available();
-  CHECK(entries.size() == 5u);
+  CHECK(std::ranges::count_if(entries, [](const ThemeEntry &entry) {
+          return entry.id.starts_with("harbor-night");
+        }) == 2);
 }
 
 TEST_CASE("an exported theme loads at a fresh start of another editor") {

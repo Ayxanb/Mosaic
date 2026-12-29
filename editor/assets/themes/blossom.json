@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "name": "Blossom",
+  "polarity": "light",
+  "backdrop": {
+    "os_effect": "mica",
+    "tint_opacity": 0.7,
+    "gradient_angle_deg": 135.0,
+    "gradient_stops": ["#FFF1F6", "#F8E9FB", "#E9ECFF"],
+    "noise_grain": 0.012,
+    "grey_out_inactive": true,
+    "workspace_gradients": false,
+    "lights": ["#FF9CC8", "#B79CFF", "#8FC7FF"],
+    "light_intensity": 0.6,
+    "light_speed": 1.0
+  },
+  "glass_overlays": {
+    "blur_radius_px": 14.0,
+    "surface_rgba": [255, 251, 254, 0.78],
+    "border_rgba": [15, 23, 42, 0.1]
+  },
+  "geometry": {
+    "content_gap_px": 8.0,
+    "viewport_rounding_px": 10.0,
+    "panel_rounding_px": 8.0,
+    "control_rounding_px": 6.0,
+    "sidebar_expanded_px": 248.0,
+    "sidebar_rail_px": 54.0,
+    "compact_hover_delay_ms": 600
+  },
+  "colors": {
+    "accent": "#B0378C",
+    "accent_hover": "#94276F",
+    "text_primary": "#2B1830",
+    "text_muted": "#5F4766",
+    "success": "#2C7145",
+    "warning": "#855608",
+    "danger": "#B02F4C"
+  },
+  "typography": {
+    "ui_font": "fonts/Inter-Regular.ttf",
+    "ui_font_bold": "fonts/Inter-SemiBold.ttf",
+    "mono_font": "fonts/JetBrainsMono-Regular.ttf",
+    "icon_font": "fonts/lucide.ttf",
+    "base_size_px": 14.5
+  }
+}

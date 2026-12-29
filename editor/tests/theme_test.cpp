@@ -22,6 +22,7 @@
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/theme_tokens.hpp"
+#include "modules/editor_theme/ui_motion.hpp"
 #include "rhi_imgui/imgui_renderer.hpp"
 
 using namespace mosaic;
@@ -29,7 +30,8 @@ using namespace mosaic::editor;
 
 namespace {
 
-constexpr const char *kThemes[] = {"twilight", "frost", "obsidian"};
+constexpr const char *kThemes[] = {"twilight", "frost",  "obsidian", "aurora",
+                                   "ember",    "orchid", "tidal",    "blossom"};
 
 void MountSource(Assets &assets) {
   REQUIRE(assets.MountPack(EDITOR_SOURCE_ASSETS_DIR).has_value());
@@ -286,9 +288,45 @@ TEST_CASE("blending moves colors and lengths and ends on the target") {
   CHECK(LerpThemeTokens(to, from, 1.0f) == from);
 }
 
+TEST_CASE("the drifting lights are optional and default to the accents") {
+  const ThemeTokens twilight = LoadTokens("twilight"); // its file does not name them
+  CHECK(twilight.backdrop.lights.count == 2u);
+  CHECK(twilight.backdrop.lights.stops[0] == twilight.colors.accent);
+  CHECK(twilight.backdrop.light_intensity > 0.0f);
+
+  ThemeTokens aurora = LoadTokens("aurora");
+  CHECK(aurora.backdrop.lights.count == 3u);
+  aurora.backdrop.light_intensity = 0.0f;
+  aurora.backdrop.light_speed = 2.5f;
+  const JsonValue written = WriteThemeTokens(aurora);
+  const auto read = ParseThemeTokens(written.View());
+  REQUIRE(read.has_value());
+  CHECK(read->backdrop.lights == aurora.backdrop.lights);
+  CHECK(read->backdrop.light_intensity == 0.0f);
+  CHECK(read->backdrop.light_speed == 2.5f);
+}
+
+TEST_CASE("reduced motion ends every animation at once") {
+  ImGui::CreateContext();
+  ImGui::GetIO().DisplaySize = ImVec2(100.0f, 100.0f);
+  ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+  ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+  ImGui::NewFrame();
+  CHECK_FALSE(ReducedMotion());
+  CHECK(AnimFloat(1u, 1.0f, kHoverSpeed, 0.0f) < 0.9f);
+  ImGui::EndFrame();
+  ImGui::NewFrame();
+  SetReducedMotion(true);
+  CHECK(AnimFloat(1u, 1.0f, kHoverSpeed, 0.0f) == 1.0f);
+  CHECK(AnimFloat(2u, 1.0f, kHoverSpeed, 0.0f) == 1.0f);
+  CHECK(Damp(0.0f, 5.0f, kSelectSpeed, MotionDelta()) == 5.0f);
+  ImGui::EndFrame();
+  ImGui::DestroyContext();
+}
+
 TEST_CASE("text stays readable on the glass surface and on every gradient stop") {
   for (const char *id : kThemes) {
-    CAPTURE(id);
+    CAPTURE(std::string(id));
     const ThemeTokens tokens = LoadTokens(id);
     const glm::vec4 surface = tokens.glass_overlays.surface;
     std::vector<glm::vec4> backgrounds{surface};
@@ -296,6 +334,12 @@ TEST_CASE("text stays readable on the glass surface and on every gradient stop")
       const glm::vec4 stop = tokens.backdrop.gradient.stops[i];
       backgrounds.push_back(stop);
       backgrounds.push_back(stop + (surface - stop) * surface.a); // the card over that stop
+      for (u32 light = 0u; light < tokens.backdrop.lights.count; ++light) {
+        const f32 strength = kLightStrength * tokens.backdrop.light_intensity;
+        const glm::vec4 lit = stop + (tokens.backdrop.lights.stops[light] - stop) * strength;
+        backgrounds.push_back(lit);
+        backgrounds.push_back(lit + (surface - lit) * surface.a);
+      }
     }
     for (const glm::vec4 &background : backgrounds) {
       CHECK(Contrast(tokens.colors.text_primary, background) >= 7.0);
@@ -338,10 +382,10 @@ TEST_CASE("themes are listed by name, and a theme that cannot load changes nothi
   MountSource(assets);
   const auto service = MakeService(assets);
   const std::vector<ThemeEntry> themes = service->Available();
-  REQUIRE(themes.size() == 3u);
-  CHECK(themes[0].id == "frost");
-  CHECK(themes[1].name == "Obsidian");
-  CHECK(themes[2].id == "twilight");
+  REQUIRE(themes.size() == std::size(kThemes));
+  CHECK(std::ranges::is_sorted(themes, {}, &ThemeEntry::name));
+  CHECK(themes.front().id == "aurora");
+  CHECK(themes.back().name == "Twilight");
 
   CHECK_FALSE(service->SetTheme("missing").has_value());
   CHECK(service->ActiveId() == "twilight");

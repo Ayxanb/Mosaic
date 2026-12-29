@@ -11,6 +11,10 @@
 
 namespace mosaic::editor {
 
+inline constexpr f32 kLightCycleSeconds = 150.0f;
+/// How far a light of intensity 1 moves the color under its middle towards its own.
+inline constexpr f32 kLightStrength = 0.34f;
+
 enum class ThemePolarity : u8 { Dark, Light };
 enum class OsBackdrop : u8 { None, Acrylic, Mica };
 
@@ -33,6 +37,11 @@ struct ThemeTokens {
     bool grey_out_inactive = true;
     /// A dark theme gives way to the gradient of the workspace. Optional in the file.
     bool workspace_gradients = true;
+    /// Lights that drift slowly over the gradient. All three are optional in the file; without
+    /// colors of their own the lights have the accents.
+    ThemeGradient lights{};
+    f32 light_intensity = 0.35f; ///< 0 draws none.
+    f32 light_speed = 1.0f;      ///< 0 keeps them still, 1 takes kLightCycleSeconds for a round.
     bool operator==(const Backdrop &) const = default;
   };
   struct GlassOverlays {

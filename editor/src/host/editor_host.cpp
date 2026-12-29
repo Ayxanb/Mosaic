@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -34,6 +35,7 @@
 #include "modules/editor_theme/shell_passes.hpp"
 #include "modules/editor_theme/theme_choice.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/ui_motion.hpp"
 #include "rhi_imgui/imgui_platform.hpp"
 #include "rhi_imgui/imgui_renderer.hpp"
 #include "scene_view/scene_view.hpp"
@@ -302,6 +304,11 @@ private:
     const f32 focus_target = window::IsFocused(host.GetWindow()) ? 1.0f : 0.0f;
     const f32 focus_step = dt / kFocusFadeSeconds;
     focus_ += std::clamp(focus_target - focus_, -focus_step, focus_step);
+    // The lights rest with the window, and for those who do not want things to move.
+    if (!ReducedMotion())
+      light_phase_ = std::fmod(light_phase_ + focus_ * theme_->Current().backdrop.light_speed *
+                                                  std::min(dt, 0.1f) / kLightCycleSeconds,
+                               1.0f);
 
     const Clock::time_point worked = Clock::now();
     MOSAIC_TRY_ASSIGN(gfx::FrameBuilder frame, render_.BeginFrame(*device_));
@@ -344,6 +351,7 @@ private:
       shell_passes_.AddBackdrop(frame, {.target = screen,
                                         .backdrop = &theme.backdrop,
                                         .focus = focus_,
+                                        .light_phase = light_phase_,
                                         .opaque_target = !see_through_});
       imgui_renderer_.AddToGraph(
           frame, {.draw_data = &draw_data, .target = screen, .sampled = ui.Sampled()});
@@ -353,6 +361,7 @@ private:
     shell_passes_.AddBackdrop(frame, {.target = base,
                                       .backdrop = &theme.backdrop,
                                       .focus = focus_,
+                                      .light_phase = light_phase_,
                                       .opaque_target = !see_through_});
     gfx::GraphHandle blurred{};
     u32 blur_layer = 0u;
@@ -405,6 +414,7 @@ private:
   std::optional<std::pair<OsBackdrop, ThemePolarity>> system_backdrop_{}; // as last applied
   bool see_through_ = false;
   u32 consecutive_draw_failures_ = 0u;
+  f32 light_phase_ = 0.0f;
   bool gave_up_ = false; // so the user was not asked about unsaved changes
   std::optional<Clock::time_point> frame_begun_{};
 };

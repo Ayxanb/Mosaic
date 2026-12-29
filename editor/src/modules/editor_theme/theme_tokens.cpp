@@ -103,6 +103,19 @@ struct Section {
 
   [[nodiscard]] glm::vec4 Color(std::string_view key) const { return ColorAt(Get(key), Path(key)); }
 
+  [[nodiscard]] ThemeGradient Gradient(std::string_view key) const {
+    const JsonView colors = Get(key);
+    ThemeGradient gradient;
+    if (!colors.IsArray() || colors.Size() < 2u || colors.Size() > 3u) {
+      Fail(Path(key), "expected two or three colors");
+      return gradient;
+    }
+    gradient.count = static_cast<u32>(colors.Size());
+    for (u32 i = 0u; i < gradient.count; ++i)
+      gradient.stops[i] = ColorAt(colors.At(i), Path(std::format("{}[{}]", key, i)));
+    return gradient;
+  }
+
   [[nodiscard]] glm::vec4 ColorAt(JsonView value, const std::string &path) const {
     glm::vec4 color{0.0f, 0.0f, 0.0f, 1.0f};
     if (const auto text = value.AsString()) {
@@ -157,6 +170,13 @@ using Member = std::pair<std::string_view, JsonValue>;
   return JsonValue(std::string_view(text));
 }
 
+[[nodiscard]] JsonValue Colors(const ThemeGradient &gradient) {
+  JsonValue colors = JsonValue::Array();
+  for (u32 i = 0u; i < gradient.count; ++i)
+    (void)colors.Push(Hex(gradient.stops[i]));
+  return colors;
+}
+
 [[nodiscard]] JsonValue Rgba(const glm::vec4 &color) {
   JsonValue array = JsonValue::Array();
   for (const f32 channel : {color.r, color.g, color.b})
@@ -188,7 +208,7 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   const Section backdrop = root.Child("backdrop");
   backdrop.Keys({"os_effect", "tint_opacity", "gradient_angle_deg", "gradient_stops", "noise_grain",
                  "grey_out_inactive"},
-                {"workspace_gradients"});
+                {"workspace_gradients", "lights", "light_intensity", "light_speed"});
   if (backdrop.object.Contains("workspace_gradients"))
     tokens.backdrop.workspace_gradients = backdrop.Bool("workspace_gradients");
   tokens.backdrop.os_effect = backdrop.Choice<OsBackdrop>("os_effect", kOsBackdrops);
@@ -196,17 +216,11 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.backdrop.gradient_angle_deg = backdrop.Number("gradient_angle_deg", -360.0, 360.0);
   tokens.backdrop.noise_grain = backdrop.Number("noise_grain", 0.0, 0.1);
   tokens.backdrop.grey_out_inactive = backdrop.Bool("grey_out_inactive");
-  const JsonView stops = backdrop.Get("gradient_stops");
-  if (!stops.IsArray() || stops.Size() < 2u || stops.Size() > 3u) {
-    backdrop.Fail(backdrop.Path("gradient_stops"), "expected two or three colors");
-  } else {
-    ThemeGradient &gradient = tokens.backdrop.gradient;
-    gradient.count = static_cast<u32>(stops.Size());
-    for (u32 i = 0u; i < gradient.count; ++i) {
-      gradient.stops[i] =
-          backdrop.ColorAt(stops.At(i), backdrop.Path(std::format("gradient_stops[{}]", i)));
-    }
-  }
+  tokens.backdrop.gradient = backdrop.Gradient("gradient_stops");
+  if (backdrop.object.Contains("light_intensity"))
+    tokens.backdrop.light_intensity = backdrop.Number("light_intensity", 0.0, 1.0);
+  if (backdrop.object.Contains("light_speed"))
+    tokens.backdrop.light_speed = backdrop.Number("light_speed", 0.0, 4.0);
 
   const Section glass = root.Child("glass_overlays");
   glass.Keys({"blur_radius_px", "surface_rgba", "border_rgba"});
@@ -236,6 +250,10 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.colors.success = colors.Color("success");
   tokens.colors.warning = colors.Color("warning");
   tokens.colors.danger = colors.Color("danger");
+  tokens.backdrop.lights =
+      backdrop.object.Contains("lights")
+          ? backdrop.Gradient("lights")
+          : ThemeGradient{.stops = {tokens.colors.accent, tokens.colors.accent_hover}, .count = 2u};
 
   const Section typography = root.Child("typography");
   typography.Keys({"ui_font", "ui_font_bold", "mono_font", "icon_font", "base_size_px"});
@@ -257,10 +275,6 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
   const ThemeTokens::Colors &colors = tokens.colors;
   const ThemeTokens::Typography &typography = tokens.typography;
 
-  JsonValue stops = JsonValue::Array();
-  for (u32 i = 0u; i < backdrop.gradient.count; ++i)
-    (void)stops.Push(Hex(backdrop.gradient.stops[i]));
-
   return Object({
       {"schema_version", JsonValue(1)},
       {"name", JsonValue(std::string_view(tokens.name))},
@@ -269,10 +283,13 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
                        {"os_effect", Name(kOsBackdrops, static_cast<u8>(backdrop.os_effect))},
                        {"tint_opacity", JsonValue(backdrop.tint_opacity)},
                        {"gradient_angle_deg", JsonValue(backdrop.gradient_angle_deg)},
-                       {"gradient_stops", std::move(stops)},
+                       {"gradient_stops", Colors(backdrop.gradient)},
                        {"noise_grain", JsonValue(backdrop.noise_grain)},
                        {"grey_out_inactive", JsonValue(backdrop.grey_out_inactive)},
                        {"workspace_gradients", JsonValue(backdrop.workspace_gradients)},
+                       {"lights", Colors(backdrop.lights)},
+                       {"light_intensity", JsonValue(backdrop.light_intensity)},
+                       {"light_speed", JsonValue(backdrop.light_speed)},
                    })},
       {"glass_overlays", Object({
                              {"blur_radius_px", JsonValue(glass.blur_radius_px)},
@@ -325,20 +342,24 @@ ThemeTokens LerpThemeTokens(const ThemeTokens &from, const ThemeTokens &to, f32 
       t * std::remainder(to.backdrop.gradient_angle_deg - from.backdrop.gradient_angle_deg, 360.0f);
   length(out.backdrop.noise_grain, from.backdrop.noise_grain);
 
-  ThemeGradient start = from.backdrop.gradient;
-  ThemeGradient &gradient = out.backdrop.gradient;
-  if (start.count != gradient.count) {
-    // The middle of two stops is their average, so the added stop does not change the picture.
-    for (ThemeGradient *two : {&start, &gradient}) {
-      if (two->count == 2u) {
-        two->stops[2] = two->stops[1];
-        two->stops[1] = glm::mix(two->stops[0], two->stops[2], 0.5f);
-        two->count = 3u;
+  const auto stops = [&color](ThemeGradient &gradient, ThemeGradient start) {
+    if (start.count != gradient.count) {
+      // The middle of two stops is their average, so the added stop does not change the picture.
+      for (ThemeGradient *two : {&start, &gradient}) {
+        if (two->count == 2u) {
+          two->stops[2] = two->stops[1];
+          two->stops[1] = glm::mix(two->stops[0], two->stops[2], 0.5f);
+          two->count = 3u;
+        }
       }
     }
-  }
-  for (u32 i = 0u; i < gradient.count; ++i)
-    color(gradient.stops[i], start.stops[i]);
+    for (u32 i = 0u; i < gradient.count; ++i)
+      color(gradient.stops[i], start.stops[i]);
+  };
+  stops(out.backdrop.gradient, from.backdrop.gradient);
+  stops(out.backdrop.lights, from.backdrop.lights);
+  length(out.backdrop.light_intensity, from.backdrop.light_intensity);
+  length(out.backdrop.light_speed, from.backdrop.light_speed);
 
   length(out.glass_overlays.blur_radius_px, from.glass_overlays.blur_radius_px);
   color(out.glass_overlays.surface, from.glass_overlays.surface);
