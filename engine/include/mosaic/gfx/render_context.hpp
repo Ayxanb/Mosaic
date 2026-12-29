@@ -412,6 +412,9 @@ public:
   /// Waits for this context's frames and resizes the swapchain; a zero size makes frames skip until
   /// the next Resize. Call it between frames.
   [[nodiscard]] VoidResult Resize(rhi::RhiDevice &device, u32 width, u32 height);
+  /// Turns waiting for the display on or off, recreating the swapchain. Call it between frames.
+  [[nodiscard]] VoidResult SetVsync(rhi::RhiDevice &device, bool vsync);
+  [[nodiscard]] bool Vsync() const noexcept { return swapchain_desc_.vsync; }
 
   /// Waits for the frame slot (kMaxFramesInFlight) and acquires the swapchain image. Only one
   /// FrameBuilder may be open at a time. An error is a device or setup failure; having nothing to

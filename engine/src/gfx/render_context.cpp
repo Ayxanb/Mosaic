@@ -914,6 +914,22 @@ VoidResult RenderContext::Resize(rhi::RhiDevice &device, u32 width, u32 height) 
   return {};
 }
 
+VoidResult RenderContext::SetVsync(rhi::RhiDevice &device, bool vsync) {
+  if (!initialized_) {
+    return std::unexpected(
+        Error{ErrorCategory::InvalidArgument, "RenderContext::SetVsync called before Initialize."});
+  }
+  if (swapchain_desc_.vsync == vsync) {
+    return {};
+  }
+  swapchain_desc_.vsync = vsync;
+  auto resized = Resize(device, width_, height_);
+  if (!resized) {
+    swapchain_desc_.vsync = !vsync;
+  }
+  return resized;
+}
+
 Result<FrameBuilder> RenderContext::BeginFrame(rhi::RhiDevice &device) {
   if (!initialized_) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument,

@@ -9,6 +9,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Added
 
 - `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK.
+- `window::SetFullscreen` and `RenderContext::SetVsync` change the display settings while a game runs.
 - `BindCallbacks(state)` forwards the host callbacks to the methods of an object, `RenderContext::RenderFrame` runs one whole frame, and `Forward3DPipeline::AttachHotReload` and `ReloadChangedShaders` reload the built-in shaders.
 - `anim_gfx::GpuSkinnedMesh::RegisterWith` and `Submit` draw a skinned mesh, with one part per submesh.
 - Editor: the `library` in `game.json` needs no file extension; the platform's is added.

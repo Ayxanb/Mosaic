@@ -54,6 +54,7 @@ bool SetHitTestCallback(WindowHandle, HitTestFn) { return false; }
 bool SetTextInput(WindowHandle, bool) { return false; }
 bool SetTextInputArea(WindowHandle, i32, i32, u32, u32) { return false; }
 void RequestClose(WindowHandle) {}
+bool SetFullscreen(WindowHandle, bool) { return false; }
 void Minimize(WindowHandle) {}
 void Maximize(WindowHandle) {}
 void Restore(WindowHandle) {}

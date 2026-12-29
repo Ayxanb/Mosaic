@@ -612,12 +612,15 @@ void PollEvents() {
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
-    case SDL_EVENT_WINDOW_RESTORED: {
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: {
       const u32 id = HandleForSdlId(ev.window.windowID);
       if (auto *s = FindSlot(WindowHandle{id})) {
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(s->sdl, &pw, &ph);
         const SDL_WindowFlags wf = SDL_GetWindowFlags(s->sdl);
+        s->fullscreen = (wf & SDL_WINDOW_FULLSCREEN) != 0;
         const bool new_min = (wf & SDL_WINDOW_MINIMIZED) != 0 || pw == 0 || ph == 0;
         const bool new_max = (wf & SDL_WINDOW_MAXIMIZED) != 0;
         const u32 new_w = static_cast<u32>(pw > 0 ? pw : 0);
@@ -864,6 +867,10 @@ void RequestClose(WindowHandle h) {
 void Minimize(WindowHandle h) {
   if (auto *s = FindSlot(h))
     SDL_MinimizeWindow(s->sdl);
+}
+bool SetFullscreen(WindowHandle h, bool on) {
+  auto *s = FindSlot(h);
+  return s && SDL_SetWindowFullscreen(s->sdl, on);
 }
 void Maximize(WindowHandle h) {
   if (auto *s = FindSlot(h))

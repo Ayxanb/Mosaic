@@ -136,6 +136,10 @@ MOSAIC_PLATFORM_API bool SetTextInputArea(WindowHandle, i32 x, i32 y, u32 width,
 
 /// Queues the same close request the title bar would, handled by the next PollEvents.
 MOSAIC_PLATFORM_API void RequestClose(WindowHandle h);
+/// Switches between borderless fullscreen on the window's display and its earlier size and place.
+/// IsFullscreen and the size follow in a later PollEvents. Returns false for a dead handle or if
+/// the window system refuses.
+MOSAIC_PLATFORM_API bool SetFullscreen(WindowHandle h, bool on);
 MOSAIC_PLATFORM_API void Minimize(WindowHandle h);
 MOSAIC_PLATFORM_API void Maximize(WindowHandle h);
 MOSAIC_PLATFORM_API void Restore(WindowHandle h);
