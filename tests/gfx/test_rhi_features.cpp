@@ -217,7 +217,6 @@ TEST_CASE("Placed textures alias one transient heap and outlive its handle") {
   const TransientHeapDesc heap_desc{.size = requirements->size,
                                     .alignment = requirements->alignment,
                                     .memory_types = requirements->memory_types,
-                                    .allocation_class = requirements->allocation_class,
                                     .heap_kind = requirements->heap_kind};
   TransientHeapDesc host = heap_desc;
   host.heap_kind = HeapKind::Upload;
@@ -233,13 +232,8 @@ TEST_CASE("Placed textures alias one transient heap and outlive its handle") {
   REQUIRE(b.has_value());
 
   const TextureRegion mip0{.width = 8u, .height = 8u};
-  const TextureRegion mip1{.mip = 1u, .width = 4u, .height = 4u};
   auto encoder = Commands(rhi);
-  /* Mips of one placed texture do not alias each other; two textures do. */
-  CHECK(encoder
-            .BlitTexture(*a, ImageLayout::TransferSource, *a, ImageLayout::TransferDestination,
-                         mip0, mip1)
-            .has_value());
+  /* Two textures placed at one offset are the same memory. */
   CHECK_FALSE(encoder
                   .CopyTexture(*a, ImageLayout::TransferSource, *b,
                                ImageLayout::TransferDestination, mip0, mip0)

@@ -62,7 +62,7 @@ struct Features {
     /* shaderDrawParameters: engine vertex shaders read SV_StartInstanceLocation. */
     return core.features.multiDrawIndirect && core.features.drawIndirectFirstInstance &&
            f11.shaderDrawParameters && f12.drawIndirectCount && f12.timelineSemaphore &&
-           f12.bufferDeviceAddress && f12.descriptorIndexing && f12.runtimeDescriptorArray &&
+           f12.descriptorIndexing && f12.runtimeDescriptorArray &&
            f12.descriptorBindingPartiallyBound && f12.descriptorBindingUpdateUnusedWhilePending &&
            f12.descriptorBindingSampledImageUpdateAfterBind &&
            f12.descriptorBindingStorageImageUpdateAfterBind &&
@@ -483,8 +483,7 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
       supported.core.features.shaderStorageImageExtendedFormats;
   enabled.f12.samplerMirrorClampToEdge = supported.f12.samplerMirrorClampToEdge;
   mirror_clamp = enabled.f12.samplerMirrorClampToEdge;
-  enabled.f12.timelineSemaphore = enabled.f12.bufferDeviceAddress = enabled.f12.drawIndirectCount =
-      VK_TRUE;
+  enabled.f12.timelineSemaphore = enabled.f12.drawIndirectCount = VK_TRUE;
   enabled.f12.descriptorIndexing = enabled.f12.runtimeDescriptorArray = VK_TRUE;
   enabled.f12.descriptorBindingPartiallyBound =
       enabled.f12.descriptorBindingUpdateUnusedWhilePending = VK_TRUE;
@@ -570,7 +569,6 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   functions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
   VmaAllocatorCreateInfo alloc{};
   alloc.pVulkanFunctions = &functions;
-  alloc.flags = VMA_ALLOCATOR_CREATE_BUFFER_DEVICE_ADDRESS_BIT;
   if (best.has_memory_budget)
     alloc.flags |= VMA_ALLOCATOR_CREATE_EXT_MEMORY_BUDGET_BIT;
   if (enabled.f13.maintenance4)

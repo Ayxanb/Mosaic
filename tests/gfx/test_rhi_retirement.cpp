@@ -20,9 +20,6 @@ struct TrackedObject final : NativeObject {
 
 class DelayedBackend final : public Backend {
 public:
-  Result<MemoryRequirements> Requirements(const BufferDesc &) override {
-    return MemoryRequirements{};
-  }
   Result<MemoryRequirements> Requirements(const TextureDesc &) override {
     return MemoryRequirements{};
   }

@@ -231,15 +231,13 @@ VoidResult TargetPool::PlaceTransient(rhi::RhiDevice &device,
       continue;
     }
     size_t g = 0u;
-    while (g < groups.size() && (groups[g].desc.allocation_class != need->allocation_class ||
-                                 groups[g].desc.heap_kind != need->heap_kind ||
+    while (g < groups.size() && (groups[g].desc.heap_kind != need->heap_kind ||
                                  groups[g].desc.memory_types != need->memory_types)) {
       ++g;
     }
     if (g == groups.size()) {
-      groups.push_back({.desc = {.memory_types = need->memory_types,
-                                 .allocation_class = need->allocation_class,
-                                 .heap_kind = need->heap_kind}});
+      groups.push_back(
+          {.desc = {.memory_types = need->memory_types, .heap_kind = need->heap_kind}});
     }
     size_t r = 0u;
     while (r < regions.size() && (regions[r].group != g || regions[r].slot != request.alias_slot)) {

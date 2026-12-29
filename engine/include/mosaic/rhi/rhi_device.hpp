@@ -86,7 +86,6 @@ enum class QueueType : u8 { Graphics, Compute, Transfer };
 /// Device is GPU-only memory; Upload (CPU writes) and Readback (CPU reads) are host visible and can
 /// be mapped.
 enum class MemoryAccess : u8 { Device, Upload, Readback };
-enum class MemoryClass : u8 { Buffer, OptimalImage };
 enum class HeapKind : u8 { GpuOnly, Upload, Readback, RenderTargetTransient };
 enum class BufferUsage : u32 {
   None = 0,
@@ -96,8 +95,7 @@ enum class BufferUsage : u32 {
   Index = 8,
   Indirect = 16,
   Uniform = 32,
-  Storage = 64,
-  DeviceAddress = 128
+  Storage = 64
 };
 MOSAIC_ENUM_CLASS_BITWISE_OPERATORS(BufferUsage);
 enum class TextureUsage : u32 {
@@ -335,12 +333,11 @@ struct ComputePipelineDesc {
   std::span<const SpecializationEntry> specialization{};
   std::string_view debug_name = {};
 };
-/// What a resource needs from memory; memory_types is a backend bitmask of acceptable types.
+/// What a texture needs from memory; memory_types is a backend bitmask of acceptable types.
 struct MemoryRequirements {
   u64 size = 0;
   u64 alignment = 1;
   u32 memory_types = 0;
-  MemoryClass allocation_class = MemoryClass::Buffer;
   bool requires_dedicated = false;
   HeapKind heap_kind = HeapKind::GpuOnly;
 };
@@ -348,10 +345,9 @@ struct TransientHeapDesc {
   u64 size = 0;
   u64 alignment = 1;
   u32 memory_types = 0;
-  MemoryClass allocation_class = MemoryClass::Buffer;
   HeapKind heap_kind = HeapKind::GpuOnly;
 };
-/// Position of a placed resource inside a transient heap; offset in bytes.
+/// Position of a placed texture inside a transient heap; offset in bytes.
 struct Placement {
   MemoryHeapHandle heap{};
   u64 offset = 0;
@@ -447,7 +443,6 @@ struct Barriers {
   std::span<const BufferBarrier> buffers{};
   std::span<const TextureBarrier> textures{};
 };
-enum class BlitFilter : u8 { Nearest, Linear };
 /// How a multisampled depth attachment collapses into its resolve target.
 enum class DepthResolveMode : u8 { SampleZero, Min, Max };
 /// One attachment of a rendering scope. texture must already be in layout; record the barrier
@@ -570,8 +565,6 @@ public:
                                                     BufferHandle count_buffer, u64 count_offset,
                                                     u32 max_count, u32 stride);
   [[nodiscard]] VoidResult Dispatch(u32 x, u32 y, u32 z);
-  /// args holds three u32 group counts at offset, a multiple of 4.
-  [[nodiscard]] VoidResult DispatchIndirect(BufferHandle args, u64 offset = 0);
   /// Outside rendering. Copies within one buffer must not overlap.
   [[nodiscard]] VoidResult CopyBuffer(BufferHandle source, BufferHandle destination,
                                       const BufferCopy &);
@@ -581,13 +574,6 @@ public:
                                        TextureHandle destination, ImageLayout destination_layout,
                                        const TextureRegion &source_region,
                                        const TextureRegion &destination_region);
-  /// Scaled copy between single-sampled, uncompressed textures on the graphics queue, outside
-  /// rendering. Linear filtering needs filterable color formats.
-  [[nodiscard]] VoidResult BlitTexture(TextureHandle source, ImageLayout source_layout,
-                                       TextureHandle destination, ImageLayout destination_layout,
-                                       const TextureRegion &source_region,
-                                       const TextureRegion &destination_region,
-                                       BlitFilter filter = BlitFilter::Linear);
   /// Writes value into every u32 of the range outside rendering. The buffer needs
   /// TransferDestination usage; offset and size are multiples of 4, and WholeSize fills from offset
   /// up to the last whole u32. Synchronize as a PipelineStage::Transfer /
@@ -647,18 +633,16 @@ public:
   [[nodiscard]] Result<ShaderHandle> CreateShader(const ShaderDesc &);
   [[nodiscard]] Result<PipelineHandle> CreateGraphicsPipeline(const GraphicsPipelineDesc &);
   [[nodiscard]] Result<PipelineHandle> CreateComputePipeline(const ComputePipelineDesc &);
-  [[nodiscard]] Result<MemoryRequirements> GetBufferMemoryRequirements(const BufferDesc &);
   [[nodiscard]] Result<MemoryRequirements> GetTextureMemoryRequirements(const TextureDesc &);
-  /// Device-local memory (HeapKind::GpuOnly or RenderTargetTransient) that placed resources alias.
-  /// A placement needs the heap's allocation_class and heap_kind, a memory type among its
+  /// Device-local memory (HeapKind::GpuOnly or RenderTargetTransient) that placed textures alias.
+  /// A placement needs the heap's heap_kind, a memory type among its
   /// MemoryRequirements, and an offset and heap alignment that are multiples of its alignment.
-  /// Destroying the heap is safe while placed resources live: the memory is released after the last
+  /// Destroying the heap is safe while placed textures live: the memory is released after the last
   /// of them.
-  /// The RHI inserts no aliasing barriers. Before first using a resource whose memory another
-  /// resource used, record a MemoryBarrier from the previous user's stages and writes to the new
-  /// user's, and transition a texture from ImageLayout::Undefined; its contents are undefined.
+  /// The RHI inserts no aliasing barriers. Before first using a texture whose memory another
+  /// one used, record a MemoryBarrier from the previous user's stages and writes to the new
+  /// user's, and transition it from ImageLayout::Undefined; its contents are undefined.
   [[nodiscard]] Result<MemoryHeapHandle> CreateTransientHeap(const TransientHeapDesc &);
-  [[nodiscard]] Result<BufferHandle> CreatePlacedBuffer(const BufferDesc &, Placement);
   [[nodiscard]] Result<TextureHandle> CreatePlacedTexture(const TextureDesc &, Placement);
   /// Destroy invalidates the handle at once and releases the object and its bindless slot only
   /// after the GPU work that may use it has finished, at a later CollectGarbage, Acquire or
@@ -681,8 +665,6 @@ public:
   [[nodiscard]] Result<u32> GetBindlessIndex(SamplerHandle,
                                              DescriptorTable = DescriptorTable::Sampler) const;
   [[nodiscard]] Result<u32> GetBindlessIndex(TextureViewHandle, DescriptorTable) const;
-  /// Needs BufferUsage::DeviceAddress.
-  [[nodiscard]] Result<u64> GetBufferDeviceAddress(BufferHandle) const;
   /// Blocks until the submissions that referenced the buffer have finished, so it can be rewritten;
   /// fails while an unsubmitted encoder references it. Only references the encoders saw count (see
   /// CommandEncoder::UseResource). The caller then owns the buffer exclusively until it is next

@@ -71,30 +71,12 @@ inline VoidResult ValidateOperation(const Operation &operation, std::span<Slot *
     if (OverlappingPlacement(*slots[0], *slots[1]))
       return Invalid("Copy source and destination alias the same memory");
   }
-  if (const auto *blit = std::get_if<BlitTextureOp>(&operation)) {
-    if (blit->filter != BlitFilter::Nearest &&
-        (IsDepthFormat(texture(0).format) || IsDepthFormat(texture(1).format) ||
-         IntegerFormat(texture(0).format) || IntegerFormat(texture(1).format)))
-      return Invalid("Linear blit requires filterable color formats");
-    if (!Has(texture(0).usage, TextureUsage::TransferSource) ||
-        !Has(texture(1).usage, TextureUsage::TransferDestination) || texture(0).samples != 1 ||
-        texture(1).samples != 1 || IsCompressedFormat(texture(0).format) ||
-        IsCompressedFormat(texture(1).format) || !ValidRegion(texture(0), blit->source) ||
-        !ValidRegion(texture(1), blit->destination))
-      return Invalid("Texture blit usage, format or region is invalid");
-    if (OverlappingPlacement(*slots[0], *slots[1]))
-      return Invalid("Blit source and destination alias the same memory");
-  }
   if (const auto *fill = std::get_if<FillBufferOp>(&operation)) {
     const auto &target = buffer(0);
     const bool whole = fill->size == WholeSize;
     if (!Has(target.usage, BufferUsage::TransferDestination) ||
         !InRange(target.size, fill->offset, whole ? 4 : fill->size))
       return Invalid("Buffer fill usage or range is invalid");
-  }
-  if (const auto *dispatch = std::get_if<DispatchIndirectOp>(&operation)) {
-    if (!BufferRange(buffer(0), BufferUsage::Indirect, dispatch->offset, 12))
-      return Invalid("Dispatch indirect buffer usage or range is invalid");
   }
   if (const auto *copy = std::get_if<CopyBufferTextureOp>(&operation)) {
     const auto &region = copy->region.texture;

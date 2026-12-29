@@ -194,12 +194,6 @@ VoidResult CommandEncoder::Dispatch(u32 x, u32 y, u32 z) {
     return Invalid("Dispatch requires a compute pipeline outside rendering");
   return state_->Record(DispatchOp{x, y, z});
 }
-VoidResult CommandEncoder::DispatchIndirect(BufferHandle args, u64 offset) {
-  if (!state_ || state_->rendering || state_->compute_pipeline != true || offset % 4)
-    return Invalid("Invalid indirect dispatch");
-  const Ref ref{args.Bits(), ResourceKind::Buffer};
-  return state_->Record(DispatchIndirectOp{offset}, {&ref, 1});
-}
 VoidResult CommandEncoder::CopyBuffer(BufferHandle source, BufferHandle destination,
                                       const BufferCopy &copy) {
   if (!state_ || state_->rendering || !copy.size ||
@@ -222,19 +216,6 @@ VoidResult CommandEncoder::CopyTexture(TextureHandle source, ImageLayout source_
   const Ref refs[] = {{source.Bits(), ResourceKind::Texture},
                       {destination.Bits(), ResourceKind::Texture}};
   return state_->Record(CopyTextureOp{source_layout, destination_layout, src, dst}, refs);
-}
-VoidResult CommandEncoder::BlitTexture(TextureHandle source, ImageLayout source_layout,
-                                       TextureHandle destination, ImageLayout destination_layout,
-                                       const TextureRegion &src, const TextureRegion &dst,
-                                       BlitFilter filter) {
-  if (!state_ || state_->queue != QueueType::Graphics || state_->rendering ||
-      !TransferLayout(source_layout, true) || !TransferLayout(destination_layout, false) ||
-      !Region(src) || !Region(dst) || src.aspect != dst.aspect ||
-      (source == destination && src.mip == dst.mip && src.layer == dst.layer))
-    return Invalid("Invalid texture blit");
-  const Ref refs[] = {{source.Bits(), ResourceKind::Texture},
-                      {destination.Bits(), ResourceKind::Texture}};
-  return state_->Record(BlitTextureOp{source_layout, destination_layout, src, dst, filter}, refs);
 }
 VoidResult CommandEncoder::FillBuffer(BufferHandle buffer, u64 offset, u64 size, u32 value) {
   if (!state_ || state_->rendering || offset % 4 || (size != WholeSize && (!size || size % 4)))

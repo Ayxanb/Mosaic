@@ -98,10 +98,10 @@ RuntimeHost  ──►  App (MainSchedule, typed services, mosaic::jobsystem lif
 - **Vulkan 1.3/1.4** (`MOSAIC_RHI_BACKEND=vulkan`, dynamically loaded via `volk` + `VK_NO_PROTOTYPES` by default on Windows/MinGW or when vendored) using Dynamic Rendering, Synchronization2, timeline semaphores, persistent `VkPipelineCache`, VMA memory allocation, and deferred frame-in-flight resource retirement.
 - **Null Backend** (`MOSAIC_RHI_BACKEND=null`) for headless servers, deterministic unit tests, and GPU-less CI lanes.
 
-All built-in graphics and compute shaders share one global bindless descriptor set (`set = 0`) across five typed tables (`SampledImage`, `StorageImage`, `StorageBuffer`, `UniformBuffer`, `Sampler`) with **slot `0` reserved as the invalid sentinel** and **zero `PhysicalStorageBuffer` pointers** in engine shaders (Vulkan still enables `bufferDeviceAddress` for opt-in `RhiDevice::GetBufferDeviceAddress` callers).
+All built-in graphics and compute shaders share one global bindless descriptor set (`set = 0`) across five typed tables (`SampledImage`, `StorageImage`, `StorageBuffer`, `UniformBuffer`, `Sampler`) with **slot `0` reserved as the invalid sentinel** and **zero `PhysicalStorageBuffer` pointers** in engine shaders.
 
 - **Texture views.** `CreateTextureView` returns a `TextureViewHandle` with its own sampled and/or storage slot for a mip and layer range of a texture. Destroying the texture destroys its views; slots and memory are recycled only after the GPU work that could reach them has finished.
-- **Transient memory.** `CreateTransientHeap` plus `CreatePlacedTexture` / `CreatePlacedBuffer` let resources share device-local memory. The caller records the aliasing barriers (a `MemoryBarrier`, then a transition from `Undefined`).
+- **Transient memory.** `CreateTransientHeap` plus `CreatePlacedTexture` let textures share device-local memory. The caller records the aliasing barriers (a `MemoryBarrier`, then a transition from `Undefined`).
 - **Attachments and transfers.** Depth and stencil have separate load/store operations, `DeviceCaps` reports `MIN` / `MAX` depth resolve support, and `CommandEncoder::FillBuffer` clears buffers without a source buffer.
 - **Misuse and faults.** The Null backend validates every operation, whether or not `DeviceDesc::validation` is set. On device loss the Vulkan backend logs `VK_EXT_device_fault` details where the extension exists.
 
