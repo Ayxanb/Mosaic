@@ -11,6 +11,16 @@
 
 namespace mosaic::ui {
 
+/// One step of moving through widgets without a mouse, usually from a gamepad.
+enum class UINavigation : u8 {
+  None,
+  Up,
+  Down,
+  Left,
+  Right,
+  Activate, ///< Clicks the focused button or toggles the focused checkbox.
+};
+
 /// Headless-safe per-frame input snapshot consumed by StepUI.
 struct UIFrameInput {
   glm::vec2 viewport_px = {0.0f, 0.0f};
@@ -22,6 +32,8 @@ struct UIFrameInput {
   bool shift_held = false;
   std::span<const input::RawKeyEvent> key_events;
   std::span<const u32> text_codepoints;
+  /// Set it for one frame per press. The arrow keys, Enter and Space in key_events do the same.
+  UINavigation navigate = UINavigation::None;
   const input::TextComposition *composition = nullptr;
 };
 
@@ -67,8 +79,10 @@ MOSAIC_UI_API void MeasureUI(ecs::World &world, glm::vec2 viewport_px);
 /// UILayoutBoxComponent::computed_pos and computed_size.
 MOSAIC_UI_API void ArrangeUI(ecs::World &world, glm::vec2 viewport_px);
 
-/// Runs 2-pass MeasureUI + ArrangeUI, wheel scrolling, Tab/click focus navigation, and retained
-/// controls (Button, Checkbox, Slider, UTF-8 + IME TextInput).
+/// Runs 2-pass MeasureUI + ArrangeUI, wheel scrolling, focus navigation, and retained controls
+/// (Button, Checkbox, Slider, UTF-8 + IME TextInput). Focus moves by click, in tab order with Tab,
+/// and to the nearest focusable widget in a direction with the arrow keys or
+/// UIFrameInput::navigate. A focused slider or text input keeps left and right for itself.
 MOSAIC_UI_API UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input);
 
 } // namespace mosaic::ui
