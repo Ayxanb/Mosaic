@@ -106,7 +106,7 @@ function(mosaic_add_module)
           CXX_VISIBILITY_PRESET hidden
           VISIBILITY_INLINES_HIDDEN ON
         )
-        if(NOT MOSAIC_SANITIZE)
+        if(NOT MOSAIC_SANITIZE AND NOT APPLE) # ld64 already rejects undefined symbols
           target_link_options(${_tgt} PRIVATE -Wl,--no-undefined)
         endif()
       endif()

@@ -56,7 +56,7 @@ mosaic_add_module(
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/rhi/rhi_contract.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/rhi/rhi_device.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/rhi/types.hpp"
-  PUBLIC_DEPS mosaic::core
+  PUBLIC_DEPS mosaic::base mosaic::platform
   PRIVATE_DEPS ${MOSAIC_RHI_PRIV_DEPS}
   INTERNAL_SRC_ACCESS
 )
