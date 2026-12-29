@@ -1,7 +1,9 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -90,10 +92,14 @@ TEST_CASE("The overdrive mod patches the arena config and replaces two assets") 
   CHECK(before->walk_speed == doctest::Approx(6.5f));
   CHECK(after->walk_speed == doctest::Approx(9.5f));
   CHECK(after->chase_speed == doctest::Approx(6.5f));
-  CHECK(after->patrol_color != before->patrol_color);
+  CHECK(after->patrol_color == glm::vec3(1.0f, 0.2f, 0.9f)); /* from the $mixins file */
+  /* $append adds a route behind the base ones. */
+  REQUIRE(after->sentinel_routes.size() == before->sentinel_routes.size() + 1u);
+  CHECK(
+      std::ranges::equal(before->sentinel_routes,
+                         std::span(after->sentinel_routes).first(before->sentinel_routes.size())));
   /* Fields the patch does not name keep the base value. */
   CHECK(after->sprint_speed == before->sprint_speed);
-  CHECK(after->sentinel_count == before->sentinel_count);
   CHECK(after->patrol_speed == before->patrol_speed);
 
   const auto base_look = fps_sample::LoadTargetLook(plain);

@@ -242,7 +242,7 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
     alerted_sentinel_count = 0u;
     player_noise_timer = 0.0f;
     const ArenaHandles handles = SpawnArenaAndPlayer(world, type_registry, prefab_registry,
-                                                     config.sentinel_count, sentinel_tree);
+                                                     config.sentinel_routes, sentinel_tree);
     player_entity = handles.player;
     beacon_entity = handles.beacon;
     boost_pad_entity = handles.boost_pad;

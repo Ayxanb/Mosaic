@@ -195,7 +195,7 @@ mosaic::ecs::Entity SpawnSentinelBot(mosaic::ecs::World &world,
 ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world,
                                  const mosaic::serialize::TypeRegistry &type_registry,
                                  const mosaic::scene::PrefabRegistry &prefab_registry,
-                                 u32 sentinel_count,
+                                 std::span<const SentinelRoute> sentinel_routes,
                                  const std::shared_ptr<mosaic::ai::BehaviorTree> &tree);
 const char *AaModeName(mosaic::gfx_3d::AntiAliasingMode mode) noexcept;
 mosaic::gfx_3d::AntiAliasingMode CycleAaMode(mosaic::gfx_3d::AntiAliasingMode mode) noexcept;

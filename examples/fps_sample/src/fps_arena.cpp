@@ -336,7 +336,7 @@ mosaic::ecs::Entity SpawnSentinelBot(mosaic::ecs::World &world,
 ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world,
                                  const mosaic::serialize::TypeRegistry &type_registry,
                                  const mosaic::scene::PrefabRegistry &prefab_registry,
-                                 u32 sentinel_count,
+                                 std::span<const SentinelRoute> sentinel_routes,
                                  const std::shared_ptr<mosaic::ai::BehaviorTree> &tree) {
   ArenaHandles out{};
 
@@ -523,29 +523,12 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world,
     }
   }
 
-  /* Autonomous AI patrol/chase sentinel squad (6 drones on non-colliding loops) */
-  const std::array<std::array<glm::vec3, 3>, kMaxSentinels> sentinel_routes = {{
-      {{{-15.2f, kSentinelHeight, -14.0f},
-        {-6.0f, kSentinelHeight, -14.0f},
-        {-15.2f, kSentinelHeight, -9.8f}}},
-      {{{15.2f, kSentinelHeight, -14.0f},
-        {6.0f, kSentinelHeight, -14.0f},
-        {15.2f, kSentinelHeight, -9.8f}}},
-      {{{-15.2f, kSentinelHeight, 13.5f},
-        {-8.0f, kSentinelHeight, 10.0f},
-        {-15.2f, kSentinelHeight, 5.5f}}},
-      {{{15.2f, kSentinelHeight, 13.5f},
-        {8.0f, kSentinelHeight, 10.0f},
-        {15.2f, kSentinelHeight, 5.5f}}},
-      {{{-5.8f, kSentinelHeight, -1.2f},
-        {5.8f, kSentinelHeight, -1.2f},
-        {0.0f, kSentinelHeight, 0.8f}}},
-      {{{-5.8f, kSentinelHeight, -8.8f},
-        {5.8f, kSentinelHeight, -8.8f},
-        {0.0f, kSentinelHeight, -7.8f}}},
-  }};
-  for (u32 i = 0u; i < std::min(sentinel_count, kMaxSentinels); ++i) {
-    (void)SpawnSentinelBot(world, sentinel_routes[i], static_cast<f32>(i) * 1.05f, tree);
+  /* Autonomous AI patrol/chase sentinel squad */
+  for (std::size_t i = 0u; i < sentinel_routes.size(); ++i) {
+    SentinelRoute route = sentinel_routes[i];
+    for (glm::vec3 &point : route)
+      point.y = kSentinelHeight;
+    (void)SpawnSentinelBot(world, route, static_cast<f32>(i) * 1.05f, tree);
   }
 
   return out;
@@ -655,10 +638,12 @@ mosaic::VoidResult FpsSampleState::OnInit(mosaic::RuntimeHost &host) {
   /* Initialize RenderContext + composable opt-in passes. */
   const u32 init_w = host.FrameState().window_width;
   const u32 init_h = host.FrameState().window_height;
-  if (auto r = render_ctx.Initialize(dev, {.width = init_w,
-                                           .height = init_h,
-                                           .vsync = true,
-                                           .enable_gpu_profiler = !screenshot.Requested()});
+  if (auto r =
+          render_ctx.Initialize(dev, {.width = init_w,
+                                      .height = init_h,
+                                      .vsync = true,
+                                      .enable_gpu_profiler = !screenshot.Requested(),
+                                      .frame_graph = {.dump_graphs = host.GetApp().DumpGraphs()}});
       !r) {
     return std::unexpected(r.error());
   }
@@ -754,7 +739,7 @@ mosaic::VoidResult FpsSampleState::OnInit(mosaic::RuntimeHost &host) {
 
   auto &world = ecs_runtime.GetWorld();
   const ArenaHandles handles = SpawnArenaAndPlayer(world, type_registry, prefab_registry,
-                                                   config.sentinel_count, sentinel_tree);
+                                                   config.sentinel_routes, sentinel_tree);
   player_entity = handles.player;
   beacon_entity = handles.beacon;
   boost_pad_entity = handles.boost_pad;

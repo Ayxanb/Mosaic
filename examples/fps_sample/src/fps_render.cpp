@@ -235,7 +235,7 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
       char telem_line[192];
       std::snprintf(telem_line, sizeof(telem_line),
                     "P99 MS: %.2f  VRAM EST (MB): %.1f  AI ALERT: %u/%u", pct.p99_ms, vram_est_mb,
-                    alerted_sentinel_count, config.sentinel_count);
+                    alerted_sentinel_count, static_cast<u32>(config.sentinel_routes.size()));
       hud.DrawText(text_x, text_y, 1.4f, telem_line,
                    (alerted_sentinel_count > 0u) ? glm::vec4{1.0f, 0.32f, 0.28f, 1.0f}
                                                  : glm::vec4{0.42f, 0.96f, 0.88f, 1.0f});
