@@ -441,24 +441,19 @@ TEST_CASE("ecs::World::CopyHooks takes over hooks without calling them") {
   CHECK(counts.destroyed == 1);
 }
 
-TEST_CASE("CommandBuffer::Flush skips Create payload when deferred entity was already destroyed") {
+TEST_CASE("CommandBuffer::Flush survives a hook that destroys the entity being created") {
   mosaic::ecs::World world;
   mosaic::ecs::CommandBuffer cmd;
   mosaic::ecs::Entity killed = mosaic::ecs::InvalidEntity;
   world.RegisterOnComponentAdded<Velocity>(
       [](mosaic::ecs::World &w, mosaic::ecs::Entity e, void *user) {
-        const mosaic::ecs::Entity candidate{e.index + 1u, e.version};
-        if (w.IsValid(candidate)) {
-          *static_cast<mosaic::ecs::Entity *>(user) = candidate;
-          w.Destroy(candidate);
-        }
+        *static_cast<mosaic::ecs::Entity *>(user) = e;
+        w.Destroy(e);
       },
       &killed);
 
-  const auto d1 = cmd.CreateDeferred();
-  cmd.Add<Velocity>(d1, Velocity{3});
-  const auto d2 = cmd.CreateDeferred<Position>();
-  (void)d2;
+  cmd.Create(Velocity{3}, Position{});
+  cmd.Create<Position>();
   cmd.Flush(world);
   CHECK(killed.IsValid());
   CHECK(world.EntityCount() == 1u);

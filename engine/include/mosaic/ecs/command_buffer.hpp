@@ -22,20 +22,6 @@
 
 namespace mosaic::ecs {
 
-/// Placeholder for an entity that CommandBuffer::Flush() will create. Usable only with the buffer
-/// that issued it and only until its next Flush() or Clear().
-struct DeferredEntity {
-  u32 stream_index = U32_MAX;
-  u32 local_index = U32_MAX;
-
-  [[nodiscard]] constexpr bool IsValid() const noexcept {
-    return stream_index != U32_MAX && local_index != U32_MAX;
-  }
-  constexpr bool operator==(const DeferredEntity &) const noexcept = default;
-};
-
-inline constexpr DeferredEntity InvalidDeferredEntity{};
-
 /// Records structural changes and applies them at a synchronization point.
 ///
 /// Recording is safe from any thread: each job worker appends to its own stream without locking,
@@ -76,11 +62,9 @@ public:
     (PushCreateDefaultPayload<Components>(stream, owner), ...);
   }
 
-  /// Valued creation transaction: moves/copies initial component values into
-  /// the arena and commits them in one archetype transition at flush.
+  /// Create() from component values, which are copied or moved into the buffer now.
   template <typename... Components>
     requires(sizeof...(Components) > 0)
-  /// Create() from component values, which are copied or moved into the buffer now.
   void Create(Components &&...values) {
     static_assert(detail::AreTypesUnique<std::remove_cvref_t<Components>...>::value);
     auto lock = AcquireStreamLock();
@@ -95,149 +79,45 @@ public:
      ...);
   }
 
-  /// Create() of an empty entity that later commands can refer to.
-  [[nodiscard]] DeferredEntity CreateDeferred() {
-    auto lock = AcquireStreamLock();
-    const u32 slot = CurrentSlot();
-    WorkerStream &stream = StreamForSlot(slot);
-    const DeferredEntity handle{.stream_index = slot, .local_index = stream.deferred_count++};
-    stream.ReserveCommands(1);
-    stream.commands.push_back(Command{.op = Op::Create,
-                                      .owner_module = CurrentModuleId(),
-                                      .entity_deferred = handle,
-                                      .payload_size = 0u});
-    return handle;
-  }
-
-  /// Deferred default-constructed Create<Components...>() returning a placeholder handle resolved
-  /// at Flush().
-  template <typename... Components>
-    requires(sizeof...(Components) > 0)
-  [[nodiscard]] DeferredEntity CreateDeferred() {
-    static_assert(detail::AreTypesUnique<std::remove_cvref_t<Components>...>::value);
-    auto lock = AcquireStreamLock();
-    const u32 slot = CurrentSlot();
-    WorkerStream &stream = StreamForSlot(slot);
-    const DeferredEntity handle{.stream_index = slot, .local_index = stream.deferred_count++};
-    const u16 owner = CurrentModuleId();
-    stream.ReserveCommands(1 + sizeof...(Components));
-    stream.commands.push_back(Command{.op = Op::Create,
-                                      .owner_module = owner,
-                                      .entity_deferred = handle,
-                                      .payload_size = static_cast<u32>(sizeof...(Components))});
-    (PushCreateDefaultPayload<Components>(stream, owner), ...);
-    return handle;
-  }
-
-  /// Deferred valued Create(values...) returning a placeholder handle resolved at Flush().
-  template <typename... Components>
-    requires(sizeof...(Components) > 0)
-  [[nodiscard]] DeferredEntity CreateDeferred(Components &&...values) {
-    static_assert(detail::AreTypesUnique<std::remove_cvref_t<Components>...>::value);
-    auto lock = AcquireStreamLock();
-    const u32 slot = CurrentSlot();
-    WorkerStream &stream = StreamForSlot(slot);
-    const DeferredEntity handle{.stream_index = slot, .local_index = stream.deferred_count++};
-    const u16 owner = CurrentModuleId();
-    stream.ReserveCommands(1 + sizeof...(Components));
-    stream.commands.push_back(Command{.op = Op::Create,
-                                      .owner_module = owner,
-                                      .entity_deferred = handle,
-                                      .payload_size = static_cast<u32>(sizeof...(Components))});
-    (PushCreateValuePayload<std::remove_cvref_t<Components>>(stream, owner,
-                                                             std::forward<Components>(values)),
-     ...);
-    return handle;
-  }
-
-  /// Either kind of entity a command can name.
-  struct Target {
-    Target(Entity e) noexcept : entity(e) {}
-    Target(DeferredEntity d) noexcept : deferred(d) {}
-    Entity entity = {};
-    DeferredEntity deferred = InvalidDeferredEntity;
-  };
-
   /// Destroying an already dead entity is ignored at Flush().
-  void Destroy(Target target) { Push(Op::Destroy, 0u, target); }
+  void Destroy(Entity target) { Push(Op::Destroy, 0u, target); }
 
   /// Deferred add. Systems recording in parallel cannot see each other's records, so unlike
   /// World::Add this replaces a component that is already attached: the last record wins, exactly
   /// as with Set. The value is constructed now; commands on entities dead at Flush() are dropped.
   template <typename T, typename... Args> void Add(Entity entity, Args &&...args) {
-    PushComponentOp<T>(entity, InvalidDeferredEntity, std::forward<Args>(args)...);
-  }
-
-  template <typename T, typename... Args> void Add(DeferredEntity entity, Args &&...args) {
-    PushComponentOp<T>(InvalidEntity, entity, std::forward<Args>(args)...);
+    PushComponentOp<T>(entity, std::forward<Args>(args)...);
   }
 
   /// Same as Add().
   template <typename T, typename... Args> void Set(Entity entity, Args &&...args) {
-    PushComponentOp<T>(entity, InvalidDeferredEntity, std::forward<Args>(args)...);
-  }
-
-  template <typename T, typename... Args> void Set(DeferredEntity entity, Args &&...args) {
-    PushComponentOp<T>(InvalidEntity, entity, std::forward<Args>(args)...);
+    PushComponentOp<T>(entity, std::forward<Args>(args)...);
   }
 
   /// Deferred World::Remove.
-  template <typename T> void Remove(Target entity) {
+  template <typename T> void Remove(Entity entity) {
     Push(Op::Remove, ComponentIdFor<T>(), entity);
   }
 
   /// Deferred World::AddRelationById; ignored if either end is dead at Flush().
-  template <typename Rel> void AddRelation(Target source, Target target) {
+  template <typename Rel> void AddRelation(Entity source, Entity target) {
     Push(Op::AddRelation, RelationIdFor<Rel>(), source, target);
   }
 
   /// Deferred World::RemoveRelationById.
-  template <typename Rel> void RemoveRelation(Target source, Target target) {
+  template <typename Rel> void RemoveRelation(Entity source, Entity target) {
     Push(Op::RemoveRelation, RelationIdFor<Rel>(), source, target);
   }
 
-  /// Creates all deferred entities with their components, then applies the records stream by stream
-  /// and empties the buffer. Lifecycle hooks run during the flush; what they record is kept for the
-  /// next Flush(), and a Flush() from inside one does nothing.
+  /// Applies the records stream by stream and empties the buffer. Lifecycle hooks run during the
+  /// flush; what they record is kept for the next Flush(), and a Flush() from inside one does
+  /// nothing.
   void Flush(World &world) {
     if (flushing_)
       return;
     flushing_ = true;
     decltype(streams_) batch;
     batch.swap(streams_);
-
-    // Pass 1: Allocate concrete entities for all live CreateDeferred handles
-    // in deterministic stream order so subsequent commands (even across
-    // streams) can resolve them immediately.
-    std::array<std::vector<Entity>, kStreamCount> resolved{};
-    for (u32 s = 0u; s < kStreamCount; ++s) {
-      const auto &slot = batch[s];
-      if (!slot || slot->commands.empty() || slot->deferred_count == 0u)
-        continue;
-      resolved[s].assign(slot->deferred_count, InvalidEntity);
-      const size_t total = slot->commands.size();
-      for (size_t i = 0u; i < total; ++i) {
-        const Command &cmd = slot->commands[i];
-        if (cmd.op == Op::Create) {
-          if (cmd.entity_deferred.IsValid() && cmd.entity_deferred.stream_index == s &&
-              cmd.entity_deferred.local_index < resolved[s].size()) {
-            resolved[s][cmd.entity_deferred.local_index] = world.Create();
-          }
-          i += cmd.payload_size;
-        }
-      }
-    }
-
-    const auto resolve_entity = [&resolved](DeferredEntity deferred, Entity direct) noexcept {
-      if (!deferred.IsValid())
-        return direct;
-      if (deferred.stream_index >= kStreamCount)
-        return InvalidEntity;
-      const auto &table = resolved[deferred.stream_index];
-      if (deferred.local_index >= table.size())
-        return InvalidEntity;
-      return table[deferred.local_index];
-    };
 
     std::vector<ComponentId> batch_ids;
     std::vector<size_t> batch_arch_indices;
@@ -249,17 +129,6 @@ public:
                    "CommandBuffer: Create transaction lost its payload records");
       if (count == 0u)
         return;
-
-      if (!world.IsValid(created)) {
-        for (u32 k = 1u; k <= count; ++k) {
-          Command &sub = stream.commands[i + k];
-          if (sub.payload) {
-            sub.ops->destroy(sub.payload);
-            sub.payload = nullptr;
-          }
-        }
-        return;
-      }
 
       batch_ids.clear();
       batch_arch_indices.clear();
@@ -312,26 +181,7 @@ public:
       }
     };
 
-    // Pass 1b: Commit initial components for all CreateDeferred entities in
-    // deterministic stream order before any cross-stream Add/Set/Remove runs.
-    for (const auto &slot : batch) {
-      if (!slot || slot->commands.empty() || slot->deferred_count == 0u)
-        continue;
-      WorkerStream &stream = *slot;
-      const size_t total = stream.commands.size();
-      for (size_t i = 0u; i < total; ++i) {
-        const Command &cmd = stream.commands[i];
-        if (cmd.op == Op::Create) {
-          if (cmd.entity_deferred.IsValid()) {
-            const Entity created = resolve_entity(cmd.entity_deferred, InvalidEntity);
-            commit_create(stream, i, created);
-          }
-          i += cmd.payload_size;
-        }
-      }
-    }
-
-    // Pass 2: Commit all remaining commands in deterministic stream order.
+    // Streams replay in index order, so equal recordings give equal worlds.
     for (const auto &slot : batch) {
       if (!slot || slot->commands.empty())
         continue;
@@ -342,17 +192,13 @@ public:
         Command &cmd = stream.commands[i];
         switch (cmd.op) {
         case Op::Create: {
-          if (!cmd.entity_deferred.IsValid()) {
-            const Entity created = world.Create();
-            commit_create(stream, i, created);
-          }
+          commit_create(stream, i, world.Create());
           i += cmd.payload_size;
           break;
         }
         case Op::Add: {
-          const Entity target = resolve_entity(cmd.entity_deferred, cmd.entity);
-          if (world.IsValid(target))
-            cmd.ops->commit(world, target, cmd.payload);
+          if (world.IsValid(cmd.entity))
+            cmd.ops->commit(world, cmd.entity, cmd.payload);
           cmd.ops->destroy(cmd.payload);
           cmd.payload = nullptr;
           break;
@@ -360,25 +206,19 @@ public:
         case Op::Remove: {
           // IsValid + RemoveById handles both Archetype and Sparse components
           // safely.
-          const Entity target = resolve_entity(cmd.entity_deferred, cmd.entity);
-          world.RemoveById(target, cmd.component);
+          world.RemoveById(cmd.entity, cmd.component);
           break;
         }
         case Op::Destroy: {
-          const Entity target = resolve_entity(cmd.entity_deferred, cmd.entity);
-          world.Destroy(target);
+          world.Destroy(cmd.entity);
           break;
         }
         case Op::AddRelation: {
-          const Entity src = resolve_entity(cmd.entity_deferred, cmd.entity);
-          const Entity dst = resolve_entity(cmd.target_deferred, cmd.target);
-          world.AddRelationById(cmd.component, src, dst);
+          world.AddRelationById(cmd.component, cmd.entity, cmd.target);
           break;
         }
         case Op::RemoveRelation: {
-          const Entity src = resolve_entity(cmd.entity_deferred, cmd.entity);
-          const Entity dst = resolve_entity(cmd.target_deferred, cmd.target);
-          world.RemoveRelationById(cmd.component, src, dst);
+          world.RemoveRelationById(cmd.component, cmd.entity, cmd.target);
           break;
         }
         }
@@ -437,8 +277,6 @@ private:
     u32 component = 0; // ComponentId or RelationId
     Entity entity = {};
     Entity target = {}; // target entity for relation commands
-    DeferredEntity entity_deferred = InvalidDeferredEntity;
-    DeferredEntity target_deferred = InvalidDeferredEntity;
     void *payload = nullptr;
     const CommandTypeOps *ops = nullptr;
     u32 payload_size = 0; // bytes; component count on a Create record
@@ -461,7 +299,6 @@ private:
     std::vector<Command> commands;
     std::vector<PayloadBlock> blocks;
     size_t current_block = 0;
-    u32 deferred_count = 0u;
 
     ~WorkerStream() { Clear(); }
 
@@ -479,7 +316,6 @@ private:
       for (PayloadBlock &block : blocks)
         block.used = 0;
       current_block = 0;
-      deferred_count = 0u;
     }
 
     void ClearForModule(u16 module_id) noexcept {
@@ -535,7 +371,6 @@ private:
         for (PayloadBlock &block : blocks)
           block.used = 0;
         current_block = 0;
-        deferred_count = 0u;
       }
     }
 
@@ -574,27 +409,23 @@ private:
     return {};
   }
 
-  [[nodiscard]] WorkerStream &StreamForSlot(u32 slot) {
-    if (!streams_[slot])
-      streams_[slot] = std::make_unique<WorkerStream>();
-    return *streams_[slot];
+  [[nodiscard]] WorkerStream &Stream() {
+    std::unique_ptr<WorkerStream> &stream = streams_[CurrentSlot()];
+    if (!stream)
+      stream = std::make_unique<WorkerStream>();
+    return *stream;
   }
 
-  [[nodiscard]] WorkerStream &Stream() { return StreamForSlot(CurrentSlot()); }
-
-  void Push(Op op, u32 id, Target source, Target target = Entity{}) {
+  void Push(Op op, u32 id, Entity source, Entity target = {}) {
     auto lock = AcquireStreamLock();
     Stream().commands.push_back(Command{.op = op,
                                         .owner_module = CurrentModuleId(),
                                         .component = id,
-                                        .entity = source.entity,
-                                        .target = target.entity,
-                                        .entity_deferred = source.deferred,
-                                        .target_deferred = target.deferred});
+                                        .entity = source,
+                                        .target = target});
   }
 
-  template <typename T, typename... Args>
-  void PushComponentOp(Entity entity, DeferredEntity deferred, Args &&...args) {
+  template <typename T, typename... Args> void PushComponentOp(Entity entity, Args &&...args) {
     static_assert(alignof(T) <= kMaxPayloadAlign,
                   "Component alignment exceeds the 64-byte command arena alignment");
     auto lock = AcquireStreamLock();
@@ -608,7 +439,6 @@ private:
                 .owner_module = CurrentModuleId(),
                 .component = ComponentIdFor<T>(),
                 .entity = entity,
-                .entity_deferred = deferred,
                 .payload = slot,
                 .ops = OpsFor<T>(),
                 .payload_size = static_cast<u32>(sizeof(T))});

@@ -867,7 +867,7 @@ TEST_CASE("WorldSerializer: applies SchemaMigratorRegistry hooks on older schema
   CHECK(found == 1u);
 }
 
-TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::CreateDeferred + Set") {
+TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::ClearForModule") {
   ecs::World world;
   const Entity e = world.Create();
 
@@ -893,40 +893,23 @@ TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::CreateDeferred +
   world.Set<TestSparseBadge>(e, TestSparseBadge{9u});
   CHECK(world.Get<TestSparseBadge>(e).rank == 9u);
 
-  /* CommandBuffer::CreateDeferred + Set + AddRelation in a single Flush(). */
+  /* Entities recorded by a module that unloads are never created. */
   ecs::CommandBuffer cmd;
-  const ecs::DeferredEntity dp = cmd.CreateDeferred();
-  const ecs::DeferredEntity dc = cmd.CreateDeferred();
-  cmd.Set<TestPlayerComponent>(dp, TestPlayerComponent{.speed = 12.0f, .title = "DeferredParent"});
-  cmd.Add<TestPlayerComponent>(dc, TestPlayerComponent{.speed = 4.0f, .title = "DeferredChild"});
-  cmd.AddRelation<ecs::ChildOf>(dc, dp);
-
-  /* A cleared module's CreateDeferred must not leak entities into World. */
+  cmd.Create(TestPlayerComponent{.title = "Kept"});
   const u16 transient_mod = 777u;
   {
     const ModuleScope mod_scope(transient_mod);
-    const ecs::DeferredEntity leaked = cmd.CreateDeferred();
-    cmd.Set<TestPlayerComponent>(leaked, TestPlayerComponent{.title = "ShouldBeCleared"});
+    cmd.Create(TestPlayerComponent{.title = "ShouldBeCleared"});
   }
   cmd.ClearForModule(transient_mod);
 
   const u64 before_count = world.EntityCount();
   cmd.Flush(world);
-  CHECK(world.EntityCount() == before_count + 2u);
-
-  Entity resolved_p;
-  Entity resolved_c;
-  for (auto [ent, tp] : world.View<TestPlayerComponent>()) {
-    if (tp.title == "DeferredParent")
-      resolved_p = ent;
-    else if (tp.title == "DeferredChild")
-      resolved_c = ent;
-    CHECK(tp.title != "ShouldBeCleared");
+  CHECK(world.EntityCount() == before_count + 1u);
+  for (auto [ent, player] : world.View<TestPlayerComponent>()) {
+    (void)ent;
+    CHECK(player.title == "Kept");
   }
-  REQUIRE(world.IsValid(resolved_p));
-  REQUIRE(world.IsValid(resolved_c));
-  CHECK(world.Get<TestPlayerComponent>(resolved_p).speed == doctest::Approx(12.0f));
-  CHECK(world.HasRelation<ecs::ChildOf>(resolved_c, resolved_p));
 }
 
 TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dirty orphans") {
@@ -1079,33 +1062,6 @@ TEST_CASE("TypeRegistry: unwrapped components with data and version fields decod
   REQUIRE(world.Has<EnvelopeLikeComponent>(e));
   CHECK(world.Get<EnvelopeLikeComponent>(e).data == "hello");
   CHECK(world.Get<EnvelopeLikeComponent>(e).version == 42u);
-}
-
-TEST_CASE("CommandBuffer: a deferred entity's components precede other workers' commands on it") {
-  ecs::World world;
-  const Entity bystander = world.Create();
-  ecs::CommandBuffer cmd;
-
-  /* A thread outside the job system records into the last stream, so this thread's commands on the
-     entity replay first unless creation is committed ahead of every stream. */
-  REQUIRE(jobsystem::GetCurrentWorkerIndex() != U32_MAX);
-  ecs::DeferredEntity made;
-  std::thread([&] { made = cmd.CreateDeferred(Waypoint{.pos = {1.0f, 2.0f, 3.0f}}); }).join();
-  cmd.Add<TestPlayerComponent>(made, TestPlayerComponent{.title = "Added"});
-  cmd.Set<TestSparseBadge>(made, TestSparseBadge{4u});
-  cmd.Flush(world);
-
-  CHECK(world.EntityCount() == 2u);
-  CHECK(world.IsValid(bystander));
-  u32 found = 0u;
-  for (auto [entity, waypoint, player] : world.View<Waypoint, TestPlayerComponent>()) {
-    CHECK(waypoint.pos.y == 2.0f);
-    CHECK(player.title == "Added");
-    REQUIRE(world.Has<TestSparseBadge>(entity));
-    CHECK(world.Get<TestSparseBadge>(entity).rank == 4u);
-    ++found;
-  }
-  CHECK(found == 1u);
 }
 
 TEST_CASE("ECS: private types with the same name in two files are different components") {
