@@ -1,3 +1,5 @@
+include(deps/Jolt)
+
 set(MOSAIC_PHYSICS_PRIV_DEPS mosaic::serialize)
 if(MOSAIC_SHARED_LIBS)
   list(APPEND MOSAIC_PHYSICS_PRIV_DEPS $<BUILD_INTERFACE:vendor::jolt>)

@@ -145,7 +145,6 @@ class VulkanBackend final : public Backend {
 public:
   ~VulkanBackend() override;
   VoidResult Initialize(const DeviceDesc &);
-  Result<MemoryRequirements> Requirements(const BufferDesc &) override;
   Result<MemoryRequirements> Requirements(const TextureDesc &) override;
   Result<std::unique_ptr<NativeObject>> CreateObject(const CreateInfo &,
                                                      std::span<NativeObject *const>, u64) override;
@@ -172,7 +171,7 @@ public:
   void OnDeviceLost() override;
 
   VoidResult Create(VulkanObject &, const TextureViewDesc &, std::span<NativeObject *const>);
-  VoidResult Create(VulkanObject &, const BufferDesc &, std::span<NativeObject *const>, u64);
+  VoidResult Create(VulkanObject &, const BufferDesc &);
   VoidResult Create(VulkanObject &, const TextureDesc &, std::span<NativeObject *const>, u64);
   VoidResult Create(VulkanObject &, const SamplerDesc &);
   VoidResult Create(VulkanObject &, const ShaderDesc &);

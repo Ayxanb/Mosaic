@@ -14,7 +14,7 @@
 #include <mosaic/animation/components.hpp>
 #include <mosaic/audio/components.hpp>
 #include <mosaic/base/hash.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 #include <mosaic/ecs/asset_guid.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/reflect_codec.hpp>
@@ -350,7 +350,7 @@ TEST_SUITE("WorldSerializer") {
     CHECK(v2.squad[1].priority == doctest::Approx(3.0f));
   }
 
-  TEST_CASE("Scene SaveWorldState/LoadWorldState round-trips components, tags, and relations") {
+  TEST_CASE("A world blob round-trips components, tags, and relations") {
     mosaic::ecs::World src;
     const auto e1 = src.Create();
     auto &tr1 = mosaic::ecs::AddTransform(src, e1);
@@ -370,11 +370,12 @@ TEST_SUITE("WorldSerializer") {
                     "test.scene.enemy_tag", "Enemy Tag", "Tests", mosaic::serialize::kCompSnapshot))
                 .has_value());
 
-    const std::vector<u8> world_blob = mosaic::scene::SaveWorldState(src, reg);
+    std::vector<u8> world_blob;
+    mosaic::serialize::SaveWorldToBlob(src, reg, world_blob);
     REQUIRE_FALSE(world_blob.empty());
 
     mosaic::ecs::World state_dst;
-    const auto state_res = mosaic::scene::LoadWorldState(state_dst, reg, world_blob);
+    const auto state_res = mosaic::serialize::LoadWorldFromBlob(state_dst, reg, world_blob);
     REQUIRE(state_res.has_value());
     CHECK(state_res->entity_count == 2u);
     CHECK(state_res->relation_edges_loaded == 1u);

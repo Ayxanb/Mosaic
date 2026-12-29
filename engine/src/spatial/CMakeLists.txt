@@ -1,0 +1,1 @@
+mosaic_add_header_module(spatial)

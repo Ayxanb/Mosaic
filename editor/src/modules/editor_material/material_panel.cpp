@@ -161,6 +161,15 @@ void MaterialPanel::New() {
   Start(std::move(path), true);
 }
 
+void MaterialPanel::Renamed(const AssetRename &rename) {
+  const std::string path = rename.NewPath(document_.Path());
+  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty() ||
+                             std::ranges::contains(rename.rewritten, path))) {
+    Report("The material cannot be opened again",
+           document_.Open(*app_.Query<ProjectManager>(), path));
+  }
+}
+
 VoidResult MaterialPanel::Save() {
   const ProjectManager &project = *app_.Query<ProjectManager>();
   MOSAIC_TRY(document_.Save(project));
@@ -224,13 +233,6 @@ void MaterialPanel::FollowFile() {
 
 VoidResult MaterialPanel::RestoreCopy(const std::string &file, const std::string &path) {
   return document_.RestoreCopy(*app_.Query<ProjectManager>(), file, path);
-}
-
-void MaterialPanel::Moved(const AssetMove &move) {
-  const std::string path = MovedPath(document_.Path(), move.from, move.to);
-  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty())) {
-    Report("The material cannot be opened", document_.Open(*app_.Query<ProjectManager>(), path));
-  }
 }
 
 void MaterialPanel::Update() {

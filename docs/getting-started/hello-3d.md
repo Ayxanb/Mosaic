@@ -6,7 +6,7 @@ The code blocks marked as excerpts are copied from `examples/hello_3d/`, and `sc
 
 ## 1. Build and run
 
-You need a GPU and driver with Vulkan 1.3 and the Vulkan 1.4 SDK headers; see [Install & Build](install-and-build.md).
+You need a GPU and driver with Vulkan 1.3 and the Vulkan SDK headers `1.4.321` or newer; see [Install & Build](install-and-build.md).
 
 ```powershell
 # Windows
@@ -92,14 +92,10 @@ const mosaic::rhi::DeviceDesc dev_desc{
     .validation = false,
     .app_name = host.Config().title,
 };
-auto dev_res = mosaic::rhi::RhiDevice::Create(dev_desc);
-if (!dev_res) {
-  return std::unexpected(dev_res.error());
-}
-rhi = std::move(*dev_res);
+MOSAIC_TRY_ASSIGN(rhi, mosaic::rhi::RhiDevice::Create(dev_desc));
 ```
 
-`RhiDevice::Create` returns a `Result`, and `MOSAIC_TRY_ASSIGN` is the short form of the four lines that unwrap it. The `RenderContext` creates the swapchain, and the pipeline creates its shaders and buffers:
+`RhiDevice::Create` returns a `Result`. `MOSAIC_TRY_ASSIGN` stores its value, or returns its error from `OnInit`. The `RenderContext` creates the swapchain:
 
 <!-- excerpt: examples/hello_3d/src/main.cpp -->
 ```cpp
@@ -109,29 +105,27 @@ const mosaic::gfx::RenderContextConfig ctx_cfg{
     .vsync = true,
     .enable_gpu_profiler = false,
     .create_swapchain = true,
+    .frame_graph = {.dump_graphs = host.GetApp().DumpGraphs()},
 };
 MOSAIC_TRY(render_ctx.Initialize(*rhi, ctx_cfg));
 ```
 
-`CreatePipeline` is a separate function because shader hot reload calls it again:
+The pipeline creates its shaders and buffers:
 
 <!-- excerpt: examples/hello_3d/src/main.cpp -->
 ```cpp
 /* Only the sky and the HUD on top of forward PBR, tone mapped in the shader. */
-mosaic::VoidResult CreatePipeline() {
-  MOSAIC_TRY_ASSIGN(pipeline,
-                    mosaic::gfx_3d::Forward3DPipeline::Create(*rhi, assets,
-                                                              {.shadows = false,
-                                                               .clustered_lights = false,
-                                                               .gpu_culling = false,
-                                                               .ssao = false,
-                                                               .hdr_post = false,
-                                                               .debug_draw = false}));
-  return {};
-}
+MOSAIC_TRY_ASSIGN(pipeline,
+                  mosaic::gfx_3d::Forward3DPipeline::Create(*rhi, assets,
+                                                            {.shadows = false,
+                                                             .clustered_lights = false,
+                                                             .gpu_culling = false,
+                                                             .ssao = false,
+                                                             .hdr_post = false,
+                                                             .debug_draw = false}));
 ```
 
-`Forward3DConfig` decides which features exist. A feature that is off creates no GPU resources and cannot be turned on later. All of them are on by default; this example keeps the sky and the HUD.
+`Forward3DConfig` decides which features exist. A feature that is off creates no GPU resources and cannot be turned on later. This example keeps the sky and the HUD.
 
 ## 5. Put things in the scene
 
@@ -140,20 +134,16 @@ Meshes and materials live in the `GpuScene`. Each call returns a handle:
 <!-- excerpt: examples/hello_3d/src/main.cpp -->
 ```cpp
 /* Upload unit box and ground plane meshes plus two PBR materials. */
-auto box_res = gpu_scene.UploadMesh(*rhi, mosaic::assets::MakeBoxMesh(1.0f, 1.0f, 1.0f));
-if (!box_res) {
-  return std::unexpected(box_res.error());
-}
-auto floor_res =
-    gpu_scene.UploadMesh(*rhi, mosaic::assets::MakePlaneMesh(16.0f, 16.0f, 1u, 1u));
-if (!floor_res) {
-  return std::unexpected(floor_res.error());
-}
-auto cube_mat_res = gpu_scene.CreateMaterial({
-    .base_color = {0.22f, 0.68f, 0.96f, 1.0f},
-    .metallic = 0.15f,
-    .roughness = 0.35f,
-});
+MOSAIC_TRY_ASSIGN(const auto box_mesh,
+                  gpu_scene.UploadMesh(*rhi, mosaic::assets::MakeBoxMesh(1.0f, 1.0f, 1.0f)));
+MOSAIC_TRY_ASSIGN(
+    const auto floor_mesh,
+    gpu_scene.UploadMesh(*rhi, mosaic::assets::MakePlaneMesh(16.0f, 16.0f, 1u, 1u)));
+MOSAIC_TRY_ASSIGN(const auto cube_material, gpu_scene.CreateMaterial({
+                                                .base_color = {0.22f, 0.68f, 0.96f, 1.0f},
+                                                .metallic = 0.15f,
+                                                .roughness = 0.35f,
+                                            }));
 ```
 
 `MakeBoxMesh` and `MakePlaneMesh` generate geometry in code. To load a model instead, use `mosaic::assets::LoadMesh` (see [Assets & Modding](../guides/assets-and-modding.md)), or let the scene name it (see [Rendering & Shaders](../guides/rendering-and-shaders.md#meshes-and-materials-named-by-a-scene)).
@@ -167,7 +157,7 @@ cube = world.Create();
 auto &cube_tr = mosaic::ecs::AddTransform(world, cube);
 cube_tr.position = {0.0f, 1.0f, 0.0f};
 world.Add<mosaic::ecs::RenderMeshRefComponent>(
-    cube, mosaic::ecs::RenderMeshRefComponent{.mesh = *box_res, .material = *cube_mat_res});
+    cube, mosaic::ecs::RenderMeshRefComponent{.mesh = box_mesh, .material = cube_material});
 ```
 
 The camera is a component too. This one has no transform, so its own `position`, `yaw` and `pitch` are used. Angles are radians:
@@ -223,21 +213,12 @@ The host has already polled input when this runs; do not call `mosaic::input::Up
 
 ## 7. Draw
 
-A frame is: begin, describe what to draw, end. `BeginFrame` waits for a free frame slot and returns a `FrameBuilder`. The frame is skipped while there is nothing to draw into, for example when the window is minimized.
+`RenderContext::RenderFrame` waits for a free frame slot, calls your function with a `FrameBuilder` to describe what to draw, and then submits and presents. It does not call the function while there is nothing to draw into, for example when the window is minimized.
 
 <!-- excerpt: examples/hello_3d/src/main.cpp -->
 ```cpp
-auto frame_res = render_ctx.BeginFrame(*rhi);
-if (!frame_res) {
-  std::fprintf(stderr, "RenderContext::BeginFrame failed: %s\n",
-               frame_res.error().message.c_str());
-  host.RequestExit(1);
-  return;
-}
-
-auto &fg = *frame_res;
-if (!fg.IsSkipped()) {
-  const f32 aspect = static_cast<f32>(fg.Width()) / static_cast<f32>(std::max(fg.Height(), 1u));
+return render_ctx.RenderFrame(*rhi, [&](mosaic::gfx::FrameBuilder &fg) -> mosaic::VoidResult {
+  const f32 aspect = static_cast<f32>(fg.Width()) / static_cast<f32>(fg.Height());
   mosaic::gfx_3d::EcsFrameInputs inputs{};
   mosaic::gfx_3d::EcsRenderSync::SyncFrame(ecs.GetWorld(), gpu_scene, lights, aspect, inputs);
 ```
@@ -255,32 +236,22 @@ hud.DrawText(24.0f, 22.0f, 1.5f, "MOSAIC HELLO 3D", {0.95f, 0.98f, 1.0f, 1.0f});
 hud.DrawText(24.0f, 40.0f, 1.0f, "WASD: move cube | ESC: exit", {0.72f, 0.84f, 0.96f, 1.0f});
 ```
 
-One `AddToGraph` call adds every pass, and `EndFrame` records them, submits and presents:
+One `AddToGraph` call adds every pass:
 
 <!-- excerpt: examples/hello_3d/src/main.cpp -->
 ```cpp
-const mosaic::gfx_3d::Forward3DFrameInput input{
-    .scene = &gpu_scene,
-    .camera = inputs.camera,
-    .sun = inputs.sun,
-    .clear_color = {0.09f, 0.13f, 0.20f, 1.0f},
-};
-if (auto r = pipeline.AddToGraph(fg, input); !r) {
-  std::fprintf(stderr, "Forward3DPipeline::AddToGraph failed: %s\n",
-               r.error().message.c_str());
-  host.RequestExit(1);
-  return;
-}
-screenshot.AddToGraph(*rhi, fg, fg.ImportSwapchain(), frame.frame_index);
-
-if (auto er = render_ctx.EndFrame(*rhi, fg); !er) {
-  std::fprintf(stderr, "RenderContext::EndFrame failed: %s\n", er.error().message.c_str());
-  host.RequestExit(1);
-  return;
-}
+  MOSAIC_TRY(pipeline.AddToGraph(fg, {
+                                         .scene = &gpu_scene,
+                                         .camera = inputs.camera,
+                                         .sun = inputs.sun,
+                                         .clear_color = {0.09f, 0.13f, 0.20f, 1.0f},
+                                     }));
+  screenshot.AddToGraph(*rhi, fg, fg.ImportSwapchain(), frame.frame_index);
+  return {};
+});
 ```
 
-Nothing is drawn before `EndFrame`. Keep the scene and the pipeline unchanged and in place until it returns.
+Nothing is drawn while your function runs: `RenderFrame` records the passes after it returns. To do something between those steps, call `BeginFrame` and `EndFrame` yourself; `RenderFrame` is only the two of them.
 
 `OnResize` calls `RenderContext::Resize`. The pipeline follows the frame size by itself.
 
@@ -304,15 +275,15 @@ render_ctx.Destroy(*rhi);
 rhi.reset();
 ```
 
-`main` connects these methods to the host callbacks and calls `RuntimeHost::Run`, exactly as in [Hello 2D](hello-2d.md#3-the-program-owns-its-state).
+`main` connects these methods to the host with `BindCallbacks` and calls `RuntimeHost::Run`, exactly as in [Hello 2D](hello-2d.md#3-the-program-owns-its-state).
 
 ## 9. Edit shaders while it runs
 
-Debug builds reload the `forward_pbr`, `sky_dome` and `ui_quad` shaders when you save their `.slang` sources. See [hot reload](../guides/rendering-and-shaders.md#runtime-shader-hot-reload) and [screenshots](../guides/rendering-and-shaders.md#screenshots-and-golden-frames).
+Debug builds reload every shader the pipeline uses when you save its `.slang` source under `engine/assets/shaders_slang/`. See [hot reload](../guides/rendering-and-shaders.md#runtime-shader-hot-reload) and [screenshots](../guides/rendering-and-shaders.md#screenshots-and-golden-frames).
 
 ## 10. Turn features on
 
-Start from the default configuration to get shadows, clustered point lights, GPU culling, ambient occlusion, HDR with bloom and temporal anti-aliasing:
+Start from the default configuration to get shadows, clustered point lights, GPU culling, ambient occlusion, HDR with bloom and temporal anti-aliasing. Water, decals, outlines and 3D particles stay off until you set their `enable_*` fields in `Forward3DConfig`:
 
 ```cpp
 #include <span>

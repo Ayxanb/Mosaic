@@ -24,8 +24,6 @@ include(CompilerFlags)
 include(MosaicModule)
 include(QualityGates)
 
-set(MOSAIC_SDK_VOLK OFF CACHE INTERNAL "SDK loader" FORCE)
-set(MOSAIC_SDK_SYSTEM_VOLK OFF CACHE INTERNAL "SDK system loader" FORCE)
 # Coverage instrumentation has to reach the engine libraries, not only the harnesses.
 if(MOSAIC_BUILD_LIBFUZZERS)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR MSVC)
@@ -44,28 +42,27 @@ if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS)
   mosaic_add_engine_slang_shaders()
 endif()
 
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_2D AND MOSAIC_ENABLE_ECS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/hello_2d/CMakeLists.txt")
-  add_subdirectory(examples/hello_2d)
-endif()
+# Adds an example only when every target it needs is part of this build.
+function(mosaic_add_example name)
+  foreach(_target IN LISTS ARGN)
+    if(NOT TARGET ${_target})
+      message(STATUS "Mosaic: example ${name} skipped (needs ${_target})")
+      return()
+    endif()
+  endforeach()
+  add_subdirectory(examples/${name})
+endfunction()
 
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/hello_3d/CMakeLists.txt")
-  add_subdirectory(examples/hello_3d)
+if(MOSAIC_ENABLE_SLANG_SHADERS)
+  mosaic_add_example(hello_2d mosaic_cook mosaic::ecs mosaic::gfx_2d mosaic::ui)
+  mosaic_add_example(hello_3d mosaic_cook mosaic::ecs mosaic::gfx_3d)
+  mosaic_add_example(vulkan_sandbox mosaic_cook mosaic::ecs mosaic::gfx_3d)
+  mosaic_add_example(fps_sample mosaic_cook mosaic::ai mosaic::audio mosaic::ecs mosaic::gfx_3d
+    mosaic::input mosaic::physics mosaic::scene mosaic::stats)
+  mosaic_add_example(tps_sample mosaic_cook mosaic::ai mosaic::animation mosaic::audio mosaic::ecs
+    mosaic::gfx_3d mosaic::input mosaic::physics mosaic::stats)
 endif()
-
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/vulkan_sandbox/CMakeLists.txt")
-  add_subdirectory(examples/vulkan_sandbox)
-endif()
-
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_ENABLE_PHYSICS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/fps_sample/CMakeLists.txt")
-  add_subdirectory(examples/fps_sample)
-endif()
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_ENABLE_PHYSICS AND MOSAIC_ENABLE_ANIMATION AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/tps_sample/CMakeLists.txt")
-  add_subdirectory(examples/tps_sample)
-endif()
-
-if(MOSAIC_ENABLE_ECS AND MOSAIC_ENABLE_SCENE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/dedicated_server/CMakeLists.txt")
-  add_subdirectory(examples/dedicated_server)
-endif()
+mosaic_add_example(dedicated_server mosaic::ecs mosaic::scene)
 
 if(NOT MOSAIC_ENABLE_GFX)
   add_executable(mosaic_headless examples/headless/main.cpp)
@@ -89,15 +86,20 @@ include(CMakePackageConfigHelpers)
 
 # MosaicConfig.cmake re-creates every feature flag the SDK was built with.
 set(MOSAIC_SDK_FEATURE_FLAGS "")
-foreach(_feature IN ITEMS
-    ECS SCENE RHI GFX GFX_2D GFX_3D PHYSICS AUDIO ANIMATION ANIM_GFX AI INPUT STATS TRACY
-    IMPORTERS FILE_WATCHER SLANG_SHADERS)
+foreach(_feature IN LISTS MOSAIC_MODULE_OPTIONS ITEMS TRACY IMPORTERS FILE_WATCHER SLANG_SHADERS)
   if(MOSAIC_ENABLE_${_feature})
     string(APPEND MOSAIC_SDK_FEATURE_FLAGS "set(MOSAIC_ENABLE_${_feature} ON)\n")
   else()
     string(APPEND MOSAIC_SDK_FEATURE_FLAGS "set(MOSAIC_ENABLE_${_feature} OFF)\n")
   endif()
 endforeach()
+
+# The external packages each module links follow from the module table.
+foreach(_module IN ITEMS platform assets rhi)
+  mosaic_modules_using(${_module} MOSAIC_SDK_USES_${_module})
+endforeach()
+get_property(MOSAIC_RHI_SDK_PACKAGE GLOBAL PROPERTY MOSAIC_RHI_SDK_PACKAGE)
+get_property(MOSAIC_RHI_SDK_TARGET GLOBAL PROPERTY MOSAIC_RHI_SDK_TARGET)
 
 configure_package_config_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MosaicConfig.cmake.in"
@@ -127,6 +129,7 @@ install(EXPORT MosaicTargets
 install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/MosaicConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/MosaicConfigVersion.cmake"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MosaicGame.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SlangShaders.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Mosaic"
 )
@@ -142,5 +145,5 @@ if(MOSAIC_ENABLE_GFX)
 endif()
 
 configure_file("engine/assets/pack.json" "${PROJECT_BINARY_DIR}/bin/content/engine/pack.json" COPYONLY)
+install(FILES LICENSE THIRD_PARTY_LICENSES.md DESTINATION "${CMAKE_INSTALL_DATADIR}/mosaic")
 install(FILES "engine/assets/pack.json" DESTINATION "${CMAKE_INSTALL_DATADIR}/mosaic/content/engine")
-install(CODE "file(REMOVE_RECURSE \"\${CMAKE_INSTALL_PREFIX}/${CMAKE_INSTALL_LIBDIR}/pkgconfig\")")

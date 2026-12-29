@@ -180,7 +180,7 @@ VoidResult DeviceState::Retire(u32 index) {
    * Collect() never frees live GPU objects or recycles bindless slots while
    * in-flight frames may still reference them. */
   if (slot.native) {
-    bool has_bindless = slot.native->address != 0u;
+    bool has_bindless = false;
     for (u32 desc_index : slot.native->descriptor) {
       if (desc_index != InvalidIndex) {
         has_bindless = true;
@@ -214,7 +214,7 @@ VoidResult DeviceState::Collect() {
     const auto value = Observe(backend->Query(QueueType(i)));
     if (!value)
       return std::unexpected(value.error());
-    if (*value == U64_MAX || *value > issued[i]) {
+    if (*value == U64_MAX || *value > submitting[i]) {
       MarkLost();
       return Lost();
     }
@@ -316,18 +316,10 @@ Result<u32> DeviceState::Create(ResourceKind kind, const CreateInfo &desc, Resou
       if (!slot)
         return Invalid("Invalid transient heap");
       const auto &heap_desc = std::get<TransientHeapDesc>(slot->info);
-      Result<MemoryRequirements> req;
-      if (const auto *buffer = std::get_if<BufferDesc>(&desc)) {
-        if (buffer->memory != MemoryAccess::Device)
-          return Invalid("Placed buffers require device memory");
-        req = Observe(backend->Requirements(*buffer));
-      } else {
-        req = Observe(backend->Requirements(std::get<TextureDesc>(desc)));
-      }
+      const auto req = Observe(backend->Requirements(std::get<TextureDesc>(desc)));
       if (!req)
         return std::unexpected(req.error());
-      if (req->requires_dedicated || req->allocation_class != heap_desc.allocation_class ||
-          req->heap_kind != heap_desc.heap_kind ||
+      if (req->requires_dedicated || req->heap_kind != heap_desc.heap_kind ||
           (req->memory_types != 0 && slot->native->memory_type != InvalidIndex &&
            (req->memory_types & (1u << slot->native->memory_type)) == 0) ||
           offset % req->alignment || heap_desc.alignment % req->alignment ||
@@ -512,6 +504,7 @@ Result<TimelinePoint> DeviceState::SubmitBatch(QueueType queue,
     if (issued[queue_index] == WholeSize)
       return Failure("RHI timeline exhausted");
     point = TimelinePoint{issued[queue_index] + 1, device, canonical};
+    submitting[queue_index] = point.value;
   }
   const std::span<const NativeWait> waits{
       large_waits.empty() ? inline_waits.data() : large_waits.data(), wait_count};
@@ -778,14 +771,6 @@ Result<PipelineHandle> RhiDevice::CreateComputePipeline(const ComputePipelineDes
     return Invalid("Invalid compute entry point");
   return Make<PipelineHandle>(*state_, ResourceKind::Pipeline, desc, true);
 }
-Result<MemoryRequirements> RhiDevice::GetBufferMemoryRequirements(const BufferDesc &desc) {
-  std::shared_lock lock(state_->mutex);
-  if (state_->lost.load(std::memory_order_acquire))
-    return state_->Lost();
-  if (!Valid(desc))
-    return Invalid("Invalid buffer descriptor");
-  return state_->Observe(state_->backend->Requirements(desc));
-}
 Result<MemoryRequirements> RhiDevice::GetTextureMemoryRequirements(const TextureDesc &desc) {
   std::shared_lock lock(state_->mutex);
   if (state_->lost.load(std::memory_order_acquire))
@@ -799,15 +784,9 @@ Result<TextureViewHandle> RhiDevice::CreateTextureView(const TextureViewDesc &de
 }
 Result<MemoryHeapHandle> RhiDevice::CreateTransientHeap(const TransientHeapDesc &desc) {
   if (!desc.size || !std::has_single_bit(desc.alignment) ||
-      desc.allocation_class > MemoryClass::OptimalImage ||
       (desc.heap_kind != HeapKind::GpuOnly && desc.heap_kind != HeapKind::RenderTargetTransient))
     return Invalid("Invalid transient heap descriptor");
   return Make<MemoryHeapHandle>(*state_, ResourceKind::MemoryHeap, desc, desc);
-}
-Result<BufferHandle> RhiDevice::CreatePlacedBuffer(const BufferDesc &desc, Placement placement) {
-  if (!Valid(desc) || !placement.heap)
-    return Invalid("Invalid placed buffer descriptor");
-  return Make<BufferHandle>(*state_, ResourceKind::Buffer, desc, desc, placement);
 }
 Result<TextureHandle> RhiDevice::CreatePlacedTexture(const TextureDesc &desc, Placement placement) {
   if (!Valid(desc) || !placement.heap)
@@ -856,13 +835,6 @@ Result<u32> RhiDevice::GetBindlessIndex(TextureHandle h, DescriptorTable table) 
 }
 Result<u32> RhiDevice::GetBindlessIndex(SamplerHandle h, DescriptorTable table) const {
   return Descriptor(*state_, h.Bits(), ResourceKind::Sampler, table);
-}
-Result<u64> RhiDevice::GetBufferDeviceAddress(BufferHandle handle) const {
-  std::shared_lock lock(state_->mutex);
-  const auto *slot = state_->Lookup(handle.Bits(), ResourceKind::Buffer);
-  if (!slot || !slot->native->address)
-    return Invalid("Buffer has no device address");
-  return slot->native->address;
 }
 VoidResult RhiDevice::WaitForBufferReuse(BufferHandle handle) {
   std::array<u64, QueueCount> last{};

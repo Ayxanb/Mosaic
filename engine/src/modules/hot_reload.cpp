@@ -109,8 +109,9 @@ u32 ShadowCopyModuleLoader::SweepOrphanedShadows(std::string_view directory) noe
 Result<ShadowCopyModuleLoader::Image>
 ShadowCopyModuleLoader::OpenImage(std::string_view source_library_path) {
   std::error_code ec;
-  const auto src = PathFromUtf8<fs::path>(source_library_path);
-  if (!fs::is_regular_file(src, ec)) {
+  /* The system loader looks a bare file name up in its own search path instead of here. */
+  const fs::path src = fs::absolute(PathFromUtf8<fs::path>(source_library_path), ec);
+  if (ec || !fs::is_regular_file(src, ec)) {
     return std::unexpected(Error{ErrorCategory::IoFailure, "Hot-reload source library not found"});
   }
 

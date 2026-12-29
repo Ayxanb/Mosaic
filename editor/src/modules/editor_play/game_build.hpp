@@ -7,6 +7,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/platform/process.hpp>
 
+#include "modules/editor_play/game_library.hpp"
 #include "modules/editor_play/output_log.hpp"
 
 namespace mosaic {
@@ -14,8 +15,6 @@ class App;
 } // namespace mosaic
 
 namespace mosaic::editor {
-
-class GameLibrary;
 
 /// Runs the build commands of the open project's game.json one after another, without blocking.
 /// They run a project's programs, so they need the permission of GameLibrary. Destroying it, or
@@ -54,8 +53,8 @@ private:
   GameLibrary &library_;
   OutputLog output_{};
   std::optional<platform::Process> process_{};
-  std::vector<std::vector<std::string>> commands_{}; ///< As they were when the build started.
-  size_t next_ = 0u;                                 ///< Index of the command that runs.
+  std::vector<GameCommand> commands_{}; ///< As game.json listed them when the build started.
+  size_t next_ = 0u;                    ///< Index of the command that runs.
   u64 project_ = 0u;     ///< ProjectManager generation that the build or the question belongs to.
   bool waiting_ = false; ///< For the user's answer.
   bool failed_ = false;

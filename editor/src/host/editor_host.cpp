@@ -158,8 +158,7 @@ public:
   void Render(RuntimeHost &host, const RuntimeFrameState &state) {
     if (auto *recovery = host.GetApp().Query<Recovery>())
       recovery->Update(static_cast<f32>(state.frame_dt));
-    if (const auto *ui = host.GetApp().Query<UiRegistry>())
-      ui->Update(host.GetApp(), static_cast<f32>(state.frame_dt));
+    registry_.Update(host.GetApp(), static_cast<f32>(state.frame_dt));
     if (state.window_minimized) {
       frame_begun_.reset();
       return;

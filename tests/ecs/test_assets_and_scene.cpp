@@ -22,6 +22,10 @@
 #include <mosaic/ecs/transforms.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -695,7 +699,7 @@ TEST_SUITE("AssetsAndScene") {
     REQUIRE(world.Has<VitalityComponent>(colonist));
     CHECK(world.Get<VitalityComponent>(colonist).health == 100);
 
-    mosaic::scene::UpdateSceneTransforms(world, 1u, true);
+    mosaic::world::UpdateTransforms(world, 1u, true);
     REQUIRE(world.Has<mosaic::ecs::WorldTransformComponent>(colonist));
     CHECK(world.Get<mosaic::ecs::WorldTransformComponent>(colonist).world[3][0] ==
           doctest::Approx(12.0f));
@@ -764,6 +768,9 @@ TEST_SUITE("AssetsAndScene") {
     }
     write(base / "item.json", R"({"keep": 1, "drop_me": 2, "tags": ["base"]})");
     write(base / "mx.json", R"({"from_mixin": true})");
+    write(base / "nested.json", R"({"a": {"drop_me": 1, "keep": 2, "tags": ["base"]}})");
+    write(mod / "nested.json",
+          R"({"a": {"$mixins": "mx.json", "drop_me": null, "tags": {"$append": ["mod"]}}})");
     write(mod / "item.json",
           R"({"$mixins": "mx.json", "drop_me": null, "tags": {"$append": ["mod"]}})");
 
@@ -773,6 +780,11 @@ TEST_SUITE("AssetsAndScene") {
 
     const auto boom = assets.ResolvePatchedJson("l14.json", 64u);
     CHECK_FALSE(boom.has_value());
+
+    /* A mixin named deeper in a patch leaves the directives beside it intact. */
+    const auto nested = assets.ResolvePatchedJson("nested.json");
+    REQUIRE(nested.has_value());
+    CHECK(nested->value.Dump() == R"({"a":{"from_mixin":true,"keep":2,"tags":["base","mod"]}})");
 
     const auto merged = assets.ResolvePatchedJson("item.json");
     REQUIRE(merged.has_value());
@@ -790,3 +802,40 @@ TEST_SUITE("AssetsAndScene") {
   }
 
 } /* TEST_SUITE("AssetsAndScene") */
+
+#if defined(_WIN32) || defined(__linux__)
+TEST_CASE("ZipStreamWriter refuses to finish an archive after an entry failed midway") {
+  const fs::path dir = fs::temp_directory_path() / "mosaic_zip_failed_entry";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path archive = dir / "out.zip";
+
+  /* A file that opens but cannot be read. */
+#ifdef _WIN32
+  const fs::path unreadable = dir / "locked.bin";
+  std::ofstream(unreadable, std::ios::binary) << std::string(4096u, 'x');
+  const HANDLE lock = CreateFileW(unreadable.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  REQUIRE(LockFile(lock, 0u, 0u, 4096u, 0u));
+#else
+  const fs::path unreadable = "/proc/self/mem";
+#endif
+
+  const std::vector<u8> good(16u, u8{7u});
+  for (const bool compress : {false, true}) {
+    mosaic::ZipStreamWriter writer;
+    REQUIRE(writer.Begin(archive.string()));
+    REQUIRE(writer.AddBytes("good.bin", good));
+    CHECK_FALSE(writer.AddFileFromDisk("bad.bin", unreadable.string(), false, compress));
+    CHECK_FALSE(writer.AddBytes("later.bin", good));
+    CHECK_FALSE(writer.Finish());
+    CHECK_FALSE(fs::exists(archive));
+  }
+#ifdef _WIN32
+  CloseHandle(lock);
+#endif
+  fs::remove_all(dir);
+}
+#endif

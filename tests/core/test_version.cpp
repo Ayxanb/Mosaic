@@ -45,9 +45,9 @@ TEST_CASE("Version: the compatible range is one minor line before 1.0.0, one maj
 
 TEST_CASE("Version: the engine and sample packs accept this host API") {
   const std::filesystem::path root(MOSAIC_TEST_SOURCE_ROOT);
-  for (const char *pack : {"engine/assets", "examples/fps_sample",
-                           "examples/fps_sample/mods/overdrive_patch", "examples/hello_2d",
-                           "examples/hello_3d", "examples/tps_sample", "examples/vulkan_sandbox"}) {
+  for (const char *pack :
+       {"engine/assets", "examples/fps_sample", "examples/fps_sample/mods/overdrive_patch",
+        "examples/hello_2d", "examples/tps_sample", "examples/vulkan_sandbox"}) {
     CAPTURE(pack);
     std::string text;
     REQUIRE(mosaic::platform::fs::ReadTextFile(root / pack / "pack.json", &text).has_value());

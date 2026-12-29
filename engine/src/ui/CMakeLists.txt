@@ -1,4 +1,4 @@
-# Headless-safe UI layout, styling, focus, and retained widget module (Rank 4).
+# Headless-safe UI layout, styling, focus, and retained widget module.
 mosaic_add_module(
   NAME ui
   SOURCES

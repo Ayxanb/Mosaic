@@ -211,23 +211,22 @@ VoidResult AnimGraphPanel::Save() {
 }
 
 void AnimGraphPanel::Open(std::string path) {
-  app_.Query<UnsavedChanges>()->Guard({kDocument}, [this, path = std::move(path)] {
-    const VoidResult opened = document_.Open(*app_.Query<ProjectManager>(), path);
-    if (opened) {
-      return;
-    }
-    if (auto *notices = app_.Query<Notifications>()) {
-      notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be opened",
-                    opened.error().message);
-    }
-  });
+  app_.Query<UnsavedChanges>()->Guard({kDocument},
+                                      [this, path = std::move(path)] { Reopen(path); });
 }
 
-void AnimGraphPanel::ReadAgain(const std::string &path) {
+void AnimGraphPanel::Reopen(const std::string &path) {
   const VoidResult opened = document_.Open(*app_.Query<ProjectManager>(), path);
   if (auto *notices = app_.Query<Notifications>(); notices != nullptr && !opened) {
-    notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be read again",
+    notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be opened",
                   opened.error().message);
+  }
+}
+
+void AnimGraphPanel::Renamed(const AssetRename &rename) {
+  const std::string path = rename.NewPath(document_.Path());
+  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty())) {
+    Reopen(path);
   }
 }
 
@@ -239,19 +238,12 @@ void AnimGraphPanel::FollowFile() {
   }
   if (document_.IsOpen() && !document_.IsDirty() && list->HasChanged(document_.Path()) &&
       document_.IsOutdated(*app_.Query<ProjectManager>())) {
-    ReadAgain(std::string(document_.Path()));
+    Reopen(std::string(document_.Path()));
   }
 }
 
 VoidResult AnimGraphPanel::RestoreCopy(const std::string &file, const std::string &path) {
   return document_.RestoreCopy(*app_.Query<ProjectManager>(), file, path);
-}
-
-void AnimGraphPanel::Moved(const AssetMove &move) {
-  const std::string path = MovedPath(document_.Path(), move.from, move.to);
-  if (document_.IsOpen() && (path != document_.Path() || document_.IsDirty())) {
-    ReadAgain(path);
-  }
 }
 
 void AnimGraphPanel::Update() {

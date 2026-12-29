@@ -1,16 +1,23 @@
 #include "modules/editor_assets/asset_ops.hpp"
 
 #include <filesystem>
+#include <functional>
+#include <set>
 #include <span>
 #include <system_error>
 #include <utility>
+#include <vector>
 
 #include <mosaic/base/json.hpp>
 #include <mosaic/base/path_arg.hpp>
+#include <mosaic/gfx_3d/material_asset.hpp>
 #include <mosaic/platform/filesystem.hpp>
+#include <mosaic/serialize/type_registry.hpp>
 
 #include "modules/editor_core/asset_drag.hpp"
+#include "modules/editor_core/asset_rename.hpp"
 #include "modules/editor_core/project.hpp"
+#include "node_graph/document_files.hpp"
 
 namespace mosaic::editor {
 
@@ -47,15 +54,14 @@ namespace fs = std::filesystem;
   return true;
 }
 
-[[nodiscard]] bool IsRefContainer(std::string_view name) noexcept {
-  if (EqualsIgnoringCase(name, "pack.json")) {
-    return false;
-  }
-  return (name.size() > 11u && EqualsIgnoringCase(name.substr(name.size() - 11u), ".scene.json")) ||
-         (name.size() > 12u &&
-          EqualsIgnoringCase(name.substr(name.size() - 12u), ".prefab.json")) ||
-         (name.size() > 9u && EqualsIgnoringCase(name.substr(name.size() - 9u), ".mat.json")) ||
-         (name.size() > 10u && EqualsIgnoringCase(name.substr(name.size() - 10u), ".animgraph"));
+[[nodiscard]] bool HasSuffix(std::string_view name, std::string_view suffix) noexcept {
+  return name.size() > suffix.size() &&
+         EqualsIgnoringCase(name.substr(name.size() - suffix.size()), suffix);
+}
+
+[[nodiscard]] std::string ToUtf8(const fs::path &path) {
+  const auto text = path.generic_u8string();
+  return std::string(text.begin(), text.end());
 }
 
 [[nodiscard]] VoidResult WriteNewJson(const ProjectManager &project, std::string_view virtual_path,
@@ -74,56 +80,203 @@ namespace fs = std::filesystem;
   return platform::fs::WriteFileAtomic(disk, std::as_bytes(std::span(content)));
 }
 
-bool RewriteJsonRefs(JsonValue &node, std::string_view old_path, std::string_view new_path,
-                     std::string_view old_prefix, bool is_dir) {
-  bool modified = false;
-  if (node.View().IsString()) {
-    const auto text = node.View().AsString();
+// Changes the references to a renamed asset in one document. The functions return whether they
+// changed anything.
+class ReferenceRewriter {
+public:
+  ReferenceRewriter(const AssetRename &rename, const serialize::TypeRegistry &types)
+      : rename_(rename), types_(types) {}
+
+  bool Scene(JsonValue &document) {
+    return Child(document, "entities", [this](JsonValue &list) {
+      return Items(list, [this](JsonValue &entity) {
+        bool changed = Reference(entity, "prefab");
+        changed |= Child(entity, "components", [this](JsonValue &v) { return Components(v); });
+        changed |= Child(entity, "overrides", [this](JsonValue &v) { return Overrides(v); });
+        return changed;
+      });
+    });
+  }
+
+  bool Material(JsonValue &document) {
+    bool changed = false;
+    const gfx_3d::MaterialAsset fields{};
+    Reflect<gfx_3d::MaterialAsset>::ForEachField(
+        fields, [&](const char *name, const auto &, const FieldMeta &meta) {
+          changed |= !meta.asset.empty() && Reference(document, name);
+        });
+    return changed;
+  }
+
+  // Components that mention the asset, but whose code is not loaded to say which fields are paths.
+  [[nodiscard]] const std::set<std::string, std::less<>> &Unknown() const { return unknown_; }
+
+private:
+  template <typename Fn> static bool Child(JsonValue &object, std::string_view key, Fn &&change) {
+    const auto found = object.Find(key);
+    if (!found) {
+      return false;
+    }
+    JsonValue child = found->Clone();
+    return change(child) && object.Set(key, std::move(child)).has_value();
+  }
+
+  template <typename Fn> static bool Items(JsonValue &list, Fn &&change) {
+    if (!list.IsArray()) {
+      return false;
+    }
+    JsonValue out = JsonValue::Array();
+    bool changed = false;
+    for (u64 i = 0u; i < list.Size(); ++i) {
+      JsonValue item = list.At(i).Clone();
+      changed |= change(item);
+      (void)out.Push(std::move(item)); // cannot fail: it is an array
+    }
+    if (changed) {
+      list = std::move(out);
+    }
+    return changed;
+  }
+
+  bool Path(JsonValue &value) const {
+    const auto text = value.View().AsString();
     if (!text) {
       return false;
     }
-    if (*text == old_path) {
-      node = JsonValue(new_path);
-      return true;
+    const std::string moved = rename_.NewPath(*text);
+    if (moved == *text) {
+      return false;
     }
-    if (is_dir && text->starts_with(old_prefix)) {
-      std::string replaced(new_path);
-      replaced.push_back('/');
-      replaced.append(text->substr(old_prefix.size()));
-      node = JsonValue(std::string_view(replaced));
-      return true;
-    }
-    return false;
+    value = JsonValue(std::string_view(moved));
+    return true;
   }
-  if (node.IsArray()) {
-    JsonValue out = JsonValue::Array();
-    for (u64 i = 0u; i < node.Size(); ++i) {
-      JsonValue child = node.View().At(i).Clone();
-      if (RewriteJsonRefs(child, old_path, new_path, old_prefix, is_dir)) {
-        modified = true;
-      }
-      (void)out.Push(std::move(child));
-    }
-    if (modified) {
-      node = std::move(out);
-    }
-    return modified;
+
+  // A path, or an object with "guid" and "path".
+  bool AssetValue(JsonValue &value) const {
+    return value.IsObject() ? Child(value, "path", [this](JsonValue &path) { return Path(path); })
+                            : Path(value);
   }
-  if (node.IsObject()) {
-    std::vector<std::pair<std::string, JsonValue>> updates;
-    node.View().ForEachMember([&](std::string_view key, JsonView val) {
-      JsonValue child = val.Clone();
-      if (RewriteJsonRefs(child, old_path, new_path, old_prefix, is_dir)) {
-        updates.emplace_back(std::string(key), std::move(child));
-      }
+
+  // One asset or a list of them.
+  bool Reference(JsonValue &object, std::string_view key) const {
+    return Child(object, key, [this](JsonValue &value) {
+      return value.IsArray() ? Items(value, [this](JsonValue &item) { return AssetValue(item); })
+                             : AssetValue(value);
     });
-    for (auto &[key, val] : updates) {
-      (void)node.Set(key, std::move(val));
-      modified = true;
-    }
-    return modified;
   }
-  return false;
+
+  bool Component(std::string_view name, JsonValue &data) {
+    const serialize::ComponentTypeDesc *const type = types_.Find(name);
+    if (type == nullptr) {
+      if (data.Dump().contains(rename_.from)) {
+        unknown_.emplace(name);
+      }
+      return false;
+    }
+    bool changed = false;
+    for (const serialize::ComponentFieldDesc &field : type->fields) {
+      changed |= !field.meta.asset.empty() && Reference(data, field.name);
+    }
+    return changed;
+  }
+
+  // An object of name to data, or name to {"data": ..., "version": ...}.
+  bool Components(JsonValue &object) {
+    std::vector<std::string> names;
+    object.View().ForEachMember([&](std::string_view name, JsonView) { names.emplace_back(name); });
+    bool changed = false;
+    for (const std::string &name : names) {
+      changed |= Child(object, name, [&](JsonValue &entry) {
+        const auto component = [&](JsonValue &data) { return Component(name, data); };
+        return entry.Find("data") ? Child(entry, "data", component) : component(entry);
+      });
+    }
+    return changed;
+  }
+
+  // The same object, or a list of {"component_name": ..., "patch": {...}}.
+  bool Overrides(JsonValue &overrides) {
+    if (!overrides.IsArray()) {
+      return Components(overrides);
+    }
+    return Items(overrides, [this](JsonValue &item) {
+      const auto name = item.Find("component_name");
+      const auto text = name ? name->AsString() : Result<std::string_view>(std::string_view{});
+      const std::string component = text ? std::string(*text) : std::string();
+      return Child(item, "patch", [&](JsonValue &patch) { return Component(component, patch); });
+    });
+  }
+
+  const AssetRename &rename_;
+  const serialize::TypeRegistry &types_;
+  std::set<std::string, std::less<>> unknown_{};
+};
+
+struct Rewrite {
+  std::string virtual_path{}; // before the rename
+  std::string before{};
+  std::string after{};
+};
+
+// What to change in the files of Pack #0, before anything is touched.
+[[nodiscard]] Result<std::vector<Rewrite>> PlanRewrites(const ProjectManager &project,
+                                                        const serialize::TypeRegistry &types,
+                                                        AssetRename &rename) {
+  std::vector<Rewrite> rewrites;
+  ReferenceRewriter rewriter(rename, types);
+  const ProjectPack &base = project.Packs().front();
+  const fs::path root = PathFromUtf8<fs::path>(base.path);
+  const std::string prefix =
+      base.manifest.mount_prefix.empty() ? std::string() : base.manifest.mount_prefix + "/";
+  std::error_code ec;
+  for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+    std::error_code file_ec;
+    const std::string name = ToUtf8(it->path().filename());
+    if (it->is_directory(file_ec)) {
+      if (name.starts_with('.') || (it.depth() == 0 && (name == "mods" || name == "build" ||
+                                                        name.starts_with("cmake-build-")))) {
+        it.disable_recursion_pending();
+      }
+      continue;
+    }
+    const bool is_material = HasSuffix(name, ".mat.json");
+    if (!it->is_regular_file(file_ec) ||
+        !(is_material || HasSuffix(name, ".scene.json") || HasSuffix(name, ".prefab.json"))) {
+      continue;
+    }
+    Rewrite rewrite{.virtual_path = prefix + ToUtf8(it->path().lexically_relative(root))};
+    auto document = platform::fs::ReadTextFile(it->path(), &rewrite.before).and_then([&] {
+      return JsonValue::Parse(rewrite.before);
+    });
+    if (!document) {
+      rename.warnings.push_back("'" + rewrite.virtual_path +
+                                "' cannot be read: " + document.error().message);
+      continue;
+    }
+    if (is_material ? rewriter.Material(*document) : rewriter.Scene(*document)) {
+      rewrite.after = document->Dump(2) + "\n";
+      rewrites.push_back(std::move(rewrite));
+    }
+  }
+  if (ec) {
+    return std::unexpected(IoFail("the project cannot be searched: " + ec.message()));
+  }
+  for (const std::string &name : rewriter.Unknown()) {
+    rename.warnings.push_back("Components '" + name + "' name it, but their code is not loaded.");
+  }
+  return rewrites;
+}
+
+// The places of nodes are kept beside the project under the path of their graph.
+void MovePlaces(const ProjectManager &project, const AssetRename &rename, bool is_dir) {
+  const auto places = [&](const std::string &path) {
+    return is_dir ? PlacesFile(project, path + "/_").parent_path() : PlacesFile(project, path);
+  };
+  const fs::path from = places(rename.from), to = places(rename.to);
+  std::error_code ec;
+  if (fs::exists(from, ec) && platform::fs::CreateDirectories(to.parent_path())) {
+    fs::rename(from, to, ec); // without its places a graph is only arranged anew
+  }
 }
 
 } // namespace
@@ -195,67 +348,56 @@ VoidResult CreateShaderFile(const ProjectManager &project, std::string_view virt
                       "}\n");
 }
 
-Result<RenameResult> RenameAsset(const ProjectManager &project, std::string_view old_virtual,
-                                 std::string_view new_virtual) {
-  MOSAIC_TRY_ASSIGN(const std::string old_disk_str, ResolvePack0Path(project, old_virtual));
-  MOSAIC_TRY_ASSIGN(const std::string new_disk_str, ResolvePack0Path(project, new_virtual));
+Result<AssetRename> RenameAsset(const ProjectManager &project, const serialize::TypeRegistry &types,
+                                std::string_view old_virtual, std::string_view new_virtual) {
+  AssetRename rename{.from = std::string(old_virtual), .to = std::string(new_virtual)};
+  MOSAIC_TRY_ASSIGN(rename.from_disk, ResolvePack0Path(project, old_virtual));
+  MOSAIC_TRY_ASSIGN(rename.to_disk, ResolvePack0Path(project, new_virtual));
   if (old_virtual == new_virtual) {
-    return RenameResult{};
+    return rename;
   }
-  const fs::path old_disk = PathFromUtf8<fs::path>(old_disk_str);
-  const fs::path new_disk = PathFromUtf8<fs::path>(new_disk_str);
+  const fs::path old_disk = PathFromUtf8<fs::path>(rename.from_disk);
+  const fs::path new_disk = PathFromUtf8<fs::path>(rename.to_disk);
   std::error_code ec;
   if (!fs::exists(old_disk, ec)) {
     return std::unexpected(
-        Error{ErrorCategory::FileNotFound, "'" + std::string(old_virtual) + "' does not exist"});
+        Error{ErrorCategory::FileNotFound, "'" + rename.from + "' does not exist"});
   }
-  if (fs::exists(new_disk, ec)) {
-    return std::unexpected(Invalid("'" + std::string(new_virtual) + "' already exists"));
+  // The same file under both names is a change of upper and lower case.
+  if (fs::exists(new_disk, ec) && !fs::equivalent(old_disk, new_disk, ec)) {
+    return std::unexpected(Invalid("'" + rename.to + "' already exists"));
   }
   const bool is_dir = fs::is_directory(old_disk, ec);
-  if (const fs::path parent = new_disk.parent_path(); !parent.empty()) {
-    MOSAIC_TRY(platform::fs::CreateDirectories(parent));
-  }
+  MOSAIC_TRY_ASSIGN(const std::vector<Rewrite> rewrites, PlanRewrites(project, types, rename));
+  MOSAIC_TRY(platform::fs::CreateDirectories(new_disk.parent_path()));
   fs::rename(old_disk, new_disk, ec);
   if (ec) {
     return std::unexpected(IoFail("rename failed: " + ec.message()));
   }
 
-  RenameResult result{};
-  const std::string old_prefix = std::string(old_virtual) + "/";
-  const fs::path root = PathFromUtf8<fs::path>(project.Packs().front().path);
-  for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-    std::error_code file_ec;
-    const auto fname_u8 = it->path().filename().u8string();
-    const std::string fname(fname_u8.begin(), fname_u8.end());
-    if (it->is_directory(file_ec)) {
-      if (fname.starts_with('.') || (it.depth() == 0 && (fname == "mods" || fname == "build" ||
-                                                         fname.starts_with("cmake-build-")))) {
-        it.disable_recursion_pending();
+  const auto write = [&](const std::string &virtual_path, const std::string &text) -> VoidResult {
+    MOSAIC_TRY_ASSIGN(const std::string disk, ResolvePack0Path(project, virtual_path));
+    return platform::fs::WriteFileAtomic(disk, std::as_bytes(std::span(text)));
+  };
+  for (const Rewrite &rewrite : rewrites) {
+    std::string path = rename.NewPath(rewrite.virtual_path);
+    if (const VoidResult written = write(path, rewrite.after); !written) {
+      std::string message = "'" + path + "' cannot be written: " + written.error().message;
+      for (size_t i = 0u; i < rename.rewritten.size(); ++i) {
+        if (!write(rename.rewritten[i], rewrites[i].before)) {
+          message += "; '" + rename.rewritten[i] + "' keeps the new name";
+        }
       }
-      continue;
-    }
-    if (!it->is_regular_file(file_ec) || !IsRefContainer(fname)) {
-      continue;
-    }
-    std::string text;
-    if (!platform::fs::ReadTextFile(it->path(), &text)) {
-      continue;
-    }
-    auto parsed = JsonValue::Parse(text);
-    if (!parsed) {
-      continue;
-    }
-    if (RewriteJsonRefs(*parsed, old_virtual, new_virtual, old_prefix, is_dir)) {
-      const std::string dumped = parsed->Dump(2) + "\n";
-      if (platform::fs::WriteFileAtomic(it->path(), std::as_bytes(std::span(dumped)))) {
-        ++result.updated_files;
-      } else {
-        ++result.failed_files;
+      fs::rename(new_disk, old_disk, ec);
+      if (ec) {
+        message += "; '" + rename.to + "' cannot be renamed back: " + ec.message();
       }
+      return std::unexpected(IoFail(std::move(message)));
     }
+    rename.rewritten.push_back(std::move(path));
   }
-  return result;
+  MovePlaces(project, rename, is_dir);
+  return rename;
 }
 
 VoidResult DeleteAsset(const ProjectManager &project, std::string_view virtual_path) {

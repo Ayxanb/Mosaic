@@ -12,7 +12,7 @@ Engineering status notes for the Mosaic editor.
 - A keymap in which two commands share a shortcut is ignored as a whole. A notice says so, and a copy stays beside it.
 - A new project is set up for the compiler and configuration of the editor. One made by an earlier version keeps its `CMakePresets.json`.
 - Game code loads only in an editor built with a shared SDK. One with a static SDK says so. No engine preset makes an optimized shared SDK, so an optimized editor cannot load game code yet.
-- The editor targets Mosaic `0.2.0` (`main`) until the first tagged `0.2.0` release is published.
+- The editor on `main` needs an SDK built from the same commit. The published `0.2.0` SDK lacks newer engine API.
 
 ## Not Yet Verified
 

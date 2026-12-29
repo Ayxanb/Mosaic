@@ -172,8 +172,7 @@ TEST_SUITE("RenderPasses") {
     CHECK_FALSE(
         GpuCullPass::Create(device, shaders.Get(), {.shader_path = "", .max_commands = 64u}));
     CHECK_FALSE(GpuCullPass::Create(device, shaders.Get(), {.max_commands = 0u}));
-    CHECK_FALSE(
-        GpuCullPass::Create(device, shaders.Get(), {.shader_path = "nonexistent_cull.spv"}));
+    CHECK_FALSE(GpuCullPass::Create(device, shaders.Get(), {.shader_path = "nonexistent_cull"}));
 
 #if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
     auto pass_res = GpuCullPass::Create(device, shaders.Get(), {.max_commands = 16u});

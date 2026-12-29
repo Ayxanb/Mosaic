@@ -2,6 +2,49 @@
 
 This guide covers toolchain prerequisites, building Mosaic with its CMake presets, running the test suite and samples, and consuming Mosaic from an external C++23 project via `find_package(Mosaic CONFIG REQUIRED)`.
 
+## One-command setup
+
+```powershell
+# Windows 10 or 11, in PowerShell; no administrator rights needed
+irm https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.ps1 | iex
+```
+
+```bash
+# Ubuntu 24.04, Debian 13 or newer
+curl -fsSL https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.sh | sh
+```
+
+Ubuntu Desktop has no `curl` at first; `wget -qO- https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.sh | sh` does the same.
+
+These get git and Python if they are missing, clone Mosaic into `Mosaic` in your home directory (or `MOSAIC_DIR`), and start `scripts/setup.py`. In a checkout, start that script yourself:
+
+| Command | What it does |
+|---|---|
+| `python scripts/setup.py` | Installs missing tools, builds the SDK into `sdk/` and the editor against it |
+| `python scripts/setup.py --release` | Downloads the latest published SDK and the compiler it needs. No engine build and no editor. `--release 0.2.0` picks a version |
+| `python scripts/setup.py --preset <name>` | Builds one engine preset instead |
+| `python scripts/setup.py --tools-only` | Installs the tools and builds nothing |
+| `python scripts/setup.py --check` | Says what is missing and changes nothing |
+
+On Linux the program is called `python3`. Finished steps are skipped, so the same command goes on after an error. At the end the script builds and runs `templates/mosaic-starter` against the SDK, so an SDK that it calls ready works.
+
+What it changes on your computer:
+
+- **Windows:** missing tools are unpacked into `%LOCALAPPDATA%\Mosaic\tools` and added to your user `PATH` (`--no-path` leaves it alone). Delete that directory to remove them.
+- **Linux:** missing packages are installed with `apt`, which may ask for your password. The Vulkan headers go into `~/.local/share/mosaic/tools`, since those of the distributions are too old, and so does the shader compiler, with a link to it in `~/.local/bin` (`--no-path` leaves the link out).
+- `MOSAIC_HOME` chooses another directory for the tools and published SDKs. Downloaded archives have to match a checksum.
+
+On a Linux distribution without `apt`, install the tools under [Prerequisites](#prerequisites) and the packages listed at the top of `scripts/setup.py` first. macOS is not supported.
+
+### Start your own game
+
+At the end the script prints the template to copy; with `--release` it is the one of that release. It also leaves a `toolchain.cmake` in the SDK. It names the compiler that the SDK was built with and the place of the SDK, so a project needs nothing else:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=<sdk>/toolchain.cmake
+cmake --build build
+```
+
 ## Prerequisites
 
 | Requirement | Windows | Linux |
@@ -9,7 +52,7 @@ This guide covers toolchain prerequisites, building Mosaic with its CMake preset
 | **Compiler** | LLVM-MinGW Clang (primary) or MSVC | GCC 13+ or Clang 17+; the `linux-gcc14-*` presets expect GCC 14 |
 | **Build tools** | CMake 3.25+ and Ninja | CMake 3.25+ and Ninja |
 | **Python** | Python 3, for `scripts/verify.py` | Python 3 |
-| **Graphics** (graphical Vulkan presets only) | Vulkan 1.4 SDK | Vulkan 1.4 headers and loader |
+| **Graphics** (graphical Vulkan presets only) | Vulkan SDK `1.4.321` or newer | Vulkan headers and loader |
 
 CMake fetches SDL3 itself, and downloads the pinned `slangc` shader compiler when a matching one is not installed.
 
@@ -17,9 +60,9 @@ Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphic
 
 ## Platform and GPU support
 
-CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. `cmake/Platform.cmake` also defines `macOS` (`AppleClang` 16+) and external/console toolchain overrides (`MOSAIC_PLATFORM_NAME` / `MOSAIC_PLATFORM_DEF`), though macOS and console ports are not yet built or tested in CI. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
+CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. The build also accepts macOS (`AppleClang` 16+), which is not built or tested in CI. There is no console support: a port has to add its sources under `engine/src/platform`. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
 
-A graphical program needs a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, buffer device address, scalar block layout, indirect draw count and multi-draw indirect, shader draw parameters, and descriptor indexing with partially bound, update-after-bind, runtime-sized arrays. The exact list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
+A graphical program needs a device with **Vulkan 1.3 or newer** and the features listed in [SUPPORT.md](../../.github/SUPPORT.md#vulkan). The list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
 
 ## CMake Presets
 
@@ -35,6 +78,7 @@ All presets live in `CMakePresets.json` and build strictly into `build/<preset>/
 | `win-mingw-headless` | Windows | Debug | Null | Zero-graphics server and CI verification |
 | `linux-gcc14-debug` | Linux | Debug | Null | Linux GCC 14 Null-RHI verification under `-fno-exceptions -fno-rtti` |
 | `linux-gcc14-headless` | Linux | Debug | Null | Zero-graphics server and CI verification; needs no SDL3, X11, or Wayland |
+| `linux-gcc14-modules-off` | Linux | Debug | Null | Checks that the build works without the audio, AI, input, stats and scene modules |
 | `linux-gcc14-shared-debug` | Linux | Debug | Null | Engine modules as shared objects |
 | `linux-vulkan-debug` | Linux | Debug | Vulkan | Linux GCC 14 Vulkan graphical build + tests |
 | `linux-vulkan-shared-debug` | Linux | Debug | Vulkan | Linux Vulkan engine modules as shared objects |
@@ -89,18 +133,22 @@ The first-party desktop editor in [`editor/`](../../editor/README.md) links an i
 python scripts/verify.py --build-only --preset win-mingw-shared-debug
 python scripts/install_sdk.py --preset win-mingw-shared-debug --prefix sdk
 
-# 2. Configure, build, test, and run the editor
-cmake -S editor --preset win-mingw-debug
+# 2. Configure, build, test, and run the editor. Its presets have the names of the engine's, so
+#    these commands must run in editor/.
+cd editor
+cmake --preset win-mingw-debug
 cmake --build --preset win-mingw-debug
-ctest --test-dir editor/build/win-mingw-debug --output-on-failure
-./editor/build/win-mingw-debug/bin/mosaic_editor.exe
+ctest --preset win-mingw-debug --output-on-failure
+./build/win-mingw-debug/bin/mosaic_editor.exe
 ```
 
 See [`editor/README.md`](../../editor/README.md) for Linux/macOS editor presets, `CMakeUserPresets.json` overrides, and hot-reloadable game libraries.
 
 ## Key `MOSAIC_ENABLE_*` CMake Options
 
-Mosaic follows a pay-only-for-what-you-use module model. `cmake/MosaicOptions.cmake` declares these; presets override some of them (headless turns graphics and importers off, shipping turns off importers, file watching and tests).
+Mosaic follows a pay-only-for-what-you-use module model. `engine/modules.json` declares the module options and `cmake/MosaicOptions.cmake` the others; presets override some of them (headless turns graphics and importers off, shipping turns off importers, file watching and tests).
+
+Turning a module off also turns off every module that needs it, and CMake prints which. The [dependency diagram](../ARCHITECTURE.md#acyclic-dependency-dag) shows what needs what; `input` and `stats` need only modules that are always on.
 
 | Option | Default | Controls |
 |---|---|---|
@@ -108,7 +156,8 @@ Mosaic follows a pay-only-for-what-you-use module model. `cmake/MosaicOptions.cm
 | `MOSAIC_ENABLE_SCENE` | `ON` | `mosaic::scene` (requires `ECS`) |
 | `MOSAIC_ENABLE_RHI` | `ON` | `mosaic::rhi` (Vulkan or Null) |
 | `MOSAIC_ENABLE_GFX` | `ON` | `mosaic::gfx` (`RenderContext`, `FrameGraph`, `HudRenderer`) |
-| `MOSAIC_ENABLE_GFX_2D` | `ON` | `mosaic::gfx_2d` (sprites, 2D UI layout, `Renderer2DPass`) |
+| `MOSAIC_ENABLE_UI` | `ON` | `mosaic::ui` (layout, style sheets, focus, widgets; headless-safe; requires `ECS`) |
+| `MOSAIC_ENABLE_GFX_2D` | `ON` | `mosaic::gfx_2d` (sprites, tilemaps, UI drawing, `Renderer2DPass`; requires `UI`) |
 | `MOSAIC_ENABLE_GFX_3D` | `ON` | `mosaic::gfx_3d` (`GpuScene`, `ForwardPbrPass`, CSM, SSAO, TAA, etc.) |
 | `MOSAIC_ENABLE_PHYSICS` | `ON` | `mosaic::physics` (Jolt Physics; requires `ECS`) |
 | `MOSAIC_ENABLE_AUDIO` | `ON` | `mosaic::audio` (miniaudio; requires `ECS`) |
@@ -116,7 +165,7 @@ Mosaic follows a pay-only-for-what-you-use module model. `cmake/MosaicOptions.cm
 | `MOSAIC_ENABLE_ANIM_GFX` | `ON` | `mosaic::anim_gfx` (GPU compute skinning bridge) |
 | `MOSAIC_ENABLE_AI` | `ON` | `mosaic::ai` (Recast/Detour, crowd, BT, nav grids; requires `ECS`) |
 | `MOSAIC_ENABLE_INPUT` | `ON` | `mosaic::input` (`ActionMap` and bindings) |
-| `MOSAIC_ENABLE_STATS` | `ON` | `mosaic::stats` (`FrameStats`, percentile history) |
+| `MOSAIC_ENABLE_STATS` | `ON` | `mosaic::stats` (frame-time percentiles) |
 | `MOSAIC_ENABLE_TRACY` | `OFF` | Tracy profiler integration |
 | `MOSAIC_ENABLE_SLANG_SHADERS` | `ON` | Offline `.slang` → `.spv` compilation |
 | `MOSAIC_ENABLE_IMPORTERS` | `ON` | Assimp import of `.fbx`, `.obj` and other source formats |
@@ -156,12 +205,8 @@ add_executable(my_game src/main.cpp)
 target_compile_features(my_game PRIVATE cxx_std_23)
 target_link_libraries(my_game PRIVATE mosaic::app mosaic::assets mosaic::ecs)
 
-# The engine's content pack (manifest and compiled shaders) must sit next to the executable.
-add_custom_command(TARGET my_game POST_BUILD
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${MOSAIC_ENGINE_ROOT}/content/engine" "$<TARGET_FILE_DIR:my_game>/content/engine"
-  COMMAND ${CMAKE_COMMAND} -E copy_directory
-    "${CMAKE_CURRENT_SOURCE_DIR}/content/mygame" "$<TARGET_FILE_DIR:my_game>/content/mygame")
+# Puts content/engine and your packs next to the program, and packages the game on `cmake --install`.
+mosaic_add_game_content(my_game PACKS content/mygame)
 ```
 
 ```powershell
@@ -169,7 +214,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/sdk
 cmake --build build
 ```
 
-Add the modules you use to both lists, for example `scene`, `rhi` and `gfx_3d`. The [Module Catalog](../reference/module-catalog.md) lists them. The engine is built with `-fno-exceptions -fno-rtti`; the imported targets do not add those flags to your code, so add them if you want the same rules. For your own Slang shaders the package provides `mosaic_add_slang_shader(NAME ... SOURCE ... OUTPUT_DIR ... STAGES vertex fragment)`.
+Add the modules you use to both lists, for example `scene`, `rhi` and `gfx_3d`. The [Module Catalog](../reference/module-catalog.md) lists them. With GCC and Clang the imported targets add `-fno-exceptions -fno-rtti` to your code, because the engine's inline code has to be compiled the same way on both sides; code that needs exceptions or RTTI belongs in a target that does not link Mosaic. The MSVC equivalents `/EHs-c- /GR-` are added too. Warning flags are not. For your own Slang shaders the package provides `mosaic_add_slang_shader(NAME ... SOURCE ... OUTPUT_DIR ... STAGES vertex fragment)`.
 
 ### 3. Mount your content
 
@@ -196,15 +241,14 @@ mosaic::VoidResult MountContent(mosaic::Assets &assets, const char *argv0) {
 
 1. Build both Mosaic and the game for release. The `win-mingw-shipping` preset gives a static ThinLTO SDK with importers and file watching off; build and install it the same way as above.
    Cook `.fbx`/`.obj` sources to `.glb` first, with `mosaic-cook cook-mesh` from a development build.
-2. Copy to an empty folder: the executable, `content/engine/`, your packs, and the runtime DLLs the executable imports. With LLVM-MinGW, list them with `llvm-readobj --coff-imports my_game.exe`.
+2. `cmake --install build --prefix dist` writes a folder with the program, the runtime libraries it loads, `content/` and Mosaic's license notices. Zip it, or point your installer at it. This needs `mosaic_add_game_content` in your `CMakeLists.txt`.
 3. Optionally zip your packs with `mosaic-cook pack-zip`; pass the `.zip` path to `MountPack`.
-4. Include Mosaic's `LICENSE` and `THIRD_PARTY_LICENSES.md`.
-5. Run the folder on a machine without your toolchain.
+4. Run the folder on a machine without your toolchain.
 
-`scripts/package_release.py` automates this for the bundled samples only, not for external projects. Logs and crash dumps go to the player's user data directory; see [Debugging & Profiling](../guides/debugging-and-profiling.md).
+Logs and crash dumps go to the player's user data directory; see [Debugging & Profiling](../guides/debugging-and-profiling.md). `scripts/package_release.py` packages the bundled samples.
 
 ### What is verified
 
-`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). None of them opens a window, so CI does not cover a graphical external game on screen.
+`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). It also builds both projects in `templates/`, installs them as a player would get them and runs them without the toolchain on `PATH`. `mosaic-game` opens a window, so it only runs with `--windowed`, which also rejects a game that draws nothing; CI does that on Lavapipe.
 
 Name the modules you link in `find_package(Mosaic CONFIG REQUIRED COMPONENTS ...)`: only their external packages are searched. Without `COMPONENTS`, all are.

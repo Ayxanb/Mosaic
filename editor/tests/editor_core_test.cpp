@@ -8,6 +8,7 @@
 
 #include <mosaic/app/app.hpp>
 #include <mosaic/scene/scene.hpp>
+#include <mosaic/serialize/world_serializer.hpp>
 
 #include "editor_core_fixture.hpp"
 #include "modules/editor_core/log_store.hpp"
@@ -311,18 +312,21 @@ TEST_CASE("directory: order and rebind follow the numbering of the world blob") 
   for (const EditId id : order) {
     names.push_back(editor.Name(editor.At(id)));
   }
-  const std::vector<u8> blob = scene::SaveWorldState(world, editor.types);
+  std::vector<u8> blob;
+  serialize::SaveWorldToBlob(world, editor.types, blob);
 
   // A fresh world: the loader of this SDK numbers entities in creation order, which in a world
   // with freed slots is not the index order.
   world = ecs::World{};
-  REQUIRE(scene::LoadWorldState(world, editor.types, blob));
+  REQUIRE(serialize::LoadWorldFromBlob(world, editor.types, blob));
   REQUIRE(editor.directory.Rebind(world, order));
   for (size_t i = 0u; i < order.size(); ++i) {
     CHECK(editor.Name(editor.At(order[i])) == names[i]);
   }
   CHECK(children(editor.At(parent)) == siblings);
-  CHECK(scene::SaveWorldState(world, editor.types) == blob);
+  std::vector<u8> reloaded;
+  serialize::SaveWorldToBlob(world, editor.types, reloaded);
+  CHECK(reloaded == blob);
 
   const EditId extra = editor.directory.IdOf(world.Create());
   CHECK_FALSE(editor.directory.Rebind(world, order));

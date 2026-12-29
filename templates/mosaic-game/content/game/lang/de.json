@@ -1,0 +1,19 @@
+{
+  "language": "Deutsch",
+  "on": "an",
+  "off": "aus",
+  "score": "Münzen {0} / {1}",
+  "won": "Alle Münzen gesammelt! {0}: noch einmal",
+  "menu.title": "Pause",
+  "menu.resume": "Weiter",
+  "menu.fullscreen": "Vollbild: {0}",
+  "menu.vsync": "Auf Anzeige warten: {0}",
+  "menu.language": "Sprache: {0}",
+  "menu.left": "Nach links: {0}",
+  "menu.right": "Nach rechts: {0}",
+  "menu.up": "Nach oben: {0}",
+  "menu.down": "Nach unten: {0}",
+  "menu.restart": "Neustart: {0}",
+  "menu.press_key": "Taste drücken",
+  "menu.quit": "Beenden"
+}

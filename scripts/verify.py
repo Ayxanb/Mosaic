@@ -284,11 +284,12 @@ def main():
                             continue
                     if not runner.run(f"{preset}/build", build) or args.build_only:
                         continue
-                    if preset == "win-mingw-shipping" and not args.test_regex:
-                        # This preset disables MOSAIC_BUILD_TESTS.
+                    suffix = ".exe" if sys.platform == "win32" else ""
+                    if not PRESETS[preset].has_tests:
+                        binary = f"build/{preset}/bin/mosaic_vulkan_sandbox{suffix}"
                         runner.run(
                             f"{preset}/binary",
-                            python_command("check_binary.py", "ship"),
+                            python_command("check_binary.py", "ship", binary),
                         )
                         continue
                     ctest_cmd = [
@@ -301,7 +302,6 @@ def main():
                         ctest_cmd += ["-R", args.test_regex]
                     tests_passed = runner.run(f"{preset}/test", ctest_cmd)
                     if preset.endswith("-headless") and not args.test_regex:
-                        suffix = ".exe" if sys.platform == "win32" else ""
                         binary = f"build/{preset}/bin/mosaic_headless{suffix}"
                         runner.run(
                             f"{preset}/binary",

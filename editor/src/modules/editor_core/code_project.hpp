@@ -74,9 +74,6 @@ struct CreateCppFileRequest {
 /// Converts "my_combat_mod" to "MyCombatMod".
 [[nodiscard]] std::string ToPascalCase(std::string_view snake);
 
-/// Platform-appropriate relative library path inside build/dev/.
-[[nodiscard]] std::string DefaultGameLibraryRelPath();
-
 /// Checks which C++ project files already exist in `project`.
 [[nodiscard]] CodeProjectStatus InspectCodeProject(const ProjectManager &project);
 

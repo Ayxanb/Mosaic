@@ -65,8 +65,10 @@ void SelectableText(const char *id, const std::string &text, f32 width, f32 heig
   ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-  // The field wraps short of its width by a scroll bar, and a read-only field never writes.
-  ImGui::InputTextMultiline(id, const_cast<char *>(text.c_str()), text.size() + 1u,
+  // ImGui wants a buffer to type into even for a read-only field, which never writes.
+  char *const buffer = const_cast<char *>(text.c_str()); // code-hygiene: allow
+  // The field wraps short of its width by a scroll bar.
+  ImGui::InputTextMultiline(id, buffer, text.size() + 1u,
                             ImVec2(width + ImGui::GetStyle().ScrollbarSize, height + 1.0f),
                             ImGuiInputTextFlags_ReadOnly | ImGuiInputTextFlags_WordWrap |
                                 ImGuiInputTextFlags_NoHorizontalScroll);

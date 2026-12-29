@@ -76,7 +76,7 @@ public:
         std::filesystem::temp_directory_path() / ("mosaic_stub_shaders_" + std::to_string(stamp) +
                                                   "_" + std::to_string(counter.fetch_add(1u)));
     std::filesystem::create_directories(root_ / "assets" / "shaders");
-    const std::array<u32, 5> stub = {gfx::kSpirvMagic, 0x00010500u, 0u, 1u, 0u};
+    const std::array<u32, 5> stub = {0x07230203u, 0x00010500u, 0u, 1u, 0u};
     for (const std::string_view path : kBuiltinShaderPaths) {
       const auto matches = [path](std::string_view part) { return path.contains(part); };
       if (only.size() != 0u && std::ranges::none_of(only, matches)) {

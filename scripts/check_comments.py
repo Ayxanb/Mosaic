@@ -18,10 +18,14 @@ sys.dont_write_bytecode = True
 from _common import ROOT, cpp_comments
 
 SCAN_DIRS = (
+    "editor/samples",
+    "editor/src",
+    "editor/tests",
     "engine/include",
     "engine/src",
     "engine/assets/shaders_slang",
     "examples",
+    "templates",
     "tests",
     "tools",
 )

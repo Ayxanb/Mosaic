@@ -293,7 +293,7 @@ VoidResult Activate(App &app) {
          .title = [scene] { return scene->Title(); },
          .is_dirty = [scene] { return scene->IsDirty(); },
          .save = [files] { return files->SaveScene(); },
-         .moved = [files](const AssetMove &move) { files->FollowScene(move); },
+         .renamed = [files](const AssetRename &rename) { files->SceneRenamed(rename); },
          .copy = {.path = [scene] { return scene->Path(); },
                   .revision = [undo] { return undo->Changes(); },
                   .write = [scene](const std::string &file) { return scene->WriteCopy(file); },

@@ -1,5 +1,6 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -13,6 +14,9 @@
 #include <mosaic/ecs/resource_context.hpp>
 #include <mosaic/ecs/resource_id.hpp>
 #include <mosaic/ecs/system_scheduler.hpp>
+#include <mosaic/scene/scene.hpp>
+#include <mosaic/serialize/type_registry.hpp>
+#include <mosaic/serialize/world_serializer.hpp>
 
 using namespace mosaic;
 using Clock = std::chrono::steady_clock;
@@ -198,4 +202,46 @@ TEST_CASE("perf: engine-wide scaling report (report-only)") {
   total_checksum += RunConfig(0); /* hardware default */
   volatile u64 sink = total_checksum;
   CHECK(sink != 0);
+}
+
+/* The number behind the MOSW format: a world save against the same entities as scene JSON. */
+TEST_CASE("perf: world blob against scene JSON (report-only)") {
+  constexpr u32 kEntities = 20'000;
+  constexpr u32 kRounds = 5;
+  const serialize::TypeRegistry types;
+  ecs::World world;
+  std::vector<ecs::Entity> entities;
+  for (u32 i = 0; i < kEntities; ++i) {
+    const f32 x = static_cast<f32>(i) * 0.37f;
+    ecs::NameComponent name;
+    name.Set("entity_" + std::to_string(i));
+    entities.push_back(world.CreateWith(ecs::TransformComponent{.position = {x, 1.5f, -x}}, name));
+  }
+
+  f64 best[4] = {1e9, 1e9, 1e9, 1e9};
+  std::vector<u8> blob;
+  std::string text;
+  for (u32 round = 0; round < kRounds; ++round) {
+    const auto t0 = Clock::now();
+    serialize::SaveWorldToBlob(world, types, blob);
+    const auto t1 = Clock::now();
+    const auto json = scene::SerializeScene(world, entities, types);
+    REQUIRE(json.has_value());
+    text = json->Dump();
+    const auto t2 = Clock::now();
+    ecs::World from_blob;
+    REQUIRE(serialize::LoadWorldFromBlob(from_blob, types, blob).has_value());
+    const auto t3 = Clock::now();
+    ecs::World from_json;
+    REQUIRE(scene::InstantiateSceneFromJsonText(from_json, text, types).has_value());
+    const auto t4 = Clock::now();
+    CHECK(from_blob.EntityCount() == kEntities);
+    CHECK(from_json.EntityCount() == kEntities);
+    const f64 ms[4] = {Ms(t0, t1), Ms(t1, t2), Ms(t2, t3), Ms(t3, t4)};
+    for (u32 i = 0; i < 4; ++i)
+      best[i] = std::min(best[i], ms[i]);
+  }
+  std::printf("[perf] world of %u entities: blob %zu bytes, save %.2f ms, load %.2f ms; "
+              "scene JSON %zu bytes, save %.2f ms, load %.2f ms\n",
+              kEntities, blob.size(), best[0], best[2], text.size(), best[1], best[3]);
 }

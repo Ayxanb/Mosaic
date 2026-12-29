@@ -2,6 +2,7 @@
 #include <array>
 #include <cmath>
 #include <memory>
+#include <vector>
 #include <glm/gtc/quaternion.hpp>
 #include <mosaic/anim_gfx/gpu_skinning_runtime.hpp>
 #include <mosaic/animation/animation_system.hpp>
@@ -135,18 +136,32 @@ TEST_CASE("GpuSkinningPass alternates the skinned buffers and exposes the previo
         *device.GetBindlessIndex(first, rhi::DescriptorTable::StorageBuffer));
 
   gfx_3d::GpuScene scene;
-  const auto external = scene.RegisterExternalMesh({.vertex_buffer = first,
-                                                    .index_buffer = mesh.IndexBuffer(),
-                                                    .vertex_count = 3u,
-                                                    .index_count = 3u,
-                                                    .owns_buffers = false});
-  REQUIRE(external.has_value());
-  REQUIRE(scene
-              .SetExternalMeshVertexBuffer(*external, mesh.SkinnedVertexBuffer(),
-                                           mesh.SkinnedVertexBufferSlot())
-              .has_value());
-  CHECK(scene.GetMesh(*external)->vertex_buffer == second);
-  CHECK(scene.GetMesh(*external)->vertex_buffer_slot == mesh.SkinnedVertexBufferSlot());
+  const std::array<assets::SubMesh, 1> outside = {
+      {{.name = "tail", .first_index = 1u, .index_count = 3u}}};
+  CHECK_FALSE(mesh.RegisterWith(scene, outside, glm::vec3{-1.0f}, glm::vec3{1.0f}).has_value());
+  CHECK(mesh.Parts().empty());
+  const std::array<assets::SubMesh, 2> submeshes = {
+      {{.first_index = 0u, .index_count = 1u, .material_index = 4u},
+       {.first_index = 1u, .index_count = 2u, .material_index = 7u}}};
+  REQUIRE(mesh.RegisterWith(scene, submeshes, glm::vec3{-1.0f}, glm::vec3{1.0f}).has_value());
+  REQUIRE(mesh.Parts().size() == 2u);
+  const gfx_3d::MeshHandle part = mesh.Parts()[1].mesh;
+  CHECK(scene.GetMesh(part)->first_index == 1u);
+  CHECK(scene.GetMesh(part)->index_count == 2u);
+
+  /* Skinning moves every part to its new output without being told. */
+  skin_one_frame();
+  CHECK(mesh.SkinnedVertexBuffer() == third);
+  for (const auto &each : mesh.Parts()) {
+    CHECK(scene.GetMesh(each.mesh)->vertex_buffer == third);
+    CHECK(scene.GetMesh(each.mesh)->vertex_buffer_slot == mesh.SkinnedVertexBufferSlot());
+  }
+  std::vector<u32> materials;
+  mesh.Submit(scene, {}, [&materials](u32 index) {
+    materials.push_back(index);
+    return gfx_3d::MaterialHandle{};
+  });
+  CHECK(materials == std::vector<u32>{4u, 7u});
   CHECK_FALSE(scene.SetExternalMeshVertexBuffer({}, second).has_value());
 
   ctx.WaitIdle(device);

@@ -109,12 +109,12 @@ void DestroyShaders(rhi::RhiDevice &device, rhi::ShaderHandle vs, rhi::ShaderHan
   return {};
 }
 
-[[nodiscard]] VoidResult ValidateReloadSidecar(const std::string &spv_path,
+[[nodiscard]] VoidResult ValidateReloadSidecar(const std::string &path,
                                                const ShaderBlockSizes &expected) {
-  if (spv_path.empty() || (expected.push_constants == 0u && expected.uniform_blocks.empty())) {
+  if (path.empty() || (expected.push_constants == 0u && expected.uniform_blocks.empty())) {
     return {};
   }
-  const std::string sidecar_path = spv_path + ".json";
+  const std::string sidecar_path = path + ".json";
   std::string text;
   if (!platform::fs::ReadTextFile(sidecar_path, &text)) {
     return {};
@@ -128,8 +128,7 @@ void DestroyShaders(rhi::RhiDevice &device, rhi::ShaderHandle vs, rhi::ShaderHan
   }
   if (expected.push_constants != 0u) {
     for (u64 i = 0u; i < pushes->Size(); ++i) {
-      MOSAIC_TRY(
-          CheckBlock(pushes->At(i), expected.push_constants, "push-constant block", spv_path));
+      MOSAIC_TRY(CheckBlock(pushes->At(i), expected.push_constants, "push-constant block", path));
     }
   }
   for (u64 i = 0u; i < bindings->Size(); ++i) {
@@ -141,7 +140,7 @@ void DestroyShaders(rhi::RhiDevice &device, rhi::ShaderHandle vs, rhi::ShaderHan
     const std::string type_name = MemberString(binding, "type_name");
     for (const auto &ub : expected.uniform_blocks) {
       if (ub.type_name == type_name) {
-        MOSAIC_TRY(CheckBlock(binding, ub.bytes, "uniform/storage block " + type_name, spv_path));
+        MOSAIC_TRY(CheckBlock(binding, ub.bytes, "uniform/storage block " + type_name, path));
       }
     }
   }
@@ -150,8 +149,8 @@ void DestroyShaders(rhi::RhiDevice &device, rhi::ShaderHandle vs, rhi::ShaderHan
 
 } /* namespace */
 
-VoidResult ValidateShaderBlockSizes(const Assets &assets,
-                                    std::span<const std::string_view> spv_paths,
+VoidResult ValidateShaderBlockSizes(const rhi::DeviceCaps &caps, const Assets &assets,
+                                    std::span<const std::string_view> shaders,
                                     const ShaderBlockSizes &expected) {
   if (expected.push_constants == 0u && expected.uniform_blocks.empty()) {
     return {};
@@ -159,8 +158,10 @@ VoidResult ValidateShaderBlockSizes(const Assets &assets,
 
   bool saw_push = false;
   std::vector<bool> saw_uniform(expected.uniform_blocks.size(), false);
-  for (const std::string_view path : spv_paths) {
-    const std::string sidecar_path = std::string(path) + ".json";
+  const std::string_view extension = caps.shader_extension;
+  for (const std::string_view shader : shaders) {
+    const std::string path = std::string(shader).append(extension);
+    const std::string sidecar_path = path + ".json";
     const auto text = assets.ReadText(sidecar_path);
     if (!text) {
       return std::unexpected(text.error());
@@ -215,12 +216,14 @@ VoidResult ValidateShaderBlockSizes(const Assets &assets,
 }
 
 Result<rhi::ShaderHandle> LoadShaderModule(rhi::RhiDevice &device, const Assets *assets,
-                                           std::string_view path, rhi::ShaderStage stage,
+                                           std::string_view name, rhi::ShaderStage stage,
                                            u32 push_constant_bytes) {
-  if (path.empty()) {
+  if (name.empty()) {
     return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "LoadShaderModule: empty shader path"});
+        Error{ErrorCategory::InvalidArgument, "LoadShaderModule: empty shader name"});
   }
+  const rhi::DeviceCaps caps = device.GetCaps();
+  const std::string path = std::string(name).append(caps.shader_extension);
   if (assets != nullptr && push_constant_bytes != 0u) {
     if (auto size_ok = CheckStagePushBlock(*assets, path, push_constant_bytes); !size_ok) {
       LOG_ERROR(logcat::LogRender, "{}", size_ok.error().message);
@@ -239,26 +242,12 @@ Result<rhi::ShaderHandle> LoadShaderModule(rhi::RhiDevice &device, const Assets 
   } else if (auto read = platform::fs::ReadFile(path, &bytes); !read) {
     return std::unexpected(read.error());
   }
-  if (bytes.empty() || (bytes.size() % sizeof(u32)) != 0u) {
-    return std::unexpected(Error{
-        ErrorCategory::ParseFailure,
-        "LoadShaderModule: SPIR-V payload is empty or not 4-byte aligned: " + std::string(path),
-    });
+  auto shader =
+      device.CreateShader({.stage = stage, .format = caps.shader_format, .bytecode = bytes});
+  if (!shader) {
+    return std::unexpected(shader.error().WithContext("Loading shader '" + path + "'"));
   }
-  std::vector<u32> words(bytes.size() / sizeof(u32));
-  std::memcpy(words.data(), bytes.data(), bytes.size());
-
-  if (words[0] != gfx::kSpirvMagic) {
-    return std::unexpected(Error{
-        ErrorCategory::ParseFailure,
-        "LoadShaderModule: invalid SPIR-V magic header: " + std::string(path),
-    });
-  }
-
-  rhi::ShaderDesc sdesc{};
-  sdesc.stage = stage;
-  sdesc.bytecode = std::as_bytes(std::span<const u32>{words});
-  return device.CreateShader(sdesc);
+  return shader;
 }
 
 ShaderPipeline::ShaderPipeline(ShaderPipeline &&other) noexcept
@@ -381,13 +370,13 @@ Result<ShaderPipeline> ShaderPipeline::CreateMaterial(rhi::RhiDevice &device, co
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                  "ShaderPipeline::CreateMaterial: invalid color_formats/samples"});
   }
-  const std::array<std::string_view, 2> paths = {desc.vertex_spv, desc.fragment_spv};
-  MOSAIC_TRY(ValidateShaderBlockSizes(assets, paths, desc.block_sizes));
-  auto vs = LoadShaderModule(device, assets, desc.vertex_spv, rhi::ShaderStage::Vertex);
+  const std::array<std::string_view, 2> paths = {desc.vertex_shader, desc.fragment_shader};
+  MOSAIC_TRY(ValidateShaderBlockSizes(device.GetCaps(), assets, paths, desc.block_sizes));
+  auto vs = LoadShaderModule(device, assets, desc.vertex_shader, rhi::ShaderStage::Vertex);
   if (!vs) {
     return std::unexpected(vs.error());
   }
-  auto fs = LoadShaderModule(device, assets, desc.fragment_spv, rhi::ShaderStage::Fragment);
+  auto fs = LoadShaderModule(device, assets, desc.fragment_shader, rhi::ShaderStage::Fragment);
   if (!fs) {
     DestroyShaders(device, *vs, {}, {});
     return std::unexpected(fs.error());
@@ -410,13 +399,13 @@ Result<ShaderPipeline> ShaderPipeline::CreateFullscreen(rhi::RhiDevice &device,
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                  "ShaderPipeline::CreateFullscreen: invalid color_format/samples"});
   }
-  const std::array<std::string_view, 2> paths = {desc.vertex_spv, desc.fragment_spv};
-  MOSAIC_TRY(ValidateShaderBlockSizes(assets, paths, desc.block_sizes));
-  auto vs = LoadShaderModule(device, assets, desc.vertex_spv, rhi::ShaderStage::Vertex);
+  const std::array<std::string_view, 2> paths = {desc.vertex_shader, desc.fragment_shader};
+  MOSAIC_TRY(ValidateShaderBlockSizes(device.GetCaps(), assets, paths, desc.block_sizes));
+  auto vs = LoadShaderModule(device, assets, desc.vertex_shader, rhi::ShaderStage::Vertex);
   if (!vs) {
     return std::unexpected(vs.error());
   }
-  auto fs = LoadShaderModule(device, assets, desc.fragment_spv, rhi::ShaderStage::Fragment);
+  auto fs = LoadShaderModule(device, assets, desc.fragment_shader, rhi::ShaderStage::Fragment);
   if (!fs) {
     DestroyShaders(device, *vs, {}, {});
     return std::unexpected(fs.error());
@@ -434,9 +423,9 @@ Result<ShaderPipeline> ShaderPipeline::CreateFullscreen(rhi::RhiDevice &device,
 
 Result<ShaderPipeline> ShaderPipeline::CreateCompute(rhi::RhiDevice &device, const Assets &assets,
                                                      const ComputePipelineDesc &desc) {
-  const std::array<std::string_view, 1> paths = {desc.compute_spv};
-  MOSAIC_TRY(ValidateShaderBlockSizes(assets, paths, desc.block_sizes));
-  auto cs = LoadShaderModule(device, assets, desc.compute_spv, rhi::ShaderStage::Compute);
+  const std::array<std::string_view, 1> paths = {desc.compute_shader};
+  MOSAIC_TRY(ValidateShaderBlockSizes(device.GetCaps(), assets, paths, desc.block_sizes));
+  auto cs = LoadShaderModule(device, assets, desc.compute_shader, rhi::ShaderStage::Compute);
   if (!cs) {
     return std::unexpected(cs.error());
   }
@@ -506,7 +495,7 @@ void ShaderPipeline::AttachHotReload(ShaderHotReloader &reloader, rhi::RhiDevice
                   : (pipe->kind_ == Kind::Fullscreen ? pipe->fullscreen_desc_.block_sizes
                                                      : pipe->compute_desc_.block_sizes);
           if (auto ok = ValidateReloadSidecar(ev.full_path, sizes); !ok) {
-            LOG_ERROR(logcat::LogRender, "Rejecting hot-reloaded shader '{}': {}", ev.filename,
+            LOG_ERROR(logcat::LogRender, "Rejecting hot-reloaded shader '{}': {}", ev.name,
                       ok.error().message);
             return false;
           }
@@ -515,13 +504,13 @@ void ShaderPipeline::AttachHotReload(ShaderHotReloader &reloader, rhi::RhiDevice
   };
 
   if (kind_ == Kind::Material) {
-    reg(material_desc_.vertex_spv, rhi::ShaderStage::Vertex);
-    reg(material_desc_.fragment_spv, rhi::ShaderStage::Fragment);
+    reg(material_desc_.vertex_shader, rhi::ShaderStage::Vertex);
+    reg(material_desc_.fragment_shader, rhi::ShaderStage::Fragment);
   } else if (kind_ == Kind::Fullscreen) {
-    reg(fullscreen_desc_.vertex_spv, rhi::ShaderStage::Vertex);
-    reg(fullscreen_desc_.fragment_spv, rhi::ShaderStage::Fragment);
+    reg(fullscreen_desc_.vertex_shader, rhi::ShaderStage::Vertex);
+    reg(fullscreen_desc_.fragment_shader, rhi::ShaderStage::Fragment);
   } else if (kind_ == Kind::Compute) {
-    reg(compute_desc_.compute_spv, rhi::ShaderStage::Compute);
+    reg(compute_desc_.compute_shader, rhi::ShaderStage::Compute);
   }
 }
 

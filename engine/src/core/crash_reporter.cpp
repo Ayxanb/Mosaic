@@ -4,7 +4,7 @@
    (logging::ReadCrashBreadcrumbs), the single record of recent activity. */
 
 #include <mosaic/core/crash_reporter.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 #include <mosaic/platform/filesystem.hpp>
 #include <mosaic/platform/platform.hpp>
 
@@ -500,6 +500,12 @@ void Install(const char *app_name) {
   }
 
   InstallThreadStack();
+
+#if defined(__GLIBC__) || defined(__APPLE__)
+  /* The first call loads the unwinder and allocates, which a signal handler must not do. */
+  void *frame[1];
+  (void)::backtrace(frame, 1);
+#endif
 
   struct sigaction sa = {};
   sa.sa_sigaction = PosixSignalHandler;

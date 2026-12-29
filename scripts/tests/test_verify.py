@@ -43,6 +43,11 @@ class MultiSessionCommonTests(unittest.TestCase):
         for name, info in _common.PRESETS.items():
             cache_vars = cmake_presets[name].get("cacheVariables", {})
             self.assertEqual(info.linkage, cache_vars.get("MOSAIC_LINK_MODE", "STATIC"))
+            tests, entry = None, cmake_presets[name]
+            while tests is None and entry:
+                tests = entry.get("cacheVariables", {}).get("MOSAIC_BUILD_TESTS")
+                entry = cmake_presets.get(entry.get("inherits", ""))
+            self.assertEqual(info.has_tests, tests == "ON", name)
             self.assertNotIn("sample.exe", info.app_binary)
             self.assertNotEqual(info.app_binary, "sample")
 

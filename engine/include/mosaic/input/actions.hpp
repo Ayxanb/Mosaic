@@ -77,6 +77,13 @@ struct ActionBindingInfo {
   Keys primary_key;
   GamepadButton primary_pad_button;
 };
+struct AxisBindingInfo {
+  u32 id;
+  std::string name;
+  u32 context;
+  Keys positive_key;
+  Keys negative_key;
+};
 /// Deadzone as fractions of full deflection: below inner reads 0, above outer reads 1, and the span
 /// between is raised to response_exponent.
 struct GamepadDeadzoneConfig {
@@ -139,8 +146,12 @@ public:
   /// Removes every binding but keeps actions, axes and contexts.
   MOSAIC_INPUT_API void ClearBindings();
   MOSAIC_INPUT_API std::vector<ActionBindingInfo> ListActions();
+  /// With the keys of each axis's first pair, or kNoKey.
+  [[nodiscard]] MOSAIC_INPUT_API std::vector<AxisBindingInfo> ListAxes();
   /// Replaces all key bindings of the action with one unmodified key.
   MOSAIC_INPUT_API void SetPrimaryKeyBinding(u32 action, Keys key);
+  /// Replaces all key pairs of the axis with one; gamepad and mouse bindings stay.
+  MOSAIC_INPUT_API void SetPrimaryAxisKeyBinding(u32 axis, Keys positive, Keys negative);
   /// Replaces all gamepad button bindings of the action.
   MOSAIC_INPUT_API void SetPrimaryGamepadButtonBinding(u32 action, GamepadButton button);
   MOSAIC_INPUT_API bool ActionDown(u32 action);
@@ -187,7 +198,8 @@ public:
   /// InvalidArgument, writing nothing, if a bound value has no name or a scale is out of range, and
   /// with the loader's error if LoadBindings would reject the file (a name or list over its limit).
   [[nodiscard]] MOSAIC_INPUT_API VoidResult SaveBindings(PathArg path);
-  /// Replaces all bindings with the file's, registering any actions, axes and contexts it names.
+  /// Replaces the bindings of the actions and axes that the file names, registering any that are
+  /// new. The others keep theirs, so an action added by a game update works with an older file.
   /// The whole file is validated first: unknown members or names, out-of-range values and oversized
   /// lists are errors that name the offending element. On failure (FileNotFound when nothing was
   /// saved yet) the current bindings are kept.

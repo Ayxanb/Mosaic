@@ -421,6 +421,8 @@ ComponentTypeDesc DescribeComponent(std::string_view stable_name, std::string_vi
             f.enumerators = EnumeratorNames<E>();
         }
       } else {
+        static_assert(sizeof(F) <= 0xffffu, "MOSW stores the size of an inline field in 16 bits; "
+                                            "use a std::vector for larger data");
         f.type = FieldTypeOf<F>(meta.hint);
         if constexpr (std::is_enum_v<F> && EnumReflect<F>::reflected) {
           f.enumerators = EnumeratorNames<F>();

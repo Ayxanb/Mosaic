@@ -577,8 +577,6 @@ VoidResult VulkanBackend::Record(NativeEncoder &native, const Operation &operati
           if (op.x > limits[0] || op.y > limits[1] || op.z > limits[2])
             return Invalid("Vulkan dispatch exceeds device limits");
           vkCmdDispatch(command, op.x, op.y, op.z);
-        } else if constexpr (std::is_same_v<T, DispatchIndirectOp>) {
-          vkCmdDispatchIndirect(command, object(0).buffer, op.offset);
         } else if constexpr (std::is_same_v<T, BufferCopy>) {
           const VkBufferCopy copy{op.source_offset, op.destination_offset, op.size};
           vkCmdCopyBuffer(command, object(0).buffer, object(1).buffer, 1, &copy);
@@ -590,19 +588,6 @@ VoidResult VulkanBackend::Record(NativeEncoder &native, const Operation &operati
                                  Offset(op.destination), Extent(op.source)};
           vkCmdCopyImage(command, object(0).image, Layout(op.src), object(1).image, Layout(op.dst),
                          1, &copy);
-        } else if constexpr (std::is_same_v<T, BlitTextureOp>) {
-          const VkOffset3D s0 = Offset(op.source);
-          const VkOffset3D s1{s0.x + static_cast<i32>(op.source.width),
-                              s0.y + static_cast<i32>(op.source.height),
-                              s0.z + static_cast<i32>(op.source.depth)};
-          const VkOffset3D d0 = Offset(op.destination);
-          const VkOffset3D d1{d0.x + static_cast<i32>(op.destination.width),
-                              d0.y + static_cast<i32>(op.destination.height),
-                              d0.z + static_cast<i32>(op.destination.depth)};
-          const VkImageBlit blit{Layers(op.source), {s0, s1}, Layers(op.destination), {d0, d1}};
-          vkCmdBlitImage(command, object(0).image, Layout(op.src), object(1).image, Layout(op.dst),
-                         1, &blit,
-                         op.filter == BlitFilter::Nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR);
         } else if constexpr (std::is_same_v<T, CopyBufferTextureOp>) {
           const auto &region = op.region.texture;
           const auto block = Footprint(object(1).texture.format, region.aspect);

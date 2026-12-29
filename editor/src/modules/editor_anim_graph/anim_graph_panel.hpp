@@ -15,6 +15,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_rename.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "node_graph/graph_canvas.hpp"
 #include "modules/editor_anim_graph/graph_document.hpp"
@@ -26,8 +27,6 @@ class App;
 } // namespace mosaic
 
 namespace mosaic::editor {
-
-struct AssetMove;
 
 /// Edits the animation graphs of the project, one at a time, and shows what the graph does in the
 /// selected entity while it runs.
@@ -44,15 +43,16 @@ public:
   void Open(std::string path);
   /// GraphDocument::RestoreCopy for the open project.
   [[nodiscard]] VoidResult RestoreCopy(const std::string &file, const std::string &path);
-  /// Follows the graph's file after a rename.
-  void Moved(const AssetMove &move);
   /// Also makes the entities of the scene that use the file read it again.
   [[nodiscard]] VoidResult Save();
+  /// Follows the open graph to its new name.
+  void Renamed(const AssetRename &rename);
 
   [[nodiscard]] GraphDocument &Document() noexcept { return document_; }
   [[nodiscard]] GraphCanvas &Canvas() noexcept { return canvas_; }
 
 private:
+  void Reopen(const std::string &path);
   void DrawFileBar();
   void DrawFileList();
   void DrawPath();
@@ -77,7 +77,6 @@ private:
   void SelectAll();
   void ShowProblem(const GraphProblem &problem);
   void Report(const VoidResult &result) const;
-  void ReadAgain(const std::string &path);
   void FollowFile();
   void ReloadEntities(std::string_view path);
   /// The graph component of the selected entity, or null.

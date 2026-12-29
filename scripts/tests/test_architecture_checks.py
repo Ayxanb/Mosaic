@@ -67,17 +67,34 @@ class LayeringTests(unittest.TestCase):
 
     def test_edge_rules(self):
         self.assertIsNone(check_layering.edge_error("gfx_3d", "rhi"))
-        self.assertIn("upward", check_layering.edge_error("app", "ecs"))
-        self.assertIn("within rank", check_layering.edge_error("physics", "audio"))
-        self.assertIn("graphics", check_layering.edge_error("ecs", "rhi"))
+        for src, dst in (("app", "ecs"), ("physics", "audio"), ("ecs", "rhi")):
+            self.assertIn("modules.json", check_layering.edge_error(src, dst))
 
-    def test_edges_within_a_rank_are_acyclic(self):
-        remaining = set(check_layering.SAME_RANK_EDGES)
-        while remaining:
-            sources = {src for src, _ in remaining}
-            removable = {edge for edge in remaining if edge[1] not in sources}
-            self.assertTrue(removable, f"cycle among {remaining}")
-            remaining -= removable
+    def test_module_table_lists_requirements_first(self):
+        with self.assertRaisesRegex(ValueError, "not listed above"):
+            check_layering.allowed_edges(
+                [{"name": "a", "requires": ["b"]}, {"name": "b", "requires": ["a"]}]
+            )
+
+    def test_missing_module_registrations_are_named(self):
+        modules = [
+            {"name": "rhi", "graphics": True, "requires": []},
+            {"name": "net", "requires": ["rhi"]},
+        ]
+        export = "#define MOSAIC_RHI_API X\n"
+        catalog = "| `mosaic::rhi` | x |\n"
+        diagram = "### Acyclic Dependency DAG\n```mermaid\n  rhi --> old & net\n```\n"
+        errors = "\n".join(
+            check_layering.table_errors(modules, export, catalog, diagram)
+        )
+        for expected in (
+            "MOSAIC_NET_API is missing",
+            "no row for mosaic::net",
+            "only graphics modules may",
+            "lacks net --> rhi",
+            "draws rhi --> old",
+        ):
+            self.assertIn(expected, errors)
 
     def test_graphics_directory_is_dissolved_and_gfx_cannot_depend_on_ecs(self):
         self.assertIsNotNone(check_layering.edge_error("gfx", "ecs"))
@@ -106,6 +123,11 @@ class CommentTests(unittest.TestCase):
 
 
 class TreeHygieneTests(unittest.TestCase):
+    def test_source_chosen_by_a_variable_counts_as_listed(self):
+        listed = {"sdl3/surface_*.cpp", "*", "input.cpp"}
+        self.assertTrue(check_tree_hygiene.is_listed("sdl3/surface_null.cpp", listed))
+        self.assertFalse(check_tree_hygiene.is_listed("sdl3/window.cpp", listed))
+
     def test_detects_empty_dirs_stray_artifacts_redundant_gitkeep_orphaned_shaders_and_unregistered_sources(
         self,
     ):
@@ -125,7 +147,7 @@ class TreeHygieneTests(unittest.TestCase):
             (root / "examples/demo/asset.wav").write_text("x", encoding="utf-8")
             (root / "examples/app/src").mkdir(parents=True)
             (root / "examples/app/CMakeLists.txt").write_text(
-                "add_executable(app src/main.cpp)\n", encoding="utf-8"
+                "add_executable(app src/main.cpp not_orphan.cpp) # orphan.cpp\n", encoding="utf-8"
             )
             (root / "examples/app/src/main.cpp").write_text(
                 "int main(){}\n", encoding="utf-8"
@@ -135,7 +157,7 @@ class TreeHygieneTests(unittest.TestCase):
             )
             (root / "engine/src/core").mkdir(parents=True)
             (root / "engine/src/core/CMakeLists.txt").write_text(
-                "active.cpp\n", encoding="utf-8"
+                "active.cpp\nsub/orphan.cpp old_orphan.cpp\n", encoding="utf-8"
             )
             (root / "engine/src/core/stray.log").write_text("log", encoding="utf-8")
             (root / "engine/src/core/active.cpp").write_text(
@@ -149,7 +171,7 @@ class TreeHygieneTests(unittest.TestCase):
             (root / "engine/src/audio/miniaudio_impl.cpp").write_text("", encoding="utf-8")
             (root / "tests").mkdir(parents=True)
             (root / "tests/CMakeLists.txt").write_text(
-                "test_ok.cpp\ncore/test_nested_ok.cpp\n", encoding="utf-8"
+                "test_ok.cpp\n${CMAKE_CURRENT_SOURCE_DIR}/core/test_nested_ok.cpp\nold/test_orphan.cpp\n", encoding="utf-8"
             )
             (root / "tests/test_ok.cpp").write_text("", encoding="utf-8")
             (root / "tests/test_orphan.cpp").write_text("", encoding="utf-8")
@@ -292,6 +314,15 @@ class CheckDocsTests(unittest.TestCase):
             (root / "examples").mkdir(parents=True)
             (root / "scripts").mkdir(parents=True)
             (root / "tools").mkdir(parents=True)
+            (root / "editor/docs").mkdir(parents=True)
+            (root / "editor/CMakePresets.json").write_text(
+                '{"configurePresets":[{"name":"linux-gcc14-release"}]}', encoding="utf-8"
+            )
+            (root / "editor/docs/guide.md").write_text(
+                "# The *Guide*, part 1\n\n`linux-gcc14-release` `linux-gcc14-ghost`\n"
+                "[ok](#the-guide-part-1) [bad](#part-2) [gone](gone.md)\n",
+                encoding="utf-8",
+            )
             (root / "docs/reference").mkdir(parents=True)
             for name in (
                 "README.md",
@@ -301,6 +332,8 @@ class CheckDocsTests(unittest.TestCase):
                 ".github/SECURITY.md",
                 ".github/SUPPORT.md",
                 ".github/CODE_OF_CONDUCT.md",
+                ".github/PULL_REQUEST_TEMPLATE.md",
+                "editor/README.md",
                 "examples/README.md",
                 "tools/README.md",
                 "scripts/README.md",
@@ -324,6 +357,15 @@ class CheckDocsTests(unittest.TestCase):
             self.assertNotIn("app/app.hpp", joined)
             self.assertNotIn("base/version.hpp", joined)
             self.assertIn("unknown CMake preset -> `win-mingw-ghost`", joined)
+            editor_doc = [error for error in errors if error.startswith("editor/docs/guide.md")]
+            self.assertEqual(
+                editor_doc,
+                [
+                    "editor/docs/guide.md: no such heading -> #part-2",
+                    "editor/docs/guide.md: broken link -> gone.md",
+                    "editor/docs/guide.md: unknown CMake preset -> `linux-gcc14-ghost`",
+                ],
+            )
 
 
 class DocExcerptTests(unittest.TestCase):

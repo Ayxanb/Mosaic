@@ -5,18 +5,6 @@ namespace tps_sample {
 
 namespace {
 
-#if defined(MOSAIC_HAS_ANIM_GFX) && MOSAIC_HAS_ANIM_GFX
-/* Draws the character from the buffer this frame is skinned into. */
-void BindSkinnedOutput(TpsSampleState &state) {
-  const mosaic::rhi::BufferHandle skinned = state.gpu_skinned_mesh.SkinnedVertexBuffer();
-  const u32 skinned_slot = state.gpu_skinned_mesh.SkinnedVertexBufferSlot();
-  (void)state.gpu_scene.SetExternalMeshVertexBuffer(state.mixamo_mesh, skinned, skinned_slot);
-  for (const auto &sub : state.mixamo_submeshes) {
-    (void)state.gpu_scene.SetExternalMeshVertexBuffer(sub.mesh, skinned, skinned_slot);
-  }
-}
-#endif
-
 void SubmitCharacter(TpsSampleState &state) {
   glm::mat4 char_model = glm::translate(
       glm::mat4(1.0f), glm::vec3(state.player_pos.x, state.feet_y + state.mixamo.ground_offset_y,
@@ -60,30 +48,23 @@ void SubmitCharacter(TpsSampleState &state) {
     return m;
   };
 
-  auto submit = [&](mosaic::gfx_3d::MeshHandle mesh, u32 material_index) {
-    mosaic::gfx_3d::RenderObject object{
-        .model = char_model,
-        .mesh = mesh,
-        .material = state.AllocDynamicMaterial(make_char_mat(material_index)),
-        .casts_shadow = true,
-    };
-    if (state.has_prev_char_model) {
-      object.prev_model = state.prev_char_model;
-      object.has_prev_model = true;
-    }
-#if defined(MOSAIC_HAS_ANIM_GFX) && MOSAIC_HAS_ANIM_GFX
-    if (state.using_gpu_skinning) {
-      object.prev_skinned_vb_slot = state.gpu_skinned_mesh.PreviousSkinnedVertexSlot();
-    }
-#endif
-    state.gpu_scene.Submit(object);
+  mosaic::gfx_3d::RenderObject object{.model = char_model, .casts_shadow = true};
+  if (state.has_prev_char_model) {
+    object.prev_model = state.prev_char_model;
+    object.has_prev_model = true;
+  }
+  const auto material_of = [&](u32 material_index) {
+    return state.AllocDynamicMaterial(make_char_mat(material_index));
   };
-  if (!state.mixamo_submeshes.empty()) {
-    for (const auto &sub : state.mixamo_submeshes) {
-      submit(sub.mesh, sub.material_index);
-    }
-  } else {
-    submit(state.mixamo_mesh, 0u);
+#if defined(MOSAIC_HAS_ANIM_GFX) && MOSAIC_HAS_ANIM_GFX
+  if (state.using_gpu_skinning) {
+    state.gpu_skinned_mesh.Submit(state.gpu_scene, object, material_of);
+  }
+#endif
+  if (!state.using_gpu_skinning) {
+    object.mesh = state.mixamo_mesh;
+    object.material = material_of(0u);
+    state.gpu_scene.Submit(object);
   }
   state.prev_char_model = char_model;
   state.has_prev_char_model = true;
@@ -134,11 +115,12 @@ mosaic::VoidResult RunOnInit(TpsSampleState &state, mosaic::RuntimeHost &host) {
 
   const u32 init_w = host.FrameState().window_width;
   const u32 init_h = host.FrameState().window_height;
-  if (auto r =
-          state.render_ctx.Initialize(rhi, {.width = init_w,
-                                            .height = init_h,
-                                            .vsync = true,
-                                            .enable_gpu_profiler = !state.screenshot.Requested()});
+  if (auto r = state.render_ctx.Initialize(
+          rhi, {.width = init_w,
+                .height = init_h,
+                .vsync = true,
+                .enable_gpu_profiler = !state.screenshot.Requested(),
+                .frame_graph = {.dump_graphs = host.GetApp().DumpGraphs()}});
       !r) {
     return std::unexpected(r.error());
   }
@@ -315,63 +297,17 @@ mosaic::VoidResult RunOnInit(TpsSampleState &state, mosaic::RuntimeHost &host) {
   if (state.mixamo.loaded) {
     if (auto pass = mosaic::anim_gfx::GpuSkinningPass::Create(rhi, state.assets); pass) {
       state.skinning_pass = std::move(*pass);
-      const u32 max_bones = state.mixamo.bind_mesh.skeleton->JointCount();
-      if (auto gm_res = state.gpu_skinned_mesh.Create(rhi, state.mixamo.bind_mesh.vertices,
-                                                      state.mixamo.bind_mesh.skin_weights,
-                                                      state.mixamo.bind_mesh.indices, max_bones);
-          gm_res && state.gpu_skinned_mesh.IsValid()) {
-        mosaic::gfx_3d::GpuMesh ext_mesh{};
-        ext_mesh.vertex_buffer = state.gpu_skinned_mesh.SkinnedVertexBuffer();
-        ext_mesh.index_buffer = state.gpu_skinned_mesh.IndexBuffer();
-        ext_mesh.vertex_count = state.gpu_skinned_mesh.VertexCount();
-        ext_mesh.index_count = state.gpu_skinned_mesh.IndexCount();
-        ext_mesh.aabb_min = state.mixamo.aabb_min;
-        ext_mesh.aabb_max = state.mixamo.aabb_max;
-        ext_mesh.owns_buffers = false;
-        if (auto ext_id = state.gpu_scene.RegisterExternalMesh(ext_mesh); ext_id) {
-          state.mixamo_mesh = *ext_id;
-          state.using_gpu_skinning = true;
-
-          for (const auto &sub : state.mixamo.bind_mesh.submeshes) {
-            if (sub.index_count == 0u ||
-                sub.first_index + sub.index_count > state.mixamo.bind_mesh.indices.size()) {
-              continue;
-            }
-            const u64 ib_bytes = static_cast<u64>(sub.index_count) * sizeof(u32);
-            mosaic::rhi::BufferDesc ib_desc{};
-            ib_desc.size = ib_bytes;
-            ib_desc.usage =
-                mosaic::rhi::BufferUsage::Index | mosaic::rhi::BufferUsage::TransferDestination;
-            ib_desc.memory = mosaic::rhi::MemoryAccess::Upload;
-            auto ib_res = rhi.CreateBuffer(ib_desc);
-            if (!ib_res) {
-              continue;
-            }
-            auto map_res = rhi.MapBuffer(*ib_res);
-            if (!map_res || map_res->size() < ib_bytes) {
-              (void)rhi.Destroy(*ib_res);
-              continue;
-            }
-            std::memcpy(map_res->data(), state.mixamo.bind_mesh.indices.data() + sub.first_index,
-                        static_cast<size_t>(ib_bytes));
-            (void)rhi.FlushMappedBuffer(*ib_res, 0u, ib_bytes);
-
-            mosaic::gfx_3d::GpuMesh sub_mesh = ext_mesh;
-            sub_mesh.index_buffer = *ib_res;
-            sub_mesh.index_count = sub.index_count;
-            if (auto sub_id = state.gpu_scene.RegisterExternalMesh(sub_mesh); sub_id) {
-              state.mixamo_submeshes.push_back(TpsSampleState::MixamoSubmeshDraw{
-                  .mesh = *sub_id,
-                  .material_index = sub.material_index,
-                  .index_buffer = *ib_res,
-              });
-            } else {
-              (void)rhi.Destroy(*ib_res);
-            }
-          }
-        } else {
-          state.gpu_skinned_mesh.Destroy(rhi);
-        }
+      const auto &mesh = state.mixamo.bind_mesh;
+      auto skinned = state.gpu_skinned_mesh.Create(rhi, mesh.vertices, mesh.skin_weights,
+                                                   mesh.indices, mesh.skeleton->JointCount());
+      if (skinned) {
+        skinned = state.gpu_skinned_mesh.RegisterWith(state.gpu_scene, mesh.submeshes,
+                                                      state.mixamo.aabb_min, state.mixamo.aabb_max);
+      }
+      state.using_gpu_skinning = skinned.has_value();
+      if (!skinned) {
+        std::fprintf(stderr, "[TPS] Skinning on the CPU: %s\n", skinned.error().message.c_str());
+        state.gpu_skinned_mesh.Destroy(rhi);
       }
     }
   }
@@ -772,7 +708,7 @@ void RunOnRender(TpsSampleState &state, mosaic::RuntimeHost &host,
     (void)mosaic::gfx_3d::EcsRenderSync::SubmitRenderables(world, state.gpu_scene,
                                                            /*clear_queue=*/false);
 
-    if (!state.mixamo.loaded || !state.mixamo_mesh.IsValid()) {
+    if (!state.mixamo.loaded) {
       const f32 swing =
           state.is_moving ? std::sin(state.bob_phase) * (state.sprinting ? 0.72f : 0.45f) : 0.0f;
       const f32 squat = state.char_crouching ? 0.28f : 0.0f;
@@ -871,11 +807,10 @@ void RunOnRender(TpsSampleState &state, mosaic::RuntimeHost &host,
         const std::array<mosaic::anim_gfx::GpuSkinningEntry, 1> entries = {
             {{&state.gpu_skinned_mesh, state.skin_palette_copy}}};
         skin_read_span = state.skinning_pass.AddToGraph(fg_frame, {.entries = entries});
-        BindSkinnedOutput(state);
       }
 #endif
       /* After skinning, which decides the buffers the character is drawn from. */
-      if (state.mixamo.loaded && state.mixamo_mesh.IsValid()) {
+      if (state.mixamo.loaded) {
         SubmitCharacter(state);
       }
 
@@ -1015,12 +950,6 @@ void RunOnShutdown(TpsSampleState &state, mosaic::RuntimeHost &host) {
     if (state.pbr_repeat_sampler) {
       (void)rhi.Destroy(state.pbr_repeat_sampler);
     }
-    for (auto &sub : state.mixamo_submeshes) {
-      if (sub.index_buffer) {
-        (void)rhi.Destroy(sub.index_buffer);
-      }
-    }
-    state.mixamo_submeshes.clear();
     state.pipeline.Destroy();
     state.uploader = mosaic::gfx::StagingUploader{};
     state.gpu_scene.DestroyAll(rhi);

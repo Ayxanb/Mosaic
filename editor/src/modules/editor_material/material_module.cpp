@@ -98,7 +98,7 @@ VoidResult Activate(App &app) {
            MOSAIC_TRY(material->Save());
            return true;
          },
-         .moved = [material](const AssetMove &move) { material->Moved(move); },
+         .renamed = [material](const AssetRename &rename) { material->Renamed(rename); },
          .copy = {.path = [material] { return material->Document().Path(); },
                   .revision = [material] { return material->Document().History().Changes(); },
                   .write =

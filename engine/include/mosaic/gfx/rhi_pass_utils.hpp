@@ -128,19 +128,20 @@ private:
   bool active_ = false;
 };
 
-/// Loads a SPIR-V shader binary from the virtual Assets system (when non-null) or directly from
-/// disk, validates 4-byte alignment and the SPIR-V magic word, and creates an RHI shader module,
-/// which the caller destroys. push_constant_bytes is the size of the C++ struct pushed to the
-/// shader: when nonzero and the pack ships the shader's .spv.json sidecar, a stage that declares a
-/// push-constant block of another size fails to load.
+/// Loads a shader from the virtual Assets system (when non-null) or directly from disk and creates
+/// an RHI shader module, which the caller destroys. name is the path of the cooked shader without
+/// the extension, such as "assets/shaders/ui_quad.vertex": the device's shader_extension completes
+/// it. push_constant_bytes is the size of the C++ struct pushed to the shader: when nonzero and the
+/// pack ships the shader's .json sidecar, a stage that declares a push-constant block of another
+/// size fails to load.
 [[nodiscard]] MOSAIC_GFX_API Result<rhi::ShaderHandle>
-LoadShaderModule(rhi::RhiDevice &device, const Assets *assets, std::string_view path,
+LoadShaderModule(rhi::RhiDevice &device, const Assets *assets, std::string_view name,
                  rhi::ShaderStage stage, u32 push_constant_bytes = 0u);
 
 [[nodiscard]] inline Result<rhi::ShaderHandle>
-LoadShaderModule(rhi::RhiDevice &device, const Assets &assets, std::string_view path,
+LoadShaderModule(rhi::RhiDevice &device, const Assets &assets, std::string_view name,
                  rhi::ShaderStage stage, u32 push_constant_bytes = 0u) {
-  return LoadShaderModule(device, &assets, path, stage, push_constant_bytes);
+  return LoadShaderModule(device, &assets, name, stage, push_constant_bytes);
 }
 
 /// Creates a host-visible buffer holding a copy of data, which the caller destroys.

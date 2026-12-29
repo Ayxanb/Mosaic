@@ -22,6 +22,8 @@ REQUIRED_DOCS = (
     ROOT / ".github" / "SECURITY.md",
     ROOT / ".github" / "SUPPORT.md",
     ROOT / ".github" / "CODE_OF_CONDUCT.md",
+    ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md",
+    ROOT / "editor" / "README.md",
     ROOT / "examples" / "README.md",
     ROOT / "tools" / "README.md",
     ROOT / "scripts" / "README.md",
@@ -43,15 +45,27 @@ def collect_docs(root: pathlib.Path) -> list[pathlib.Path]:
     for req in REQUIRED_DOCS:
         rel = req.relative_to(ROOT)
         docs[root / rel] = None
-    docs_dir = root / "docs"
-    if docs_dir.is_dir():
-        for md in sorted(docs_dir.rglob("*.md")):
+    for folder in ("docs", "editor/docs", "templates"):
+        for md in sorted((root / folder).rglob("*.md")):
             docs[md] = None
     return list(docs.keys())
 
 
-def load_preset_names(root: pathlib.Path) -> set[str]:
-    presets_file = root / "CMakePresets.json"
+def heading_anchors(text: str) -> set[str]:
+    """The anchors GitHub gives the headings of a document."""
+    anchors: set[str] = set()
+    for title in re.findall(r"^#{1,6}\s+(.+?)\s*$", FENCE_RE.sub("", text), re.MULTILINE):
+        title = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", title).lower()
+        slug = base = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
+        repeat = 0
+        while slug in anchors:
+            repeat += 1
+            slug = f"{base}-{repeat}"
+        anchors.add(slug)
+    return anchors
+
+
+def load_preset_names(presets_file: pathlib.Path) -> set[str]:
     if not presets_file.is_file():
         return set()
     data = json.loads(presets_file.read_text(encoding="utf-8"))
@@ -127,7 +141,8 @@ def check_excerpts(root: pathlib.Path, rel: str, text: str) -> list[str]:
 def check_docs(root: pathlib.Path = ROOT) -> tuple[list[str], int]:
     errors: list[str] = []
     docs = collect_docs(root)
-    valid_presets = load_preset_names(root)
+    engine_presets = load_preset_names(root / "CMakePresets.json")
+    editor_presets = load_preset_names(root / "editor" / "CMakePresets.json")
     include_root = root / "engine" / "include" / "mosaic"
 
     for doc in docs:
@@ -158,14 +173,15 @@ def check_docs(root: pathlib.Path = ROOT) -> tuple[list[str], int]:
         text_no_fences = FENCE_RE.sub("", text)
         for m in LINK_RE.finditer(text_no_fences):
             target = m.group(1).strip()
-            if not target or target.startswith(("http://", "https://", "mailto:", "#")):
+            if not target or target.startswith(("http://", "https://", "mailto:")):
                 continue
-            path_part = target.split("#", 1)[0]
-            if not path_part:
-                continue
-            resolved = (doc.parent / path_part).resolve()
+            path_part, _, anchor = target.partition("#")
+            resolved = (doc.parent / path_part).resolve() if path_part else doc
             if not resolved.exists():
                 errors.append(f"{rel}: broken link -> {target}")
+            elif anchor and resolved.suffix == ".md":
+                if anchor not in heading_anchors(resolved.read_text(encoding="utf-8")):
+                    errors.append(f"{rel}: no such heading -> {target}")
 
         # Verify every #include <mosaic/...> inside fenced code blocks exists on disk.
         if include_root.is_dir():
@@ -187,7 +203,9 @@ def check_docs(root: pathlib.Path = ROOT) -> tuple[list[str], int]:
                             )
 
         # Verify backtick-quoted CMake preset names exist in CMakePresets.json.
-        if valid_presets:
+        # The editor has its own presets, and its docs name the engine's too.
+        valid_presets = engine_presets | (editor_presets if rel.startswith("editor/") else set())
+        if engine_presets:
             for pm in PRESET_RE.finditer(text):
                 preset = pm.group(1)
                 if preset not in valid_presets:

@@ -1,6 +1,7 @@
 #include <doctest.h>
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdio>
@@ -15,7 +16,6 @@
 #include <vector>
 
 #include <mosaic/base/logging.hpp>
-#include <mosaic/core/logging.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace {
@@ -607,6 +607,28 @@ TEST_CASE("RHI multi-encoder concurrent command recording") {
     REQUIRE(rhi.Destroy(dsts[i]).has_value());
   }
   REQUIRE(rhi.CollectGarbage().has_value());
+}
+
+TEST_CASE("RHI submission and garbage collection race on two threads without losing the device") {
+  auto device = CreateHeadlessDeviceOrWarn("concurrent submit and collect");
+  if (!device)
+    return;
+
+  std::atomic<bool> done{false};
+  std::atomic<bool> collect_ok{true};
+  std::thread collector([&] {
+    while (!done.load(std::memory_order_acquire))
+      if (!device->CollectGarbage())
+        collect_ok.store(false, std::memory_order_relaxed);
+  });
+  u32 submitted = 0u;
+  constexpr u32 kSubmits = 20000u;
+  while (submitted < kSubmits && device->Signal(QueueType::Graphics))
+    ++submitted;
+  done.store(true, std::memory_order_release);
+  collector.join();
+  CHECK(submitted == kSubmits);
+  CHECK(collect_ok.load());
 }
 
 TEST_CASE("RHI QueryMemoryBudget tracks buffer and texture lifecycle") {

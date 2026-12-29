@@ -15,6 +15,8 @@ import tempfile
 
 sys.dont_write_bytecode = True
 
+from compare_images import Image, read_png  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 CONSUMERS_DIR = ROOT / "tests" / "sdk_consumers"
 TEMPLATES_DIR = ROOT / "templates"
@@ -27,15 +29,22 @@ CONSUMERS: dict[str, tuple[str, ...]] = {
     "physics": ("PHYSICS",),
     "audio": ("AUDIO",),
     "mosaic-starter": (),
+    "mosaic-game": ("GFX", "GFX_2D", "GFX_3D", "INPUT", "SLANG_SHADERS", "UI"),
 }
 
 CONSUMER_SOURCES: dict[str, Path] = {
     "mosaic-starter": TEMPLATES_DIR / "mosaic-starter",
+    "mosaic-game": TEMPLATES_DIR / "mosaic-game",
 }
 
 CONSUMER_EXES: dict[str, str] = {
     "mosaic-starter": "mosaic_starter",
+    "mosaic-game": "mosaic_game",
 }
+
+# Consumers that open a window. They end by themselves and save a screenshot with WINDOWED_ARGS.
+WINDOWED = ("mosaic-game",)
+WINDOWED_ARGS = ("--max-frames", "30", "--screenshot", "shot.png", "--screenshot-frame", "20")
 
 
 def consumer_source(name: str) -> Path:
@@ -53,6 +62,15 @@ def run(*args, cwd=None, path_prefix=None):
     if cwd:
         env.update(TMPDIR=str(cwd), TEMP=str(cwd), TMP=str(cwd))
     subprocess.run(args, check=True, cwd=cwd, env=env, timeout=900)
+
+
+def install_stage(build: Path, stage: Path) -> None:
+    """Install a build tree into a new staging directory that will be moved or archived."""
+    run("cmake", "--install", build, "--prefix", stage)
+    # The pkg-config files of fetched dependencies name the configure-time install prefix, so they
+    # are wrong in a relocatable SDK, which is consumed through CMake.
+    for directory in stage.glob("lib*/pkgconfig"):
+        shutil.rmtree(directory)
 
 
 def installed_features(prefix: Path) -> set[str]:
@@ -83,6 +101,43 @@ def toolchain_args(build: Path) -> list[str]:
         if downloaded:
             found["MOSAIC_SLANGC_EXECUTABLE"] = downloaded[-1].as_posix()
     return [f"-D{key}={value}" for key, value in found.items()]
+
+
+def player_environment() -> dict[str, str]:
+    """An environment like that of a player: no toolchain or SDK on the search path."""
+    env = {k: v for k, v in os.environ.items() if k not in ("LD_LIBRARY_PATH", "VULKAN_SDK")}
+    if os.name == "nt":
+        root = os.environ.get("SystemRoot", r"C:\Windows")
+        env["PATH"] = os.pathsep.join((rf"{root}\System32", root))
+    else:
+        env["PATH"] = "/usr/bin:/bin"
+    return env
+
+
+def is_blank(image: Image) -> bool:
+    """Whether all pixels are the same."""
+    return image.pixels == image.pixels[: image.channels] * (image.width * image.height)
+
+
+def verify_shipped(name: str, out: Path, dist: Path, suffix: str, windowed: bool) -> None:
+    """Install a built game as a player would get it, and run it there."""
+    run("cmake", "--install", out, "--prefix", dist)
+    program = dist / f"{consumer_binary(name)}{suffix}"
+    for path in (program, dist / "content", dist / "licenses" / "mosaic" / "LICENSE"):
+        if not path.exists():
+            raise RuntimeError(f"{name}: the installed game lacks {path.relative_to(dist)}")
+    if name in WINDOWED and not windowed:
+        print("BUILT", name, "(run it with --windowed)", flush=True)
+        return
+    subprocess.run(
+        (program, *(WINDOWED_ARGS if name in WINDOWED else ())),
+        check=True,
+        cwd=dist,
+        env=player_environment(),
+        timeout=300,
+    )
+    if name in WINDOWED and is_blank(read_png(dist / "shot.png")):
+        raise RuntimeError(f"{name}: the game drew nothing: its screenshot has a single color")
 
 
 def audit_sdk_layout(prefix: Path) -> list[str]:
@@ -133,7 +188,13 @@ def audit_sdk_layout(prefix: Path) -> list[str]:
     return errors
 
 
-def verify_prefix(prefix: Path, build: Path, work: Path, selected: list[str] | None = None) -> None:
+def verify_prefix(
+    prefix: Path,
+    build: Path,
+    work: Path,
+    selected: list[str] | None = None,
+    windowed: bool = False,
+) -> None:
     """Build and run the consumers against an installed SDK.
 
     build is the build tree the SDK was installed from; it only supplies the compilers and slangc.
@@ -177,8 +238,11 @@ def verify_prefix(prefix: Path, build: Path, work: Path, selected: list[str] | N
             *toolchain,
         )
         run("cmake", "--build", out, "--parallel", "3")
-        # A SHARED SDK keeps its DLLs in bin/; elsewhere the build RPATH finds them.
-        run(out / f"{consumer_binary(name)}{suffix}", cwd=out, path_prefix=prefix / "bin")
+        if name in CONSUMER_SOURCES:
+            verify_shipped(name, out, work / f"dist-{name}", suffix, windowed)
+        else:
+            # A SHARED SDK keeps its DLLs in bin/; elsewhere the build RPATH finds them.
+            run(out / f"{consumer_binary(name)}{suffix}", cwd=out, path_prefix=prefix / "bin")
         print("PASS", name, flush=True)
 
 
@@ -196,6 +260,11 @@ def main():
         choices=CONSUMERS,
         help="build only this consumer, repeatable (default: all the SDK's features allow)",
     )
+    parser.add_argument(
+        "--windowed",
+        action="store_true",
+        help="also run the consumers that open a window; needs a display and a Vulkan device",
+    )
     args = parser.parse_args()
     build = ROOT / "build" / args.preset
     if not (build / "CMakeCache.txt").exists():
@@ -208,10 +277,10 @@ def main():
             prefix = args.prefix.resolve()
         else:
             stage, prefix = temp / "stage", temp / "moved SDK"
-            run("cmake", "--install", build, "--prefix", stage)
+            install_stage(build, stage)
             stage.rename(prefix)
         try:
-            verify_prefix(prefix, build, temp, args.consumer)
+            verify_prefix(prefix, build, temp, args.consumer, args.windowed)
         except ValueError as error:
             parser.error(str(error))
 

@@ -42,9 +42,8 @@ struct DedupKey {
 
 struct DedupKeyHash {
   [[nodiscard]] std::size_t operator()(const DedupKey &key) const noexcept {
-    const std::size_t h1 = std::hash<std::string>{}(key.virtual_path);
-    const std::size_t h2 = std::hash<TypeId>{}(key.type_tag);
-    return h1 ^ (h2 + 0x9e3779b9u + (h1 << 6u) + (h1 >> 2u));
+    return static_cast<std::size_t>(base::HashCombine64(std::hash<std::string>{}(key.virtual_path),
+                                                        std::hash<TypeId>{}(key.type_tag)));
   }
 };
 

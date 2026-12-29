@@ -96,7 +96,9 @@ struct FieldRow {
   ecs::Entity target{}; ///< Entity only.
   std::vector<std::string> enumerators{}; ///< Of an Enum, or of the elements of a List.
   std::string asset{};                    ///< The kind of file as FieldMeta::asset names it.
-  std::vector<char> text{}; ///< Text, Path and Asset: what to type over, empty when mixed.
+  /// Text, Path and Asset: what to type over, empty when mixed. ImGui types into it, and the
+  /// typed text lives until the value is read again.
+  mutable std::vector<char> text{};
 };
 
 /// Whether a row takes the file at a virtual path. The kind of file comes from the field's

@@ -70,7 +70,8 @@ struct NavMeshBuildConfig {
 // CrowdAgentComponent, NavigationSystem feeds `CrowdAgentComponent::preferred_velocity`
 // and defers TransformComponent integration + navmesh clamping to
 // CrowdAvoidanceSystem. Standalone agents step and clamp directly onto the
-// navmesh surface.
+// navmesh surface. An off-mesh link is crossed in a straight line from its start to its end,
+// off the surface and without avoidance; a new target waits until the agent has landed.
 
 /// Path follower driven by NavigationSystem; call SetTarget to (re)path. With an active
 /// CrowdAgentComponent it only sets preferred_velocity and leaves movement to CrowdAvoidanceSystem.
@@ -81,6 +82,8 @@ struct NavMeshAgentComponent {
   bool needs_repath = false;
   u64 last_mesh_version = 0u;
   std::vector<glm::vec3> path;
+  /// Indices into path of the waypoints where an off-mesh link starts; the next one is its end.
+  std::vector<u32> links;
   u32 next = 0;
   f32 speed = 3.5f;
   f32 arrive_radius = 0.3f;

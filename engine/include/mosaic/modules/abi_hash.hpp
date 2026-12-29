@@ -212,12 +212,6 @@ constexpr u64 ComputeToolchainAbiHash() noexcept {
   h = detail::FnvMixByte(h, 0u);
 #endif
 
-#if defined(JPH_DOUBLE_PRECISION)
-  h = detail::FnvMixByte(h, 1u);
-#else
-  h = detail::FnvMixByte(h, 0u);
-#endif
-
   h = detail::FnvMixU64(h, static_cast<u64>(sizeof(std::string)));
   h = detail::FnvMixU64(h, static_cast<u64>(sizeof(std::vector<int>)));
   h = detail::FnvMixU64(h, static_cast<u64>(sizeof(SemVer)));

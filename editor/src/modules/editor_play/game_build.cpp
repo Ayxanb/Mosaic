@@ -128,10 +128,12 @@ std::vector<std::string> GameBuild::Directories() const {
 bool GameBuild::TakeFailure() noexcept { return std::exchange(failed_, false); }
 
 void GameBuild::Start() {
-  output_.Clear();
-  // game.json may change while the build runs.
-  const std::span<const GameCommand> commands = library_.BuildCommands();
+  const auto commands = library_.BuildCommands();
+  if (commands.empty()) {
+    return; // game.json changed while the user was asked
+  }
   commands_.assign(commands.begin(), commands.end());
+  output_.Clear();
   next_ = 0u;
   StartCommand();
 }

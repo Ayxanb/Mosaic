@@ -39,6 +39,28 @@ void UnsavedChanges::Guard(std::vector<std::string> ids, std::function<void()> t
   }
 }
 
+void UnsavedChanges::GuardRename(std::function<void()> then) {
+  std::vector<std::string> ids;
+  for (const UnsavedDocument &document : documents_) {
+    if (document.renamed) {
+      ids.push_back(document.id);
+    }
+  }
+  if (ids.empty()) {
+    then();
+  } else {
+    Guard(std::move(ids), std::move(then));
+  }
+}
+
+void UnsavedChanges::Renamed(const AssetRename &rename) const {
+  for (const UnsavedDocument &document : documents_) {
+    if (document.renamed) {
+      document.renamed(rename);
+    }
+  }
+}
+
 std::vector<std::string> UnsavedChanges::Titles() const {
   std::vector<std::string> titles;
   if (IsAsking()) {
@@ -67,14 +89,6 @@ VoidResult UnsavedChanges::Answer(UnsavedAnswer answer) {
     then();
   }
   return {};
-}
-
-void UnsavedChanges::Moved(const AssetMove &move) const {
-  for (const UnsavedDocument &document : documents_) {
-    if (document.moved) {
-      document.moved(move);
-    }
-  }
 }
 
 } // namespace mosaic::editor

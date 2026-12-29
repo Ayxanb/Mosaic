@@ -11,7 +11,6 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include "modules/editor_core/asset_drag.hpp"
-#include "modules/editor_core/asset_move.hpp"
 #include "modules/editor_core/file_dialogs.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
@@ -139,21 +138,34 @@ void FileActions::OpenSceneAsset(std::string_view path) {
   OpenScene(std::move(file));
 }
 
-void FileActions::FollowScene(const AssetMove &move) {
-  auto &scene = *app_.Query<SceneDocument>();
+void FileActions::SceneRenamed(const AssetRename &rename) {
+  SceneDocument &scene = *app_.Query<SceneDocument>();
   if (scene.Path().empty()) {
-    return; // it has no file to read again
+    if (scene.IsDirty()) {
+      scene.New();
+    }
+    return;
   }
-  const auto normal = [](std::string_view path) {
-    const auto text = Native(path).lexically_normal().generic_u8string();
-    return std::string(text.begin(), text.end());
+  // The scene may have been opened by another spelling of the project's directory.
+  std::error_code ec;
+  const auto absolute = [&ec](std::string_view path) {
+    return fs::absolute(Native(path), ec).lexically_normal();
   };
-  const std::string before = normal(scene.Path());
-  const std::string after = MovedPath(before, normal(move.from_disk), normal(move.to_disk));
-  if (after != before) {
-    Report("The scene cannot be opened", scene.Open(Utf8(Native(after).make_preferred())));
-  } else if (scene.IsDirty() || scene.IsOutdated()) {
-    Report("The scene cannot be opened", scene.Open(std::string(scene.Path())));
+  std::string path = scene.Path();
+  const fs::path inside = absolute(path).lexically_relative(absolute(rename.from_disk));
+  if (inside == ".") {
+    path = rename.to_disk;
+  } else if (!inside.empty() && *inside.begin() != "..") {
+    path = Utf8(Native(rename.to_disk) / inside);
+  }
+  const ProjectManager &project = *app_.Query<ProjectManager>();
+  const bool rewritten = std::ranges::any_of(rename.rewritten, [&](const std::string &file) {
+    return fs::equivalent(Native(project.DiskPath(file)), Native(path), ec);
+  });
+  if (rewritten || scene.IsDirty()) {
+    Report("The scene cannot be opened again", scene.Open(path));
+  } else {
+    scene.SetPath(std::move(path));
   }
 }
 

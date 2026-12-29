@@ -566,7 +566,7 @@ TEST_SUITE("ClusteredLighting") {
     /* Invalid shader paths are rejected cleanly. */
     CHECK_FALSE(ClusteredLightingPass::Create(device, shaders.Get(), {.shader_path = ""}));
     CHECK_FALSE(ClusteredLightingPass::Create(device, shaders.Get(),
-                                              {.shader_path = "nonexistent_cluster.spv"}));
+                                              {.shader_path = "nonexistent_cluster"}));
 
 #if defined(MOSAIC_RHI_IS_NULL) && MOSAIC_RHI_IS_NULL
     auto pass_res = ClusteredLightingPass::Create(device, shaders.Get());

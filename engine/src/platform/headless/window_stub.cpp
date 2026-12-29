@@ -54,13 +54,11 @@ bool SetHitTestCallback(WindowHandle, HitTestFn) { return false; }
 bool SetTextInput(WindowHandle, bool) { return false; }
 bool SetTextInputArea(WindowHandle, i32, i32, u32, u32) { return false; }
 void RequestClose(WindowHandle) {}
+bool SetFullscreen(WindowHandle, bool) { return false; }
 void Minimize(WindowHandle) {}
 void Maximize(WindowHandle) {}
 void Restore(WindowHandle) {}
 bool IsMaximized(WindowHandle) { return false; }
-
-std::span<const char *const> GetRequiredSurfaceExtensions() { return {}; }
-bool CreateNativeSurface(void *, void *, void *) { return false; }
 
 } /* namespace mosaic::window */
 
@@ -106,6 +104,7 @@ void Update() {
   in.wheel_delta = 0;
   in.hwheel_delta = 0;
   g_raw_key_events.clear();
+  g_text_queue.clear();
 }
 
 namespace internal {

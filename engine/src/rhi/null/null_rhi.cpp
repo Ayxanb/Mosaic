@@ -1,4 +1,5 @@
 #include "../rhi_copy.hpp"
+#include "../rhi_validate.hpp"
 
 #include <bit>
 #include <cstring>
@@ -114,7 +115,6 @@ bool TryRegionSurface(NullObject &object, const TextureRegion &region, Surface &
 class NullBackend final : public Backend {
 public:
   NullBackend();
-  Result<MemoryRequirements> Requirements(const BufferDesc &) override;
   Result<MemoryRequirements> Requirements(const TextureDesc &) override;
   Result<std::unique_ptr<NativeObject>> CreateObject(const CreateInfo &,
                                                      std::span<NativeObject *const>, u64) override;
@@ -172,7 +172,6 @@ private:
   std::array<u32, TableCount> next_slot_{1, 1, 1, 1, 1};
   std::array<std::atomic<u64>, QueueCount> completed_{};
   std::atomic<u64> allocated_bytes_{0};
-  u64 address_ = 256;
 };
 
 NullBackend::NullBackend() {
@@ -189,14 +188,6 @@ NullBackend::NullBackend() {
   caps.independent_depth_stencil_resolve = true;
   always_validate = true;
 }
-Result<MemoryRequirements> NullBackend::Requirements(const BufferDesc &desc) {
-  const HeapKind kind = desc.memory == MemoryAccess::Upload     ? HeapKind::Upload
-                        : desc.memory == MemoryAccess::Readback ? HeapKind::Readback
-                                                                : HeapKind::GpuOnly;
-  return MemoryRequirements{
-      desc.size,           16,    desc.memory == MemoryAccess::Device ? 1u : 2u,
-      MemoryClass::Buffer, false, kind};
-}
 Result<MemoryRequirements> NullBackend::Requirements(const TextureDesc &desc) {
   const u64 size = TextureSize(desc);
   if (size == WholeSize)
@@ -205,7 +196,7 @@ Result<MemoryRequirements> NullBackend::Requirements(const TextureDesc &desc) {
                          Has(desc.usage, TextureUsage::DepthStencilAttachment))
                             ? HeapKind::RenderTargetTransient
                             : HeapKind::GpuOnly;
-  return MemoryRequirements{size, 256, 1, MemoryClass::OptimalImage, false, kind};
+  return MemoryRequirements{size, 256, 1, false, kind};
 }
 VoidResult NullBackend::Descriptor(NullObject &object, DescriptorTable table) {
   std::scoped_lock lock(state_mutex_);
@@ -248,21 +239,10 @@ NullBackend::CreateObject(const CreateInfo &info, std::span<NativeObject *const>
       [&](const auto &desc) -> VoidResult {
         using T = std::decay_t<decltype(desc)>;
         if constexpr (std::is_same_v<T, BufferDesc>) {
-          if (auto r = Back(*object, desc.size, parents, offset); !r)
+          if (auto r = Back(*object, desc.size, {}, 0); !r)
             return r;
           if (desc.memory != MemoryAccess::Device)
             object->mapped = object->data;
-          if (Has(desc.usage, BufferUsage::DeviceAddress)) {
-            if (!parents.empty())
-              object->address = parents[0]->address + offset;
-            else {
-              std::scoped_lock lock(state_mutex_);
-              if (desc.size > WholeSize - address_ - 255)
-                return Failure("Null device address space exhausted");
-              object->address = address_;
-              address_ += (desc.size + 255) & ~u64{255};
-            }
-          }
           if (Has(desc.usage, BufferUsage::Uniform))
             if (auto r = Descriptor(*object, DescriptorTable::UniformBuffer); !r)
               return r;
@@ -289,20 +269,14 @@ NullBackend::CreateObject(const CreateInfo &info, std::span<NativeObject *const>
         } else if constexpr (std::is_same_v<T, SamplerDesc>) {
           return Descriptor(*object, DescriptorTable::Sampler);
         } else if constexpr (std::is_same_v<T, ShaderDesc>) {
-          if (desc.bytecode.empty())
-            return Invalid("Null shader requires non-empty bytecode");
+          MOSAIC_TRY(ValidateSpirv(desc));
         } else if constexpr (std::is_same_v<T, TransientHeapDesc>) {
           if (desc.memory_types != 0 && (desc.memory_types & 1u) == 0)
             return Invalid("Null heap requires device memory");
           if (auto r = Back(*object, desc.size, {}, 0); !r)
             return r;
-          std::scoped_lock lock(state_mutex_);
-          if (desc.size > WholeSize - address_ - 255)
-            return Failure("Null device address space exhausted");
           object->memory_type = 0;
           object->heap_kind = desc.heap_kind;
-          object->address = address_;
-          address_ += (desc.size + 255) & ~u64{255};
         } else if constexpr (std::is_same_v<T, GraphicsPipelineDesc>) {
           if (desc.topology >= PrimitiveTopology::COUNT)
             return Invalid("Unsupported null graphics pipeline topology");

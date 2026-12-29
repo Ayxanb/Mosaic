@@ -8,7 +8,7 @@ if(TARGET vendor::sdl3)
   return()
 endif()
 
-set(MOSAIC_SDL3_VERSION "release-3.4.22")
+set(MOSAIC_SDL3_VERSION "3.4.22")
 
 include(FetchContent)
 
@@ -46,9 +46,8 @@ set(SDL_POWER OFF CACHE BOOL "" FORCE)
 message(STATUS "SDL3 (${MOSAIC_SDL3_VERSION}): configuring static PAL via FetchContent into ${_mosaic_deps_dir}/")
 FetchContent_Declare(
   sdl3
-  GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-  GIT_TAG        ${MOSAIC_SDL3_VERSION}
-  GIT_SHALLOW    TRUE
+  URL            "https://github.com/libsdl-org/SDL/releases/download/release-${MOSAIC_SDL3_VERSION}/SDL3-${MOSAIC_SDL3_VERSION}.tar.gz"
+  URL_HASH       SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427
   SOURCE_DIR     "${_mosaic_deps_dir}/sdl3-src"
   BINARY_DIR     "${CMAKE_BINARY_DIR}/_deps/sdl3-build"
 )

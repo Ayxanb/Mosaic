@@ -44,6 +44,17 @@ MOSAIC_TRY(assets.MountPackSet(packs));
 - `Assets` is thread-safe (`std::shared_mutex`) and supports clean remounting via `ClearMounts()`. `Unmount(pack_id)` removes one pack, for instance to replace its archive.
 - Track which pack served an asset using optional `AssetAttribution *out_attr` on `ReadBytes` / `ReadText`.
 
+### How a file is found
+
+```mermaid
+flowchart TD
+    A[MountPackSet checks and orders the packs] --> B{What is loaded?}
+    B -->|Text or bytes| C[The highest-priority pack with the file wins]
+    B -->|Patched JSON| D[Start from the lowest pack]
+    D --> E[Merge each higher pack, its mixins first]
+    E --> F[Final value and the list of packs applied]
+```
+
 ## 3. RFC 7396 JSON Merge Patch Composition
 
 A higher pack changes a JSON file from a lower pack by shipping a file at the **same virtual path** that contains only the differences. `ResolvePatchedJson` merges every mounted copy, lowest priority first.
@@ -68,7 +79,7 @@ const std::optional<mosaic::JsonView> health = cfg.value.Find("health");
 
 ### Worked example: the FPS overdrive mod
 
-`examples/fps_sample/mods/overdrive_patch/` is a mod for the shipped FPS sample. It makes the player and the sentinels faster, recolors the sentinels, changes the targets and replaces the shot sound. No code changes.
+`examples/fps_sample/mods/overdrive_patch/` is a mod for the shipped FPS sample. It makes the player and the sentinels faster, recolors the sentinels and adds one, changes the targets and replaces the shot sound. No code changes.
 
 ```text
 examples/fps_sample/
@@ -79,6 +90,7 @@ examples/fps_sample/
   mods/overdrive_patch/
     pack.json
     arena_config.json              only the fields it changes
+    palettes/neon.json             colors that the config pulls in with $mixins
     prefabs/target_pedestal.json   whole replacement
     audio/shot.wav                 whole replacement
 ```
@@ -101,7 +113,7 @@ The mod's manifest depends on the sample, so it always ranks above it:
 }
 ```
 
-Its `arena_config.json` names only what differs. Everything else, such as `player_sprint_speed` and the sentinel count, keeps the base value:
+Its `arena_config.json` names only what differs. Everything else, such as `player_sprint_speed` and `patrol_speed`, keeps the base value:
 
 <!-- excerpt: examples/fps_sample/mods/overdrive_patch/arena_config.json -->
 ```json
@@ -110,9 +122,11 @@ Its `arena_config.json` names only what differs. Everything else, such as `playe
   "player_move_speed": 9.5,
   "player_jump_speed": 9.0,
   "sentinels": {
+    "$mixins": "palettes/neon.json",
     "chase_speed": 6.5,
-    "patrol_color": [1.0, 0.2, 0.9],
-    "alert_color": [1.0, 0.85, 0.1]
+    "routes": {
+      "$append": [[[-5.8, -14.0], [5.8, -14.0], [0.0, -12.0]]]
+    }
   }
 }
 ```
@@ -174,12 +188,27 @@ The same mod works as a single `.zip`, with the same result. Pack it, then pass 
 ./build/win-mingw-debug/bin/mosaic_fps_sample.exe --mod build/overdrive_patch.zip
 ```
 
-A patch can also change arrays without replacing them. If the base file is `{"health": 100, "drops": ["coin"]}`, the patch `{"drops": {"$append": ["gem"]}}` gives the drops `coin` and `gem`.
+Two directives in this patch go beyond RFC 7396. `$append` adds a patrol route behind the six of the base file, where a plain array would replace them. `$mixins` merges `palettes/neon.json` into the `sentinels` object first, so fields written next to it win.
 
 Supported patch extensions in `ResolvePatchedJson`:
 - Standard RFC 7396 object merge and `null` deletion.
 - Array directives: `$append`, `$prepend`, `$remove`.
 - `$mixins` composition with configurable `max_depth` (default `32`).
+
+### Translated text
+
+`assets::TextTable` (`<mosaic/assets/text_table.hpp>`) reads the game's text in one language from `lang/<language>.json`, a flat object of strings:
+
+```json
+{"menu.quit": "Quit", "score": "Coins {0} / {1}"}
+```
+
+```cpp
+MOSAIC_TRY_ASSIGN(const auto texts, mosaic::assets::TextTable::Load(assets, "de"));
+const std::string score = texts.Format("score", {"3", "8"});
+```
+
+Text that is not translated comes from the fallback language, English by default, and an unknown key is returned as is, so it shows on screen. A pack can patch a language or add one with its own `lang/<language>.json`. Draw the text with a `gfx::FontAtlas` made from a TrueType font that has the characters; the built-in bitmap font only has ASCII.
 
 ## 4. Standard Asset Formats & Loaders
 

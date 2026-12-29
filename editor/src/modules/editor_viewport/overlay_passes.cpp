@@ -47,11 +47,10 @@ struct OutlinePush {
 
 [[nodiscard]] Result<rhi::PipelineHandle> CreateMask(rhi::RhiDevice &device, const Assets &assets) {
   MOSAIC_TRY_ASSIGN(const rhi::ShaderHandle vertex,
-                    gfx::LoadShaderModule(device, &assets,
-                                          "shaders/viewport_selection_mask.vertex.spv",
+                    gfx::LoadShaderModule(device, &assets, "shaders/viewport_selection_mask.vertex",
                                           rhi::ShaderStage::Vertex, sizeof(MaskPush)));
   const Result<rhi::ShaderHandle> fragment =
-      gfx::LoadShaderModule(device, &assets, "shaders/viewport_selection_mask.fragment.spv",
+      gfx::LoadShaderModule(device, &assets, "shaders/viewport_selection_mask.fragment",
                             rhi::ShaderStage::Fragment, sizeof(MaskPush));
   if (!fragment) {
     (void)device.Destroy(vertex);
@@ -94,8 +93,8 @@ struct OutlinePush {
 CreateOverlay(rhi::RhiDevice &device, const Assets &assets, std::string_view name, u32 push_bytes) {
   return gfx::ShaderPipeline::CreateFullscreen(
       device, assets,
-      {.vertex_spv = std::string("shaders/").append(name).append(".vertex.spv"),
-       .fragment_spv = std::string("shaders/").append(name).append(".fragment.spv"),
+      {.vertex_shader = std::string("shaders/").append(name).append(".vertex"),
+       .fragment_shader = std::string("shaders/").append(name).append(".fragment"),
        .color_format = rhi::Format::R8G8B8A8_UNORM,
        .blend_mode = gfx::FullscreenBlendMode::AlphaBlend,
        .debug_name = std::string(name),

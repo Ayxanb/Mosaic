@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import pathlib
 import re
 import sys
@@ -19,48 +20,31 @@ INTERNAL_INCLUDE_RE = re.compile(r'#\s*include\s*[<"]mosaic_internal/([^">]+)[">
 # Not a module: never reachable from public headers.
 INTERNAL_HEADER_ROOT = "internal"
 
-# Module ranks. A module may include any lower rank; edges within one rank must be listed below.
-RANKS = {
-    "base": 0,
-    "math": 0,
-    "platform": 0,
-    "spatial": 0,
-    "core": 1,
-    "rhi": 1,
-    "stats": 1,
-    "app": 2,
-    "assets": 2,
-    "modules": 2,
-    "ecs": 3,
-    "gfx": 3,
-    "input": 3,
-    "scene": 3,
-    "serialize": 3,
-    "ai": 4,
-    "animation": 4,
-    "audio": 4,
-    "gfx_2d": 4,
-    "gfx_3d": 4,
-    "physics": 4,
-    "ui": 4,
-    "anim_gfx": 5,
-}
+MODULE_TABLE = ROOT / "engine" / "modules.json"
+EXPORT_HEADER = ROOT / "engine" / "include" / "mosaic" / "base" / "export.hpp"
+CATALOG = ROOT / "docs" / "reference" / "module-catalog.md"
+ARCHITECTURE = ROOT / "docs" / "ARCHITECTURE.md"
 
-SAME_RANK_EDGES = {
-    ("math", "base"),
-    ("platform", "base"),
-    ("spatial", "base"),
-    ("spatial", "math"),
-    ("modules", "app"),
-    ("assets", "modules"),
-    ("serialize", "ecs"),
-    ("scene", "ecs"),
-    ("scene", "serialize"),
-    ("gfx_2d", "ui"),
-}
+MODULES: list[dict] = json.loads(MODULE_TABLE.read_text(encoding="utf-8"))
 
-# Everything else must stay usable in a build without graphics.
-GRAPHICS_MODULES = {"rhi", "gfx", "gfx_2d", "gfx_3d", "anim_gfx"}
+
+def allowed_edges(modules: list[dict]) -> dict[str, set[str]]:
+    """Every module each module may use, directly or not. A module comes after what it requires."""
+    allowed: dict[str, set[str]] = {}
+    for module in modules:
+        closure: set[str] = set()
+        for required in module["requires"]:
+            if required not in allowed:
+                raise ValueError(
+                    f"engine/modules.json: '{module['name']}' requires '{required}', "
+                    "which is not listed above it"
+                )
+            closure |= {required} | allowed[required]
+        allowed[module["name"]] = closure
+    return allowed
+
+
+ALLOWED = allowed_edges(MODULES)
 
 FORBIDDEN_HEADERS = {
     "asset_archive.hpp",
@@ -77,13 +61,49 @@ FORBIDDEN_HEADERS = {
 
 def edge_error(src: str, dst: str) -> str | None:
     """Explain why module src may not include module dst, or return None if it may."""
-    if dst in GRAPHICS_MODULES and src not in GRAPHICS_MODULES:
-        return "only graphics modules may use graphics"
-    if RANKS[dst] > RANKS[src]:
-        return f"upward include, rank {RANKS[src]} -> {RANKS[dst]}"
-    if RANKS[dst] == RANKS[src] and (src, dst) not in SAME_RANK_EDGES:
-        return f"undeclared edge within rank {RANKS[src]}"
-    return None
+    if dst in ALLOWED[src]:
+        return None
+    return "engine/modules.json does not let it"
+
+
+def diagram_edges(architecture: str) -> set[tuple[str, str]]:
+    """The edges of the module diagram, written as `a --> b & c`."""
+    section = architecture.partition("### Acyclic Dependency DAG")[2]
+    diagram = section.partition("```mermaid")[2].partition("```")[0]
+    return {
+        (src, dst.strip())
+        for src, targets in re.findall(r"^\s*(\w+) --> (.+)$", diagram, re.MULTILINE)
+        for dst in targets.split("&")
+    }
+
+
+def table_errors(
+    modules: list[dict], export_header: str, catalog: str, architecture: str
+) -> list[str]:
+    """What is still missing for a module in the table."""
+    errors = []
+    graphics = {m["name"] for m in modules if m.get("graphics")}
+    for module in modules:
+        name = module["name"]
+        if name not in ("math", "spatial") and (  # header-only, so nothing is exported
+            f"#define MOSAIC_{name.upper()}_API " not in export_header
+        ):
+            errors.append(f"export.hpp: MOSAIC_{name.upper()}_API is missing")
+        if f"| `mosaic::{name}` |" not in catalog:
+            errors.append(f"module-catalog.md: no row for mosaic::{name}")
+        # Everything else must stay usable in a build without graphics.
+        if name not in graphics and (used := graphics & set(module["requires"])):
+            errors.append(
+                f"modules.json: {name} requires {sorted(used)}, but only graphics modules may"
+            )
+    table = {(m["name"], required) for m in modules for required in m["requires"]}
+    drawn = diagram_edges(architecture)
+    errors += [f"ARCHITECTURE.md: the diagram lacks {a} --> {b}" for a, b in sorted(table - drawn)]
+    errors += [
+        f"ARCHITECTURE.md: the diagram draws {a} --> {b}, which modules.json does not have"
+        for a, b in sorted(drawn - table)
+    ]
+    return errors
 
 
 def main() -> int:
@@ -96,8 +116,10 @@ def main() -> int:
     legacy_include_engine = include_dir / "engine"
     src_dir = root / "engine" / "src"
 
-    errors: list[str] = []
-    known_directories = set(RANKS)
+    errors = table_errors(
+        MODULES, *(p.read_text(encoding="utf-8") for p in (EXPORT_HEADER, CATALOG, ARCHITECTURE))
+    )
+    known_directories = set(ALLOWED)
 
     if legacy_include_engine.exists() and any(legacy_include_engine.rglob("*")):
         errors.append(

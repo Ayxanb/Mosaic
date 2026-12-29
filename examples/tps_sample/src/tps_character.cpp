@@ -907,32 +907,12 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
   const glm::vec3 pivot = state.player_pos +
                           glm::vec3(0.0f, state.pivot_height - state.landing_kick, 0.0f) +
                           cam_right * 0.42f;
+  /* A swept sphere keeps the camera's near plane out of walls that a ray would only graze. */
   f32 target_arm_dist = state.cam_dist;
-  {
-    std::array<mosaic::physics::RayHit, 16> cam_hits{};
-    const u32 cam_hit_count =
-        state.physics_scene->RayCastAll(pivot, -cam_fwd, state.cam_dist, cam_hits);
-    for (u32 i = 0u; i < cam_hit_count; ++i) {
-      const auto &hit = cam_hits[i];
-      if (!world.IsValid(hit.entity) || hit.entity == state.player_entity) {
-        continue;
-      }
-      if (const auto *col = world.TryGet<mosaic::ecs::ColliderComponent>(hit.entity);
-          col != nullptr && col->is_trigger) {
-        continue;
-      }
-      if (const auto *rb = world.TryGet<mosaic::ecs::RigidbodyComponent>(hit.entity);
-          rb != nullptr && rb->is_sensor) {
-        continue;
-      }
-      if (const auto *vis = world.TryGet<RenderVisual>(hit.entity);
-          vis != nullptr &&
-          (!vis->blocks_camera || vis->blend_mode != mosaic::gfx::MaterialBlendMode::Opaque)) {
-        continue;
-      }
-      target_arm_dist = std::max(0.45f, hit.distance - 0.25f);
-      break;
-    }
+  if (mosaic::physics::RayHit wall{}; state.physics_scene->SweepSphere(
+          pivot, 0.20f, -cam_fwd, state.cam_dist, wall,
+          {.ignore_entity = state.player_entity, .layer_mask = ~(1u << kSeeThroughLayer)})) {
+    target_arm_dist = std::max(0.45f, wall.distance);
   }
   if (target_arm_dist < state.current_arm_dist) {
     state.current_arm_dist = target_arm_dist;

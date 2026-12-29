@@ -57,16 +57,4 @@ InstantiateSceneFromJsonText(mosaic::ecs::World &world, std::string_view json_te
 SerializeScene(const mosaic::ecs::World &world, std::span<const mosaic::ecs::Entity> entities,
                const TypeRegistry &registry, std::span<const PackVersionRecord> active_packs = {});
 
-/// Same as world::UpdateTransforms().
-MOSAIC_SCENE_API void UpdateSceneTransforms(mosaic::ecs::World &world, u64 frame_index = 0u,
-                                            bool capture_previous = true);
-
-/// serialize::SaveWorldToBlob() returning the blob.
-[[nodiscard]] MOSAIC_SCENE_API std::vector<u8> SaveWorldState(const mosaic::ecs::World &world,
-                                                              const TypeRegistry &registry);
-
-/// serialize::LoadWorldFromBlob() with a log line for loaded and skipped data.
-[[nodiscard]] MOSAIC_SCENE_API Result<mosaic::serialize::WorldLoadSummary>
-LoadWorldState(mosaic::ecs::World &world, const TypeRegistry &registry, std::span<const u8> blob);
-
 } // namespace mosaic::scene

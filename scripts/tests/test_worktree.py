@@ -23,18 +23,12 @@ class WorktreeHelperTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 worktree.validate_slot_name(invalid)
 
-    def test_worktree_lifecycle_preserves_primary_vendor_libs(self):
+    def test_worktree_lifecycle(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
             repo.mkdir()
-            (repo / ".gitignore").write_text(
-                "/out/\nengine/vendor/assimp/lib/\n", encoding="utf-8"
-            )
+            (repo / ".gitignore").write_text("/out/\n", encoding="utf-8")
             (repo / "README.md").write_text("# temp\n", encoding="utf-8")
-            vendor_lib = repo / "engine/vendor/assimp/lib"
-            vendor_lib.mkdir(parents=True)
-            assimp_a = vendor_lib / "libassimp.a"
-            assimp_a.write_text("stub-archive", encoding="utf-8")
 
             for cmd in (
                 ["git", "init"],
@@ -63,9 +57,6 @@ class WorktreeHelperTests(unittest.TestCase):
                 )
                 wt_path = repo / "out/worktrees/session-1"
                 self.assertTrue((wt_path / ".git").exists())
-                self.assertTrue(
-                    (wt_path / "engine/vendor/assimp/lib/libassimp.a").is_file()
-                )
 
                 # Dirty guard blocks accidental branch reset without --force.
                 (wt_path / "README.md").write_text("# modified\n", encoding="utf-8")
@@ -81,13 +72,13 @@ class WorktreeHelperTests(unittest.TestCase):
                     1,
                 )
 
-                # Forced removal cleans up worktree without harming primary vendor library.
+                # Forced removal cleans up the worktree and nothing of the repository.
                 self.assertEqual(
                     worktree.cmd_remove(repo, ui, slot="session-1", force=True), 0
                 )
                 self.assertFalse(wt_path.exists())
                 self.assertFalse((repo / "out").exists())
-                self.assertEqual(assimp_a.read_text(encoding="utf-8"), "stub-archive")
+                self.assertTrue((repo / "README.md").is_file())
 
 
 if __name__ == "__main__":

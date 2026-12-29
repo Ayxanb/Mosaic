@@ -40,6 +40,7 @@ void FuzzWorldSerializerBytes(std::span<const std::uint8_t> bytes) {
   (void)mosaic::serialize::LoadWorldFromBlob(world, FuzzRegistry(), bytes);
 }
 
+#if !defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
 void RunSmokeCorpusOnce() {
   static bool ran = false;
   if (ran)
@@ -77,6 +78,7 @@ void RunSmokeCorpusOnce() {
   mosaic::fuzz::RunMutatedCorpus(0x4D4F5357574F524Cull, world_seeds, 4u, 256u,
                                  FuzzWorldSerializerBytes);
 }
+#endif
 
 } /* namespace */
 

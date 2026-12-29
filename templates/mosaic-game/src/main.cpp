@@ -1,0 +1,473 @@
+// A small complete game: move the cube onto every coin. It has a window, input actions for keyboard
+// and gamepad, ECS entities, 3D rendering, content that a mod can patch, and a pause menu with
+// display, language and key settings that are kept for each player.
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <numbers>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
+
+#include <mosaic/app/runtime_host.hpp>
+#include <mosaic/assets/assets.hpp>
+#include <mosaic/assets/procedural_mesh.hpp>
+#include <mosaic/assets/text_table.hpp>
+#include <mosaic/base/logging.hpp>
+#include <mosaic/core/json_reflect.hpp>
+#include <mosaic/ecs/components_core.hpp>
+#include <mosaic/ecs/ecs_runtime.hpp>
+#include <mosaic/ecs/transforms.hpp>
+#include <mosaic/gfx/frame_capture.hpp>
+#include <mosaic/gfx/render_context.hpp>
+#include <mosaic/gfx_3d/components.hpp>
+#include <mosaic/gfx_3d/ecs_render_sync.hpp>
+#include <mosaic/gfx_3d/forward_3d_pipeline.hpp>
+#include <mosaic/gfx_3d/gpu_scene.hpp>
+#include <mosaic/input/actions.hpp>
+#include <mosaic/platform/filesystem.hpp>
+#include <mosaic/platform/gamepad.hpp>
+#include <mosaic/platform/input.hpp>
+#include <mosaic/platform/process.hpp>
+#include <mosaic/platform/window.hpp>
+#include <mosaic/rhi/rhi_device.hpp>
+
+#include "game_ui.hpp"
+
+// What the player chose in the menu, kept in settings.json.
+struct PlayerSettings {
+  bool fullscreen = false;
+  bool vsync = true;
+  std::string language = "en";
+};
+REFLECT_COMPONENT(PlayerSettings, fullscreen, vsync, language)
+
+namespace {
+
+using namespace mosaic;
+
+constexpr f32 kArenaHalfSize = 9.0f;
+constexpr f32 kPickupDistance = 0.9f;
+constexpr const char *kTitle = "Mosaic Game";
+
+MOSAIC_LOG_CATEGORY(LogGame, "Game", ::mosaic::logging::Priority::Info);
+
+// The keys that the menu can change, in the order of MenuItem::Left to MenuItem::Restart.
+using GameKeys = std::array<input::Keys, 5u>;
+
+struct Game {
+  Assets assets;
+  ecs::EcsRuntime ecs;
+  input::ActionMap actions;
+  std::unique_ptr<rhi::RhiDevice> device;
+  gfx::RenderContext render;
+  gfx_3d::GpuScene scene;
+  gfx_3d::Forward3DPipeline pipeline;
+  std::vector<gfx_3d::GpuLight> lights;
+  GameUi ui;
+  gfx::ScreenshotOption screenshot;
+
+  u32 move_x = 0u;
+  u32 move_z = 0u;
+  u32 restart = 0u;
+  u32 fullscreen = 0u;
+  u32 menu = 0u;
+  u32 menu_context = 0u;
+  std::array<u32, 5u> navigation{};  // In the order of ui::UINavigation::Up to Activate.
+  std::optional<MenuItem> listening; // The row that waits for a new key.
+
+  assets::TextTable texts;
+  PlayerSettings settings;
+  std::vector<std::string> languages;
+  std::string player_dir;
+
+  f32 move_speed = 6.0f;
+  ecs::Entity player = ecs::InvalidEntity;
+  std::vector<ecs::Entity> coins;
+  std::size_t collected = 0u;
+
+  // Files of content/game, patched by every pack mounted above it.
+  VoidResult LoadContent(std::size_t &coin_count) {
+    const std::string exe = platform::GetExecutablePath();
+    MOSAIC_TRY(assets.MountEngineDefaults(exe));
+    MOSAIC_TRY(assets.MountPack(exe.substr(0u, exe.find_last_of("/\\") + 1u) + "content/game"));
+    MOSAIC_TRY_ASSIGN(const auto config, assets.ResolvePatchedJson("config/game.json"));
+    if (const auto speed = config.value.Find("move_speed")) {
+      MOSAIC_TRY_ASSIGN(const f64 value, speed->AsF64());
+      move_speed = static_cast<f32>(value);
+    }
+    if (const auto count = config.value.Find("coins")) {
+      MOSAIC_TRY_ASSIGN(coin_count, count->AsU64());
+    }
+    if (const auto listed = config.value.Find("languages")) {
+      for (u64 i = 0u; i < listed->Size(); ++i) {
+        MOSAIC_TRY_ASSIGN(const std::string_view language, listed->At(i).AsString());
+        languages.emplace_back(language);
+      }
+    }
+    if (languages.empty()) {
+      languages.emplace_back("en");
+    }
+    return {};
+  }
+
+  // A missing file means that nothing was changed yet; a broken one must not stop the game.
+  void LoadPlayerFiles() {
+    player_dir = platform::fs::UserDataDir(kTitle);
+    const auto report = [](const VoidResult &loaded) {
+      if (!loaded && loaded.error().category != ErrorCategory::FileNotFound) {
+        LOG_WARN(LogGame, "{}", loaded.error().message);
+      }
+    };
+    report(core::LoadJson(settings, player_dir + "/settings.json"));
+    report(actions.LoadBindings(player_dir + "/keys.json"));
+  }
+
+  void SavePlayerFiles() {
+    const auto save = [&]() -> VoidResult {
+      MOSAIC_TRY(platform::fs::CreateDirectories(player_dir));
+      MOSAIC_TRY(core::SaveJson(settings, player_dir + "/settings.json"));
+      return actions.SaveBindings(player_dir + "/keys.json");
+    };
+    if (auto saved = save(); !saved) {
+      LOG_WARN(LogGame, "{}", saved.error().message);
+    }
+  }
+
+  VoidResult LoadLanguage() {
+    if (auto chosen = assets::TextTable::Load(assets, settings.language)) {
+      texts = std::move(*chosen);
+      return {};
+    }
+    settings.language = "en"; // The chosen one came with a mod that is gone.
+    MOSAIC_TRY_ASSIGN(texts, assets::TextTable::Load(assets, settings.language));
+    return {};
+  }
+
+  // Actions of the game context do nothing while the menu context is active.
+  void BindInput() {
+    using input::GamepadButton;
+    using input::Keys;
+    const u32 game = actions.RegisterContext("Game");
+    move_x = actions.RegisterAxis("MoveX", game);
+    actions.BindAxisKeys(move_x, Keys::D, Keys::A);
+    actions.BindGamepadAxis(move_x, input::GamepadAxis::LeftX);
+    move_z = actions.RegisterAxis("MoveZ", game);
+    actions.BindAxisKeys(move_z, Keys::S, Keys::W);
+    actions.BindGamepadAxis(move_z, input::GamepadAxis::LeftY, -1.0f); // Up on the stick is +1.
+    restart = actions.RegisterAction("Restart", game);
+    actions.BindKey(restart, Keys::R);
+    actions.BindGamepadButton(restart, GamepadButton::A);
+
+    menu = actions.RegisterAction("Menu");
+    actions.BindKey(menu, Keys::Escape);
+    actions.BindGamepadButton(menu, GamepadButton::Start);
+    fullscreen = actions.RegisterAction("Fullscreen");
+    actions.BindKey(fullscreen, Keys::F11);
+
+    menu_context = actions.RegisterContext("Menu");
+    constexpr std::array kNames{"MenuUp", "MenuDown", "MenuLeft", "MenuRight", "MenuAccept"};
+    constexpr std::array kButtons{GamepadButton::DpadUp, GamepadButton::DpadDown,
+                                  GamepadButton::DpadLeft, GamepadButton::DpadRight,
+                                  GamepadButton::A};
+    for (std::size_t i = 0u; i < navigation.size(); ++i) {
+      navigation[i] = actions.RegisterAction(kNames[i], menu_context);
+      actions.BindGamepadButton(navigation[i], kButtons[i]);
+    }
+    actions.SetActiveContext(game);
+  }
+
+  [[nodiscard]] GameKeys ReadKeys() {
+    const auto axes = actions.ListAxes();
+    return {axes[move_x].negative_key, axes[move_x].positive_key, axes[move_z].negative_key,
+            axes[move_z].positive_key, actions.ListActions()[restart].primary_key};
+  }
+
+  // A key that is already in use changes places with the old one.
+  void ChangeKey(MenuItem item, input::Keys key) {
+    GameKeys keys = ReadKeys();
+    input::Keys &changed =
+        keys[static_cast<std::size_t>(item) - static_cast<std::size_t>(MenuItem::Left)];
+    std::ranges::replace(keys, key, changed);
+    changed = key;
+    actions.SetPrimaryAxisKeyBinding(move_x, keys[1], keys[0]);
+    actions.SetPrimaryAxisKeyBinding(move_z, keys[3], keys[2]);
+    actions.SetPrimaryKeyBinding(restart, keys[4]);
+  }
+
+  ecs::Entity Spawn(glm::vec3 position, gfx_3d::MeshHandle mesh, gfx_3d::MaterialHandle material) {
+    ecs::World &world = ecs.GetWorld();
+    const ecs::Entity entity = world.Create();
+    ecs::AddTransform(world, entity).position = position;
+    world.Add<ecs::RenderMeshRefComponent>(entity, {.mesh = mesh, .material = material});
+    return entity;
+  }
+
+  VoidResult BuildLevel(std::size_t coin_count) {
+    MOSAIC_TRY_ASSIGN(const auto box, scene.UploadMesh(*device, assets::MakeBoxMesh(1, 1, 1)));
+    MOSAIC_TRY_ASSIGN(const auto coin,
+                      scene.UploadMesh(*device, assets::MakeBoxMesh(.5f, .5f, .5f)));
+    MOSAIC_TRY_ASSIGN(const auto plane,
+                      scene.UploadMesh(*device, assets::MakePlaneMesh(20.0f, 20.0f, 1u, 1u)));
+    MOSAIC_TRY_ASSIGN(const auto blue, scene.CreateMaterial({.base_color = {0.2f, 0.6f, 1, 1}}));
+    MOSAIC_TRY_ASSIGN(const auto gold, scene.CreateMaterial({.base_color = {1, 0.6f, 0.05f, 1}}));
+    MOSAIC_TRY_ASSIGN(const auto gray,
+                      scene.CreateMaterial({.base_color = {0.3f, 0.34f, 0.4f, 1}}));
+
+    ecs::World &world = ecs.GetWorld();
+    Spawn({0, 0, 0}, plane, gray);
+    player = Spawn({0, 0.5f, 0}, box, blue);
+    for (std::size_t i = 0u; i < coin_count; ++i) {
+      const f32 angle =
+          2.0f * std::numbers::pi_v<f32> * static_cast<f32>(i) / static_cast<f32>(coin_count);
+      const f32 radius = (i % 2u == 0u) ? 4.0f : 7.0f;
+      coins.push_back(
+          Spawn({std::cos(angle) * radius, 0.5f, std::sin(angle) * radius}, coin, gold));
+    }
+
+    auto &camera = world.Add<ecs::CameraComponent>(world.Create());
+    camera.position = {0, 13, 12};
+    camera.pitch = glm::radians(-48.0f);
+    const ecs::Entity sun = world.Create();
+    ecs::AddTransform(world, sun).rotation =
+        glm::quat(glm::vec3(glm::radians(-50.0f), glm::radians(35.0f), 0.0f));
+    world.Add<ecs::LightComponent>(sun, {.type = rhi::LightType::DIRECTIONAL, .intensity = 3.0f});
+    return {};
+  }
+
+  VoidResult OnInit(RuntimeHost &host) {
+    std::size_t coin_count = 8u;
+    MOSAIC_TRY(LoadContent(coin_count));
+    BindInput();
+    LoadPlayerFiles();
+    MOSAIC_TRY(LoadLanguage());
+    if (settings.fullscreen) {
+      window::SetFullscreen(host.GetWindow(), true);
+    }
+    MOSAIC_TRY_ASSIGN(device, rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
+                                                      .app_name = host.Config().title}));
+    MOSAIC_TRY(render.Initialize(*device, {.width = host.FrameState().window_width,
+                                           .height = host.FrameState().window_height,
+                                           .vsync = settings.vsync}));
+    MOSAIC_TRY_ASSIGN(pipeline, gfx_3d::Forward3DPipeline::Create(*device, assets));
+    MOSAIC_TRY(ui.Create(*device, assets, render.SwapchainFormat()));
+    MOSAIC_TRY(BuildLevel(coin_count));
+    UpdateScore();
+    return {};
+  }
+
+  void OnUpdate(RuntimeHost &host, const RuntimeFrameState &frame) {
+    const f32 dt = static_cast<f32>(frame.frame_dt);
+    input::UpdateGamepads();
+    actions.UpdateActions(dt);
+    if (actions.ActionPressed(fullscreen)) {
+      ToggleFullscreen(host);
+    }
+    StepMenu(host, frame);
+    if (ui.IsMenuOpen()) {
+      return;
+    }
+
+    ecs::World &world = ecs.GetWorld();
+    auto &transform = world.Get<ecs::TransformComponent>(player);
+    if (actions.ActionPressed(restart)) {
+      transform.position = {0, 0.5f, 0};
+      collected = 0u;
+      for (const ecs::Entity coin : coins) {
+        SetCoinHeight(coin, 0.5f);
+      }
+      UpdateScore();
+    }
+    glm::vec3 move(actions.AxisValue(move_x), 0.0f, actions.AxisValue(move_z));
+    if (glm::length(move) > 1.0f) {
+      move = glm::normalize(move);
+    }
+    transform.position = glm::clamp(transform.position + move * move_speed * dt,
+                                    glm::vec3(-kArenaHalfSize), glm::vec3(kArenaHalfSize));
+    transform.dirty = true;
+
+    for (const ecs::Entity coin : coins) {
+      const glm::vec3 at = world.Get<ecs::TransformComponent>(coin).position;
+      if (at.y > 0.0f && glm::distance(at, transform.position) < kPickupDistance) {
+        SetCoinHeight(coin, -5.0f);
+        ++collected;
+        UpdateScore();
+      }
+    }
+    mosaic::world::UpdateTransforms(world, frame.frame_index, true);
+  }
+
+  void StepMenu(RuntimeHost &host, const RuntimeFrameState &frame) {
+    if (actions.ActionPressed(menu)) {
+      if (listening) {
+        listening.reset();
+      } else if (ui.IsMenuOpen()) {
+        CloseMenu();
+      } else {
+        actions.PushContext(menu_context);
+        ui.OpenMenu();
+      }
+    }
+
+    auto step = ui::UINavigation::None;
+    for (std::size_t i = 0u; i < navigation.size(); ++i) {
+      if (actions.ActionPressed(navigation[i])) {
+        step = static_cast<ui::UINavigation>(i + 1u);
+      }
+    }
+    const auto chosen = ui.StepMenu(frame, step, listening.has_value());
+    if (input::Keys key{}; listening && input::PollAnyPressedKey(key)) {
+      ChangeKey(*listening, key);
+      listening.reset();
+      SavePlayerFiles();
+    }
+    if (chosen) {
+      Choose(host, *chosen);
+    }
+    if (ui.IsMenuOpen()) {
+      ShowMenuTexts(host);
+    }
+  }
+
+  void Choose(RuntimeHost &host, MenuItem item) {
+    switch (item) {
+    case MenuItem::Resume:
+      CloseMenu();
+      break;
+    case MenuItem::Fullscreen:
+      ToggleFullscreen(host);
+      break;
+    case MenuItem::Vsync:
+      if (auto changed = render.SetVsync(*device, !settings.vsync); !changed) {
+        LOG_WARN(LogGame, "{}", changed.error().message);
+      }
+      settings.vsync = render.Vsync();
+      SavePlayerFiles();
+      break;
+    case MenuItem::Language:
+      NextLanguage();
+      break;
+    case MenuItem::Quit:
+      host.RequestExit();
+      break;
+    default:
+      listening = item;
+      break;
+    }
+  }
+
+  void CloseMenu() {
+    ui.CloseMenu();
+    actions.PopContext();
+  }
+
+  void ToggleFullscreen(RuntimeHost &host) {
+    settings.fullscreen = !window::IsFullscreen(host.GetWindow());
+    window::SetFullscreen(host.GetWindow(), settings.fullscreen);
+    SavePlayerFiles();
+  }
+
+  void NextLanguage() {
+    const auto current = std::ranges::find(languages, settings.language);
+    const bool last = current == languages.end() || current + 1 == languages.end();
+    settings.language = last ? languages.front() : *(current + 1);
+    if (auto loaded = LoadLanguage(); !loaded) {
+      LOG_WARN(LogGame, "{}", loaded.error().message);
+    }
+    SavePlayerFiles();
+    UpdateScore();
+  }
+
+  void ShowMenuTexts(RuntimeHost &host) {
+    const auto on_off = [&](bool on) { return texts.Get(on ? "on" : "off"); };
+    ui.SetMenuTitle(texts.Get("menu.title"));
+    ui.SetMenuText(MenuItem::Resume, texts.Get("menu.resume"));
+    ui.SetMenuText(
+        MenuItem::Fullscreen,
+        texts.Format("menu.fullscreen", {on_off(window::IsFullscreen(host.GetWindow()))}));
+    ui.SetMenuText(MenuItem::Vsync, texts.Format("menu.vsync", {on_off(settings.vsync)}));
+    ui.SetMenuText(MenuItem::Language, texts.Format("menu.language", {texts.Get("language")}));
+    ui.SetMenuText(MenuItem::Quit, texts.Get("menu.quit"));
+    constexpr std::array kTexts{"menu.left", "menu.right", "menu.up", "menu.down", "menu.restart"};
+    const GameKeys keys = ReadKeys();
+    for (std::size_t i = 0u; i < keys.size(); ++i) {
+      const auto item = static_cast<MenuItem>(static_cast<std::size_t>(MenuItem::Left) + i);
+      const std::string shown =
+          listening == item ? texts.Get("menu.press_key") : input::KeyDisplayName(keys[i]);
+      ui.SetMenuText(item, texts.Format(kTexts[i], {shown}));
+    }
+  }
+
+  void UpdateScore() {
+    ui.SetScore(
+        collected == coins.size()
+            ? texts.Format("won", {input::KeyDisplayName(ReadKeys().back())})
+            : texts.Format("score", {std::to_string(collected), std::to_string(coins.size())}));
+  }
+
+  // A collected coin waits below the floor for a restart.
+  void SetCoinHeight(ecs::Entity coin, f32 height) {
+    auto &transform = ecs.GetWorld().Get<ecs::TransformComponent>(coin);
+    transform.position.y = height;
+    transform.dirty = true;
+  }
+
+  VoidResult OnResize(RuntimeHost &, u32 width, u32 height) {
+    return render.Resize(*device, width, height);
+  }
+
+  VoidResult OnRender(RuntimeHost &, const RuntimeFrameState &state) {
+    return render.RenderFrame(*device, [&](gfx::FrameBuilder &frame) -> VoidResult {
+      const f32 aspect = static_cast<f32>(frame.Width()) / static_cast<f32>(frame.Height());
+      gfx_3d::EcsFrameInputs view;
+      gfx_3d::EcsRenderSync::SyncFrame(ecs.GetWorld(), scene, lights, aspect, view);
+
+      MOSAIC_TRY(pipeline.AddToGraph(
+          frame, {.scene = &scene, .camera = view.camera, .sun = view.sun, .lights = lights}));
+      ui.AddToGraph(*device, frame);
+      screenshot.AddToGraph(*device, frame, frame.ImportSwapchain(), state.frame_index);
+      return {};
+    });
+  }
+
+  void OnShutdown(RuntimeHost &host) {
+    if (!device) {
+      return;
+    }
+    render.WaitIdle(*device);
+    if (auto saved = screenshot.Finish(); !saved) {
+      std::fprintf(stderr, "%s\n", saved.error().message.c_str());
+      host.RequestExit(1);
+    }
+    ui.Destroy();
+    pipeline.Destroy();
+    scene.DestroyAll(*device);
+    render.Destroy(*device);
+    device.reset();
+  }
+};
+
+} // namespace
+
+int main(int argc, char **argv) {
+  Game game;
+  RuntimeHost host;
+  RuntimeHostConfig config;
+  config.title = kTitle;
+  config.resizable = true;
+  if (auto parsed = game.screenshot.ParseArgs(argc, argv); !parsed) {
+    std::fprintf(stderr, "%s\n", parsed.error().message.c_str());
+    return 1;
+  }
+  config.fixed_frame_time = game.screenshot.Requested();
+  if (auto run = host.Run(config, BindCallbacks(game), argc, argv); !run) {
+    std::fprintf(stderr, "%s\n", run.error().message.c_str());
+    return 1;
+  }
+  return host.ExitCode();
+}

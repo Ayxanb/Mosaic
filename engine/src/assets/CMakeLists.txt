@@ -39,6 +39,7 @@ mosaic_add_module(
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/pack_manifest.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/procedural_mesh.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/skeleton.hpp"
+    "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/text_table.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/texture_loader.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/zip_pack.hpp"
   SOURCES
@@ -50,6 +51,7 @@ mosaic_add_module(
     mesh_loader_gltf.cpp
     ${_assets_importer_sources}
     procedural_mesh.cpp
+    text_table.cpp
     texture_loader.cpp
   PUBLIC_DEPS
     mosaic::platform

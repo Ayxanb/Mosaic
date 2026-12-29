@@ -204,6 +204,55 @@ TEST_CASE("TiledNavMesh dynamic off-mesh links connect disconnected upper "
   CHECK(path.back().y < 1.0f);
 }
 
+TEST_CASE("Agents walk across an off-mesh link, alone and in a crowd") {
+  for (const bool in_crowd : {false, true}) {
+    CAPTURE(in_crowd);
+    TiledNavMeshConfig cfg;
+    cfg.world_bounds = AABB{.min = {0.0f, -2.0f, 0.0f}, .max = {20.0f, 10.0f, 12.0f}};
+    cfg.tile_size = 32;
+    cfg.build.cell_size = 0.3f;
+    cfg.build.walkable_radius = 0.3f;
+    auto created = TiledNavMesh::Create(cfg);
+    REQUIRE(created.has_value());
+    NavTileGeometry geom;
+    AddQuad(geom, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 12.0f}, {8.0f, 0.0f, 12.0f}, {8.0f, 0.0f, 0.0f});
+    AddQuad(geom, {11.0f, 4.0f, 0.0f}, {11.0f, 4.0f, 12.0f}, {20.0f, 4.0f, 12.0f},
+            {20.0f, 4.0f, 0.0f});
+    created->SetStaticGeometry(geom.vertices, geom.indices);
+    REQUIRE(created->AddOffMeshLink({.start = {7.0f, 0.0f, 6.0f},
+                                     .end = {12.0f, 4.0f, 6.0f},
+                                     .area = NavArea::Jump,
+                                     .flags = NavPolyFlags::Jump}) !=
+            mosaic::ai::kInvalidNavOffMeshLinkId);
+    created->RebuildAllSync();
+
+    ecs::World world;
+    ecs::ResourceContext resources;
+    resources.Add<TiledNavMesh>(mosaic::kEngineModuleId, std::move(*created));
+    const ecs::Entity e = world.Create();
+    ecs::AddTransform(world, e).position = {3.0f, 0.0f, 6.0f};
+    world.Add<mosaic::ai::NavMeshAgentComponent>(e).SetTarget({16.0f, 4.0f, 6.0f});
+    if (in_crowd) {
+      world.Add<mosaic::ai::CrowdAgentComponent>(e);
+    }
+
+    mosaic::ai::NavigationSystem navigation;
+    mosaic::ai::CrowdAvoidanceSystem crowd;
+    ecs::CommandBuffer commands;
+    for (u32 step = 0u; step < 400u; ++step) {
+      ecs::SystemContext ctx{&world, commands, resources, 0.016f, 0.016f, 1.0f, 1u};
+      navigation.Execute(ctx);
+      crowd.Execute(ctx);
+      if (step == 100u) { /* on the link: the new target must wait for the landing */
+        world.Get<mosaic::ai::NavMeshAgentComponent>(e).SetTarget({17.0f, 4.0f, 6.0f});
+      }
+    }
+    const glm::vec3 end = world.Get<ecs::TransformComponent>(e).position;
+    CHECK(end.x == doctest::Approx(17.0f).epsilon(0.05));
+    CHECK(end.y == doctest::Approx(4.0f).epsilon(0.1));
+  }
+}
+
 TEST_CASE("TiledNavMesh serves 200 concurrent parallel path queries safely") {
   TiledNavMeshConfig cfg;
   cfg.world_bounds = AABB{.min = {0.0f, -2.0f, 0.0f}, .max = {24.0f, 6.0f, 24.0f}};

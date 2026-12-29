@@ -7,12 +7,17 @@
 
 #include <doctest/doctest.h>
 
+#include <mosaic/base/json.hpp>
 #include <mosaic/base/path_arg.hpp>
+#include <mosaic/ecs/components_core.hpp>
+#include <mosaic/gfx_2d/components.hpp>
+#include <mosaic/serialize/type_registry.hpp>
 
 #include "modules/editor_assets/asset_index.hpp"
 #include "modules/editor_assets/asset_ops.hpp"
 #include "modules/editor_assets/byte_cache.hpp"
 #include "modules/editor_assets/json_compare.hpp"
+#include "modules/editor_core/asset_rename.hpp"
 #include "shader_tools/shader_build.hpp"
 
 namespace {
@@ -435,35 +440,47 @@ TEST_CASE("asset_ops: create, rename with reference fixup, and delete") {
   Write(game / "textures" / "wood.png", "png");
   Write(game / "materials" / "crate.mat.json",
         R"({"schema_version": 1, "albedo_map": "textures/wood.png"})");
-  Write(
-      game / "scenes" / "main.scene.json",
-      R"({"schema_version": 1, "entities": [{"mat": "materials/crate.mat.json", "tex": "textures/wood.png"}]})");
+  Write(game / "scenes" / "main.scene.json",
+        R"({"schema_version": 1, "entities": [{"name": "textures/wood.png", "components": {)"
+        R"("sprite": {"version": 1, "data": {"texture_path": )"
+        R"({"guid": "00000000000000000000000000000000", "path": "textures/wood.png"}}}, )"
+        R"("name": {"data": {"name": "textures/wood.png"}}, )"
+        R"("game.unknown": {"data": {"skin": "textures/wood.png"}}}}]})");
+  serialize::TypeRegistry types;
+  REQUIRE(types.Register<ecs::SpriteComponent>("sprite", "Sprite", "2D"));
+  REQUIRE(types.Register<ecs::NameComponent>("name", "Name", "Core"));
+  const auto read = [&](const char *file) {
+    std::ifstream in(game / file);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
 
   // Rename single file and verify both references update.
-  const auto renamed = RenameAsset(project, "textures/wood.png", "textures/oak.png");
+  const auto renamed = RenameAsset(project, types, "textures/wood.png", "textures/oak.png");
   REQUIRE_MESSAGE(renamed.has_value(), renamed.error().message);
-  CHECK(renamed->updated_files == 2u);
+  CHECK(renamed->rewritten.size() == 2u);
+  // Only the field that names an asset; a component without a description is reported.
+  const auto scene = JsonValue::Parse(read("scenes/main.scene.json"));
+  REQUIRE(scene.has_value());
+  const JsonView entity = scene->Find("entities")->At(0u);
+  CHECK(entity.Find("name")->AsString().value() == "textures/wood.png");
+  const JsonView parts = *entity.Find("components");
+  CHECK(
+      parts.Find("sprite")->Find("data")->Find("texture_path")->Find("path")->AsString().value() ==
+      "textures/oak.png");
+  CHECK(parts.Find("name")->Find("data")->Find("name")->AsString().value() == "textures/wood.png");
+  REQUIRE(renamed->warnings.size() == 1u);
+  CHECK(renamed->warnings[0].contains("game.unknown"));
   CHECK_FALSE(fs::exists(game / "textures" / "wood.png"));
   CHECK(fs::exists(game / "textures" / "oak.png"));
-  std::string mat_text;
-  std::ifstream(game / "materials" / "crate.mat.json") >> std::noskipws;
-  {
-    std::ifstream in(game / "materials" / "crate.mat.json");
-    mat_text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-  }
+  const std::string mat_text = read("materials/crate.mat.json");
   CHECK(mat_text.find("textures/oak.png") != std::string::npos);
   CHECK(mat_text.find("textures/wood.png") == std::string::npos);
 
   // Rename directory and verify prefixed references update.
-  const auto renamed_dir = RenameAsset(project, "textures", "images");
+  const auto renamed_dir = RenameAsset(project, types, "textures", "images");
   REQUIRE_MESSAGE(renamed_dir.has_value(), renamed_dir.error().message);
-  CHECK(renamed_dir->updated_files == 2u);
-  {
-    std::ifstream in(game / "scenes" / "main.scene.json");
-    const std::string scene_text((std::istreambuf_iterator<char>(in)),
-                                 std::istreambuf_iterator<char>());
-    CHECK(scene_text.find("images/oak.png") != std::string::npos);
-  }
+  CHECK(renamed_dir->rewritten.size() == 2u);
+  CHECK(read("scenes/main.scene.json").contains("images/oak.png"));
 
   // Delete refuses pack.json and traversal, succeeds on valid file & folder.
   CHECK_FALSE(DeleteAsset(project, "pack.json").has_value());
@@ -472,4 +489,39 @@ TEST_CASE("asset_ops: create, rename with reference fixup, and delete") {
   CHECK_FALSE(fs::exists(game / "images" / "oak.png"));
   REQUIRE(DeleteAsset(project, "images").has_value());
   CHECK_FALSE(fs::exists(game / "images"));
+}
+
+TEST_CASE("a rename that cannot write a reference puts everything back") {
+  const fs::path dir = Scratch("ops_rollback");
+  Write(dir / "engine" / "pack.json", R"({"id":"engine","version":"0.2.0","load_order":-100})");
+  const fs::path game = dir / "game";
+  ProjectManager project(Utf8(dir / "engine"));
+  REQUIRE(project.Create(Utf8(game), "my.game").has_value());
+  constexpr std::string_view kMaterial = R"({"schema_version": 1, "albedo_map": "tex/a.png"})";
+  Write(game / "tex" / "a.png", "png");
+  Write(game / "materials" / "a.mat.json", kMaterial);
+  Write(game / "materials" / "locked" / "b.mat.json", kMaterial);
+  const auto read = [&](const fs::path &file) {
+    std::ifstream in(file);
+    return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  };
+
+  // Windows refuses to replace a read-only file, other systems to write into such a directory.
+  const fs::path locked = game / "materials" / "locked";
+  constexpr fs::perms kWrite =
+      fs::perms::owner_write | fs::perms::group_write | fs::perms::others_write;
+  fs::permissions(locked / "b.mat.json", kWrite, fs::perm_options::remove);
+  fs::permissions(locked, kWrite, fs::perm_options::remove);
+  const auto renamed = RenameAsset(project, serialize::TypeRegistry{}, "tex/a.png", "tex/b.png");
+  fs::permissions(locked, fs::perms::owner_write, fs::perm_options::add);
+  fs::permissions(locked / "b.mat.json", fs::perms::owner_write, fs::perm_options::add);
+  if (renamed) {
+    MESSAGE("this user may write everywhere, so nothing can fail");
+    return;
+  }
+  CHECK(renamed.error().message.contains("materials/locked/b.mat.json"));
+  CHECK(fs::exists(game / "tex" / "a.png"));
+  CHECK_FALSE(fs::exists(game / "tex" / "b.png"));
+  CHECK(read(game / "materials" / "a.mat.json") == kMaterial);
+  CHECK(read(locked / "b.mat.json") == kMaterial);
 }

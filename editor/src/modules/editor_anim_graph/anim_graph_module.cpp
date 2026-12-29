@@ -71,7 +71,7 @@ VoidResult Activate(App &app) {
            MOSAIC_TRY(graph->Save());
            return true;
          },
-         .moved = [graph](const AssetMove &move) { graph->Moved(move); },
+         .renamed = [graph](const AssetRename &rename) { graph->Renamed(rename); },
          .copy = {.path = [graph] { return graph->Document().Path(); },
                   .revision = [graph] { return graph->Document().History().Changes(); },
                   .write =

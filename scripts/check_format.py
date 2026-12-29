@@ -19,11 +19,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 DIRS = [
+    "editor/samples",
+    "editor/src",
+    "editor/tests",
     "engine/src",
     "engine/include",
     "tests",
     "tools",
     "examples",
+    "templates",
 ]
 EXTS = {".cpp", ".hpp", ".h"}
 

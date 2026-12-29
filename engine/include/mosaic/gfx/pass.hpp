@@ -14,8 +14,6 @@ using ::mosaic::ErrorCategory;
 using ::mosaic::Result;
 using ::mosaic::VoidResult;
 
-constexpr u32 kSpirvMagic = 0x07230203u;
-
 /// State shared by the passes of one FrameGraph::Execute. rhi_sink may be null, in which case the
 /// graph records no barriers or pass boundaries.
 struct PassContext {

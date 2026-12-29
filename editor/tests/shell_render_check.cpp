@@ -202,8 +202,8 @@ public:
     const auto copy_pipeline = [&](gfx::FullscreenBlendMode blend) {
       return gfx::ShaderPipeline::CreateFullscreen(
           *device_, assets_,
-          {.vertex_spv = "shaders/shell_copy.vertex.spv",
-           .fragment_spv = "shaders/shell_copy.fragment.spv",
+          {.vertex_shader = "shaders/shell_copy.vertex",
+           .fragment_shader = "shaders/shell_copy.fragment",
            .color_format = format,
            .blend_mode = blend,
            .block_sizes = {.push_constants = sizeof(CopyPush)}});

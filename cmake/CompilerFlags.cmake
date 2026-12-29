@@ -137,9 +137,6 @@ function(mosaic_apply_common_target target)
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
   )
-  if(DEFINED MOSAIC_PLATFORM_DEF)
-    target_compile_definitions(${target} PRIVATE ${MOSAIC_PLATFORM_DEF})
-  endif()
 endfunction()
 
 # Apply per-configuration optimization flags to a first-party target.
@@ -168,9 +165,12 @@ function(mosaic_apply_vendor_opt target)
     target_compile_options(${target} PRIVATE $<$<NOT:$<CONFIG:Debug>>:/O2> /w)
   else()
     target_compile_options(${target} PRIVATE -O2 -w "-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
-    # TSan reports false races against code whose synchronization it cannot see.
+    # TSan reports false races against code whose synchronization it cannot see, and the decoders
+    # parse untrusted files. UBSan stays off: upstream undefined behavior is not ours to fix.
     if(MOSAIC_SANITIZE STREQUAL "thread")
       target_compile_options(${target} PRIVATE -g -fsanitize=thread)
+    elseif(MOSAIC_SANITIZE MATCHES "address")
+      target_compile_options(${target} PRIVATE -g -fno-omit-frame-pointer -fsanitize=address)
     endif()
   endif()
 endfunction()

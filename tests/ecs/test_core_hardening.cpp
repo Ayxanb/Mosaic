@@ -12,6 +12,7 @@
 #include <vector>
 
 #include <mosaic/base/reflect.hpp>
+#include <mosaic/base/type_id.hpp>
 #include <mosaic/core/frame_allocator.hpp>
 #include <mosaic/core/jobsystem.hpp>
 #include <mosaic/core/vm_arena.hpp>
@@ -20,6 +21,8 @@
 #include <mosaic/ecs/resource_context.hpp>
 #include <mosaic/ecs/system_scheduler.hpp>
 #include <mosaic/ecs/world.hpp>
+#include <mosaic/platform/events.hpp>
+#include <mosaic/platform/process.hpp>
 
 using namespace mosaic;
 
@@ -44,6 +47,32 @@ REFLECT_FIELD(id)
 REFLECT_FIELD(scale)
 REFLECT_FIELD(mode)
 REFLECT_END()
+
+namespace {
+
+/* test_component_registry.cpp has private types of the same names and other layouts. */
+struct SameNameState {
+  f64 values[8] = {1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0};
+};
+struct SameNameBadge {
+  static constexpr ecs::StorageMode kStorageMode = ecs::StorageMode::Sparse;
+  f64 values[4] = {1.0, 2.0, 3.0, 4.0};
+};
+
+} /* namespace */
+
+namespace core_hardening_ns {
+
+/* Used by test_component_registry.cpp. */
+u32 OtherStateId() { return ecs::ComponentIdFor<SameNameState>(); }
+TypeId OtherStateType() { return TypeIdOf<SameNameState>(); }
+u32 OtherStateEvent() { return events::EventTypeID<SameNameState>(); }
+void AddOtherState(ecs::World &world, ecs::Entity entity) {
+  world.Add<SameNameState>(entity);
+  world.Add<SameNameBadge>(entity);
+}
+
+} /* namespace core_hardening_ns */
 
 namespace {
 
@@ -367,4 +396,34 @@ TEST_CASE("Core hardening: World::CreateWith spawns archetype and "
     world.Destroy(e);
   CHECK(world.EntityCount() == 1u);
   CHECK(world.IsValid(e1));
+}
+
+/* Aborts by design, so it is skipped here and runs in a child process of the case below. */
+TEST_CASE("ECS hardening child: a component id reused with another layout" * doctest::skip()) {
+  ecs::detail::ArchetypeStorage storage;
+  storage.EnsureTypeInfo<HardeningArchA>(3u);
+  storage.EnsureTypeInfo<SameNameState>(3u);
+}
+
+TEST_CASE("ECS hardening child: a sparse component id reused with another layout" *
+          doctest::skip()) {
+  ecs::ComponentStorage storage;
+  (void)storage.GetOrCreate<HardeningSparseC>(3u);
+  (void)storage.GetOrCreate<SameNameBadge>(3u);
+}
+
+TEST_CASE("ECS hardening: a component id reused with another layout is fatal") {
+  for (const char *name :
+       {"ECS hardening child: a component id reused with another layout",
+        "ECS hardening child: a sparse component id reused with another layout"}) {
+    CAPTURE(name);
+    auto child =
+        platform::Process::Start({.program = platform::GetExecutablePath(),
+                                  .args = {std::string("--test-case=") + name, "--no-skip"},
+                                  .capture_output = true});
+    REQUIRE(child.has_value());
+    CHECK(child->Wait() != 0);
+    const std::string output = child->ReadOutput();
+    CHECK_MESSAGE(output.find("Two component types share an id") != std::string::npos, output);
+  }
 }

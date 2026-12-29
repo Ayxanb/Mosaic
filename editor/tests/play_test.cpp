@@ -26,6 +26,7 @@
 #include <mosaic/physics/module.hpp>
 #include <mosaic/physics/scene.hpp>
 #include <mosaic/scene/scene.hpp>
+#include <mosaic/serialize/world_serializer.hpp>
 
 #include "modules/editor_core/code_project.hpp"
 #include "modules/editor_core/command_registry.hpp"
@@ -94,7 +95,10 @@ std::string EnginePack() {
     const fs::path made = dir / std::format("pack-{:x}.tmp", std::random_device{}());
     Write(made, R"({"id": "engine", "version": "1.0.0"})");
     fs::rename(made, dir / "pack.json", ec);
-    REQUIRE_FALSE(ec);
+    if (ec) { // Windows refuses while another process has the file it made at the same moment open.
+      fs::remove(made, ec);
+    }
+    REQUIRE(fs::exists(dir / "pack.json"));
   }
   return Utf8(dir);
 }
@@ -125,7 +129,11 @@ struct Editor {
     return {Document(), Get<EntityDirectory>(), Get<SelectionService>(),
             Get<serialize::TypeRegistry>()};
   }
-  std::vector<u8> Blob() { return scene::SaveWorldState(World(), Get<serialize::TypeRegistry>()); }
+  std::vector<u8> Blob() {
+    std::vector<u8> blob;
+    serialize::SaveWorldToBlob(World(), Get<serialize::TypeRegistry>(), blob);
+    return blob;
+  }
   void Command(const char *id) { Require(Get<CommandRegistry>().Run(app, id)); }
   void Steps(int count) {
     for (int i = 0; i < count; ++i) {
@@ -364,6 +372,15 @@ TEST_CASE("game library: reading game.json") {
   const auto plain = ParseGameFile(R"({"library": "build/game.dll"})");
   REQUIRE(plain);
   CHECK(plain->library == "build/game.dll");
+  const auto portable = ParseGameFile(R"({"library": "build/game"})");
+  REQUIRE(portable);
+#if defined(_WIN32)
+  CHECK(portable->library == "build/game.dll");
+#elif defined(__APPLE__)
+  CHECK(portable->library == "build/game.dylib");
+#else
+  CHECK(portable->library == "build/game.so");
+#endif
   CHECK(plain->build.empty());
   const auto built = ParseGameFile(
       R"({"library": "a.dll", "build": [["cmake", "--preset", "dev"], ["ninja", ""]]})");
@@ -804,6 +821,49 @@ TEST_CASE("game build: stopping and changing the project end all it started") {
   }
 }
 
+TEST_CASE("game build: a change of game.json does not reach the build that runs") {
+  for (const std::string &changed :
+       {std::string("{"), std::string(R"({"library": "game.dll"})"),
+        R"({"library": "game.dll", "build": )" + Commands({{"-E", "touch", "other"}}) + "}"}) {
+    CAPTURE(changed);
+    Building editor(
+        "changing",
+        Commands({{"-P", "wait.cmake"}, {"-E", "touch", "second"}, {"-E", "touch", "third"}}));
+    Write(editor.dir / "wait.cmake",
+          "file(WRITE started \"\")\nwhile(NOT EXISTS \"${CMAKE_CURRENT_LIST_DIR}/go\")\n"
+          "  execute_process(COMMAND ${CMAKE_COMMAND} -E sleep 0.05)\nendwhile()\n");
+    editor.Allow();
+    for (int i = 0; i < 2000 && !fs::exists(editor.dir / "started"); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      editor.Frame();
+    }
+    REQUIRE(fs::exists(editor.dir / "started"));
+    Write(editor.dir / "game.json", changed);
+    editor.Frame();
+    CHECK(editor.Game().BuildCommands().size() < 2u);
+    CHECK(editor.Build().IsRunning());
+    Write(editor.dir / "go", "");
+    editor.Finish();
+    CHECK_FALSE(editor.Build().TakeFailure());
+    CHECK(fs::exists(editor.dir / "second"));
+    CHECK(fs::exists(editor.dir / "third"));
+    CHECK_FALSE(fs::exists(editor.dir / "other"));
+  }
+}
+
+TEST_CASE("game build: nothing starts when the commands are gone by the time of the answer") {
+  Building editor("withdrawn", Commands({{"-E", "touch", "ran"}}));
+  fs::copy_file(EDITOR_TEST_GAME_1, editor.dir / "game.dll");
+  editor.Command("game.build");
+  Write(editor.dir / "game.json", R"({"library": "game.dll"})");
+  editor.Frame();
+  REQUIRE(editor.Game().NeedsAnswer());
+  editor.Game().Answer(true);
+  editor.Frame();
+  CHECK_FALSE(editor.Build().IsRunning());
+  CHECK_FALSE(fs::exists(editor.dir / "ran"));
+}
+
 TEST_CASE("game build: a project compiles its library and the editor loads it" *
           doctest::skip(!kCanLoadGameLibraries)) {
   const auto quoted = [](const char *value) { return std::string("-D") + value; };
@@ -871,16 +931,6 @@ TEST_CASE("modular game project: scaffolded modules compile and hot-reload in th
                   .has_value()
               ? VoidResult{}
               : VoidResult(std::unexpected(Error{ErrorCategory::Unknown, "DamageMath failed"})));
-
-  // Override game.json build commands to use the test environment's CMake/compiler/SDK prefix.
-  const auto quoted = [](const char *value) { return std::string("-D") + value; };
-  Write(dir / "game.json", "{\"library\": \"build/dev/game.dll\", \"build\": " +
-                               Commands({{"-S", ".", "-B", "build/dev", "-G", "Ninja",
-                                          quoted("CMAKE_BUILD_TYPE=" EDITOR_TEST_BUILD_TYPE),
-                                          quoted("CMAKE_CXX_COMPILER=" EDITOR_TEST_COMPILER),
-                                          quoted("CMAKE_PREFIX_PATH=" EDITOR_TEST_PREFIX_PATH)},
-                                         {"--build", "build/dev"}}) +
-                               "}");
 
   // GameLibrary detects newly created game.json without reopening the project.
   auto &game = editor.Get<GameLibrary>();

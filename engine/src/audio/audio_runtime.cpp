@@ -2,7 +2,7 @@
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/audio/audio_runtime.hpp>
 #include <mosaic/audio/components.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 
 #include <mosaic/ecs/components_core.hpp>
 

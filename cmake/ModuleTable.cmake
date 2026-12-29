@@ -1,0 +1,61 @@
+include_guard(GLOBAL)
+
+# engine/modules.json lists every engine module after the modules it requires. For each one this
+# declares its MOSAIC_ENABLE_* option and sets
+#   MOSAIC_MODULE_<name>_ENABLED   whether it is part of this build
+#   MOSAIC_MODULE_<name>_REQUIRES  every module it may use, directly or not
+# MOSAIC_MODULES holds all names in build order, MOSAIC_MODULE_OPTIONS the option names.
+set(_table_file "${PROJECT_SOURCE_DIR}/engine/modules.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_table_file}")
+file(READ "${_table_file}" _table)
+set(MOSAIC_MODULES "")
+set(MOSAIC_MODULE_OPTIONS "")
+
+string(JSON _count LENGTH "${_table}")
+math(EXPR _last "${_count} - 1")
+foreach(_index RANGE ${_last})
+  string(JSON _name GET "${_table}" ${_index} name)
+  string(JSON _option ERROR_VARIABLE _no_option GET "${_table}" ${_index} option)
+  if(NOT _no_option AND NOT _option IN_LIST MOSAIC_MODULE_OPTIONS)
+    string(JSON _summary GET "${_table}" ${_index} summary)
+    option(MOSAIC_ENABLE_${_option} "${_summary}" ON)
+    list(APPEND MOSAIC_MODULE_OPTIONS ${_option})
+  endif()
+
+  set(MOSAIC_MODULE_${_name}_ENABLED ON)
+  if(NOT _no_option AND NOT MOSAIC_ENABLE_${_option})
+    set(MOSAIC_MODULE_${_name}_ENABLED OFF)
+  endif()
+
+  set(_closure "")
+  string(JSON _required_count LENGTH "${_table}" ${_index} requires)
+  if(_required_count GREATER 0)
+    math(EXPR _required_last "${_required_count} - 1")
+    foreach(_required_index RANGE ${_required_last})
+      string(JSON _required GET "${_table}" ${_index} requires ${_required_index})
+      if(NOT _required IN_LIST MOSAIC_MODULES)
+        message(FATAL_ERROR "${_table_file}: '${_name}' requires '${_required}', which is not listed above it.")
+      endif()
+      list(APPEND _closure ${_required} ${MOSAIC_MODULE_${_required}_REQUIRES})
+      if(MOSAIC_MODULE_${_name}_ENABLED AND NOT MOSAIC_MODULE_${_required}_ENABLED)
+        message(STATUS "Mosaic: MOSAIC_ENABLE_${_option} is off, because it needs mosaic::${_required}")
+        set(MOSAIC_MODULE_${_name}_ENABLED OFF)
+        set(MOSAIC_ENABLE_${_option} OFF)
+      endif()
+    endforeach()
+  endif()
+  list(REMOVE_DUPLICATES _closure)
+  set(MOSAIC_MODULE_${_name}_REQUIRES "${_closure}")
+  list(APPEND MOSAIC_MODULES ${_name})
+endforeach()
+
+# Sets <out_var> to the modules that are <name> or use it.
+function(mosaic_modules_using name out_var)
+  set(_users "${name}")
+  foreach(_module IN LISTS MOSAIC_MODULES)
+    if(name IN_LIST MOSAIC_MODULE_${_module}_REQUIRES)
+      list(APPEND _users ${_module})
+    endif()
+  endforeach()
+  set(${out_var} "${_users}" PARENT_SCOPE)
+endfunction()

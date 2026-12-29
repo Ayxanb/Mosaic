@@ -4,10 +4,10 @@
 
 | Version | Security fixes |
 |---|---|
-| Latest released minor line | Yes |
+| `0.2.x`, the latest released minor line | Yes |
 | Older releases | No |
 
-No release has been tagged yet. Until 0.2.0 is tagged, fixes go to `main` only.
+Fixes land on `main` and are released as a patch of the latest minor line.
 
 ## Reporting a vulnerability
 

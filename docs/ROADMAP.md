@@ -4,11 +4,10 @@ Intended direction, in order. It carries no dates and is not a commitment. Items
 
 Every item follows the [Manifesto](MANIFESTO.md): one way to do each thing, nothing unwired, and a real execution path that proves it.
 
-## 0.2.0
+The latest release is `0.2.0`, with checked SDK archives for Windows and Linux.
 
-The first tagged release.
+## Next
 
-- **Release packaging.** The tag workflow that publishes checked SDK archives (`win-mingw-shipping` and `linux-vulkan-shipping`) has to complete on its first tag.
 - **CI coverage.** Build `win-mingw-profile` and run smoke tests on Windows (Lavapipe golden frame references are committed under `tests/golden/lavapipe/`; see [CI Baselines](reference/ci-baselines.md#golden-frames)).
 
 ## Planned Future Capabilities
@@ -17,7 +16,7 @@ Directions planned beyond `0.2.0` (subject to Manifesto axioms—one stack per c
 
 - **Networking.** Built-in transport and state replication module(s) layered over the existing headless server runtime (`examples/dedicated_server`).
 - **Additional RHI backends.** Native Direct3D 12 and Metal backends consuming the DXIL and Metal shaders `mosaic-cook` already compiles.
-- **Platform expansion.** CI-verified macOS (MoltenVK / Metal) and external/console toolchain ports building on `cmake/Platform.cmake`.
+- **Platform expansion.** CI-verified macOS (MoltenVK / Metal) and console ports.
 - **Editor evolution.** Continued expansion of [`editor/`](../editor/README.md) over the public SDK (graph zoom, dockable build output, GPU timing correlation with frame-graph passes, and Linux/macOS editor CI).
 
 ## Criteria for 1.0.0

@@ -40,27 +40,27 @@ struct UniformBlockSize {
   u32 bytes = 0u;
 };
 
-/// sizeof the C++ structs a pipeline feeds to its shaders, checked against the .spv.json sidecars
+/// sizeof the C++ structs a pipeline feeds to its shaders, checked against the .json sidecars
 /// when the pipeline is created. Empty (the default) checks nothing and reads no sidecar.
 struct ShaderBlockSizes {
   u32 push_constants = 0u; ///< 0 leaves push constants unchecked.
   std::vector<UniformBlockSize> uniform_blocks{};
 };
 
-/// Compares expected with the reflected blocks of the given SPIR-V modules (one pipeline's stages).
-/// A C++ struct matches when it covers the shader block and exceeds it by no more than padding to
-/// 16 bytes. Fails on a mismatch, on a declared block that no stage has, and on a missing or
-/// unreadable sidecar.
-[[nodiscard]] MOSAIC_GFX_API VoidResult
-ValidateShaderBlockSizes(const Assets &assets, std::span<const std::string_view> spv_paths,
-                         const ShaderBlockSizes &expected);
+/// Compares expected with the reflected blocks of the named shaders (one pipeline's stages) for a
+/// device with caps. A C++ struct matches when it covers the shader block and exceeds it by no more
+/// than padding to 16 bytes. Fails on a mismatch, on a declared block that no stage has, and on a
+/// missing or unreadable sidecar.
+[[nodiscard]] MOSAIC_GFX_API VoidResult ValidateShaderBlockSizes(
+    const rhi::DeviceCaps &caps, const Assets &assets, std::span<const std::string_view> shaders,
+    const ShaderBlockSizes &expected);
 
 /// Descriptor for a custom 3D material graphics pipeline using Mosaic's standard MeshVertex layout
 /// and Reverse-Z depth defaults. blend_mode applies to every color target; depth_format UNKNOWN
-/// disables depth. The paths are asset paths.
+/// disables depth. Shaders are named as for LoadShaderModule.
 struct MaterialPipelineDesc {
-  std::string vertex_spv{};
-  std::string fragment_spv{};
+  std::string vertex_shader{};
+  std::string fragment_shader{};
   std::string vertex_entry = "vertexMain";
   std::string fragment_entry = "fragmentMain";
   std::vector<rhi::Format> color_formats{rhi::Format::R16G16B16A16_FLOAT};
@@ -79,8 +79,8 @@ struct MaterialPipelineDesc {
 /// Descriptor for a vertex-less fullscreen triangle pass (post-process, sky, custom screen-space
 /// effects).
 struct FullscreenPipelineDesc {
-  std::string vertex_spv{};
-  std::string fragment_spv{};
+  std::string vertex_shader{};
+  std::string fragment_shader{};
   std::string vertex_entry = "vertexMain";
   std::string fragment_entry = "fragmentMain";
   rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT;
@@ -92,7 +92,7 @@ struct FullscreenPipelineDesc {
 
 /// Descriptor for a compute shader pipeline.
 struct ComputePipelineDesc {
-  std::string compute_spv{};
+  std::string compute_shader{};
   std::string entry = "computeMain";
   std::string debug_name = "CustomCompute";
   ShaderBlockSizes block_sizes{};

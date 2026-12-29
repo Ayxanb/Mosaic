@@ -102,7 +102,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **`EditId` names an entity across its deaths.** Undoing a deletion or leaving play mode recreates entities with new `ecs::Entity` handles. Commands and the selection therefore store an `EditId` and resolve it through `EntityDirectory` when they run.
 - **Every change to the edited world is an `EditCommand`.** A drag produces many commands with one `MergeKey`; `UndoStack` folds them into one step until `Seal()`.
 - **A command changes the world only in `Apply` and `Revert`.** `Record` is for a change that already happened live, such as a gizmo drag.
-- **An open document knows its file.** `CheckUnchanged` compares the file's hash before a save, so a change from outside is never written over without a question, and `AssetMove` takes open documents along when a file is renamed.
+- **An open document knows its file.** `CheckUnchanged` compares the file's hash before a save, so a change from outside is never written over without a question, and `AssetRename` takes open documents along when a file is renamed.
 - **What is not saved has a copy.** Every document that registers with `UnsavedChanges` can write one and read it back. `Recovery` keeps them in `recovery/` of the user's directory while the editor runs, and offers what a crashed run left at the next start.
 
 ## 6. Asset browser

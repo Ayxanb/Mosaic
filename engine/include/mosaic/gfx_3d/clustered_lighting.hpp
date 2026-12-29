@@ -162,7 +162,7 @@ TestLightAgainstClusterAabb(const GpuLight &light, const glm::mat4 &view, const 
 /// Creation descriptor for ClusteredLightingPass.
 struct ClusteredLightingDesc {
   /// Resolved through Assets.
-  std::string_view shader_path = "assets/shaders/cluster_cull.compute.spv";
+  std::string_view shader_path = "assets/shaders/cluster_cull.compute";
 };
 
 /// Per-frame inputs of ClusteredLightingPass.

@@ -3,15 +3,20 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include <mosaic/base/type_id.hpp>
+#include <mosaic/core/jobsystem.hpp>
 #include <mosaic/ecs/command_buffer.hpp>
+#include <mosaic/ecs/component_id.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/serialize/component_metadata.hpp>
 #include <mosaic/serialize/world_serializer.hpp>
 #include <mosaic/spatial/spatial_hash_3d.hpp>
 #include <mosaic/ecs/transforms.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
+#include <mosaic/platform/events.hpp>
 
 using namespace mosaic;
 using ecs::Entity;
@@ -19,6 +24,13 @@ using ecs::Entity;
 /* Runtime component registry: registration/idempotence, type-erased ops,
  * hot-reload blob round-trip, and schema-migration tolerance (the contract that
  * makes game.dll hot reload safe). GPU-free. */
+
+namespace core_hardening_ns {
+u32 OtherStateId();
+TypeId OtherStateType();
+u32 OtherStateEvent();
+void AddOtherState(ecs::World &world, ecs::Entity entity);
+} /* namespace core_hardening_ns */
 
 namespace {
 
@@ -38,6 +50,15 @@ struct TestPlayerComponentV2 {
   f32 armor = 5.0f;
   glm::vec3 home = {9.0f, 9.0f, 9.0f};
   std::string title = "default";
+};
+
+/* test_core_hardening.cpp has private types of the same names and other layouts. */
+struct SameNameState {
+  i32 hp = 7;
+};
+struct SameNameBadge {
+  static constexpr ecs::StorageMode kStorageMode = ecs::StorageMode::Sparse;
+  i32 rank = 9;
 };
 
 /* A nested struct used as a vector element (the P1.1b reflected-container
@@ -846,7 +867,7 @@ TEST_CASE("WorldSerializer: applies SchemaMigratorRegistry hooks on older schema
   CHECK(found == 1u);
 }
 
-TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::CreateDeferred + Set") {
+TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::ClearForModule") {
   ecs::World world;
   const Entity e = world.Create();
 
@@ -872,40 +893,31 @@ TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::CreateDeferred +
   world.Set<TestSparseBadge>(e, TestSparseBadge{9u});
   CHECK(world.Get<TestSparseBadge>(e).rank == 9u);
 
-  /* CommandBuffer::CreateDeferred + Set + AddRelation in a single Flush(). */
+  /* Entities recorded by a module that unloads are never created. */
   ecs::CommandBuffer cmd;
-  const ecs::DeferredEntity dp = cmd.CreateDeferred();
-  const ecs::DeferredEntity dc = cmd.CreateDeferred();
-  cmd.Set<TestPlayerComponent>(dp, TestPlayerComponent{.speed = 12.0f, .title = "DeferredParent"});
-  cmd.Add<TestPlayerComponent>(dc, TestPlayerComponent{.speed = 4.0f, .title = "DeferredChild"});
-  cmd.AddRelation<ecs::ChildOf>(dc, dp);
-
-  /* A cleared module's CreateDeferred must not leak entities into World. */
+  cmd.Create(TestPlayerComponent{.title = "Kept"});
   const u16 transient_mod = 777u;
   {
     const ModuleScope mod_scope(transient_mod);
-    const ecs::DeferredEntity leaked = cmd.CreateDeferred();
-    cmd.Set<TestPlayerComponent>(leaked, TestPlayerComponent{.title = "ShouldBeCleared"});
+    cmd.Create(TestPlayerComponent{.title = "ShouldBeCleared"});
   }
   cmd.ClearForModule(transient_mod);
 
   const u64 before_count = world.EntityCount();
   cmd.Flush(world);
-  CHECK(world.EntityCount() == before_count + 2u);
-
-  Entity resolved_p;
-  Entity resolved_c;
-  for (auto [ent, tp] : world.View<TestPlayerComponent>()) {
-    if (tp.title == "DeferredParent")
-      resolved_p = ent;
-    else if (tp.title == "DeferredChild")
-      resolved_c = ent;
-    CHECK(tp.title != "ShouldBeCleared");
+  CHECK(world.EntityCount() == before_count + 1u);
+  for (auto [ent, player] : world.View<TestPlayerComponent>()) {
+    (void)ent;
+    CHECK(player.title == "Kept");
   }
-  REQUIRE(world.IsValid(resolved_p));
-  REQUIRE(world.IsValid(resolved_c));
-  CHECK(world.Get<TestPlayerComponent>(resolved_p).speed == doctest::Approx(12.0f));
-  CHECK(world.HasRelation<ecs::ChildOf>(resolved_c, resolved_p));
+
+  /* A braced value needs no second mention of the type. */
+  const Entity lit = world.Create();
+  CHECK(world.Add<TestPlayerComponent>(lit, {.title = "a"}).title == "a");
+  CHECK(world.Set<TestPlayerComponent>(lit, {.title = "b"}).title == "b");
+  cmd.Set<TestPlayerComponent>(lit, {.title = "c"});
+  cmd.Flush(world);
+  CHECK(world.Get<TestPlayerComponent>(lit).title == "c");
 }
 
 TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dirty orphans") {
@@ -1058,4 +1070,32 @@ TEST_CASE("TypeRegistry: unwrapped components with data and version fields decod
   REQUIRE(world.Has<EnvelopeLikeComponent>(e));
   CHECK(world.Get<EnvelopeLikeComponent>(e).data == "hello");
   CHECK(world.Get<EnvelopeLikeComponent>(e).version == 42u);
+}
+
+TEST_CASE("ECS: private types with the same name in two files are different components") {
+  CHECK(ecs::ComponentIdFor<SameNameState>() != core_hardening_ns::OtherStateId());
+  CHECK(TypeIdOf<SameNameState>() != core_hardening_ns::OtherStateType());
+  CHECK(events::EventTypeID<SameNameState>() != core_hardening_ns::OtherStateEvent());
+
+  ecs::World world;
+  std::vector<Entity> mine;
+  for (int i = 0; i < 4; ++i) {
+    mine.push_back(world.Create());
+    world.Add<SameNameState>(mine.back());
+    world.Add<SameNameBadge>(mine.back());
+    core_hardening_ns::AddOtherState(world, world.Create());
+  }
+  CHECK(world.ComponentCount<SameNameState>() == 4u);
+  CHECK(world.ComponentCount<SameNameBadge>() == 4u);
+  for (const Entity entity : mine) {
+    CHECK(world.Get<SameNameState>(entity).hp == 7);
+    CHECK(world.Get<SameNameBadge>(entity).rank == 9);
+  }
+}
+
+TEST_CASE("ECS: a stable key resolves to the id it was bound to last") {
+  const ecs::ComponentKey key = ecs::MakeComponentKey("test.rebound_key");
+  ecs::BindComponentKey(key, 11u);
+  ecs::BindComponentKey(key, 12u);
+  CHECK(ecs::ComponentIdForKey(key) == 12u);
 }

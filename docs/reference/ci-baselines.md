@@ -18,11 +18,11 @@ Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_st
 | Gate | Script | Target |
 |---|---|---|
 | Formatting | `check_format.py` | `.clang-format`; skipped with a warning when `clang-format` is not installed |
-| Module DAG | `check_layering.py --strict all` | no upward or undeclared edges, no `<engine/...>` includes |
+| Module DAG | `check_layering.py --strict all` | no dependency missing from `engine/modules.json`, no `<engine/...>` includes |
 | Comments | `check_comments.py` | no banned markers in C++ and `.slang` comments |
-| Documentation | `check_docs.py` | no broken links, C++23 lock, `docs/ARCHITECTURE.md` under 400 lines, real `<mosaic/...>` headers and preset names, excerpts match `examples/` |
-| Tree hygiene | `check_tree_hygiene.py` | no stray files, empty directories, orphan shaders or unregistered sources; first-party engine at most `90,000` source lines |
-| Code hygiene | `check_code_hygiene.py` | no duplicate includes, private hash constants, unsafe `fopen`, `throw` or `const_cast` |
+| Documentation | `check_docs.py` | in the repository's and the editor's docs: no broken links, C++23 lock, `docs/ARCHITECTURE.md` under 400 lines, real `<mosaic/...>` headers and preset names, excerpts match `examples/` |
+| Tree hygiene | `check_tree_hygiene.py` | no stray files, empty directories, orphan shaders or unregistered sources; first-party engine within the line limit in [AGENTS.md](../../AGENTS.md) |
+| Code hygiene | `check_code_hygiene.py` | in the engine and the editor: no duplicate includes, private hash constants, unsafe `fopen`, `throw` or `const_cast` |
 | Script tests | `unittest` over `scripts/tests` | all pass |
 | Public header firewall | `check_header_firewall.py` | every public header compiles alone without exceptions or RTTI and pulls in no vendor or OS header |
 
@@ -39,7 +39,7 @@ These jobs run on pushes to `main`, on pull requests and when the workflow is st
 | Job | What it does |
 |---|---|
 | Repo checks | the source gates and script tests |
-| Linux Null RHI | build and CTest for `linux-gcc14-debug`, `linux-clang-asan-ubsan`, `linux-clang-tsan`; on GCC also the relocated SDK consumers (`verify_sdk.py`) then the same build, tests and consumers for `linux-gcc14-shared-debug` (`MOSAIC_LINK_MODE=SHARED`) |
+| Linux Null RHI | build and CTest for `linux-gcc14-debug`, `linux-gcc14-modules-off`, `linux-clang-asan-ubsan`, `linux-clang-tsan`; on GCC also the relocated SDK consumers (`verify_sdk.py`) then the same build, tests and consumers for `linux-gcc14-shared-debug` (`MOSAIC_LINK_MODE=SHARED`) |
 | Linux headless | `linux-gcc14-headless` build, tests, binary inspection and the SDK consumers |
 | Linux Lavapipe | `linux-vulkan-debug`: builds everything including shaders and samples, runs CTest, uploads the golden frames, smoke runs each sample for 30 frames under Xvfb, and runs the SDK consumers. The last two also run when a test failed |
 | Windows LLVM-MinGW | builds everything in `win-mingw-debug`, then CTest and the SDK consumers |
@@ -50,13 +50,24 @@ These jobs run on pushes to `main`, on pull requests and when the workflow is st
 
 The SDK consumers are the projects in `tests/sdk_consumers/` (headless, 2D, 3D with a consumer shader, physics, audio) plus `templates/mosaic-starter/` (`mosaic-starter`). Only those the installed SDK's features allow are built. Before building consumers, `scripts/verify_sdk.py` audits the installed SDK layout to reject `pkgconfig` directories, leaked vendor headers, dissolved legacy libraries, raw `vendor::` targets, and (for SHARED SDKs) `include/SDL3`, debug-suffixed duplicate libraries, and private vendor libraries such as Assimp or zlib.
 
-A separate job runs weekly, and on a manual start: it builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds seeded from `tests/fuzz/corpus/<name>/`, and uploads crashing inputs as the `fuzz-artifacts` artifact. A scheduled run runs only this job.
+Two jobs run weekly, and on a manual start; a scheduled run runs only these.
+
+`linux-weekly` builds what no pull request builds:
+
+| Configuration | What it does |
+|---|---|
+| Shipping | builds `linux-vulkan-shipping` and inspects the binary with `check_binary.py` |
+| Shared Vulkan | builds and tests `linux-vulkan-shared-debug` on Lavapipe, then the SDK consumers |
+| Tracy and deterministic FP | builds and tests `linux-gcc14-debug` with `MOSAIC_ENABLE_TRACY=ON` and `MOSAIC_DETERMINISTIC_FP=ON` |
+| Benchmarks | runs `mosaic_bench` from a Release build and prints its report |
+
+`linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds seeded from `tests/fuzz/corpus/<name>/`, and uploads crashing inputs as the `fuzz-artifacts` artifact.
 
 CI does not run `win-mingw-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
 
 ## Editor CI
 
-`.github/workflows/editor-ci.yml` runs on pushes to `main` and pull requests touching `editor/`, `engine/`, `cmake/`, `CMakeLists.txt`, `CMakePresets.json`, `VERSION`, or `scripts/install_sdk.py`:
+`.github/workflows/editor-ci.yml` runs on pushes to `main` and pull requests touching `editor/`, `engine/`, `cmake/`, `CMakeLists.txt`, `CMakePresets.json`, `VERSION`, `tools/`, or `scripts/install_sdk.py`:
 
 | Job | What it does |
 |---|---|

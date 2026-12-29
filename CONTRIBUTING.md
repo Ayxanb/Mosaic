@@ -22,7 +22,7 @@ Before making structural or API changes, read:
 | `engine/vendor/` | Isolated third-party libraries (license-tracked in [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)) |
 | `examples/` | Playable & onboarding samples ([examples/README.md](examples/README.md)) |
 | `scripts/` | Build, verification, layering, header firewall, comment, packaging, and hygiene automation |
-| `templates/` | External consumer starter template (`templates/mosaic-starter/`) |
+| `templates/` | Projects to copy: `templates/mosaic-game/` (a small 3D game) and `templates/mosaic-starter/` (headless) |
 | `tests/` | Automated C++ unit, contract, fuzz-smoke, and SDK consumer tests |
 | `tools/` | Offline CLI tools (e.g., `mosaic-cook`) linking the public engine API |
 
@@ -38,7 +38,7 @@ Every first-party C++ and Slang file is automatically audited by `scripts/verify
 - **Comments:** Use `///` for API documentation and `//` for other comments in public headers; sources may also use `/* ... */`. Comments describe the code, not how it was written: AI/assistant names, session/workstream tags, and `TODO`s without an issue (`TODO(#123)`) fail `scripts/check_comments.py`.
 - **Public Header Firewall:** Headers under `engine/include/mosaic/` must never include third-party or OS headers (`vulkan/vulkan.h`, `Jolt/`, `slang.h`, `<windows.h>`, `<iostream>`, `<regex>`, `<filesystem>`, `<typeindex>`), enforced by `scripts/check_header_firewall.py`. Public APIs take file paths as `mosaic::PathArg` (`<mosaic/base/path_arg.hpp>`, UTF-8).
 - **Documentation excerpts:** a code block preceded by `<!-- excerpt: examples/... -->` must match that file; update both together.
-- **Acyclic Layering:** Respect the downward module DAG in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); upward includes, undeclared edges within a rank, and legacy `<engine/...>` includes fail `scripts/check_layering.py`.
+- **Acyclic Layering:** Respect the downward module DAG in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); dependencies that [engine/modules.json](engine/modules.json) does not declare and legacy `<engine/...>` includes fail `scripts/check_layering.py`.
 
 ## Git Workflow & Branch Hygiene
 
@@ -78,7 +78,7 @@ All commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.
 | `chore` | Repository hygiene, script maintenance, or non-production tooling |
 
 **Canonical scopes:**
-- Mosaic modules: `base`, `core`, `math`, `platform`, `ecs`, `modules`, `assets`, `app`, `scene`, `rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `physics`, `audio`, `animation`, `anim_gfx`, `ai`, `input`, `serialize`, `spatial`, `stats`
+- Mosaic modules: `base`, `core`, `math`, `platform`, `ecs`, `modules`, `assets`, `app`, `scene`, `rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `physics`, `audio`, `animation`, `anim_gfx`, `ai`, `input`, `serialize`, `spatial`, `stats`, `ui`
 - Repository areas: `build`, `ci`, `docs`, `editor`, `examples`, `repo`, `scripts`, `templates`, `tests`, `tools`, `vendor`
 
 ## Source-Tree Hygiene Rules
@@ -98,6 +98,16 @@ Before opening a feature pull request, check [docs/MANIFESTO.md](docs/MANIFESTO.
 - Genre-specific gameplay logic inside engine modules.
 
 ## Definition of Done (Pre-Merge Checklist)
+
+```mermaid
+flowchart LR
+    A{What changed?} -->|Docs or scripts| B[verify.py --checks-only]
+    A -->|C++, shaders, CMake, tests| C[verify.py --preset for your platform]
+    C --> D[Checks, build, tests]
+    D --> E[Headless preset and binary check]
+    B --> F[Open a pull request]
+    E --> F
+```
 
 Run from the repository root before committing or opening a pull request:
 

@@ -13,8 +13,8 @@ namespace {
 
 // forward_pbr.slang's vertex stage and the draw constants it reads are reused, so that the pass
 // draws the scene with another fragment shader.
-constexpr std::string_view kForwardVertex = "assets/shaders/forward_pbr.vertex.spv";
-constexpr std::string_view kSurfaceFragment = "shaders/scene_view_surface.fragment.spv";
+constexpr std::string_view kForwardVertex = "assets/shaders/forward_pbr.vertex";
+constexpr std::string_view kSurfaceFragment = "shaders/scene_view_surface.fragment";
 
 [[nodiscard]] Result<rhi::PipelineHandle> CreateSurface(rhi::RhiDevice &device,
                                                         rhi::ShaderHandle vertex,
@@ -101,8 +101,8 @@ VoidResult SceneViewShared::Init(gfx::ShaderHotReloader &reloader) {
 
   MOSAIC_TRY_ASSIGN(occlusion_, gfx::ShaderPipeline::CreateFullscreen(
                                     device_, assets_,
-                                    {.vertex_spv = "shaders/scene_view_occlusion.vertex.spv",
-                                     .fragment_spv = "shaders/scene_view_occlusion.fragment.spv",
+                                    {.vertex_shader = "shaders/scene_view_occlusion.vertex",
+                                     .fragment_shader = "shaders/scene_view_occlusion.fragment",
                                      .color_format = rhi::Format::R8G8B8A8_UNORM,
                                      .debug_name = "SceneViewOcclusion",
                                      .block_sizes = {.push_constants = sizeof(u32)}}));

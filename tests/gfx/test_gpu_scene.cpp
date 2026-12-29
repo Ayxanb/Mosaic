@@ -1355,6 +1355,10 @@ TEST_SUITE("GpuScene") {
   TEST_CASE(
       "GpuScene SubmitInstanced stores batches, ignores empty spans, and clears on ClearQueue") {
     static_assert(sizeof(mosaic::gfx_3d::GpuInstanceData) == 144u);
+    const auto skinned = mosaic::gfx_3d::MakeGpuInstance({.prev_skinned_vb_slot = 9u}, 3u);
+    CHECK(skinned.object_index == 3u);
+    CHECK(skinned.prev_skinned_vb_slot == 9u);
+    CHECK(skinned.vertex_stream_slot == 0u);
     static_assert(sizeof(mosaic::gfx_3d::GpuVertexStreamDesc) == 16u);
 
     mosaic::gfx_3d::GpuScene scene;
@@ -1378,12 +1382,9 @@ TEST_SUITE("GpuScene") {
         glm::translate(glm::mat4{1.0f}, glm::vec3{2.0f, 0.0f, 0.0f}),
         glm::translate(glm::mat4{1.0f}, glm::vec3{4.0f, 0.0f, 0.0f}),
     };
-    const std::array<u32, 3> custom = {10u, 20u, 30u};
-    scene.SubmitInstanced(*mesh, *mat, xforms, {}, custom, 0x3u, true);
+    scene.SubmitInstanced(*mesh, *mat, xforms, {}, 0x3u, true);
     REQUIRE(scene.InstancedBatches().size() == 1u);
     CHECK(scene.InstancedBatches()[0].transforms.size() == 3u);
-    CHECK(scene.InstancedBatches()[0].custom_data.size() == 3u);
-    CHECK(scene.InstancedBatches()[0].custom_data[2] == 30u);
     CHECK(scene.InstancedBatches()[0].layer_mask == 0x3u);
     CHECK(scene.InstancedBatches()[0].casts_shadow);
 

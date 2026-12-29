@@ -210,6 +210,66 @@ TEST_CASE("InputActions: gamepad button rebind API - list/set/display, "
   actions.UpdateActions();
 }
 
+TEST_CASE("InputActions: an action added after the file was saved keeps its default binding") {
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / "engine_test_older.gbindings";
+  {
+    input::ActionMap older;
+    older.BindKey(older.RegisterAction("Jump"), input::Keys::J);
+    older.BindAxisKeys(older.RegisterAxis("MoveX"), input::Keys::L, input::Keys::K);
+    REQUIRE(older.SaveBindings(path));
+  }
+  input::ActionMap actions;
+  actions.BindKey(actions.RegisterAction("Jump"), input::Keys::Space);
+  actions.BindKey(actions.RegisterAction("Dash"), input::Keys::Q);
+  actions.BindAxisKeys(actions.RegisterAxis("MoveX"), input::Keys::D, input::Keys::A);
+  actions.BindAxisKeys(actions.RegisterAxis("MoveZ"), input::Keys::S, input::Keys::W);
+  REQUIRE(actions.LoadBindings(path));
+  std::error_code ec;
+  std::filesystem::remove(path, ec);
+
+  CHECK(actions.ListActions()[0].primary_key == input::Keys::J);
+  CHECK(actions.ListActions()[1].primary_key == input::Keys::Q);
+  CHECK(actions.ListAxes()[0].positive_key == input::Keys::L);
+  CHECK(actions.ListAxes()[1].positive_key == input::Keys::S);
+  Frame(actions, {{input::Keys::Space, true}});
+  CHECK_FALSE(actions.ActionDown(actions.FindAction("Jump")));
+  Frame(actions, {{input::Keys::Space, false}, {input::Keys::J, true}});
+  CHECK(actions.ActionDown(actions.FindAction("Jump")));
+  input::internal::ResetState();
+}
+
+TEST_CASE("InputActions: an axis takes new keys and keeps its gamepad binding") {
+  input::ActionMap actions;
+  const u32 axis = actions.RegisterAxis("MoveX");
+  CHECK(actions.ListAxes().front().positive_key == input::kNoKey);
+  actions.BindAxisKeys(axis, input::Keys::D, input::Keys::A);
+  actions.BindAxisKeys(axis, input::Keys::Right, input::Keys::Left);
+  actions.BindGamepadAxis(axis, input::GamepadAxis::LeftX);
+
+  actions.SetPrimaryAxisKeyBinding(axis, input::Keys::L, input::Keys::J);
+  actions.SetPrimaryAxisKeyBinding(input::kInvalidId, input::Keys::K, input::Keys::K);
+  const auto info = actions.ListAxes();
+  REQUIRE(info.size() == 1u);
+  CHECK(info.front().id == axis);
+  CHECK(info.front().name == "MoveX");
+  CHECK(info.front().positive_key == input::Keys::L);
+  CHECK(info.front().negative_key == input::Keys::J);
+
+  input::internal::ResetState();
+  input::internal::ProcessKey(input::Keys::D, true);
+  actions.UpdateActions();
+  CHECK(actions.AxisValue(axis) == 0.0f);
+  input::internal::ProcessKey(input::Keys::L, true);
+  actions.UpdateActions();
+  CHECK(actions.AxisValue(axis) == 1.0f);
+  input::internal::ResetState();
+  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, -1.0f);
+  actions.UpdateActions();
+  CHECK(actions.AxisValue(axis) == -1.0f);
+  actions.ClearSyntheticGamepadsForTest();
+}
+
 TEST_CASE("InputActions: rebinding the same key twice does not accumulate (A7)") {
   input::ActionMap actions;
   /* A hot-reloaded project DLL re-runs its binding setup; RegisterAction

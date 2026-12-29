@@ -36,7 +36,6 @@ struct NativeObject {
   std::array<u32, TableCount> descriptor{InvalidIndex, InvalidIndex, InvalidIndex, InvalidIndex,
                                          InvalidIndex};
   std::span<std::byte> mapped;
-  u64 address = 0;
   u32 memory_type = InvalidIndex;
   HeapKind heap_kind = HeapKind::GpuOnly;
 };
@@ -85,17 +84,9 @@ struct IndirectOp {
 struct DispatchOp {
   u32 x, y, z;
 };
-struct DispatchIndirectOp {
-  u64 offset;
-};
 struct CopyTextureOp {
   ImageLayout src, dst;
   TextureRegion source, destination;
-};
-struct BlitTextureOp {
-  ImageLayout src, dst;
-  TextureRegion source, destination;
-  BlitFilter filter;
 };
 struct CopyBufferTextureOp {
   ImageLayout layout;
@@ -118,8 +109,8 @@ struct FillBufferOp {
 using Operation =
     std::variant<RenderingDesc, EndRenderingOp, Barriers, BindPipelineOp, PushConstantsOp, VertexOp,
                  IndexOp, Viewport, Scissor, DrawOp, DrawIndexedOp, IndirectOp, DispatchOp,
-                 DispatchIndirectOp, BufferCopy, CopyTextureOp, BlitTextureOp, CopyBufferTextureOp,
-                 BeginLabelOp, EndLabelOp, BeginTimestampOp, EndTimestampOp, FillBufferOp>;
+                 BufferCopy, CopyTextureOp, CopyBufferTextureOp, BeginLabelOp, EndLabelOp,
+                 BeginTimestampOp, EndTimestampOp, FillBufferOp>;
 
 using CreateInfo =
     std::variant<BufferDesc, TextureDesc, SamplerDesc, ShaderDesc, GraphicsPipelineDesc,
@@ -139,7 +130,6 @@ public:
   virtual void OnDeviceLost() {}
   std::array<QueueType, QueueCount> canonical{QueueType::Graphics, QueueType::Compute,
                                               QueueType::Transfer};
-  virtual Result<MemoryRequirements> Requirements(const BufferDesc &) = 0;
   virtual Result<MemoryRequirements> Requirements(const TextureDesc &) = 0;
   virtual Result<std::unique_ptr<NativeObject>>
   CreateObject(const CreateInfo &, std::span<NativeObject *const> dependencies, u64 offset) = 0;
@@ -274,6 +264,9 @@ struct MOSAIC_RHI_API DeviceState {
   std::vector<u32> retired;
   std::vector<RetiredEncoder> commands;
   std::array<u64, QueueCount> issued{};
+  /* Highest value handed to the backend. Ahead of `issued` while a submission is in progress, when
+   * the GPU may already have completed it. */
+  std::array<u64, QueueCount> submitting{};
   u64 next_recording = 1;
   std::vector<u64> recordings;
   std::array<u64, QueueCount> complete{};

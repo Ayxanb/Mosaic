@@ -28,17 +28,13 @@
 #include <string_view>
 #include <vector>
 
-#ifdef _WIN32
-#include <windows.h>
-#endif
-
 namespace fs = std::filesystem;
 
 namespace {
 
 constexpr u32 kSpirvMagic = 0x07230203u;
 
-/* The engine takes UTF-8; argv and fs::path::string() are in the ANSI code page on Windows. */
+/* With "/" separators, as the engine takes paths. */
 [[nodiscard]] std::string Utf8(const fs::path &path) {
   const auto u8 = path.generic_u8string();
   return {u8.begin(), u8.end()};
@@ -331,24 +327,11 @@ int CmdReflectSpv(const fs::path &input_spv, const fs::path &output_json) {
   return "slangc";
 }
 
-/* Process takes UTF-8; these arguments are in the ANSI code page on Windows. */
-[[nodiscard]] std::string ProcessText(const std::string &text) {
-#ifdef _WIN32
-  std::wstring wide(text.size(), L'\0');
-  const int length = MultiByteToWideChar(CP_ACP, 0, text.data(), static_cast<int>(text.size()),
-                                         wide.data(), static_cast<int>(wide.size()));
-  wide.resize(static_cast<std::size_t>(length > 0 ? length : 0));
-  return std::string(mosaic::PathArg(fs::path(wide)).Utf8());
-#else
-  return text;
-#endif
-}
-
 /* Runs slangc and reports a failure to start or a non-zero exit. */
 [[nodiscard]] bool RunSlangChecked(const std::vector<std::string> &args, const fs::path &input) {
-  mosaic::platform::ProcessDesc desc{.program = ProcessText(args.front())};
+  mosaic::platform::ProcessDesc desc{.program = args.front()};
   for (std::size_t i = 1; i < args.size(); ++i) {
-    desc.args.push_back(ProcessText(args[i]));
+    desc.args.push_back(args[i]);
   }
   auto slangc = mosaic::platform::Process::Start(desc);
   if (!slangc) {
@@ -561,7 +544,9 @@ int CmdCookShader(const mosaic::cook::CookShaderOptions &opts) {
     temp_reflect.path.clear();
   }
   if (!opts.reflect_json.empty()) {
-    const auto sidecar = mosaic::cook::ReflectSpirv(*compiled);
+    const std::u8string source = opts.input_slang.filename().u8string();
+    const auto sidecar = mosaic::cook::ReflectSpirv(
+        *compiled, {reinterpret_cast<const char *>(source.data()), source.size()});
     if (!sidecar) {
       return Fail(sidecar.error());
     }

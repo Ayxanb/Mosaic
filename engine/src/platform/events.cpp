@@ -1,10 +1,8 @@
-#include <mosaic/base/hash.hpp>
 #include "platform_log.hpp"
 #include <mosaic/platform/events.hpp>
 
 #include <algorithm>
 #include <mutex>
-#include <string>
 #include <unordered_map>
 #include <vector>
 
@@ -18,8 +16,7 @@ struct Listener {
 struct Bus {
   std::mutex mutex;
   std::vector<std::vector<Listener>> per_type; /* indexed by type id */
-  std::unordered_map<std::string, u32, base::TransparentStringHash, base::TransparentStringEqual>
-      name_to_id;
+  std::unordered_map<TypeId, u32> type_to_id;
   u32 next_id = 0;
   bool initialized = false;
 };
@@ -28,17 +25,15 @@ Bus &GetBus() {
   return b;
 }
 
-u32 RegisterEventTypeID(std::string_view stable_name) {
+u32 RegisterEventTypeID(TypeId type) {
   Bus &b = GetBus();
   std::scoped_lock lock(b.mutex);
 
-  /* Heterogeneous lookup: string_view probes without allocating; the key is
-   * built once on insert. */
-  if (auto it = b.name_to_id.find(stable_name); it != b.name_to_id.end())
+  if (auto it = b.type_to_id.find(type); it != b.type_to_id.end())
     return it->second;
 
   const u32 id = b.next_id++;
-  b.name_to_id.emplace(std::string(stable_name), id);
+  b.type_to_id.emplace(type, id);
   if (id >= b.per_type.size())
     b.per_type.resize(id + 1);
   return id;

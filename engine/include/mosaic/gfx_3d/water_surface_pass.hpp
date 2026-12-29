@@ -24,8 +24,8 @@ namespace mosaic::gfx_3d {
 /// Creation descriptor for WaterSurfacePass. Pipelines and reflection targets are
 /// created lazily on the first AddToGraph call that submits a water surface.
 struct WaterSurfaceDesc {
-  std::string_view vert_path = "assets/shaders/water_surface.vertex.spv";
-  std::string_view frag_path = "assets/shaders/water_surface.fragment.spv";
+  std::string_view vert_path = "assets/shaders/water_surface.vertex";
+  std::string_view frag_path = "assets/shaders/water_surface.fragment";
   rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT;
   rhi::Format depth_format = rhi::Format::D32_FLOAT;
   /// Procedural grid subdivisions per axis (total quads = grid_subdivs * grid_subdivs).

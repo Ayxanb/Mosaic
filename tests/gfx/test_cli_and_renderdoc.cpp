@@ -143,7 +143,9 @@ TEST_CASE("RenderDocHook unattached no-op, ScopedFrameCapture bracketing, FrameG
 
   mosaic::gfx::PassContext ctx2{};
   ctx2.frame_index = 2u;
+  g_dumped_graph.clear();
   REQUIRE(fg.Execute(ctx2, &hooks).has_value());
+  CHECK(g_dumped_graph.empty()); /* the same graph is not dumped again */
   CHECK(g_triggered_frame == 2u);
   CHECK(executed == 2);
 }

@@ -1147,13 +1147,11 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
     const u64 ib_off_bytes = static_cast<u64>(*i_off) * sizeof(u32);
     const std::span<const u8> vb_u8(reinterpret_cast<const u8 *>(vb_span.data()), vb_span.size());
     const std::span<const u8> ib_u8(reinterpret_cast<const u8 *>(ib_span.data()), ib_span.size());
-    if (auto sv = uploader.StageBufferUpload(encoder, mega_vb_.handle, vb_off_bytes, vb_u8);
-        !sv) {
+    if (auto sv = uploader.StageBufferUpload(encoder, mega_vb_.handle, vb_off_bytes, vb_u8); !sv) {
       rollback_ranges();
       return std::unexpected(sv.error());
     }
-    if (auto si = uploader.StageBufferUpload(encoder, mega_ib_.handle, ib_off_bytes, ib_u8);
-        !si) {
+    if (auto si = uploader.StageBufferUpload(encoder, mega_ib_.handle, ib_off_bytes, ib_u8); !si) {
       for (const rhi::BufferHandle written : {mega_vb_.handle, mega_ib_.handle}) {
         (void)encoder.Barrier(rhi::BufferBarrier{
             .buffer = written,
@@ -1395,8 +1393,7 @@ void GpuScene::Submit(const RenderObject &obj) { queue_.push_back(obj); }
 
 void GpuScene::SubmitInstanced(MeshHandle mesh, MaterialHandle material,
                                std::span<const glm::mat4> transforms,
-                               std::span<const glm::mat4> prev_transforms,
-                               std::span<const u32> custom_data, u32 layer_mask,
+                               std::span<const glm::mat4> prev_transforms, u32 layer_mask,
                                bool casts_shadow) {
   if (transforms.empty()) {
     return;
@@ -1407,9 +1404,6 @@ void GpuScene::SubmitInstanced(MeshHandle mesh, MaterialHandle material,
   batch.transforms.assign(transforms.begin(), transforms.end());
   if (!prev_transforms.empty()) {
     batch.prev_transforms.assign(prev_transforms.begin(), prev_transforms.end());
-  }
-  if (!custom_data.empty()) {
-    batch.custom_data.assign(custom_data.begin(), custom_data.end());
   }
   batch.layer_mask = layer_mask;
   batch.casts_shadow = casts_shadow;

@@ -12,7 +12,21 @@ Mosaic is a modular **C++23** game engine built for predictable performance, cle
 
 ## Quick Start
 
-On a fresh Windows PC, run `setup.bat` to install missing tools via `winget`, configure `PATH` and `VULKAN_SDK`, and build `win-mingw-debug`.
+One command gets the tools, clones Mosaic into `Mosaic` in your home directory, and builds the SDK and the editor. The first build takes a while; run the same command again to go on after an interruption, or to update.
+
+```powershell
+# Windows 10 or 11, in PowerShell; no administrator rights needed
+irm https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.ps1 | iex
+```
+
+```bash
+# Ubuntu 24.04, Debian 13 or newer
+curl -fsSL https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.sh | sh
+```
+
+To make a game without building the engine, download the published SDK instead, which takes minutes. In a checkout, `python scripts/setup.py --release` does that, and `--check` only says what is missing. See [Install & Build](docs/getting-started/install-and-build.md#one-command-setup).
+
+### Build it yourself
 
 Prerequisites: LLVM-MinGW Clang (Windows) or GCC 14 (Linux), CMake 3.25+, Ninja, Python 3, and the Vulkan 1.4 SDK for graphical builds. See [Install & Build](docs/getting-started/install-and-build.md) for the full preset table, `MOSAIC_ENABLE_*` options, and external SDK integration.
 
@@ -49,7 +63,7 @@ All build trees, compiled shaders, caches, and logs stay under the gitignored `b
 | `engine/` | Public C++23 headers (`include/mosaic/`), module sources (`src/`), Slang shaders (`assets/`), and vendored deps (`vendor/`) |
 | `editor/` | Standalone desktop editor built against the public Mosaic SDK ([editor/README.md](editor/README.md)) |
 | `examples/` | Playable and onboarding samples with controls ([examples/README.md](examples/README.md)) |
-| `templates/` | External consumer starter template (`templates/mosaic-starter/`) |
+| `templates/` | Projects to copy: `templates/mosaic-game/` (a small 3D game) and `templates/mosaic-starter/` (headless) |
 | `tools/` | Offline CLI tooling including `mosaic-cook` ([tools/README.md](tools/README.md)) |
 | `tests/` | Automated unit, contract, fuzz-smoke, and SDK consumer tests |
 | `cmake/` | CMake 3.25+ build modules, compiler flags, and isolated dependency wiring |

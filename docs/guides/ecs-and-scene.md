@@ -37,6 +37,7 @@ mosaic::ecs::AddTransform(world, lamp).position = {0.0f, 4.0f, 0.0f};
 
 - **Transform invariant:** Always **write** `TransformComponent` (and set `dirty = true`). Always **read** `WorldTransformComponent::world` after calling `mosaic::world::UpdateTransforms(world, frame_index, true)`.
 - **Add vs Set:** `world.Add<T>` requires that the entity has no `T` yet and aborts otherwise; `world.Set<T>` adds or replaces. `CommandBuffer::Add` and `Set` both replace at `Flush()`, because parallel systems cannot see each other's records.
+- **Component names:** Types with the same name in the anonymous namespaces of two files are different components. Give a component declared inside a function a unique name: Clang cannot tell such types apart, and two of them with the same name and layout share storage (with different layouts, adding the second aborts).
 - **Change detection:** `Changed<T>` and `Added<T>` query filters compare against ticks. `EcsRuntime` advances the tick each fixed step and `SystemScheduler` after every system, so a system using `ctx.last_run_tick` sees each later write once, even one made in the same step; if you use a `World` on its own, call `world.AdvanceTick()` after each read pass. Stored ticks older than about 2^30 are clamped so they never wrap round to look new: `SystemScheduler::Run()` does it, and without a scheduler call `world.MaintainChangeTicks()` between steps.
 - **Structural mutations:** Never create/destroy entities or add/remove components directly while iterating a `Query` (guarded by `MOSAIC_ASSERT`). Record mutations into `CommandBuffer` and flush after iteration.
 
@@ -162,8 +163,8 @@ flowchart LR
     T["TypeRegistry"] --> P["PrefabRegistry: JSON documents"]
     P -->|InstantiatePrefab| W["World"]
     T --> W
-    W -->|SaveWorldState| B["MOSW bytes"]
-    B -->|LoadWorldState| W2["World"]
+    W -->|SaveWorldToBlob| B["MOSW bytes"]
+    B -->|LoadWorldFromBlob| W2["World"]
 ```
 
 ```cpp
@@ -174,8 +175,8 @@ flowchart LR
 #include <mosaic/base/reflect.hpp>
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/scene/prefab.hpp>
-#include <mosaic/scene/scene.hpp>
 #include <mosaic/serialize/type_registry.hpp>
+#include <mosaic/serialize/world_serializer.hpp>
 
 struct Health {
   u32 points = 100u;
@@ -204,17 +205,17 @@ mosaic::VoidResult SpawnAndSave(std::vector<u8> &save) {
                    mosaic::scene::InstantiatePrefab(world, "crate", prefabs, types));
   world.Get<Health>(spawned.root).points -= 10u;
 
-  save = mosaic::scene::SaveWorldState(world, types);
+  mosaic::serialize::SaveWorldToBlob(world, types, save);
 
   mosaic::ecs::World restored;
-  MOSAIC_TRY(mosaic::scene::LoadWorldState(restored, types, std::span<const u8>(save)));
+  MOSAIC_TRY(mosaic::serialize::LoadWorldFromBlob(restored, types, save));
   return {};
 }
 ```
 
-## 6. Binary Persistence: `WorldSerializer` (`MOSW`)
+## 6. Binary Persistence (`MOSW`)
 
-`SaveWorldState` / `LoadWorldState` in `<mosaic/scene/scene.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity.
+`SaveWorldToBlob` / `LoadWorldFromBlob` in `<mosaic/serialize/world_serializer.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity.
 
 Only types in the `TypeRegistry` are saved. It starts with the core components and `ChildOf`, and the domain modules add theirs when they are activated; register the 2D, light, camera and mesh reference components yourself (`types.Register<T>(...)`) if a blob must hold them. Runtime state outside a `REFLECT` list comes back with its default value.
 
@@ -234,6 +235,15 @@ mosaic::VoidResult Rewind(mosaic::ecs::World &world, const mosaic::serialize::Ty
 ```
 
 Loading creates new entity handles, so whatever holds handles outside the world (a selection, a spatial index) must look them up again. `examples/dedicated_server` rewinds to a checkpoint this way and checks that the replay ends in the same bytes.
+
+The format exists because scene JSON is too slow for checkpoints. The benchmark `world blob against scene JSON` in `tests/bench/test_perf_bench.cpp` measured this for 20,000 entities (GCC 14 Release, WSL 2, one run):
+
+| | Save | Load | Size |
+| :--- | :--- | :--- | :--- |
+| `MOSW` blob | 20 ms | 18 ms | 6.2 MB |
+| Scene JSON | 76 ms | 174 ms | 4.9 MB |
+
+The blob is larger, so use JSON for content that is edited or shipped and the blob for state that is saved and loaded while the game runs.
 
 ## 7. JSON Helper Note
 

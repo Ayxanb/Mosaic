@@ -399,8 +399,8 @@ VoidResult ShaderService::Load(Shader &shader) {
     return {};
   }
   const std::array<std::pair<std::string, rhi::ShaderStage>, 2> stages{
-      {{shader.name + ".vertex.spv", rhi::ShaderStage::Vertex},
-       {shader.name + ".fragment.spv", rhi::ShaderStage::Fragment}}};
+      {{shader.name + ".vertex", rhi::ShaderStage::Vertex},
+       {shader.name + ".fragment", rhi::ShaderStage::Fragment}}};
   if (state.pipeline.IsValid()) {
     for (const auto &[file, stage] : stages) {
       MOSAIC_TRY_ASSIGN(const bool accepted,
@@ -414,8 +414,8 @@ VoidResult ShaderService::Load(Shader &shader) {
   }
   MOSAIC_TRY_ASSIGN(state.pipeline, gfx::ShaderPipeline::CreateFullscreen(
                                         device_, cache_,
-                                        {.vertex_spv = stages[0].first,
-                                         .fragment_spv = stages[1].first,
+                                        {.vertex_shader = stages[0].first,
+                                         .fragment_shader = stages[1].first,
                                          .vertex_entry = vertex->name,
                                          .fragment_entry = fragment->name,
                                          .color_format = rhi::Format::R8G8B8A8_UNORM,

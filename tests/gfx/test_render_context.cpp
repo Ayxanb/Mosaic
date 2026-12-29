@@ -48,6 +48,7 @@ TEST_SUITE("RenderContext") {
       auto &dev = *dev_res->get();
       auto bf = b.BeginFrame(dev);
       CHECK_FALSE(bf.has_value());
+      CHECK_FALSE(b.SetVsync(dev, false).has_value());
       b.Destroy(dev);
     }
   }

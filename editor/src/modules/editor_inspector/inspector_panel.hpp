@@ -28,7 +28,7 @@ public:
       : ctx_(context), model_(context, undo) {}
 
   /// Draws into the current ImGui window.
-  void Draw(App &app, const ThemeTokens &theme);
+  void Draw(App &app);
   /// Opens the list of components to add at the next Draw.
   void RequestAddComponent() noexcept { add_requested_ = true; }
 

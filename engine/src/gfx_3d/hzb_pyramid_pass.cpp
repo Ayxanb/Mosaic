@@ -72,7 +72,7 @@ Result<HzbPyramidPass> HzbPyramidPass::Create(rhi::RhiDevice &device, const Asse
 VoidResult HzbPyramidPass::Init(rhi::RhiDevice &device, const Assets &assets) {
   device_ = &device;
 
-  auto cs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/hzb_build.compute.spv",
+  auto cs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/hzb_build.compute",
                                       rhi::ShaderStage::Compute, sizeof(HzbBuildPush));
   if (!cs_res) {
     return std::unexpected(cs_res.error());

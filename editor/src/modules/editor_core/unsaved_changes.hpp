@@ -8,7 +8,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
-#include "modules/editor_core/asset_move.hpp"
+#include "modules/editor_core/asset_rename.hpp"
 
 namespace mosaic::editor {
 
@@ -19,9 +19,9 @@ struct UnsavedDocument {
   std::function<bool()> is_dirty{};
   /// Returns false when the user chose not to save after all, such as in a file dialog.
   std::function<Result<bool>()> save{};
-  /// Optional: files were renamed, and what other files say about them was rewritten. Follows its
-  /// own file, and reads it again when it is another now. What is not saved is lost.
-  std::function<void(const AssetMove &)> moved{};
+  /// Set by a document that is a file of the project or names some: goes on with the new path, and
+  /// reads its file again if that was rewritten or the user discarded the changes.
+  std::function<void(const AssetRename &)> renamed{};
   /// Optional, all or none: how Recovery keeps the unsaved changes and brings them back.
   struct Copy {
     std::function<std::string()> path{}; ///< Of the document's file; empty without one.
@@ -50,14 +50,15 @@ public:
   /// replaces one that still waits.
   void Guard(std::vector<std::string> ids, std::function<void()> then);
 
+  /// Guard for all documents that a rename may touch. `then` should end with a call of Renamed.
+  void GuardRename(std::function<void()> then);
+  void Renamed(const AssetRename &rename) const;
+
   [[nodiscard]] bool IsAsking() const noexcept { return static_cast<bool>(then_); }
   /// Titles of the documents that the question is about.
   [[nodiscard]] std::vector<std::string> Titles() const;
   /// Decides the question. When saving fails or is called off, the question stays.
   [[nodiscard]] VoidResult Answer(UnsavedAnswer answer);
-
-  /// Tells every document of a rename. Guard comes first.
-  void Moved(const AssetMove &move) const;
 
 private:
   [[nodiscard]] std::vector<const UnsavedDocument *> Dirty() const;

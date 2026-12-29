@@ -17,6 +17,12 @@ if(MOSAIC_ENABLE_IMPORTERS)
 endif()
 
 add_executable(mosaic_cook main.cpp)
+# Makes UTF-8 the code page of arguments and paths. MSVC merges the manifest into its own.
+if(MSVC)
+  target_sources(mosaic_cook PRIVATE utf8.manifest)
+elseif(WIN32)
+  target_sources(mosaic_cook PRIVATE utf8.rc)
+endif()
 set_target_properties(mosaic_cook PROPERTIES OUTPUT_NAME "mosaic-cook")
 target_link_libraries(mosaic_cook PRIVATE
   mosaic_cook_core

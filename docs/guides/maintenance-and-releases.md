@@ -4,15 +4,15 @@ How to upgrade third-party code, keep the engine within its size budget, and cut
 
 ## Vendored and fetched libraries
 
-Vendored code lives under `engine/vendor/`. Fetched code is pinned in `cmake/deps/`.
+Vendored code lives under `engine/vendor/`. Fetched code is pinned in `cmake/deps/` by version and SHA-256.
 
 | Library | Version | Where it is pinned |
 |---|---|---|
-| SDL3 | `release-3.4.22` | `cmake/deps/SDL3.cmake` (fetched) |
-| zlib | `v1.3.1` | `cmake/deps/Zlib.cmake` (fetched when not found) |
-| volk | `1.4.304` | `cmake/deps/Vulkan.cmake` (fetched when not vendored or installed) |
+| SDL3 | `3.4.22` | `cmake/deps/SDL3.cmake` (fetched) |
+| zlib | `1.3.1` | `cmake/deps/Zlib.cmake` (fetched when not found, and in sanitizer builds) |
+| volk | `1.4.304` | `cmake/deps/Vulkan.cmake` (fetched) |
 | Slang compiler | `2026.21` | `cmake/deps/Slang.cmake`, with a SHA-256 per host platform |
-| Assimp | `v6.0.5` | `cmake/deps/Assimp.cmake`; headers and `build.bat` in `engine/vendor/assimp/` |
+| Assimp | `6.0.5` | `cmake/deps/Assimp.cmake` (fetched) |
 | Jolt Physics | 5.5.1 | `engine/vendor/JoltPhysics/` |
 | Recast and Detour | not recorded in the tree | `engine/vendor/recast/` |
 | GLM | 1.0.1 | `engine/vendor/glm/` |
@@ -24,7 +24,6 @@ Vendored code lives under `engine/vendor/`. Fetched code is pinned in `cmake/dep
 | stb_truetype (Dear ImGui variant) | 1.26 | `engine/vendor/stb/include/imstb_truetype.h` |
 | stb_vorbis | 1.25 | `engine/vendor/stb/stb_vorbis.c` |
 | Tracy | 0.11.1 | `engine/vendor/tracy/` |
-| LZ4 | 1.10.0 | `engine/vendor/lz4/`; no build target uses it |
 | doctest | 2.4.12 | `engine/vendor/doctest/` (tests only) |
 | bc_compress | in-tree | `engine/vendor/bc_compress/` |
 
@@ -39,7 +38,7 @@ The Vulkan SDK is not vendored; CI pins it as `VULKAN_SDK_VERSION` and the LLVM-
 ### Procedure
 
 1. Read the upstream release notes for API, format, license and default changes.
-2. For a vendored library, replace its directory with the upstream files and keep the license file. Note any local edit in the commit message; `imstb_truetype.h` is already a modified copy. For a fetched library, change the pin. For Slang, update every SHA-256 too. For Assimp, re-stage `include/` as described in `engine/vendor/assimp/README.md`.
+2. For a vendored library, replace its directory with the upstream files and keep the license file. Note any local edit in the commit message; `imstb_truetype.h` is already a modified copy. For a fetched library, change the version and the SHA-256 of the archive; Slang has one per host platform.
 3. Update the include or compile definitions in `cmake/deps/` if needed. Vendor headers stay `SYSTEM` and out of public headers.
 4. Regenerate the notices with `python scripts/gen_third_party_licenses.py`. For vendored libraries without a license file, the text is embedded in that script, so update the text and copyright years there first. For fetched libraries that are redistributed (SDL3, Assimp, volk, zlib), the script reads the sources under `build/*/_deps`, so configure `win-mingw-debug` or `linux-vulkan-debug` first, and reconfigure or delete build trees that hold an older version. When Assimp gains or drops a bundled library, update the list in the script. Check that the diff of `THIRD_PARTY_LICENSES.md` is what you expect.
 5. Update the table above.
@@ -48,7 +47,7 @@ The Vulkan SDK is not vendored; CI pins it as `VULKAN_SDK_VERSION` and the LLVM-
 
 ## Size budget
 
-First-party source in `engine/include` and `engine/src` is limited to 75,000 lines, not counting blank lines and comments. `python scripts/check_tree_hygiene.py` prints the current count and fails above the limit. Delete what a change replaces. Raising the ceiling is a design decision, made in its own commit.
+First-party source in `engine/include` and `engine/src` has a line limit, not counting blank lines and comments; [AGENTS.md](../../AGENTS.md) states it. `python scripts/check_tree_hygiene.py` prints the current count and fails above the limit. Delete what a change replaces. Raising the ceiling is a design decision, made in its own commit.
 
 ## SDK archives
 

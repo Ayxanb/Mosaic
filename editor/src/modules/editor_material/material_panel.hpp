@@ -11,6 +11,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_rename.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "node_graph/graph_canvas.hpp"
 #include "modules/editor_material/material_document.hpp"
@@ -21,8 +22,6 @@ class App;
 } // namespace mosaic
 
 namespace mosaic::editor {
-
-struct AssetMove;
 
 /// Edits the materials of the project, one at a time, as a graph of their textures with the values
 /// beside it. What is edited is drawn at once on every entity that uses the material.
@@ -41,11 +40,11 @@ public:
   void Open(std::string path);
   /// MaterialDocument::RestoreCopy for the open project.
   [[nodiscard]] VoidResult RestoreCopy(const std::string &file, const std::string &path);
-  /// Follows the material's file after a rename.
-  void Moved(const AssetMove &move);
   /// Makes a material under a name that is free, and opens it.
   void New();
   [[nodiscard]] VoidResult Save();
+  /// Follows the open material to its new name, and reads it again if it has changed on disk.
+  void Renamed(const AssetRename &rename);
   /// The material of the selected entity; empty when it names none.
   [[nodiscard]] std::string OfSelected() const;
 

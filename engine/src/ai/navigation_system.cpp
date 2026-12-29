@@ -44,6 +44,25 @@ namespace {
   return glm::vec3(0.0f);
 }
 
+[[nodiscard]] bool OnLink(const NavMeshAgentComponent &agent) {
+  return agent.next > 0u && agent.next < agent.path.size() &&
+         std::ranges::find(agent.links, agent.next - 1u) != agent.links.end();
+}
+
+void FindAgentPath(const TiledNavMesh &mesh, const glm::vec3 &from, NavMeshAgentComponent &agent) {
+  std::vector<NavPathPoint> points;
+  (void)mesh.FindDetailedPath(from, agent.target, points); /* no points when there is no path */
+  agent.path.clear();
+  agent.links.clear();
+  agent.next = 0u;
+  for (const NavPathPoint &point : points) {
+    if (point.is_off_mesh) {
+      agent.links.push_back(static_cast<u32>(agent.path.size()));
+    }
+    agent.path.push_back(point.position);
+  }
+}
+
 } /* namespace */
 
 ecs::SystemDescription NavigationSystem::Describe() const {
@@ -81,7 +100,7 @@ void NavigationSystem::Execute(ecs::SystemContext &ctx) {
   world.View<NavMeshAgentComponent, ecs::TransformComponent>().ForEachParallel(
       [&world, mesh, mesh_ver, dt, budgeted, &repaths_remaining](
           ecs::Entity e, NavMeshAgentComponent &agent, ecs::TransformComponent &tr) {
-        if (mesh && agent.has_target) {
+        if (mesh && agent.has_target && !OnLink(agent)) {
           bool wants_repath = agent.needs_repath;
           if (!wants_repath && agent.last_mesh_version != mesh_ver) {
             if (agent.path.empty() ||
@@ -95,10 +114,7 @@ void NavigationSystem::Execute(ecs::SystemContext &ctx) {
           }
 
           if (wants_repath && TryConsumeRepathBudget(repaths_remaining, budgeted)) {
-            if (mesh->FindPath(tr.position, agent.target, agent.path))
-              agent.next = 0u;
-            else
-              agent.path.clear();
+            FindAgentPath(*mesh, tr.position, agent);
             agent.last_mesh_version = mesh_ver;
             agent.needs_repath = false;
           }
@@ -110,6 +126,7 @@ void NavigationSystem::Execute(ecs::SystemContext &ctx) {
             agent.desired_velocity = ComputeDesiredVelocity(tr.position, agent.path, agent.next,
                                                             agent.speed, agent.arrive_radius, dt);
             crowd.preferred_velocity = agent.desired_velocity;
+            crowd.on_link = OnLink(agent);
             if (agent.speed > 0.0f && std::isfinite(agent.speed))
               crowd.max_speed = agent.speed;
             return;
@@ -119,8 +136,9 @@ void NavigationSystem::Execute(ecs::SystemContext &ctx) {
         const glm::vec3 prev_pos = tr.position;
         agent.desired_velocity = ComputeDesiredVelocity(tr.position, agent.path, agent.next,
                                                         agent.speed, agent.arrive_radius, dt);
+        const bool on_link = OnLink(agent);
         if (StepAlongPath(tr, agent.path, agent.next, agent.speed, agent.arrive_radius, dt) &&
-            mesh != nullptr) {
+            mesh != nullptr && !on_link) {
           glm::vec3 clamped = tr.position;
           if (mesh->MoveAlongSurface(prev_pos, tr.position, clamped)) {
             tr.position = clamped;

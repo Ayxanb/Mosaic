@@ -38,6 +38,11 @@ static_assert(offsetof(GpuDecalData, albedo_tint) == 64u);
 static_assert(offsetof(GpuDecalData, tex_slots) == 80u);
 static_assert(offsetof(GpuDecalData, params) == 96u);
 
+/// Target formats of DecalPass, which its pipelines are built for.
+struct DecalDesc {
+  rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT;
+};
+
 /// Per-frame inputs of DecalPass.
 struct DecalInput {
   gfx::GraphHandle color_target{};
@@ -64,9 +69,8 @@ public:
   DecalPass &operator=(DecalPass &&other) noexcept;
   ~DecalPass() noexcept;
 
-  [[nodiscard]] static Result<DecalPass>
-  Create(rhi::RhiDevice &device, const Assets &assets,
-         rhi::Format color_format = rhi::Format::R16G16B16A16_FLOAT);
+  [[nodiscard]] static Result<DecalPass> Create(rhi::RhiDevice &device, const Assets &assets,
+                                                const DecalDesc &desc = {});
   void Destroy() noexcept;
   [[nodiscard]] bool IsValid() const noexcept { return device_ != nullptr; }
 

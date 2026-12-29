@@ -1,0 +1,32 @@
+{
+  "tokens": {
+    "accent": "#337AD1FF",
+    "text": "#D9E6FAFF"
+  },
+  "classes": {
+    "panel": {
+      "bg_color": "#1A2130F0",
+      "border": 2.0,
+      "border_color": "#4D85C7FF",
+      "size_px": [420.0, 260.0]
+    },
+    "button": {
+      "normal_color": "$accent",
+      "hover_color": "#4799F2FF",
+      "press_color": "#245799FF",
+      "font_size": 20.0,
+      "size_px": [200.0, 44.0]
+    },
+    "checkbox": {
+      "bg_color": "#2B384DFF",
+      "check_color": "$accent",
+      "size_px": [200.0, 24.0]
+    },
+    "slider": {
+      "track_color": "#2B384DFF",
+      "fill_color": "$accent",
+      "thumb_color": "$text",
+      "size_px": [200.0, 24.0]
+    }
+  }
+}

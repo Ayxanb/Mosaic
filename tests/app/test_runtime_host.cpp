@@ -11,7 +11,6 @@
 #include <mosaic/base/logging.hpp>
 #include <mosaic/core/crash_reporter.hpp>
 #include <mosaic/core/frame_allocator.hpp>
-#include <mosaic/core/logging.hpp>
 #include <mosaic/platform/platform.hpp>
 
 namespace {
@@ -164,6 +163,52 @@ TEST_CASE("mosaic::RuntimeHost headless lifecycle ordering and max_frames") {
     }
   }
   CHECK(saw_fixed_before_update);
+}
+
+namespace {
+struct BoundState {
+  std::string trace;
+  u64 fail_at = ~u64{0};
+
+  mosaic::VoidResult OnInit(mosaic::RuntimeHost &) {
+    trace += 'i';
+    return {};
+  }
+  void OnUpdate(mosaic::RuntimeHost &, const mosaic::RuntimeFrameState &) { trace += 'u'; }
+  mosaic::VoidResult OnRender(mosaic::RuntimeHost &, const mosaic::RuntimeFrameState &frame) {
+    trace += 'r';
+    if (frame.frame_index == fail_at) {
+      return std::unexpected(
+          mosaic::Error{mosaic::ErrorCategory::DeviceFailure, "render went wrong"});
+    }
+    return {};
+  }
+  void OnShutdown(mosaic::RuntimeHost &) { trace += 's'; }
+};
+} /* namespace */
+
+TEST_CASE("BindCallbacks forwards to the methods a state has, and ends the run on their error") {
+  mosaic::RuntimeHostConfig cfg;
+  cfg.headless = true;
+  cfg.max_frames = 3u;
+  cfg.parse_cli = false;
+
+  BoundState state;
+  auto callbacks = mosaic::BindCallbacks(state);
+  CHECK_FALSE(callbacks.on_resize);
+  CHECK_FALSE(callbacks.on_fixed_update);
+  mosaic::RuntimeHost host;
+  REQUIRE(host.Run(cfg, std::move(callbacks)).has_value());
+  CHECK(state.trace == "iurururs");
+
+  BoundState failing;
+  failing.fail_at = 1u;
+  mosaic::RuntimeHost failing_host;
+  const auto run = failing_host.Run(cfg, mosaic::BindCallbacks(failing));
+  REQUIRE_FALSE(run.has_value());
+  CHECK(run.error().message.contains("render went wrong"));
+  CHECK(failing_host.ExitCode() == 1);
+  CHECK(failing.trace == "iururs");
 }
 
 TEST_CASE("mosaic::RuntimeHost RequestExit stops loop with custom exit code") {

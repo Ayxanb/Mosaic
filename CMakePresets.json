@@ -20,7 +20,6 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_BUILD_TESTS": "ON"
       }
@@ -88,7 +87,6 @@
         "CMAKE_C_COMPILER": "gcc-14",
         "CMAKE_CXX_COMPILER": "g++-14",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_RHI_BACKEND": "null",
         "MOSAIC_BUILD_TESTS": "ON"
@@ -101,6 +99,18 @@
       "cacheVariables": {
         "MOSAIC_ENABLE_GFX": "OFF",
         "MOSAIC_ENABLE_IMPORTERS": "OFF"
+      }
+    },
+    {
+      "name": "linux-gcc14-modules-off",
+      "displayName": "Linux GCC 14 Debug without the audio, AI, input, stats and scene modules (Null RHI)",
+      "inherits": "linux-gcc14-debug",
+      "cacheVariables": {
+        "MOSAIC_ENABLE_AUDIO": "OFF",
+        "MOSAIC_ENABLE_AI": "OFF",
+        "MOSAIC_ENABLE_INPUT": "OFF",
+        "MOSAIC_ENABLE_STATS": "OFF",
+        "MOSAIC_ENABLE_SCENE": "OFF"
       }
     },
     {
@@ -125,7 +135,6 @@
         "CMAKE_C_COMPILER": "gcc-14",
         "CMAKE_CXX_COMPILER": "g++-14",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_RHI_BACKEND": "vulkan",
         "MOSAIC_BUILD_TESTS": "ON"
@@ -209,7 +218,6 @@
         "CMAKE_C_COMPILER": "cl",
         "CMAKE_CXX_COMPILER": "cl",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_BUILD_TESTS": "ON"
       }
@@ -247,6 +255,10 @@
     {
       "name": "linux-gcc14-headless",
       "configurePreset": "linux-gcc14-headless"
+    },
+    {
+      "name": "linux-gcc14-modules-off",
+      "configurePreset": "linux-gcc14-modules-off"
     },
     {
       "name": "linux-gcc14-shared-debug",
@@ -330,6 +342,13 @@
     {
       "name": "linux-gcc14-headless",
       "configurePreset": "linux-gcc14-headless",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-gcc14-modules-off",
+      "configurePreset": "linux-gcc14-modules-off",
       "output": {
         "outputOnFailure": true
       }

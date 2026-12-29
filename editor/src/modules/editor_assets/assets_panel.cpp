@@ -9,6 +9,7 @@
 #include <mosaic/app/app.hpp>
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/platform/process.hpp>
+#include <mosaic/serialize/type_registry.hpp>
 
 #include "host/ui_frame.hpp"
 #include "modules/editor_assets/asset_library.hpp"
@@ -788,6 +789,41 @@ void AssetsPanel::DrawCreateMenu(std::string_view dir, bool from_folder) {
   }
 }
 
+void AssetsPanel::Rename(std::string from, std::string to) {
+  if (from == to) {
+    return;
+  }
+  // Open documents hold paths too, and saving one later must not bring the old ones back.
+  app_->Query<UnsavedChanges>()->GuardRename(
+      [this, app = app_, from = std::move(from), to = std::move(to)] {
+        const auto post = [app](NoticeLevel level, std::string title, std::string text) {
+          if (auto *notices = app->Query<Notifications>()) {
+            notices->Post("assets", level, std::move(title), std::move(text));
+          }
+        };
+        const Result<AssetRename> renamed = RenameAsset(
+            *app->Query<ProjectManager>(), *app->Query<serialize::TypeRegistry>(), from, to);
+        library_.Refresh();
+        if (!renamed) {
+          post(NoticeLevel::Error, "Could not rename asset", renamed.error().message);
+          open_rename_modal_ = true; // with the path as it was typed
+          return;
+        }
+        selected_ = to;
+        app->Query<UnsavedChanges>()->Renamed(*renamed);
+        if (!renamed->warnings.empty()) {
+          std::string text;
+          for (const std::string &warning : renamed->warnings) {
+            text += (text.empty() ? "" : "\n") + warning;
+          }
+          post(NoticeLevel::Warning, "Some references were not checked", std::move(text));
+        } else if (!renamed->rewritten.empty()) {
+          post(NoticeLevel::Info, "Updated references",
+               std::format("Rewrote {} file(s).", renamed->rewritten.size()));
+        }
+      });
+}
+
 void AssetsPanel::DrawModals() {
   const ProjectManager &project = *app_->Query<ProjectManager>();
   Notifications *notices = app_->Query<Notifications>();
@@ -893,12 +929,8 @@ void AssetsPanel::DrawModals() {
       ImGui::CloseCurrentPopup();
     }
     if (confirm) {
+      Rename(modal_target_, modal_input_.data());
       ImGui::CloseCurrentPopup();
-      // Open documents are read again afterwards, since their files may be rewritten.
-      app_->Query<UnsavedChanges>()->Guard(
-          {}, [this, from = modal_target_, to = std::string(modal_input_.data())] {
-            Rename(from, to);
-          });
     }
     ImGui::EndPopup();
   }
@@ -932,39 +964,6 @@ void AssetsPanel::DrawModals() {
       ImGui::CloseCurrentPopup();
     }
     ImGui::EndPopup();
-  }
-}
-
-void AssetsPanel::Rename(const std::string &from, const std::string &to) {
-  const ProjectManager &project = *app_->Query<ProjectManager>();
-  auto *notices = app_->Query<Notifications>();
-  const auto post = [&](NoticeLevel level, const char *title, std::string detail) {
-    if (notices != nullptr) {
-      notices->Post("assets", level, title, std::move(detail));
-    }
-  };
-  AssetMove move{.from = from, .to = to};
-  if (auto disk = ResolvePack0Path(project, from)) {
-    move.from_disk = std::move(*disk);
-  }
-  if (auto disk = ResolvePack0Path(project, to)) {
-    move.to_disk = std::move(*disk);
-  }
-  const Result<RenameResult> renamed = RenameAsset(project, from, to);
-  if (!renamed) {
-    post(NoticeLevel::Error, "Could not rename asset", renamed.error().message);
-    open_rename_modal_ = true; // with the path as it was typed
-    return;
-  }
-  library_.Refresh();
-  selected_ = to;
-  app_->Query<UnsavedChanges>()->Moved(move);
-  if (renamed->failed_files > 0u) {
-    post(NoticeLevel::Error, "Some references still have the old path",
-         std::format("{} file(s) could not be written.", renamed->failed_files));
-  } else if (renamed->updated_files > 0u) {
-    post(NoticeLevel::Info, "Updated references",
-         std::format("Rewrote {} file(s).", renamed->updated_files));
   }
 }
 

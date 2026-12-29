@@ -119,11 +119,7 @@ def absolute_path_references(prefix: Path, forbidden: list[str]) -> list[str]:
 
 
 def stage_sdk(build: Path, stage: Path) -> None:
-    subprocess.run(["cmake", "--install", str(build), "--prefix", str(stage)], check=True)
-    # The pkg-config files of fetched dependencies name the configure-time install prefix, so they
-    # are wrong in a relocatable SDK, which is consumed through CMake.
-    for directory in stage.glob("lib*/pkgconfig"):
-        shutil.rmtree(directory)
+    verify_sdk.install_stage(build, stage)
     for name in NOTICES:
         source = ROOT / name
         if not source.is_file():

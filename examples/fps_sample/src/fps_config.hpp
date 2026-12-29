@@ -4,7 +4,7 @@
    across the mounted packs, so a mod patches single fields; every other file is
    replaced whole by the highest pack that carries it. */
 
-#include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -17,14 +17,15 @@
 
 namespace fps_sample {
 
-constexpr u32 kMaxSentinels = 6u;
+/* The points a sentinel patrols, on the ground. */
+using SentinelRoute = std::array<glm::vec3, 3>;
 
 struct ArenaConfig {
   std::string title;
   f32 walk_speed = 0.0f; /* m/s */
   f32 sprint_speed = 0.0f;
   f32 jump_speed = 0.0f;
-  u32 sentinel_count = 0u; /* at most kMaxSentinels */
+  std::vector<SentinelRoute> sentinel_routes; /* one per sentinel */
   f32 patrol_speed = 0.0f;
   f32 chase_speed = 0.0f;
   f32 standoff = 0.0f; /* m kept from a detected target */
@@ -85,9 +86,16 @@ namespace config_detail {
   MOSAIC_TRY(Read(root, "player_jump_speed", config.jump_speed));
 
   MOSAIC_TRY_ASSIGN(const mosaic::JsonView sentinels, Member(root, "sentinels"));
-  MOSAIC_TRY_ASSIGN(const mosaic::JsonView count, Member(sentinels, "count"));
-  MOSAIC_TRY_ASSIGN(const u64 sentinel_count, count.AsU64());
-  config.sentinel_count = static_cast<u32>(std::min<u64>(sentinel_count, kMaxSentinels));
+  MOSAIC_TRY_ASSIGN(const mosaic::JsonView routes, Member(sentinels, "routes"));
+  for (std::size_t i = 0u; i < routes.Size(); ++i) {
+    SentinelRoute &route = config.sentinel_routes.emplace_back();
+    for (std::size_t point = 0u; point < route.size(); ++point) {
+      const mosaic::JsonView xz = routes.At(i).At(point);
+      MOSAIC_TRY_ASSIGN(const f64 x, xz.At(0u).AsF64());
+      MOSAIC_TRY_ASSIGN(const f64 z, xz.At(1u).AsF64());
+      route[point] = {static_cast<f32>(x), 0.0f, static_cast<f32>(z)};
+    }
+  }
   MOSAIC_TRY(Read(sentinels, "patrol_speed", config.patrol_speed));
   MOSAIC_TRY(Read(sentinels, "chase_speed", config.chase_speed));
   MOSAIC_TRY(Read(sentinels, "standoff", config.standoff));

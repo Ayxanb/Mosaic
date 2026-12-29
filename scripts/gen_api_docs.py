@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import subprocess
@@ -42,11 +43,18 @@ def quoted(path: Path) -> str:
     return f'"{path.as_posix()}"'
 
 
+def export_macros(root: Path = ROOT) -> list[str]:
+    """One Doxygen setting per module that removes its export macro from the signatures."""
+    modules = json.loads((root / "engine" / "modules.json").read_text(encoding="utf-8"))
+    return [f"PREDEFINED += MOSAIC_{m['name'].upper()}_API=" for m in modules]
+
+
 def build_config(version: str, header: Path | None) -> str:
     lines = [
         DOXYFILE.read_text(encoding="utf-8"),
         f"PROJECT_NUMBER = {version}",
         f"OUTPUT_DIRECTORY = {quoted(OUTPUT_DIR)}",
+        *export_macros(),
     ]
     if header is not None:
         # The generated header lives in a build tree; strip that prefix so it reads as mosaic/base/.

@@ -1,7 +1,6 @@
 #include <mosaic/platform/window.hpp>
 
 #include <SDL3/SDL.h>
-#include <SDL3/SDL_vulkan.h>
 
 #include <algorithm>
 #include <array>
@@ -12,6 +11,7 @@
 #include <vector>
 
 #include "platform_log.hpp"
+#include "sdl3/surface.hpp"
 #include <mosaic/platform/events.hpp>
 #include <mosaic/platform/input.hpp>
 #include <mosaic/platform/platform.hpp>
@@ -376,7 +376,7 @@ WindowHandle Open(const Desc &desc) {
   if (!EnsureVideoInit())
     return WindowHandle{};
 
-  SDL_WindowFlags flags = SDL_WINDOW_VULKAN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
+  SDL_WindowFlags flags = SurfaceWindowFlags() | SDL_WINDOW_HIGH_PIXEL_DENSITY;
   if (HasFlag(desc.flags, Flags::Resizable))
     flags |= SDL_WINDOW_RESIZABLE;
   if (HasFlag(desc.flags, Flags::Fullscreen))
@@ -612,12 +612,15 @@ void PollEvents() {
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
-    case SDL_EVENT_WINDOW_RESTORED: {
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN: {
       const u32 id = HandleForSdlId(ev.window.windowID);
       if (auto *s = FindSlot(WindowHandle{id})) {
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(s->sdl, &pw, &ph);
         const SDL_WindowFlags wf = SDL_GetWindowFlags(s->sdl);
+        s->fullscreen = (wf & SDL_WINDOW_FULLSCREEN) != 0;
         const bool new_min = (wf & SDL_WINDOW_MINIMIZED) != 0 || pw == 0 || ph == 0;
         const bool new_max = (wf & SDL_WINDOW_MAXIMIZED) != 0;
         const u32 new_w = static_cast<u32>(pw > 0 ? pw : 0);
@@ -865,6 +868,10 @@ void Minimize(WindowHandle h) {
   if (auto *s = FindSlot(h))
     SDL_MinimizeWindow(s->sdl);
 }
+bool SetFullscreen(WindowHandle h, bool on) {
+  auto *s = FindSlot(h);
+  return s && SDL_SetWindowFullscreen(s->sdl, on);
+}
 void Maximize(WindowHandle h) {
   if (auto *s = FindSlot(h))
     SDL_MaximizeWindow(s->sdl);
@@ -876,29 +883,6 @@ void Restore(WindowHandle h) {
 bool IsMaximized(WindowHandle h) {
   auto *s = FindSlot(h);
   return s && s->maximized;
-}
-
-std::span<const char *const> GetRequiredSurfaceExtensions() {
-  if (!EnsureVideoInit())
-    return {};
-  Uint32 count = 0;
-  const char *const *exts = SDL_Vulkan_GetInstanceExtensions(&count);
-  return (exts && count > 0) ? std::span<const char *const>(exts, count)
-                             : std::span<const char *const>{};
-}
-
-bool CreateNativeSurface(void *native_window, void *native_instance, void *out_native_surface) {
-  if (!native_window || !native_instance || !out_native_surface)
-    return false;
-  auto *sdl_win = static_cast<SDL_Window *>(native_window);
-  auto inst = reinterpret_cast<VkInstance>(native_instance);
-  auto *surf = static_cast<VkSurfaceKHR *>(out_native_surface);
-  if (!SDL_Vulkan_CreateSurface(sdl_win, inst, nullptr, surf)) {
-    LOG_ERROR(::mosaic::logcat::LogWindow, "Creating Vulkan surface for window failed: {}",
-              SDL_GetError());
-    return false;
-  }
-  return true;
 }
 
 } /* namespace mosaic::window */

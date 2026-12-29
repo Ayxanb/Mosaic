@@ -52,10 +52,7 @@ VoidResult Activate(App &app) {
                                        .title = "Inspector",
                                        .icon = ICON_LC_SLIDERS_HORIZONTAL,
                                        .area = PanelArea::Right,
-                                       .draw = [panel](UiFrame &ui) {
-                                         App &app = ui.GetApp();
-                                         panel->Draw(app, app.Query<ThemeService>()->Current());
-                                       }});
+                                       .draw = [panel](UiFrame &ui) { panel->Draw(ui.GetApp()); }});
   if (added) {
     added = commands->Add(
         {.id = kAddCommand,

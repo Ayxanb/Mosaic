@@ -6,6 +6,7 @@ on:
     paths:
       - "editor/**"
       - "engine/**"
+      - "tools/**"
       - "cmake/**"
       - "CMakeLists.txt"
       - "CMakePresets.json"
@@ -16,6 +17,7 @@ on:
     paths:
       - "editor/**"
       - "engine/**"
+      - "tools/**"
       - "cmake/**"
       - "CMakeLists.txt"
       - "CMakePresets.json"
@@ -93,7 +95,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: sdk
-          key: mosaic-sdk-win-mingw-shared-debug-${{ env.LLVM_MINGW_TAG }}-${{ hashFiles('VERSION', 'CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'engine/**', 'scripts/install_sdk.py') }}
+          key: mosaic-sdk-win-mingw-shared-debug-${{ env.LLVM_MINGW_TAG }}-${{ hashFiles('VERSION', 'CMakeLists.txt', 'CMakePresets.json', 'cmake/**', 'engine/**', 'tools/**', 'scripts/install_sdk.py', 'scripts/verify_sdk.py') }}
 
       - name: Build and install Mosaic SHARED SDK
         if: steps.sdk_cache.outputs.cache-hit != 'true'

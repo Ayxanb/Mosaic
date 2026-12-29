@@ -8,13 +8,13 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_rename.hpp"
+
 namespace mosaic {
 class App;
 } // namespace mosaic
 
 namespace mosaic::editor {
-
-struct AssetMove;
 
 inline constexpr std::string_view kSceneExtension = ".scene.json";
 
@@ -36,8 +36,6 @@ public:
   void OpenScene(std::string file);
   /// Opens a scene of the project by its virtual path.
   void OpenSceneAsset(std::string_view path);
-  /// Follows the scene's file after a rename, and reads it again when it was rewritten.
-  void FollowScene(const AssetMove &move);
   /// Opens the project in a directory and closes the scene of the previous one.
   void OpenProject(std::string directory);
   /// Makes a project in a directory, named after it, and opens it.
@@ -50,6 +48,9 @@ public:
   /// Saves the scene, asking for a file when it has none. False when the user chose none.
   [[nodiscard]] Result<bool> SaveScene();
   [[nodiscard]] Result<bool> SaveSceneAs();
+  /// Follows a renamed scene file. A scene that was rewritten, or whose changes were discarded, is
+  /// opened again, which ends its undo history.
+  void SceneRenamed(const AssetRename &rename);
   /// Ask for a file or directory and open it.
   [[nodiscard]] VoidResult ChooseScene();
   [[nodiscard]] VoidResult ChooseProject();

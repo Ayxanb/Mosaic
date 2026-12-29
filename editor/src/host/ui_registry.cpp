@@ -40,19 +40,20 @@ VoidResult UiRegistry::AddOverlay(OverlayDesc desc) {
   return {};
 }
 
+void UiRegistry::Update(App &app, f32 delta_seconds) const {
+  for (const OverlayDesc &overlay : overlays_) {
+    if (overlay.update) {
+      overlay.update(app, delta_seconds);
+    }
+  }
+}
+
 bool UiRegistry::RemovePanel(std::string_view id) noexcept {
   return std::erase_if(panels_, [id](const PanelDesc &p) { return p.id == id; }) != 0u;
 }
 
 bool UiRegistry::RemoveOverlay(std::string_view id) noexcept {
   return std::erase_if(overlays_, [id](const OverlayDesc &o) { return o.id == id; }) != 0u;
-}
-
-void UiRegistry::Update(App &app, f32 delta_seconds) const {
-  for (const OverlayDesc &overlay : overlays_) {
-    if (overlay.update)
-      overlay.update(app, delta_seconds);
-  }
 }
 
 const PanelDesc *UiRegistry::FindPanel(std::string_view id) const noexcept {

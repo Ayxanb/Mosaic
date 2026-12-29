@@ -255,7 +255,7 @@ struct TypeTable {
 
 } /* namespace */
 
-Result<std::string> ReflectSpirv(std::span<const u8> bytes) {
+Result<std::string> ReflectSpirv(std::span<const u8> bytes, std::string_view source_name) {
   const auto fail = [](std::string message) {
     return std::unexpected(Error{ErrorCategory::ParseFailure, std::move(message)});
   };
@@ -596,6 +596,10 @@ Result<std::string> ReflectSpirv(std::span<const u8> bytes) {
       {"push_constants", std::move(push_constants_json)},
       {"workgroup_size", std::move(top_workgroup_size)},
   };
+
+  if (!source_name.empty()) {
+    reflection["source"] = source_name;
+  }
 
   /* Invalid UTF-8 in symbol names is replaced, never fatal. */
   return reflection.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + "\n";

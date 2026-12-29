@@ -211,6 +211,21 @@ TEST_CASE("a module DLL hot-reloads with its ECS state and host data intact") {
   ecs::UnfreezeRegistries();
 }
 
+TEST_CASE("a library named relative to the working directory loads") {
+  Host host("mosaic_hot_reload_relative");
+  ShadowCopyModuleLoader loader;
+  const ModuleId module_id = host.app->AllocateModuleId();
+  REQUIRE(serialize::BindEcsHotReload(loader, host.runtime, host.types, module_id));
+  host.Publish("hot_module_v1");
+
+  const fs::path before = fs::current_path();
+  fs::current_path(host.dir);
+  const VoidResult loaded = loader.LoadOrReload(host.library.filename().string(), &*host.app);
+  fs::current_path(before);
+  REQUIRE_MESSAGE(loaded, loaded.error().message);
+  loader.Unload(&*host.app);
+}
+
 TEST_CASE("a loader destroyed without Unload leaves the module mapped and working") {
   Host host("mosaic_hot_reload_leak");
   ecs::World &world = host.runtime.GetWorld();

@@ -4,6 +4,9 @@
 /build-*/
 /dist/
 
+# The SDK that the editor builds against
+/sdk/
+
 # Python caches
 __pycache__/
 *.pyc
@@ -51,9 +54,5 @@ compile_commands.json
 *~
 Thumbs.db
 .DS_Store
-
-# Assimp sources and prebuilt libraries (built locally via engine/vendor/assimp/build.bat)
-engine/vendor/assimp/src/
-engine/vendor/assimp/lib/
 
 *_trace.json

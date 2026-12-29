@@ -52,9 +52,9 @@ DecalPass &DecalPass::operator=(DecalPass &&other) noexcept {
 DecalPass::~DecalPass() noexcept { Destroy(); }
 
 Result<DecalPass> DecalPass::Create(rhi::RhiDevice &device, const Assets &assets,
-                                    rhi::Format color_format) {
+                                    const DecalDesc &desc) {
   DecalPass pass;
-  if (auto r = pass.Init(device, assets, color_format); !r) {
+  if (auto r = pass.Init(device, assets, desc.color_format); !r) {
     return std::unexpected(r.error());
   }
   return pass;
@@ -63,7 +63,7 @@ Result<DecalPass> DecalPass::Create(rhi::RhiDevice &device, const Assets &assets
 VoidResult DecalPass::Init(rhi::RhiDevice &device, const Assets &assets, rhi::Format color_format) {
   device_ = &device;
 
-  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/decal.vertex.spv",
+  auto vs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/decal.vertex",
                                       rhi::ShaderStage::Vertex, sizeof(DecalPush));
   if (!vs_res) {
     Release(device);
@@ -71,7 +71,7 @@ VoidResult DecalPass::Init(rhi::RhiDevice &device, const Assets &assets, rhi::Fo
   }
   vs_ = *vs_res;
 
-  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/decal.fragment.spv",
+  auto fs_res = gfx::LoadShaderModule(device, assets, "assets/shaders/decal.fragment",
                                       rhi::ShaderStage::Fragment, sizeof(DecalPush));
   if (!fs_res) {
     Release(device);

@@ -25,6 +25,7 @@
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/search_field.hpp"
+#include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/theme_tokens.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 #include "modules/editor_theme/text.hpp"
@@ -415,10 +416,8 @@ void InspectorPanel::CommitText(const Section &section, const FieldRow &row,
 }
 
 void InspectorPanel::DrawText(const Section &section, const FieldRow &row, f32 width) {
-  // ImGui types into the row's buffer, which lives until the value is read again.
-  char *buffer = const_cast<char *>(row.text.data());
   ImGui::SetNextItemWidth(width);
-  ImGui::InputTextWithHint("##value", row.mixed ? "Mixed" : "", buffer, row.text.size());
+  ImGui::InputTextWithHint("##value", row.mixed ? "Mixed" : "", row.text.data(), row.text.size());
   if (ImGui::IsItemDeactivatedAfterEdit())
     CommitText(section, row, row.text.data());
 }
@@ -452,7 +451,7 @@ void InspectorPanel::DrawPathPill(const Section &section, const FieldRow &row, f
       ImGui::SetKeyboardFocusHere();
       focus_editing_ = false;
     }
-    char *buffer = const_cast<char *>(row.text.data());
+    char *const buffer = row.text.data();
     ImGui::SetNextItemWidth(field);
     ImGui::InputText("##path", buffer, row.text.size(), ImGuiInputTextFlags_AutoSelectAll);
     if (ImGui::IsItemDeactivated()) {
@@ -733,10 +732,9 @@ void InspectorPanel::DrawAddComponent() {
   if (ImGui::IsWindowAppearing())
     ImGui::SetKeyboardFocusHere();
   ImGui::SetNextItemWidth(-1.0f);
-  SearchField("##query", "Search components", add_query_);
-  // Listed in every frame: reloading game code frees the descriptions of its components.
-  const std::vector<const serialize::ComponentTypeDesc *> addable =
-      model_.Addable(add_query_.data());
+  (void)SearchField("##query", "Search components", add_query_);
+  // Listed anew in every frame: reloading the game library frees the types it registered.
+  const auto addable = model_.Addable(add_query_.data());
   const serialize::ComponentTypeDesc *chosen = nullptr;
   if (!addable.empty() && ImGui::IsKeyPressed(ImGuiKey_Enter, false))
     chosen = addable.front();
@@ -760,9 +758,9 @@ void InspectorPanel::DrawAddComponent() {
   ImGui::EndPopup();
 }
 
-void InspectorPanel::Draw(App &app, const ThemeTokens &theme) {
+void InspectorPanel::Draw(App &app) {
   app_ = &app;
-  theme_ = &theme;
+  theme_ = &app_->Query<ThemeService>()->Current();
   if (model_.Ids().empty()) {
     add_requested_ = false;
     model_.Refresh();
