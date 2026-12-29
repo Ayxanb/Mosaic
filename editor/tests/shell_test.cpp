@@ -314,14 +314,28 @@ TEST_CASE("a broken or outdated state file is an error") {
   for (const std::string_view text :
        {"not json", "[]", R"({ "schema_version": 2, "workspace": "a", "workspaces": {} })",
         R"({ "schema_version": 1, "workspaces": {} })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces": [] })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces": { "a": 3 } })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces":
-             { "a": { "sidebar": "wide", "layout": "", "layout_key": "" } } })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces":
-             { "a": { "sidebar": "rail", "layout": 1, "layout_key": "" } } })"}) {
+        R"({ "schema_version": 1, "workspace": "a", "workspaces": [] })"}) {
     directory.Write("shell.json", text);
     CHECK_MESSAGE(!LoadUserState(directory.Path("shell.json")).has_value(), text);
+  }
+}
+
+TEST_CASE("a broken workspace costs only its own layout") {
+  const TempDir directory("broken_workspace");
+  for (const std::string_view entry :
+       {"3", R"({ "sidebar": "wide", "layout": "", "layout_key": "" })",
+        R"({ "sidebar": "rail", "layout": 1, "layout_key": "" })",
+        R"({ "sidebar": "rail", "layout": "", "layout_key": "", "compact_left_px": -1 })"}) {
+    CAPTURE(entry);
+    directory.Write("shell.json",
+                    R"({ "schema_version": 1, "workspace": "b", "workspaces": { "a": )" +
+                        std::string(entry) +
+                        R"(, "b": { "sidebar": "rail", "layout": "kept", "layout_key": "k" } } })");
+    const auto read = LoadUserState(directory.Path("shell.json"));
+    REQUIRE(read.has_value());
+    CHECK(read->active == "b");
+    REQUIRE(read->workspaces.size() == 1u);
+    CHECK(read->workspaces.at("b").layout == "kept");
   }
 }
 

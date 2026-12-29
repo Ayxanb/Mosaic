@@ -586,8 +586,17 @@ void EditorShell::Impl::LoadState() {
     const std::string file = user_directory + kStateFile;
     if (auto read = LoadUserState(file))
       state = *std::move(read);
-    else
+    else {
       LOG_WARN(LogShell, "{} is ignored: {}", file, read.error().message);
+      // The next save replaces the file, which may only need a small repair.
+      std::error_code ec;
+      const auto path = PathFromUtf8<std::filesystem::path>(file);
+      auto kept = path;
+      kept += ".bak";
+      std::filesystem::copy_file(path, kept, std::filesystem::copy_options::overwrite_existing, ec);
+      if (ec)
+        LOG_WARN(LogShell, "{} is not backed up: {}", file, ec.message());
+    }
   }
   for (size_t i = 0u; i < workspaces.size(); ++i) {
     state.workspaces.try_emplace(workspaces[i].id,

@@ -60,8 +60,8 @@ Result<UserState> LoadUserState(std::string_view file) {
 
   UserState state;
   state.active = *active;
-  bool valid = true;
   workspaces->ForEachMember([&](std::string_view id, JsonView entry) {
+    bool valid = true;
     const std::optional<std::string> sidebar = Text(entry, "sidebar");
     std::optional<std::string> layout = Text(entry, "layout");
     std::optional<std::string> key = Text(entry, "layout_key");
@@ -69,18 +69,13 @@ Result<UserState> LoadUserState(std::string_view file) {
     const auto compact_right = OptionalNonNegativeFloat(entry, "compact_right_px", valid);
     const auto compact_bottom = OptionalNonNegativeFloat(entry, "compact_bottom_px", valid);
     const auto mode = std::ranges::find(kModes, sidebar.value_or(std::string()));
-    if (!layout || !key || !compact_left || !compact_right || !compact_bottom ||
-        mode == kModes.end()) {
-      valid = false;
+    if (!valid || !layout || !key || mode == kModes.end())
       return;
-    }
     state.workspaces.emplace(std::string(id),
                              WorkspaceState{static_cast<SidebarMode>(mode - kModes.begin()),
                                             *std::move(layout), *std::move(key), *compact_left,
                                             *compact_right, *compact_bottom});
   });
-  if (!valid)
-    return Invalid();
   return state;
 }
 

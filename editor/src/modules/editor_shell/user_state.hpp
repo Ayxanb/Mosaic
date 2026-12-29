@@ -32,7 +32,8 @@ struct UserState {
 };
 
 /// Reads the state file. A missing file is an empty state. Fails on a file that cannot be read, is
-/// not JSON, has another schema_version or a value of the wrong type.
+/// not JSON or has another schema_version. A workspace with a value of the wrong type is left out,
+/// so that it costs only its own layout.
 [[nodiscard]] Result<UserState> LoadUserState(std::string_view file);
 /// Replaces the file atomically, creating its directory.
 [[nodiscard]] VoidResult SaveUserState(std::string_view file, const UserState &state);
