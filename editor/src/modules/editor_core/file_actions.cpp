@@ -123,6 +123,37 @@ void FileActions::OpenSceneAsset(std::string_view path) {
   OpenScene(std::move(file));
 }
 
+void FileActions::SceneRenamed(const AssetRename &rename) {
+  SceneDocument &scene = *app_.Query<SceneDocument>();
+  if (scene.Path().empty()) {
+    if (scene.IsDirty()) {
+      scene.New();
+    }
+    return;
+  }
+  // The scene may have been opened by another spelling of the project's directory.
+  std::error_code ec;
+  const auto absolute = [&ec](std::string_view path) {
+    return fs::absolute(Native(path), ec).lexically_normal();
+  };
+  std::string path = scene.Path();
+  const fs::path inside = absolute(path).lexically_relative(absolute(rename.from_disk));
+  if (inside == ".") {
+    path = rename.to_disk;
+  } else if (!inside.empty() && *inside.begin() != "..") {
+    path = Utf8(Native(rename.to_disk) / inside);
+  }
+  const ProjectManager &project = *app_.Query<ProjectManager>();
+  const bool rewritten = std::ranges::any_of(rename.rewritten, [&](const std::string &file) {
+    return fs::equivalent(Native(project.DiskPath(file)), Native(path), ec);
+  });
+  if (rewritten || scene.IsDirty()) {
+    Report("The scene cannot be opened again", scene.Open(path));
+  } else {
+    scene.SetPath(std::move(path));
+  }
+}
+
 void FileActions::Remember() {
   const ProjectManager &project = *app_.Query<ProjectManager>();
   if (recent_file_.empty() || !project.IsOpen()) {

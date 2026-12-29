@@ -8,6 +8,8 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_rename.hpp"
+
 namespace mosaic::editor {
 
 /// Something the user edits that can differ from its file.
@@ -17,6 +19,9 @@ struct UnsavedDocument {
   std::function<bool()> is_dirty{};
   /// Returns false when the user chose not to save after all, such as in a file dialog.
   std::function<Result<bool>()> save{};
+  /// Set by a document that is a file of the project or names some: goes on with the new path, and
+  /// reads its file again if that was rewritten or the user discarded the changes.
+  std::function<void(const AssetRename &)> renamed{};
 };
 
 enum class UnsavedAnswer : u8 { Save, Discard, Cancel };
@@ -33,6 +38,10 @@ public:
   /// when the user has saved or discarded them. No ids stand for every document. A later call
   /// replaces one that still waits.
   void Guard(std::vector<std::string> ids, std::function<void()> then);
+
+  /// Guard for all documents that a rename may touch. `then` should end with a call of Renamed.
+  void GuardRename(std::function<void()> then);
+  void Renamed(const AssetRename &rename) const;
 
   [[nodiscard]] bool IsAsking() const noexcept { return static_cast<bool>(then_); }
   /// Titles of the documents that the question is about.

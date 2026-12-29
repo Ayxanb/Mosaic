@@ -4,6 +4,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <mosaic/base/defines.hpp>
@@ -43,6 +44,8 @@ public:
   /// replaced atomically. Fails with InvalidArgument for a document without a path.
   [[nodiscard]] VoidResult Save();
   [[nodiscard]] VoidResult SaveAs(std::string_view path);
+  /// The file of the scene has another name now; nothing else changes.
+  void SetPath(std::string path) { path_ = std::move(path); }
   /// The titles of the component types in use that a scene file cannot hold, because they have no
   /// JSON form. Saving leaves them out.
   [[nodiscard]] std::vector<std::string> LeftOutOfFiles() const;

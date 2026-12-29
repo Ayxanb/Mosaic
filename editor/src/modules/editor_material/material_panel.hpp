@@ -11,6 +11,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+#include "modules/editor_core/asset_rename.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "node_graph/graph_canvas.hpp"
 #include "modules/editor_material/material_document.hpp"
@@ -40,6 +41,8 @@ public:
   /// Makes a material under a name that is free, and opens it.
   void New();
   [[nodiscard]] VoidResult Save();
+  /// Follows the open material to its new name, and reads it again if it has changed on disk.
+  void Renamed(const AssetRename &rename);
   /// The material of the selected entity; empty when it names none.
   [[nodiscard]] std::string OfSelected() const;
 

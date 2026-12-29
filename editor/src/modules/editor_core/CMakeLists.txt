@@ -23,6 +23,7 @@ editor_add_library(core
     asset_hooks.hpp
     asset_list.hpp
     asset_preview.hpp
+    asset_rename.hpp
     code_editor.hpp
     code_project.hpp
     command_registry.hpp

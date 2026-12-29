@@ -25,6 +25,7 @@ editor_add_library(assets
     mosaic::modules
     mosaic::rhi
   PRIVATE_DEPS
+    editor::node_graph
     editor::scene_view
     editor::theme
     editor::ui
@@ -35,6 +36,7 @@ editor_add_library(assets
     mosaic::gfx
     mosaic::gfx_3d
     mosaic::platform
+    mosaic::serialize
 )
 
 editor_add_shader(asset_view STAGES vertex fragment)

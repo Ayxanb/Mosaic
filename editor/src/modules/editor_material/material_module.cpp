@@ -88,13 +88,15 @@ VoidResult Activate(App &app) {
                          material->Open(material->OfSelected());
                          return {};
                        }}));
-    return unsaved->Add({.id = MaterialPanel::kId,
-                         .title = [material] { return material->Document().Path(); },
-                         .is_dirty = [material] { return material->Document().IsDirty(); },
-                         .save = [material]() -> Result<bool> {
-                           MOSAIC_TRY(material->Save());
-                           return true;
-                         }});
+    return unsaved->Add(
+        {.id = MaterialPanel::kId,
+         .title = [material] { return material->Document().Path(); },
+         .is_dirty = [material] { return material->Document().IsDirty(); },
+         .save = [material]() -> Result<bool> {
+           MOSAIC_TRY(material->Save());
+           return true;
+         },
+         .renamed = [material](const AssetRename &rename) { material->Renamed(rename); }});
   }();
   if (!added) {
     (void)Deactivate(app);

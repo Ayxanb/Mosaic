@@ -551,6 +551,67 @@ TEST_CASE("unsaved changes: an action waits for the answer") {
   CHECK_FALSE(unsaved.Remove("a"));
 }
 
+TEST_CASE("a renamed scene is saved under its new name, and read again when it was rewritten") {
+  const fs::path dir = Scratch("scene_rename");
+  auto app = App::Create({.install_crash_handler = false, .log_to_console = false});
+  REQUIRE(app);
+  ProjectManager projects(Utf8(EnginePack(dir)));
+  REQUIRE(app->Provide(&projects));
+  const std::array catalog{EditorCoreModule()};
+  ModuleManager modules;
+  REQUIRE(modules.ActivateModules(*app, catalog));
+  UnsavedChanges &unsaved = *app->Query<UnsavedChanges>();
+  SceneDocument &scene = *app->Query<SceneDocument>();
+  const EditContext ctx{scene, *app->Query<EntityDirectory>(), *app->Query<SelectionService>(),
+                        *app->Query<serialize::TypeRegistry>()};
+  const auto create = [&](const char *name) {
+    REQUIRE(app->Query<UndoStack>()->Execute(MakeCreateEntity(ctx, {.name = name})));
+  };
+  const fs::path game = dir / "game";
+  REQUIRE(projects.Create(Utf8(game), "my.game"));
+  create("A");
+  // As a dialog may spell it.
+  REQUIRE(scene.SaveAs(Utf8(game / "." / "scenes" / "old.scene.json")));
+
+  const auto move = [&](const char *from, const char *to, std::vector<std::string> rewritten) {
+    std::error_code ec;
+    fs::rename(game / from, game / to, ec);
+    REQUIRE_FALSE(ec);
+    unsaved.Renamed({.from = from,
+                     .to = to,
+                     .from_disk = Utf8(game / from),
+                     .to_disk = Utf8(game / to),
+                     .rewritten = std::move(rewritten)});
+  };
+  const u64 generation = scene.Generation();
+  move("scenes", "levels", {});
+  CHECK(scene.Generation() == generation); // still the same world, with its undo history
+  CHECK(app->Query<UndoStack>()->CanUndo());
+  create("B");
+  int runs = 0;
+  unsaved.GuardRename([&] { ++runs; });
+  CHECK(unsaved.IsAsking()); // nothing is renamed under unsaved changes
+  REQUIRE(unsaved.Answer(UnsavedAnswer::Save));
+  CHECK(runs == 1);
+  CHECK(fs::exists(game / "levels" / "old.scene.json"));
+  CHECK_FALSE(fs::exists(game / "scenes"));
+
+  move("levels/old.scene.json", "levels/new.scene.json", {"levels/new.scene.json"});
+  CHECK(scene.Generation() > generation);
+  CHECK(scene.Title() == "new");
+  CHECK(scene.Roots().size() == 2u);
+
+  // Changes that the user gave up are gone, or a later save would write old references.
+  create("C");
+  unsaved.GuardRename([&] { move("levels", "maps", {}); });
+  REQUIRE(unsaved.Answer(UnsavedAnswer::Discard));
+  CHECK(scene.Roots().size() == 2u);
+  CHECK_FALSE(scene.IsDirty());
+  REQUIRE(scene.Save());
+  CHECK_FALSE(fs::exists(game / "levels"));
+  CHECK(modules.DeactivateAll(*app));
+}
+
 TEST_CASE("file actions: scenes and projects through dialogs") {
   const fs::path dir = Scratch("actions");
   auto app = App::Create({.install_crash_handler = false, .log_to_console = false});

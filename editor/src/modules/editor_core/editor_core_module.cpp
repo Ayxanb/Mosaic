@@ -253,10 +253,12 @@ VoidResult Activate(App &app) {
     ++count;
     MOSAIC_TRY(app.EmplaceResource<CodeEditorService>());
     ++count;
-    MOSAIC_TRY(unsaved->Add({.id = "scene",
-                             .title = [scene] { return scene->Title(); },
-                             .is_dirty = [scene] { return scene->IsDirty(); },
-                             .save = [files] { return files->SaveScene(); }}));
+    MOSAIC_TRY(unsaved->Add(
+        {.id = "scene",
+         .title = [scene] { return scene->Title(); },
+         .is_dirty = [scene] { return scene->IsDirty(); },
+         .save = [files] { return files->SaveScene(); },
+         .renamed = [files](const AssetRename &rename) { files->SceneRenamed(rename); }}));
     return AddCommands(*commands);
   }();
   if (!registered) {
