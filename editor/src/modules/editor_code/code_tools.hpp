@@ -23,7 +23,6 @@ public:
   explicit CodeTools(App &app) noexcept : app_(app) {}
 
   void OpenSettings(int tab = 0);
-  void CloseSettings() noexcept { settings_open_ = false; }
   [[nodiscard]] bool IsSettingsOpen() const noexcept { return settings_open_; }
   [[nodiscard]] int ActiveTab() const noexcept { return active_tab_; }
 
