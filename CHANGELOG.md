@@ -72,6 +72,17 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The memory of worker frame arenas is returned when the job system stops.
 - The hot-reload loader finds a library given by a relative path.
 - The POSIX crash handler no longer loads the unwinder inside the signal handler.
+- Several libraries can be hot-reloaded from the same shadow directory at the same time.
+- `platform::fs::WriteFileAtomic` is safe when several threads or processes write the same file, and leaves the old or the new file after a power loss.
+- A `FileWatcher` can be destroyed from its own callback, and a moved-from `platform::Process` can be used without a crash.
+- `kToolchainAbiHash` tells shared builds and Clang sanitizer builds apart, so a library from the wrong one is refused.
+- Event listeners that are removed while an event is dispatched are no longer called.
+- Moving into an `App`, or destroying it, shuts the old one down like `Shutdown()` does.
+- CVars and frame times ignore values that are not finite, and `RuntimeHost` refuses a `minimized_fps` other than 0 or 1 to 10000.
+- An added hook that destroys the entity or removes the component stops the hooks that follow, instead of running them on a dead entity.
+- Destructors of ECS resources may use the `ResourceContext` that destroys them.
+- The hooks that keep parents and children consistent run only once in builds with shared modules.
+- Queries of `DynamicBvh` no longer miss entries in deep trees, and the spatial structures handle very large coordinates.
 - Editor: renaming an asset changes only fields that hold asset references, updates open documents, reports components it cannot check, and undoes everything if a file cannot be written.
 - Editor: game builds and library reloads continue while the window is minimized.
 
