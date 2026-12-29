@@ -123,6 +123,9 @@ public:
                                                    .content = content_.assets,
                                                    .window = host.GetWindow(),
                                                    .user_directory = paths_.state}));
+    // Only now is there somebody to show it.
+    if (auto *files = app.Query<FileActions>())
+      files->ReportConfig();
     return {};
   }
 

@@ -25,6 +25,7 @@ namespace fs = std::filesystem;
 
 constexpr const char *kNotice = "files";
 constexpr const char *kLeftOutNotice = "files.left_out";
+constexpr const char *kConfigNotice = "files.config";
 
 [[nodiscard]] fs::path Native(std::string_view utf8) { return PathFromUtf8<fs::path>(utf8); }
 
@@ -102,6 +103,20 @@ void FileActions::ReportLeftOut() {
                 "A scene file cannot hold these, so opening it again loses them: " + list);
 }
 
+void FileActions::ReportConfig() {
+  auto *notices = app_.Query<Notifications>();
+  if (notices == nullptr) {
+    return;
+  }
+  const std::string &error = app_.Query<ProjectManager>()->ConfigError();
+  if (error.empty()) {
+    notices->Dismiss(kConfigNotice);
+  } else {
+    notices->Post(kConfigNotice, NoticeLevel::Error, "The project's settings cannot be read",
+                  "Defaults are used, and .editor/project.json is left as it is: " + error);
+  }
+}
+
 void FileActions::NewScene() {
   app_.Query<UnsavedChanges>()->Guard({"scene"}, [this] { app_.Query<SceneDocument>()->New(); });
 }
@@ -142,6 +157,7 @@ void FileActions::OpenProject(std::string directory) {
     if (opened) {
       app_.Query<SceneDocument>()->New();
       Remember();
+      ReportConfig();
     }
   });
 }
@@ -162,6 +178,7 @@ void FileActions::CloseProject() {
   app_.Query<UnsavedChanges>()->Guard({}, [this] {
     app_.Query<SceneDocument>()->New();
     app_.Query<ProjectManager>()->Close();
+    ReportConfig();
   });
 }
 

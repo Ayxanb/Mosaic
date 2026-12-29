@@ -375,6 +375,42 @@ TEST_CASE("project: create, open with mods, and keep the old one on failure") {
   CHECK(projects.Files().value().empty());
 }
 
+TEST_CASE("project: settings that cannot be read are never replaced") {
+  const fs::path dir = Scratch("config");
+  ProjectManager projects(Utf8(EnginePack(dir)));
+  const fs::path game = dir / "game";
+  REQUIRE(projects.Create(Utf8(game), "my.game"));
+  CHECK(projects.ConfigError().empty());
+  ProjectConfig config = projects.Config();
+  config.source_dir = "code";
+  REQUIRE(projects.SaveConfig(config));
+  const fs::path file = game / ".editor" / "project.json";
+  const std::string good = ReadAll(file);
+
+  // As a merge conflict leaves it.
+  const std::string broken = "<<<<<<< HEAD\n" + good;
+  Write(file, broken);
+  REQUIRE(projects.Open(Utf8(game)));
+  CHECK_FALSE(projects.ConfigError().empty());
+  CHECK_FALSE(projects.SaveConfig(projects.Config()));
+  CHECK(ReadAll(file) == broken);
+
+  // Once repaired it is read first, because what was to be saved came from the defaults.
+  Write(file, good);
+  CHECK_FALSE(projects.SaveConfig(ProjectConfig{}));
+  CHECK(ReadAll(file) == good);
+  CHECK(projects.ConfigError().empty());
+  CHECK(projects.Config().source_dir == "code");
+  REQUIRE(projects.SaveConfig(projects.Config()));
+
+  Write(file, broken);
+  projects.ReloadConfig();
+  CHECK(projects.Config().source_dir == "code");
+  CHECK_FALSE(projects.SaveConfig(projects.Config()));
+  projects.Close();
+  CHECK(projects.ConfigError().empty());
+}
+
 TEST_CASE("recent projects: newest first, without the missing ones") {
   const fs::path dir = Scratch("recent");
   const std::string file = Utf8(dir / "state" / "recent.json");
