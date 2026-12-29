@@ -9,6 +9,15 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Changed
 
 - `mosaic::TypeIdOf` is the only source of type identity. `base::TypeNameHash` is gone, `ecs::ComponentKeyFor`, `ResourceKeyFor` and `RelationKeyFor` are no longer `constexpr`, and `events::RegisterEventTypeID` takes a `TypeId`.
+- `gfx_3d::GpuScene::SubmitInstanced` and `InstancedBatch` have no `custom_data` any more: no shader read it as such. The fields of `GpuInstanceData` are named as in the shaders.
+- Shaders are named without the file extension: `"shaders/fade.fragment"` instead of `"shaders/fade.fragment.spv"`. This applies to `gfx::LoadShaderModule`, the `ShaderPipeline` descriptors, whose `*_spv` fields are now `*_shader`, the `shader_path` fields of the compute passes, and `ShaderHotReloader`, whose event has `name` instead of `filename`. `rhi::DeviceCaps` has the `shader_format` and `shader_extension` of the device, and `gfx::ValidateShaderBlockSizes` takes the caps.
+- An example is built only when every module it uses is enabled.
+
+### Removed
+
+- `window::GetRequiredSurfaceExtensions` and `window::CreateNativeSurface`, which only the Vulkan backend could use.
+- `gfx::kSpirvMagic`.
+- The CMake variables `MOSAIC_PLATFORM_NAME` and `MOSAIC_PLATFORM_DEF`. They selected no sources, so they could not add a platform.
 
 ### Fixed
 
@@ -19,6 +28,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - GPU-driven cascade shadows no longer fail the frame in which the casters outgrow the indirect buffer.
 - `cmake --install` no longer deletes the `pkgconfig` directory of the install prefix.
 - Editor: reloading the game library while the "Add Component" list is open, or changing `game.json` during a build, no longer reads freed memory.
+- Configuring with `MOSAIC_ENABLE_AUDIO`, `AI`, `INPUT`, `STATS` or `SCENE` off no longer fails.
+- GPU-driven skinned meshes get motion vectors for their deformation.
+- Instanced batches submitted with `custom_data` no longer read another vertex buffer.
+- A windowed Vulkan device keeps `VK_KHR_portability_enumeration` enabled, which MoltenVK needs.
+- With the null RHI, windows are no longer created for Vulkan.
+- Editor: a new game project is built with the compiler and build type of the editor, so that the editor can load it, and its library has the expected file name on macOS.
+- `mosaic-cook` accepts paths outside the system code page on Windows.
 
 ## [0.2.0] - 2026-12-27
 
