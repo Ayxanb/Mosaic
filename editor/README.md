@@ -13,12 +13,16 @@ the slots; the scene shows every change before it is saved.
 
 All of this is in the View menu and in the command palette (`Ctrl+K`).
 
+- **The rail** on the left has a button for every panel and, below them, the workspaces (`Alt+1` to
+  `Alt+5`). `Ctrl+Shift+E`, `A` and `I` show or hide the outliner, the assets and the inspector, and
+  `Ctrl+Alt+B` the whole sidebar. Play is always at the top right, beside the window buttons.
 - **Panels** can be hidden, auto-hidden at an edge, or locked open. Every workspace keeps its own
   arrangement, and "Save Layout as Workspace" makes a new one of it.
 - **Zen Mode** (`Alt+Z`) leaves only the center, and **Maximize Panel** (`Ctrl+Shift+M`) only one
   panel. Both leave the arrangement as it is.
 - **Themes** are chosen and changed in the Theme Studio. "Drifting light" there sets the slow lights
-  behind the panels, or turns them off. **Reduce Motion** stills these and every other animation.
+  behind the panels, or turns them off. The room in controls and the colors of axes and charts are
+  there too. **Reduce Motion** stills these and every other animation.
 - **Keyboard Shortcuts** lists all commands; click a shortcut and press the new keys.
 
 Unsaved work is copied while the editor runs. If it closes unexpectedly, the next start offers it.

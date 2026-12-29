@@ -151,6 +151,8 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 ## 11. Shell
 
 - **The arrangement belongs to the workspace.** `PanelLayout` says which panels are opened, hidden, locked open or auto-hidden. `shell.json` keeps one for each workspace, with the dock layout. "Save Layout as Workspace" writes a workspace of the user's own to `workspaces/`.
+- **The rail is always there** (`DrawRail`): a button for every panel of the workspace on top, the workspaces below. A button shows or hides its panel wherever that is. A panel of the sidebar unfolds the column beside the rail, and hiding the last one folds it again (`PanelLayout::ToggleInSidebar`). Nothing floats over the scene to bring a panel back.
+- **Play is in the title bar**, beside the window buttons, so that it stays in one place in every workspace. The buttons for a running game appear to its left. The picture holds only its toolbar, which leaves out buttons when the picture is narrow.
 - **Zen and Maximize Panel are views.** They change what `Shown()` returns, never the arrangement, so nothing can be left behind when they end.
 - **The words are Hide, Auto-hide and Lock Open.** An auto-hidden panel is in the `Drawer` of its edge, which opens after a short rest of the pointer.
 - **One motion.** Everything moves with `Damp`, `Spring` or `Presence` from `ui_motion.hpp`, over the time that `MotionDelta()` gives; with Reduce Motion that is enough to arrive at once. `Presence` is for what comes and goes: it fades out as well. Behavior never waits for it, so a closed dialog is closed while its picture fades.
