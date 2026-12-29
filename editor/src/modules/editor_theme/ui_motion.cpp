@@ -6,6 +6,7 @@
 #include <unordered_map>
 
 #include "modules/editor_theme/imgui_style.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -158,7 +159,7 @@ f32 DrawKeycapBadge(ImDrawList &draw_list, ImVec2 right_center, std::string_view
   if (text.empty() || alpha <= 0.01f) {
     return 0.0f;
   }
-  const f32 font_size = ImGui::GetFontSize() * 0.84f;
+  const f32 font_size = ImGui::GetFontSize() * kSmallText;
   const ImVec2 text_size = ImGui::GetFont()->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.data(),
                                                            text.data() + text.size());
   const f32 pad_x = 6.0f * scale;

@@ -13,6 +13,7 @@
 #include "host/ui_registry.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -21,7 +22,6 @@ namespace {
 constexpr f32 kButtonHeight = 34.0f;
 constexpr f32 kButtonSpacing = 6.0f;
 constexpr f32 kPanelTitleHeight = 28.0f;
-constexpr f32 kPanelTitleSize = 0.9f; // of the base font size
 
 struct Action {
   const char *command;
@@ -119,7 +119,7 @@ void DrawPanelCard(const ShellContext &context, UiFrame &ui, const PanelDesc &pa
                         VeilColor(theme, theme.polarity == ThemePolarity::Dark ? 0.07f : 0.09f)),
                     1.0f);
 
-  ImGui::PushFont(nullptr, theme.typography.base_size_px * kPanelTitleSize);
+  PushTextSize(kSmallText);
   const std::string title =
       panel.icon.empty() ? panel.title : std::format("{}  {}", panel.icon, panel.title);
   draw_list.PushClipRect(origin, max, true);

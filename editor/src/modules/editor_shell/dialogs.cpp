@@ -14,6 +14,7 @@
 #include "modules/editor_core/unsaved_changes.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -74,7 +75,7 @@ constexpr f32 kButtonHeight = 32.0f;
   DrawGlassSurface(*ImGui::GetWindowDrawList(), min, ImVec2(min.x + size.x, min.y + size.y),
                    ImGui::GetStyle().WindowRounding, context.theme, eased);
   ImGui::PushTextWrapPos(0.0f);
-  ImGui::PushFont(nullptr, context.theme.typography.base_size_px * 1.15f);
+  PushTextSize(kTitleText);
   ImGui::TextUnformatted(title.c_str());
   ImGui::PopFont();
   ImGui::PopTextWrapPos();

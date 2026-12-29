@@ -14,6 +14,7 @@
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -59,10 +60,8 @@ void BehaviorTreePanel::Draw() {
       world.IsValid(entity) ? world.TryGetConst<ai::BehaviorTreeComponent>(entity) : nullptr;
   if (component == nullptr || component->tree == nullptr) {
     arranged_.reset();
-    ImGui::PushTextWrapPos(0.0f);
-    ImGui::TextDisabled("Behavior trees are built in code. Select an entity that has one while the "
-                        "game plays.");
-    ImGui::PopTextWrapPos();
+    EmptyState(app_.Query<ThemeService>()->Current(), ICON_LC_NETWORK, "No behavior tree to watch",
+               "Trees are built in code. Play the game and select an entity that has one.");
     return;
   }
   if (arranged_ != component->tree) {
@@ -165,9 +164,9 @@ void BehaviorTreePanel::DrawTree(const ai::BehaviorTreeComponent &component) {
     }
     // Tells nodes without a name apart.
     const std::string number = std::to_string(item.node);
-    const ImVec2 at(max.x - ImGui::CalcTextSize(number.c_str()).x * 0.8f - 6.0f * scale_,
+    const ImVec2 at(max.x - ImGui::CalcTextSize(number.c_str()).x * kSmallText - 6.0f * scale_,
                     min.y + 3.0f * scale_);
-    draw_list.AddText(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f, at,
+    draw_list.AddText(ImGui::GetFont(), ImGui::GetFontSize() * kSmallText, at,
                       color(colors.text_muted, 0.8f), number.c_str());
   }
 }

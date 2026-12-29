@@ -58,14 +58,14 @@ private:
   void Collect();
   void Close();
   void Release();
-  void DrawHeader(App &app, const AssetSnapshot &snapshot, const ThemeTokens &theme, bool &open);
+  void DrawHeader(App &app, const AssetSnapshot &snapshot, bool &open);
   void DrawBody(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &snapshot,
                 const ThemeTokens &theme);
   void DrawComparison(const AssetSnapshot &snapshot, const ThemeTokens &theme);
   void DrawText(const ThemeTokens &theme, std::span<const CompileError> marks);
   void DrawTexture(UiFrame &frame, const ThemeTokens &theme);
   void DrawMesh(UiFrame &frame, const ThemeTokens &theme);
-  void DrawSound(const ThemeTokens &theme);
+  void DrawSound();
   void DrawShader(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &snapshot,
                   const ThemeTokens &theme);
 

@@ -24,6 +24,7 @@
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -326,7 +327,8 @@ void AnimGraphPanel::Draw() {
   focused_ = in_front || (focused_ && ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId |
                                                                  ImGuiPopupFlags_AnyPopupLevel));
   if (!app_.Query<ProjectManager>()->IsOpen()) {
-    ImGui::TextDisabled("Open a project to edit its animation graphs.");
+    EmptyState(app_.Query<ThemeService>()->Current(), ICON_LC_WORKFLOW, "No project is open",
+               "Animation graphs belong to a project.");
     return;
   }
   // Whatever comes with one press of the mouse is one step, and nothing after it.
@@ -473,8 +475,8 @@ void AnimGraphPanel::DrawNothingOpen() {
                        std::floor((ImGui::GetContentRegionAvail().x - width) * 0.5f));
   if (ImGui::BeginChild("files", {width, 0.0f}, ImGuiChildFlags_None,
                         ImGuiWindowFlags_NoBackground)) {
-    ImGui::Dummy({0.0f, Px(16.0f)});
-    ImGui::TextUnformatted("Animation graphs");
+    EmptyState(app_.Query<ThemeService>()->Current(), ICON_LC_WORKFLOW, "No graph is open",
+               "Choose one below, drop one here, or make a new one.");
     ImGui::Dummy({0.0f, Px(4.0f)});
     DrawFileList();
   }

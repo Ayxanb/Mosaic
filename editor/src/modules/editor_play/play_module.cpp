@@ -25,6 +25,7 @@
 #include "modules/editor_play/play_session.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -159,7 +160,7 @@ void DrawQuestion(const ThemeTokens &theme, ImFont *mono, GameLibrary &game) {
                    ImGui::GetStyle().WindowRounding, theme);
 
   ImGui::PushTextWrapPos(0.0f);
-  ImGui::PushFont(nullptr, theme.typography.base_size_px * 1.15f);
+  PushTextSize(kTitleText);
   ImGui::TextUnformatted("Run this project's code?");
   ImGui::PopFont();
   ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme.colors.text_muted));

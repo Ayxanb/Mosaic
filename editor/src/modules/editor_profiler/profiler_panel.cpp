@@ -18,6 +18,7 @@
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -275,7 +276,7 @@ void ProfilerPanel::DrawTitle(const char *title, const std::string &detail) {
 }
 
 bool ProfilerPanel::BeginChart(const char *id, ImVec2 size, f32 top) {
-  ImGui::PushFont(fonts_.mono, theme_.Current().typography.base_size_px * 0.8f);
+  PushTextSize(kSmallText, fonts_.mono);
   if (!ImPlot::BeginPlot(id, size,
                          ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs | ImPlotFlags_NoFrame)) {
     ImGui::PopFont();
@@ -325,7 +326,7 @@ void ProfilerPanel::DrawTimeLine(const char *name, ImU32 color, f32 value,
   ImGui::PushFont(fonts_.mono, 0.0f);
   ImGui::SameLine(0.0f, Px(8.0f));
   ImGui::Text("%5.2f ms", value);
-  ImGui::PushFont(nullptr, theme_.Current().typography.base_size_px * 0.85f);
+  PushTextSize(kSmallText);
   ImGui::SameLine(0.0f, Px(12.0f));
   ImGui::TextDisabled("average %5.2f  99%% %5.2f", summary.average, summary.p99);
   ImGui::PopFont();

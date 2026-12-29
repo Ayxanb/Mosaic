@@ -120,7 +120,7 @@ void DrawCards(const ShellContext &context, const ImGuiDockNode &node) {
   bg.AddRect(min, max, Color(context.theme.glass_overlays.border), rounding, 1.0f);
   if (context.theme.polarity == ThemePolarity::Dark && node.Size.x > 2.0f * rounding + 4.0f) {
     bg.AddLine(ImVec2(min.x + rounding, min.y + 0.5f), ImVec2(max.x - rounding, min.y + 0.5f),
-               IM_COL32(255, 255, 255, 16), 1.0f);
+               Color(context.theme.glass_overlays.border, 0.5f), 1.0f);
   }
 }
 

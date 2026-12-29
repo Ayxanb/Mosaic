@@ -28,6 +28,7 @@
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -42,7 +43,6 @@ constexpr f32 kIndent = 10.0f;
 constexpr f32 kColumnGap = 8.0f;
 constexpr f32 kSmallestLabel = 64.0f;
 constexpr f32 kLargestLabelShare = 0.42f;
-constexpr f32 kTitleScale = 0.9f; // of the base font size
 
 [[nodiscard]] f32 Px(f32 at_scale_one) {
   return std::round(at_scale_one * ImGui::GetStyle().FontScaleMain);
@@ -671,7 +671,7 @@ void InspectorPanel::DrawSection(const Section &section, const Columns &columns)
   }
   const bool folded = folded_.contains(section.component);
   const bool hovered = ImGui::IsItemHovered();
-  ImGui::PushFont(nullptr, theme_->typography.base_size_px * kTitleScale);
+  PushTextSize(kSmallText);
   const f32 y = std::floor(min.y + (height - ImGui::GetFontSize()) * 0.5f);
   Text(draw_list, ImVec2(min.x, y), ImVec2(min.x + width - height, min.y + height),
        ImGui::GetColorU32(hovered ? ImGuiCol_Text : ImGuiCol_TextDisabled), section.title);
@@ -769,11 +769,8 @@ void InspectorPanel::Draw(UiFrame &ui) {
     model_.Refresh();
   }
   if (model_.Ids().empty()) {
-    const char *line = "Select an entity to inspect it";
-    const f32 room = ImGui::GetContentRegionAvail().x;
-    ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
-                         std::max(0.0f, (room - ImGui::CalcTextSize(line).x) * 0.5f));
-    ImGui::TextDisabled("%s", line);
+    EmptyState(*theme_, ICON_LC_MOUSE_POINTER_CLICK, "Nothing selected",
+               "Select an entity in the scene or in the outliner to change it.");
     return;
   }
 

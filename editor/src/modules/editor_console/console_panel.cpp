@@ -14,6 +14,7 @@
 #include "host/ui_frame.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/search_field.hpp"
+#include "modules/editor_theme/text.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 
@@ -165,6 +166,15 @@ void ConsolePanel::Draw(UiFrame &frame) {
   }
 
   ImGui::Separator();
+  if (filtered_.empty()) {
+    if (snapshot_.empty())
+      EmptyState(theme, ICON_LC_TERMINAL, "Nothing to report",
+                 "What the editor and the game log appears here.");
+    else
+      EmptyState(theme, ICON_LC_SEARCH_X, "No matching lines",
+                 "Clear the filter, or turn on more kinds of messages.");
+    return;
+  }
   if (ImGui::BeginChild("##console_lines", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None,
                         ImGuiWindowFlags_HorizontalScrollbar)) {
     if (fonts && fonts->mono) {

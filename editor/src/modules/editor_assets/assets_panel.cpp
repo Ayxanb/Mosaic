@@ -27,6 +27,7 @@
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -397,27 +398,15 @@ void AssetsPanel::DrawToolbar() {
 }
 
 void AssetsPanel::DrawEmpty() {
-  ImGui::Dummy(ImVec2(0.0f, Px(8.0f)));
-  ImGui::PushTextWrapPos(0.0f);
-  ImGui::TextUnformatted("No project is open");
-  ImGui::TextDisabled("A project is a folder with the scenes and assets of a game.");
-  ImGui::PopTextWrapPos();
+  if (const auto *service = app_->Query<ThemeService>())
+    EmptyState(service->Current(), ICON_LC_FOLDER, "No project is open",
+               "A project is a folder with the scenes and assets of a game.");
   ImGui::Dummy(ImVec2(0.0f, Px(4.0f)));
   const CommandRegistry &commands = *app_->Query<CommandRegistry>();
   const ImVec2 wide(ImGui::GetContentRegionAvail().x, Px(30.0f));
   ImGui::BeginDisabled(!commands.IsEnabled(*app_, "project.open"));
-  const auto *theme_svc = app_->Query<ThemeService>();
-  if (theme_svc != nullptr) {
-    const ThemeTokens &theme = theme_svc->Current();
-    ImGui::PushStyleColor(ImGuiCol_Button, WithAlpha(theme.colors.accent, 0.30f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, WithAlpha(theme.colors.accent_hover, 0.44f));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, WithAlpha(theme.colors.accent, 0.58f));
-  }
   if (ImGui::Button(ICON_LC_FOLDER_OPEN "  Open project...", wide)) {
     Run("project.open");
-  }
-  if (theme_svc != nullptr) {
-    ImGui::PopStyleColor(3);
   }
   if (ImGui::Button(ICON_LC_PLUS "  New project...", wide)) {
     Run("project.new");
@@ -626,7 +615,7 @@ void AssetsPanel::DrawCell(const AssetSnapshot &snapshot, const AssetNode &node,
       draw_list.AddRectFilled(at, ImVec2(at.x + side, at.y + side),
                               ImGui::GetColorU32(ImGuiCol_FrameBg), rounding);
     }
-    ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * 2.0f);
+    PushTextSize(kLargeText);
     Glyph(draw_list, at, ImVec2(side, side), ImGui::GetColorU32(ImGuiCol_TextDisabled),
           is_file ? KindIcon(file->kind) : ICON_LC_FOLDER);
     ImGui::PopFont();

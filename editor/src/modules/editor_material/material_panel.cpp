@@ -29,6 +29,7 @@
 #include "node_graph/graph_widgets.hpp"
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -322,17 +323,13 @@ void MaterialPanel::DrawEmptyState() {
                        std::floor((ImGui::GetContentRegionAvail().x - width) * 0.5f));
   if (ImGui::BeginChild("files", {width, 0.0f}, ImGuiChildFlags_None,
                         ImGuiWindowFlags_NoBackground)) {
-    ImGui::Dummy({0.0f, Px(18.0f)});
-    ImGui::TextUnformatted(ICON_LC_PALETTE "  Lookdev Material Graph");
-    ImGui::TextDisabled(
-        "Open an existing material, create a new PBR graph, or drop a .mat.json here.");
-    ImGui::Dummy({0.0f, Px(8.0f)});
-    if (ImGui::Button(ICON_LC_PLUS "  New Material")) {
+    if (EmptyState(app_.Query<ThemeService>()->Current(), ICON_LC_PALETTE, "No material is open",
+                   "Choose one below, drop one here, or start a new one.",
+                   ICON_LC_PLUS "  New Material")) {
       New();
     }
     const std::string of_selected = OfSelected();
     if (!of_selected.empty()) {
-      ImGui::SameLine();
       const std::string edit_label = std::format(ICON_LC_BOX "  Edit {}", FileName(of_selected));
       if (ImGui::Button(edit_label.c_str())) {
         Open(of_selected);
