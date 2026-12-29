@@ -15,8 +15,8 @@ if(_sdk_configs AND CMAKE_BUILD_TYPE)
     message(FATAL_ERROR
       "The Mosaic SDK in '${Mosaic_DIR}' was built as ${_sdk_configs}, which a ${CMAKE_BUILD_TYPE} "
       "editor cannot load. Install one from a matching engine preset with scripts/install_sdk.py "
-      "(win-mingw-shared-debug for Debug, win-mingw-profile for optimized builds) and set "
-      "CMAKE_PREFIX_PATH to it.")
+      "(win-mingw-shared-debug for Debug; win-mingw-profile for optimized builds, which is static "
+      "and cannot load game code) and set CMAKE_PREFIX_PATH to it.")
   endif()
 endif()
 

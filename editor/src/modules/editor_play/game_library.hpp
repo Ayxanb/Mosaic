@@ -27,6 +27,14 @@ struct GameFile {
 /// ParseFailure for anything else.
 [[nodiscard]] Result<GameFile> ParseGameFile(std::string_view json_text);
 
+/// False when the engine is linked into the editor: a library would bring an engine of its own,
+/// with other component ids, and crash.
+#if defined(MOSAIC_SHARED_BUILD)
+inline constexpr bool kCanLoadGameLibraries = true;
+#else
+inline constexpr bool kCanLoadGameLibraries = false;
+#endif
+
 /// The code of the open project: a hot-reloadable library that registers components and systems
 /// with the App's TypeRegistry and EcsRuntime. It is native code that can do anything, as are the
 /// commands that build it, so none of it runs before the user has allowed it for that project, once

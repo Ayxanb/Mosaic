@@ -208,6 +208,13 @@ VoidResult GameLibrary::Load() {
   }
   answered_ = true;
   allowed_.insert(PermissionKey());
+  if (!kCanLoadGameLibraries) {
+    tried_ = FileStamp();
+    return std::unexpected(
+        Error{ErrorCategory::Unknown,
+              "this editor was built with a static engine; game code needs an editor built with a "
+              "shared Mosaic SDK (MOSAIC_LINK_MODE=SHARED)"});
+  }
   SceneDocument &document = *app_.Query<SceneDocument>();
   document.EndPlay(); // the world set aside has components that the old build's code manages
   if (!bound_) {

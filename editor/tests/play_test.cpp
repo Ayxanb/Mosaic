@@ -384,7 +384,27 @@ TEST_CASE("game library: reading game.json") {
   }
 }
 
-TEST_CASE("game library: asking, loading, reloading and a build that fails") {
+TEST_CASE("game library: an editor with a static engine says why it loads none" *
+          doctest::skip(kCanLoadGameLibraries)) {
+  const fs::path dir = Scratch("library_static");
+  Editor editor;
+  auto &game = editor.Get<GameLibrary>();
+  editor.Get<FileActions>().CreateProject(Utf8(dir / "game"));
+  Write(dir / "game" / "game.json", R"({"library": "game.dll"})");
+  editor.Get<FileActions>().OpenProject(Utf8(dir / "game"));
+  game.Update(1.0f);
+  std::error_code ec;
+  fs::copy_file(PathFromUtf8<fs::path>(EDITOR_TEST_GAME_1), dir / "game" / "game.dll",
+                fs::copy_options::overwrite_existing, ec);
+  REQUIRE_FALSE(ec);
+  const VoidResult loaded = game.Load();
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().message.contains("shared Mosaic SDK"));
+  CHECK_FALSE(game.IsLoaded());
+}
+
+TEST_CASE("game library: asking, loading, reloading and a build that fails" *
+          doctest::skip(!kCanLoadGameLibraries)) {
   const fs::path dir = Scratch("library");
   Editor editor;
   auto &game = editor.Get<GameLibrary>();
@@ -784,7 +804,8 @@ TEST_CASE("game build: stopping and changing the project end all it started") {
   }
 }
 
-TEST_CASE("game build: a project compiles its library and the editor loads it") {
+TEST_CASE("game build: a project compiles its library and the editor loads it" *
+          doctest::skip(!kCanLoadGameLibraries)) {
   const auto quoted = [](const char *value) { return std::string("-D") + value; };
   Building editor("compile",
                   Commands({{"-S", ".", "-B", "out", "-G", "Ninja",
@@ -815,7 +836,8 @@ TEST_CASE("game build: a project compiles its library and the editor loads it") 
   CHECK(editor.Get<serialize::TypeRegistry>().Find("game.spinner") != nullptr);
 }
 
-TEST_CASE("modular game project: scaffolded modules compile and hot-reload in the editor") {
+TEST_CASE("modular game project: scaffolded modules compile and hot-reload in the editor" *
+          doctest::skip(!kCanLoadGameLibraries)) {
   const fs::path dir = Scratch("modular") / "game";
   Editor editor;
   editor.Get<FileActions>().CreateProject(Utf8(dir));
