@@ -22,7 +22,7 @@ Repository quality gates and verification runners aligned with [`docs/MANIFESTO.
 - `scripts/gen_third_party_licenses.py` — regenerates `THIRD_PARTY_LICENSES.md` from `engine/vendor/` and the fetched sources under `build/*/_deps`.
 - `scripts/gen_api_docs.py`: generates the API reference of the public headers under `build/docs/api/` from `docs/Doxyfile`. Needs Doxygen; the output is not committed.
 - `scripts/check_test_coverage.py` — run by CTest as `mosaic_unit_coverage`; fails unless every test case in `mosaic_tests` belongs to exactly one module entry.
-- `scripts/setup.ps1` — Windows first-time setup script (invoked by `setup.bat`) installing Git, CMake, Ninja, Python, LLVM-MinGW, and Vulkan SDK via `winget` (`-Preset`, `-SkipBuild`).
+- `scripts/setup.py` — sets up Windows and Linux: installs missing tools, builds the SDK into `sdk/` and the editor, and tests the SDK with the starter project. `--release` fetches a published SDK, `--preset` builds one engine preset, `--check` changes nothing. `install.ps1` and `install.sh` in the repository root start it on a computer without git or Python.
 
 ## Focused test runs
 

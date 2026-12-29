@@ -12,7 +12,21 @@ Mosaic is a modular **C++23** game engine built for predictable performance, cle
 
 ## Quick Start
 
-On a fresh Windows PC, run `setup.bat` to install missing tools via `winget`, configure `PATH` and `VULKAN_SDK`, and build `win-mingw-debug`.
+One command gets the tools, clones Mosaic into `Mosaic` in your home directory, and builds the SDK and the editor. The first build takes a while; run the same command again to go on after an interruption, or to update.
+
+```powershell
+# Windows 10 or 11, in PowerShell; no administrator rights needed
+irm https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.ps1 | iex
+```
+
+```bash
+# Ubuntu 24.04, Debian 13 or newer
+curl -fsSL https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.sh | sh
+```
+
+To make a game without building the engine, download the published SDK instead, which takes minutes. In a checkout, `python scripts/setup.py --release` does that, and `--check` only says what is missing. See [Install & Build](docs/getting-started/install-and-build.md#one-command-setup).
+
+### Build it yourself
 
 Prerequisites: LLVM-MinGW Clang (Windows) or GCC 14 (Linux), CMake 3.25+, Ninja, Python 3, and the Vulkan 1.4 SDK for graphical builds. See [Install & Build](docs/getting-started/install-and-build.md) for the full preset table, `MOSAIC_ENABLE_*` options, and external SDK integration.
 

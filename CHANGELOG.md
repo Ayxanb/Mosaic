@@ -8,6 +8,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Added
 
+- `install.ps1`, `install.sh` and `scripts/setup.py` set up Windows and Linux with one command: tools, SDK and editor, or with `--release` a published SDK and the compiler it needs. The SDK gets a `toolchain.cmake` for projects that use it.
 - `find_package(Mosaic)` warns when a project uses another compiler than the SDK was built with.
 - `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK.
 - `templates/mosaic-game` has a pause menu for display, language and key settings, which are kept for each player.
@@ -33,6 +34,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Removed
 
+- `setup.bat` and `scripts/setup.ps1`; use `install.ps1`.
 - `ui::UpdateUILayoutAndButtons`; call `ui::StepUI`.
 - `ecs::CommandBuffer::CreateDeferred` and `DeferredEntity`; pass the components to `Create`. Cached queries and the epochs behind them.
 - `scene::SaveWorldState`, `LoadWorldState` and `UpdateSceneTransforms`; call `serialize::SaveWorldToBlob`, `LoadWorldFromBlob` and `world::UpdateTransforms`.

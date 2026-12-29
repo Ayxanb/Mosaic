@@ -26,7 +26,7 @@ Versions between the minimum and the tested one may work and are not verified. T
 
 ## SDK archives
 
-Tagged releases publish a Windows SDK built with `win-mingw-shipping` and a Linux SDK built with `linux-vulkan-shipping`, each checked by the SDK consumers before publication. Use the compiler and version named in the archive.
+Tagged releases publish a Windows SDK built with `win-mingw-shipping` and a Linux SDK built with `linux-vulkan-shipping`, each checked by the SDK consumers before publication. Use exactly the compiler and version named in the archive; `python scripts/setup.py --release` downloads the SDK together with it.
 
 ## Vulkan
 

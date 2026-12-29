@@ -2,6 +2,49 @@
 
 This guide covers toolchain prerequisites, building Mosaic with its CMake presets, running the test suite and samples, and consuming Mosaic from an external C++23 project via `find_package(Mosaic CONFIG REQUIRED)`.
 
+## One-command setup
+
+```powershell
+# Windows 10 or 11, in PowerShell; no administrator rights needed
+irm https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.ps1 | iex
+```
+
+```bash
+# Ubuntu 24.04, Debian 13 or newer
+curl -fsSL https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.sh | sh
+```
+
+Ubuntu Desktop has no `curl` at first; `wget -qO- https://raw.githubusercontent.com/Ayxanb/Mosaic/main/install.sh | sh` does the same.
+
+These get git and Python if they are missing, clone Mosaic into `Mosaic` in your home directory (or `MOSAIC_DIR`), and start `scripts/setup.py`. In a checkout, start that script yourself:
+
+| Command | What it does |
+|---|---|
+| `python scripts/setup.py` | Installs missing tools, builds the SDK into `sdk/` and the editor against it |
+| `python scripts/setup.py --release` | Downloads the latest published SDK and the compiler it needs. No engine build and no editor. `--release 0.2.0` picks a version |
+| `python scripts/setup.py --preset <name>` | Builds one engine preset instead |
+| `python scripts/setup.py --tools-only` | Installs the tools and builds nothing |
+| `python scripts/setup.py --check` | Says what is missing and changes nothing |
+
+On Linux the program is called `python3`. Finished steps are skipped, so the same command goes on after an error. At the end the script builds and runs `templates/mosaic-starter` against the SDK, so an SDK that it calls ready works.
+
+What it changes on your computer:
+
+- **Windows:** missing tools are unpacked into `%LOCALAPPDATA%\Mosaic\tools` and added to your user `PATH` (`--no-path` leaves it alone). Delete that directory to remove them.
+- **Linux:** missing packages are installed with `apt`, which may ask for your password. The Vulkan headers go into `~/.local/share/mosaic/tools`, since those of the distributions are too old, and so does the shader compiler, with a link to it in `~/.local/bin` (`--no-path` leaves the link out).
+- `MOSAIC_HOME` chooses another directory for the tools and published SDKs. Downloaded archives have to match a checksum.
+
+On a Linux distribution without `apt`, install the tools under [Prerequisites](#prerequisites) and the packages listed at the top of `scripts/setup.py` first. macOS is not supported.
+
+### Start your own game
+
+At the end the script prints the template to copy; with `--release` it is the one of that release. It also leaves a `toolchain.cmake` in the SDK. It names the compiler that the SDK was built with and the place of the SDK, so a project needs nothing else:
+
+```sh
+cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=<sdk>/toolchain.cmake
+cmake --build build
+```
+
 ## Prerequisites
 
 | Requirement | Windows | Linux |

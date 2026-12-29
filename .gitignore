@@ -4,6 +4,9 @@
 /build-*/
 /dist/
 
+# The SDK that the editor builds against
+/sdk/
+
 # Python caches
 __pycache__/
 *.pyc

@@ -68,6 +68,7 @@ ROOT_ALLOWED_DIRS = {
     "engine",
     "examples",
     "scripts",
+    "sdk",  # installed by scripts/setup.py; ignored by git
     "templates",
     "tests",
     "tools",
