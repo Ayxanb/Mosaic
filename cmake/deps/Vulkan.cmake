@@ -14,31 +14,24 @@ add_library(mosaic::vulkan_loader INTERFACE IMPORTED GLOBAL)
 set(MOSAIC_VULKAN_USE_VOLK OFF)
 set(MOSAIC_VULKAN_NO_PROTOTYPES OFF)
 
-# Always try Vulkan Headers first so LLVM-MinGW builds do not require MSVC vulkan-1.lib.
-find_package(Vulkan 1.4 QUIET COMPONENTS Headers GLOBAL)
-if(NOT TARGET Vulkan::Headers)
-  find_package(Vulkan 1.4 QUIET GLOBAL)
-endif()
+# The first headers with VK_KHR_swapchain_maintenance1. An older loader library is fine.
+set(_mosaic_vulkan_version 1.4.321)
+string(CONCAT _mosaic_vulkan_missing
+  "Vulkan ${_mosaic_vulkan_version} or newer not found (required when MOSAIC_ENABLE_RHI=ON and MOSAIC_RHI_BACKEND=vulkan). "
+  "Install a newer Vulkan SDK, set VULKAN_SDK and configure again with --fresh, or configure a headless build "
+  "with -DMOSAIC_ENABLE_GFX=OFF -DMOSAIC_RHI_BACKEND=null.")
 
-set(_mosaic_vulkan_headers_target "")
-if(TARGET Vulkan::Headers)
-  set(_mosaic_vulkan_headers_target Vulkan::Headers)
-elseif(Vulkan_INCLUDE_DIRS)
-  if(NOT TARGET mosaic::vulkan_headers_only)
-    add_library(mosaic::vulkan_headers_only INTERFACE IMPORTED GLOBAL)
-    set_target_properties(mosaic::vulkan_headers_only PROPERTIES
-      INTERFACE_INCLUDE_DIRECTORIES "${Vulkan_INCLUDE_DIRS}"
-    )
-  endif()
-  set(_mosaic_vulkan_headers_target mosaic::vulkan_headers_only)
+# LLVM-MinGW does not find the MSVC vulkan-1.lib. The headers are known even then.
+find_package(Vulkan QUIET GLOBAL)
+if(NOT Vulkan_INCLUDE_DIRS OR Vulkan_VERSION VERSION_LESS _mosaic_vulkan_version)
+  message(FATAL_ERROR "${_mosaic_vulkan_missing}")
 endif()
 
 if(MOSAIC_USE_VOLK)
-  if(NOT _mosaic_vulkan_headers_target)
-    message(FATAL_ERROR
-      "Vulkan 1.4 SDK headers not found (required when MOSAIC_ENABLE_RHI=ON and MOSAIC_RHI_BACKEND=vulkan). "
-      "Install the Vulkan 1.4 SDK and ensure VULKAN_SDK is set, or configure a headless build "
-      "with -DMOSAIC_ENABLE_GFX=OFF -DMOSAIC_RHI_BACKEND=null.")
+  if(NOT TARGET Vulkan::Headers)
+    add_library(Vulkan::Headers INTERFACE IMPORTED GLOBAL)
+    set_target_properties(Vulkan::Headers PROPERTIES
+      INTERFACE_INCLUDE_DIRECTORIES "${Vulkan_INCLUDE_DIRS}")
   endif()
 
   set(MOSAIC_VOLK_VERSION "1.4.304")
@@ -66,7 +59,7 @@ if(MOSAIC_USE_VOLK)
   add_library(vendor_volk STATIC "${volk_SOURCE_DIR}/volk.c")
   add_library(vendor::volk ALIAS vendor_volk)
   target_include_directories(vendor_volk SYSTEM PUBLIC "$<BUILD_INTERFACE:${volk_SOURCE_DIR}>")
-  target_link_libraries(vendor_volk PUBLIC $<BUILD_INTERFACE:${_mosaic_vulkan_headers_target}>)
+  target_link_libraries(vendor_volk PUBLIC $<BUILD_INTERFACE:Vulkan::Headers>)
   target_compile_definitions(vendor_volk PUBLIC VK_NO_PROTOTYPES)
   if(WIN32)
     target_compile_definitions(vendor_volk PRIVATE VK_USE_PLATFORM_WIN32_KHR)
@@ -82,18 +75,14 @@ if(MOSAIC_USE_VOLK)
   endif()
 
   set_target_properties(mosaic::vulkan_loader PROPERTIES
-    INTERFACE_LINK_LIBRARIES "vendor::volk;${_mosaic_vulkan_headers_target}"
+    INTERFACE_LINK_LIBRARIES "vendor::volk;Vulkan::Headers"
     INTERFACE_COMPILE_DEFINITIONS "VK_NO_PROTOTYPES;MOSAIC_VULKAN_USE_VOLK=1"
   )
   set(MOSAIC_VULKAN_USE_VOLK ON)
   set(MOSAIC_SDK_VOLK ON CACHE INTERNAL "Installed SDK uses volk" FORCE)
   set(MOSAIC_VULKAN_NO_PROTOTYPES ON)
-  message(STATUS "Vulkan RHI: using volk + ${_mosaic_vulkan_headers_target} with VK_NO_PROTOTYPES")
+  message(STATUS "Vulkan RHI: using volk + Vulkan::Headers with VK_NO_PROTOTYPES")
   return()
-endif()
-
-if(NOT TARGET Vulkan::Vulkan)
-  find_package(Vulkan 1.4 QUIET GLOBAL)
 endif()
 
 if(TARGET Vulkan::Vulkan)
@@ -104,7 +93,4 @@ if(TARGET Vulkan::Vulkan)
   return()
 endif()
 
-message(FATAL_ERROR
-  "Vulkan 1.4 SDK not found (required when MOSAIC_ENABLE_RHI=ON and MOSAIC_RHI_BACKEND=vulkan). "
-  "Install the Vulkan 1.4 SDK and ensure VULKAN_SDK is set, or configure a headless build "
-  "with -DMOSAIC_ENABLE_GFX=OFF -DMOSAIC_RHI_BACKEND=null.")
+message(FATAL_ERROR "${_mosaic_vulkan_missing}")

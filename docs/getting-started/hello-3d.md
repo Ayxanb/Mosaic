@@ -6,7 +6,7 @@ The code blocks marked as excerpts are copied from `examples/hello_3d/`, and `sc
 
 ## 1. Build and run
 
-You need a GPU and driver with Vulkan 1.3 and the Vulkan 1.4 SDK headers; see [Install & Build](install-and-build.md).
+You need a GPU and driver with Vulkan 1.3 and the Vulkan SDK headers `1.4.321` or newer; see [Install & Build](install-and-build.md).
 
 ```powershell
 # Windows

@@ -30,7 +30,7 @@ Tagged releases publish a Windows SDK built with `win-mingw-shipping` and a Linu
 
 ## Vulkan
 
-Graphical builds need Vulkan 1.4 headers to compile; CI uses SDK `1.4.341.1`.
+Graphical builds need Vulkan headers `1.4.321` or newer to compile; CI uses SDK `1.4.341.1`.
 
 At run time a graphical program needs a loader and a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, scalar block layout, indirect draw count, multi-draw indirect, draw-indirect first instance, shader draw parameters, and descriptor indexing with partially bound, update-after-bind and runtime-sized arrays. A device that lacks one is skipped, and device creation fails if none qualifies. The exact list is in `engine/src/rhi/vulkan/vk_rhi_device.cpp`. Vulkan 1.4 features are used when present.
 
