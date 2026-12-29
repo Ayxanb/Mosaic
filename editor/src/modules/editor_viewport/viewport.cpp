@@ -56,7 +56,6 @@ constexpr f32 kOutlinePixels = 2.0f;
 constexpr f32 kMoveSnap = 0.5f;  // world units
 constexpr f32 kTurnSnap = 15.0f; // degrees
 constexpr f32 kScaleSnap = 0.1f;
-const glm::vec4 kZAxisColor{0.35f, 0.56f, 0.95f, 1.0f};
 const glm::vec4 kGridOnLight{0.13f, 0.14f, 0.17f, 0.55f};
 const glm::vec4 kGridOnDark{0.62f, 0.65f, 0.72f, 0.45f};
 // The lines of a wireframe have one gray, so what is behind them does not follow the theme.
@@ -109,7 +108,8 @@ void StyleGizmo(const ThemeTokens &theme, f32 scale) {
     return ToImVec4(color);
   };
   ImGuizmo::Style &style = ImGuizmo::GetStyle();
-  const std::array<glm::vec4, 3> axes{theme.colors.danger, theme.colors.success, kZAxisColor};
+  const std::array<glm::vec4, 3> axes{theme.colors.axis_x, theme.colors.axis_y,
+                                      theme.colors.axis_z};
   for (size_t i = 0; i < axes.size(); ++i) {
     style.Colors[ImGuizmo::DIRECTION_X + i] = tint(axes[i], 1.0f);
     style.Colors[ImGuizmo::PLANE_X + i] = tint(axes[i], 0.45f);
@@ -935,9 +935,9 @@ void Viewport::Render(UiFrame &frame, size_t index, const ThemeTokens &theme, f3
     input.background = BeforeToneMapping((background->top + background->bottom) * 0.5f);
   }
   if (!using_game_cam) {
-    glm::vec4 x_axis = theme.colors.danger;
+    glm::vec4 x_axis = theme.colors.axis_x;
     x_axis.a = 0.9f;
-    glm::vec4 z_axis = kZAxisColor;
+    glm::vec4 z_axis = theme.colors.axis_z;
     z_axis.a = 0.9f;
     std::optional<GridStyle> grid;
     if (view.shading != ShadingMode::AmbientOcclusion) {

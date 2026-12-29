@@ -6,6 +6,7 @@
 #include <format>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include <glm/common.hpp>
@@ -116,6 +117,18 @@ struct Section {
     return gradient;
   }
 
+  [[nodiscard]] ChartColors Chart(std::string_view key) const {
+    const JsonView colors = Get(key);
+    ChartColors chart{};
+    if (!colors.IsArray() || colors.Size() != chart.size()) {
+      Fail(Path(key), std::format("expected {} colors", chart.size()));
+      return chart;
+    }
+    for (u32 i = 0u; i < chart.size(); ++i)
+      chart[i] = ColorAt(colors.At(i), Path(std::format("{}[{}]", key, i)));
+    return chart;
+  }
+
   [[nodiscard]] glm::vec4 ColorAt(JsonView value, const std::string &path) const {
     glm::vec4 color{0.0f, 0.0f, 0.0f, 1.0f};
     if (const auto text = value.AsString()) {
@@ -170,11 +183,15 @@ using Member = std::pair<std::string_view, JsonValue>;
   return JsonValue(std::string_view(text));
 }
 
+[[nodiscard]] JsonValue Colors(std::span<const glm::vec4> colors) {
+  JsonValue array = JsonValue::Array();
+  for (const glm::vec4 &color : colors)
+    (void)array.Push(Hex(color));
+  return array;
+}
+
 [[nodiscard]] JsonValue Colors(const ThemeGradient &gradient) {
-  JsonValue colors = JsonValue::Array();
-  for (u32 i = 0u; i < gradient.count; ++i)
-    (void)colors.Push(Hex(gradient.stops[i]));
-  return colors;
+  return Colors(std::span(gradient.stops).first(gradient.count));
 }
 
 [[nodiscard]] JsonValue Rgba(const glm::vec4 &color) {
@@ -190,6 +207,20 @@ using Member = std::pair<std::string_view, JsonValue>;
 }
 
 } // namespace
+
+ChartColors DefaultChartColors(ThemePolarity polarity) {
+  constexpr std::array<u32, 8> kDark = {0x338CEDu, 0xE76624u, 0x00A888u, 0xD28E05u,
+                                        0xE24D8Bu, 0x0AAC23u, 0x9887EFu, 0xEB6263u};
+  constexpr std::array<u32, 8> kLight = {0x257DE0u, 0xF47230u, 0x00B894u, 0xF2A600u,
+                                         0xEE7FACu, 0x008A17u, 0x6A4CE2u, 0xEC4647u};
+  const std::array<u32, 8> &hex = polarity == ThemePolarity::Dark ? kDark : kLight;
+  ChartColors colors{};
+  for (size_t i = 0u; i < colors.size(); ++i)
+    colors[i] = glm::vec4(static_cast<f32>(hex[i] >> 16u), static_cast<f32>((hex[i] >> 8u) & 0xFFu),
+                          static_cast<f32>(hex[i] & 0xFFu), 255.0f) /
+                255.0f;
+  return colors;
+}
 
 Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   std::optional<Error> error;
@@ -231,7 +262,8 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   const Section geometry = root.Child("geometry");
   geometry.Keys({"content_gap_px", "viewport_rounding_px", "panel_rounding_px",
                  "control_rounding_px", "sidebar_expanded_px", "sidebar_rail_px",
-                 "compact_hover_delay_ms"});
+                 "compact_hover_delay_ms"},
+                {"density"});
   tokens.geometry.content_gap_px = geometry.Number("content_gap_px", 0.0, 64.0);
   tokens.geometry.viewport_rounding_px = geometry.Number("viewport_rounding_px", 0.0, 32.0);
   tokens.geometry.panel_rounding_px = geometry.Number("panel_rounding_px", 0.0, 32.0);
@@ -239,10 +271,13 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.geometry.sidebar_expanded_px = geometry.Number("sidebar_expanded_px", 1.0, 1024.0);
   tokens.geometry.sidebar_rail_px = geometry.Number("sidebar_rail_px", 1.0, 1024.0);
   tokens.geometry.compact_hover_delay_ms = geometry.Number("compact_hover_delay_ms", 0.0, 10000.0);
+  if (geometry.object.Contains("density"))
+    tokens.geometry.density = geometry.Number("density", 0.5, 2.0);
 
   const Section colors = root.Child("colors");
   colors.Keys(
-      {"accent", "accent_hover", "text_primary", "text_muted", "success", "warning", "danger"});
+      {"accent", "accent_hover", "text_primary", "text_muted", "success", "warning", "danger"},
+      {"axis_x", "axis_y", "axis_z", "chart"});
   tokens.colors.accent = colors.Color("accent");
   tokens.colors.accent_hover = colors.Color("accent_hover");
   tokens.colors.text_primary = colors.Color("text_primary");
@@ -250,6 +285,14 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.colors.success = colors.Color("success");
   tokens.colors.warning = colors.Color("warning");
   tokens.colors.danger = colors.Color("danger");
+  const auto optional = [&colors](const char *key, const glm::vec4 &usual) {
+    return colors.object.Contains(key) ? colors.Color(key) : usual;
+  };
+  tokens.colors.axis_x = optional("axis_x", tokens.colors.danger);
+  tokens.colors.axis_y = optional("axis_y", tokens.colors.success);
+  tokens.colors.axis_z = optional("axis_z", tokens.colors.axis_z);
+  tokens.colors.chart =
+      colors.object.Contains("chart") ? colors.Chart("chart") : DefaultChartColors(tokens.polarity);
   tokens.backdrop.lights =
       backdrop.object.Contains("lights")
           ? backdrop.Gradient("lights")
@@ -304,6 +347,7 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
                        {"sidebar_expanded_px", JsonValue(geometry.sidebar_expanded_px)},
                        {"sidebar_rail_px", JsonValue(geometry.sidebar_rail_px)},
                        {"compact_hover_delay_ms", JsonValue(geometry.compact_hover_delay_ms)},
+                       {"density", JsonValue(geometry.density)},
                    })},
       {"colors", Object({
                      {"accent", Hex(colors.accent)},
@@ -313,6 +357,10 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
                      {"success", Hex(colors.success)},
                      {"warning", Hex(colors.warning)},
                      {"danger", Hex(colors.danger)},
+                     {"axis_x", Hex(colors.axis_x)},
+                     {"axis_y", Hex(colors.axis_y)},
+                     {"axis_z", Hex(colors.axis_z)},
+                     {"chart", Colors(colors.chart)},
                  })},
       {"typography", Object({
                          {"ui_font", JsonValue(std::string_view(typography.ui_font))},
@@ -372,6 +420,7 @@ ThemeTokens LerpThemeTokens(const ThemeTokens &from, const ThemeTokens &to, f32 
   length(out.geometry.sidebar_expanded_px, from.geometry.sidebar_expanded_px);
   length(out.geometry.sidebar_rail_px, from.geometry.sidebar_rail_px);
   length(out.geometry.compact_hover_delay_ms, from.geometry.compact_hover_delay_ms);
+  length(out.geometry.density, from.geometry.density);
 
   color(out.colors.accent, from.colors.accent);
   color(out.colors.accent_hover, from.colors.accent_hover);
@@ -380,6 +429,11 @@ ThemeTokens LerpThemeTokens(const ThemeTokens &from, const ThemeTokens &to, f32 
   color(out.colors.success, from.colors.success);
   color(out.colors.warning, from.colors.warning);
   color(out.colors.danger, from.colors.danger);
+  color(out.colors.axis_x, from.colors.axis_x);
+  color(out.colors.axis_y, from.colors.axis_y);
+  color(out.colors.axis_z, from.colors.axis_z);
+  for (size_t i = 0u; i < out.colors.chart.size(); ++i)
+    color(out.colors.chart[i], from.colors.chart[i]);
 
   length(out.typography.base_size_px, from.typography.base_size_px);
   return out;

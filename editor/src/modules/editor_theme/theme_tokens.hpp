@@ -18,6 +18,11 @@ inline constexpr f32 kLightStrength = 0.34f;
 enum class ThemePolarity : u8 { Dark, Light };
 enum class OsBackdrop : u8 { None, Acrylic, Mica };
 
+/// Colors that tell the series of a chart apart, first ones first.
+using ChartColors = std::array<glm::vec4, 8>;
+/// Neighbors in these orders stay apart for every kind of color vision.
+[[nodiscard]] ChartColors DefaultChartColors(ThemePolarity polarity);
+
 /// A gradient of two or three evenly spaced stops.
 struct ThemeGradient {
   std::array<glm::vec4, 3> stops{};
@@ -58,6 +63,8 @@ struct ThemeTokens {
     f32 sidebar_expanded_px = 248.0f;
     f32 sidebar_rail_px = 54.0f;
     f32 compact_hover_delay_ms = 600.0f;
+    /// Times the usual room in and between controls. Optional in the file.
+    f32 density = 1.0f;
     bool operator==(const Geometry &) const = default;
   };
   struct Colors {
@@ -68,6 +75,12 @@ struct ThemeTokens {
     glm::vec4 success{};
     glm::vec4 warning{};
     glm::vec4 danger{};
+    /// Of the grid, the handles and the view cube. These and the chart colors are optional in the
+    /// file; X and Y are then danger and success.
+    glm::vec4 axis_x{};
+    glm::vec4 axis_y{};
+    glm::vec4 axis_z{89.0f / 255.0f, 143.0f / 255.0f, 242.0f / 255.0f, 1.0f};
+    ChartColors chart{};
     bool operator==(const Colors &) const = default;
   };
   /// Font paths are virtual paths in the editor's content.

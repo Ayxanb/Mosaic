@@ -235,6 +235,8 @@ TEST_CASE("a bad document fails with the offending key") {
        "backdrop.gradient_stops[1]: expected"},
       {R"({"backdrop": {"gradient_stops": ["#000000"]}})", "backdrop.gradient_stops: expected"},
       {R"({"backdrop": {"os_effect": "blur"}})", "backdrop.os_effect: expected one of"},
+      {R"({"colors": {"chart": ["#000000"]}})", "colors.chart: expected 8 colors"},
+      {R"({"geometry": {"density": 3}})", "geometry.density: expected a number"},
       {R"({"polarity": "dim"})", "polarity: expected one of"},
       {R"({"schema_version": 2, "added_later": 1})", "schema_version: expected 1"},
   };
@@ -286,6 +288,29 @@ TEST_CASE("blending moves colors and lengths and ends on the target") {
   // Back to two stops: three on the way, exactly the two-stop target at the end.
   CHECK(LerpThemeTokens(to, from, 0.5f).backdrop.gradient.count == 3u);
   CHECK(LerpThemeTokens(to, from, 1.0f) == from);
+}
+
+TEST_CASE("axes, chart colors and density are optional") {
+  const ThemeTokens twilight = LoadTokens("twilight"); // its file names none of them
+  CHECK(twilight.colors.axis_x == twilight.colors.danger);
+  CHECK(twilight.colors.axis_y == twilight.colors.success);
+  CHECK(twilight.colors.chart == DefaultChartColors(ThemePolarity::Dark));
+  CHECK(LoadTokens("frost").colors.chart == DefaultChartColors(ThemePolarity::Light));
+  CHECK(twilight.geometry.density == 1.0f);
+
+  ThemeTokens own = twilight;
+  own.colors.axis_z = glm::vec4(1.0f, 0.0f, 1.0f, 1.0f);
+  own.colors.chart[7] = glm::vec4(0.0f, 1.0f, 1.0f, 1.0f);
+  own.geometry.density = 0.5f;
+  const auto read = ParseThemeTokens(WriteThemeTokens(own).View());
+  REQUIRE(read.has_value());
+  CHECK(read->colors.axis_z == own.colors.axis_z);
+  CHECK(read->colors.chart[7] == own.colors.chart[7]);
+  CHECK(LerpThemeTokens(twilight, own, 0.5f).geometry.density == doctest::Approx(0.75f));
+
+  const ImGuiScope imgui;
+  ApplyEditorStyle(*read, 1.0f);
+  CHECK(Same(ImGui::GetStyle().FramePadding, ImVec2(5.0f, 3.0f)));
 }
 
 TEST_CASE("the drifting lights are optional and default to the accents") {

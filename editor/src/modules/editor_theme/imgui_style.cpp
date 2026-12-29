@@ -172,11 +172,14 @@ void ApplyEditorStyle(const ThemeTokens &tokens, f32 ui_scale) {
   // Built from a fresh style every time, so that nothing accumulates.
   ImGuiStyle style;
   const ThemeTokens::Geometry &geometry = tokens.geometry;
-  style.WindowPadding = ImVec2(10.0f, 10.0f);
-  style.FramePadding = ImVec2(10.0f, 6.0f);
-  style.CellPadding = ImVec2(6.0f, 4.0f);
-  style.ItemSpacing = ImVec2(8.0f, 6.0f);
-  style.ItemInnerSpacing = ImVec2(6.0f, 4.0f);
+  const auto room = [&geometry](f32 x, f32 y) {
+    return ImVec2(x * geometry.density, y * geometry.density);
+  };
+  style.WindowPadding = room(10.0f, 10.0f);
+  style.FramePadding = room(10.0f, 6.0f);
+  style.CellPadding = room(6.0f, 4.0f);
+  style.ItemSpacing = room(8.0f, 6.0f);
+  style.ItemInnerSpacing = room(6.0f, 4.0f);
   style.WindowRounding = geometry.viewport_rounding_px;
   style.PopupRounding = geometry.viewport_rounding_px;
   style.ChildRounding = geometry.panel_rounding_px;

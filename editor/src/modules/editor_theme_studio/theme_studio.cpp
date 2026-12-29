@@ -446,6 +446,12 @@ void ThemeStudio::DrawShape(ThemeTokens &tokens) {
   Slider("Viewport corners", geometry.viewport_rounding_px, 0.0f, 32.0f, "%.0f px");
   Slider("Panel corners", geometry.panel_rounding_px, 0.0f, 32.0f, "%.0f px");
   Slider("Control corners", geometry.control_rounding_px, 0.0f, 16.0f, "%.0f px");
+  f32 density = geometry.density * 100.0f;
+  const f32 density_shown = density;
+  Slider("Room in controls", density, 60.0f, 150.0f, "%.0f%%");
+  if (density != density_shown) {
+    geometry.density = density / 100.0f;
+  }
 }
 
 void ThemeStudio::DrawColors(ThemeTokens &tokens) {
@@ -462,6 +468,25 @@ void ThemeStudio::DrawColors(ThemeTokens &tokens) {
   Color("Success", tokens.colors.success);
   Color("Warning", tokens.colors.warning);
   Color("Danger", tokens.colors.danger);
+
+  Heading("Axes and charts");
+  Color("X axis", tokens.colors.axis_x);
+  Color("Y axis", tokens.colors.axis_y);
+  Color("Z axis", tokens.colors.axis_z);
+  Label("Charts");
+  for (size_t i = 0u; i < tokens.colors.chart.size(); ++i) {
+    ImGui::PushID(static_cast<int>(i));
+    if (i > 0u) {
+      ImGui::SameLine(0.0f, Px(4.0f));
+    }
+    glm::vec4 color = tokens.colors.chart[i];
+    if (ImGui::ColorEdit4("##chart", &color.x,
+                          ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_NoInputs |
+                              ImGuiColorEditFlags_DisplayHex)) {
+      tokens.colors.chart[i] = color;
+    }
+    ImGui::PopID();
+  }
 }
 
 void ThemeStudio::DrawButtons() {
