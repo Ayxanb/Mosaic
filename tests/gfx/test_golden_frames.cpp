@@ -50,7 +50,7 @@ struct GoldenRig {
     std::string reason;
 #if !defined(MOSAIC_RHI_IS_VULKAN)
     reason = "this build has no Vulkan RHI";
-#elif !defined(MOSAIC_GOLDEN_HAS_SHADERS)
+#elif !defined(MOSAIC_TEST_HAS_SHADERS)
     reason = "this build cooks no shaders";
 #else
     auto created = rhi::RhiDevice::Create({});

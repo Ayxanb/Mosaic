@@ -3,14 +3,15 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <filesystem>
-#include <fstream>
 #include <span>
+#include <string>
 #include <vector>
 
+#include <mosaic/assets/assets.hpp>
 #include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/gfx_3d/post_process_pass.hpp>
 #include <mosaic/gfx_3d/render_passes.hpp>
+#include <mosaic/platform/process.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace {
@@ -217,23 +218,18 @@ TEST_CASE("AntiAliasingMode, HdrPostProcessSettings, and GpuMaterial defaults") 
 }
 
 TEST_CASE("Cooked tessellation SPIR-V uses VertexOrderCw for UPPER_LEFT domain origin") {
+#if defined(MOSAIC_TEST_HAS_SHADERS) && MOSAIC_TEST_HAS_SHADERS
   constexpr u32 kOpExecutionMode = 16u;
-  constexpr u32 kVertexOrderCw = 21u;
-  constexpr u32 kVertexOrderCcw = 22u;
-  for (const char *name : {"forward_pbr_tess.hull.spv", "forward_pbr_tess.domain.spv"}) {
-    const std::filesystem::path spv_path =
-        std::filesystem::path("content/engine/assets/shaders") / name;
-    std::ifstream in(spv_path, std::ios::binary | std::ios::ate);
-    if (!in) {
-      continue;
-    }
-    const auto size = static_cast<std::size_t>(in.tellg());
-    if (size < 20u || (size % 4u) != 0u) {
-      FAIL("Invalid SPIR-V size for ", spv_path.string());
-    }
-    std::vector<u32> words(size / 4u);
-    in.seekg(0);
-    in.read(reinterpret_cast<char *>(words.data()), static_cast<std::streamsize>(size));
+  constexpr u32 kVertexOrderCw = 4u;
+  constexpr u32 kVertexOrderCcw = 5u;
+  mosaic::Assets assets;
+  REQUIRE(assets.MountEngineDefaults(mosaic::platform::GetExecutablePath()).has_value());
+  for (const std::string path :
+       {"assets/shaders/forward_pbr_tess.hull.spv", "assets/shaders/forward_pbr_tess.domain.spv"}) {
+    const auto bytes = assets.ReadBytes(path);
+    REQUIRE_MESSAGE(bytes.has_value(), path);
+    std::vector<u32> words(bytes->size() / 4u);
+    std::memcpy(words.data(), bytes->data(), words.size() * 4u);
     bool saw_cw = false;
     bool saw_ccw = false;
     for (std::size_t i = 5u; i < words.size();) {
@@ -250,9 +246,12 @@ TEST_CASE("Cooked tessellation SPIR-V uses VertexOrderCw for UPPER_LEFT domain o
       }
       i += wc;
     }
-    CHECK_MESSAGE(saw_cw, "Missing VertexOrderCw in ", spv_path.string());
-    CHECK_FALSE_MESSAGE(saw_ccw, "Unexpected VertexOrderCcw in ", spv_path.string());
+    CHECK_MESSAGE(saw_cw, "Missing VertexOrderCw in ", path);
+    CHECK_FALSE_MESSAGE(saw_ccw, "Unexpected VertexOrderCcw in ", path);
   }
+#else
+  MESSAGE("Skipping: this build cooks no engine shaders");
+#endif
 }
 
 TEST_CASE("RHI 4x MSAA textures, pipeline, and resolve attachment rendering") {

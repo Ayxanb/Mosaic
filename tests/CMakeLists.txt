@@ -163,6 +163,11 @@ if(MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   target_link_libraries(mosaic_tests PRIVATE mosaic::gfx_2d)
 endif()
 
+if(TARGET mosaic_slang_shaders)
+  add_dependencies(mosaic_tests mosaic_slang_shaders)
+  target_compile_definitions(mosaic_tests PRIVATE MOSAIC_TEST_HAS_SHADERS=1)
+endif()
+
 # Renders for scripts/golden_frames.py, which compares with tests/golden.
 if(MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   mosaic_add_test_sources(golden
@@ -171,10 +176,6 @@ if(MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   mosaic_add_test_sources(vulkan_passes
     gfx/test_vulkan_passes.cpp
   )
-  if(TARGET mosaic_slang_shaders)
-    add_dependencies(mosaic_tests mosaic_slang_shaders)
-    target_compile_definitions(mosaic_tests PRIVATE MOSAIC_GOLDEN_HAS_SHADERS=1)
-  endif()
   if(MOSAIC_ENABLE_ANIM_GFX)
     target_compile_definitions(mosaic_tests PRIVATE MOSAIC_VULKAN_PASSES_HAS_ANIM_GFX=1)
   endif()

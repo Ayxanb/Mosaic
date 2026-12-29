@@ -128,7 +128,7 @@ struct VulkanPassRig {
 #if !defined(MOSAIC_RHI_IS_VULKAN) || !MOSAIC_RHI_IS_VULKAN
     (void)test_name;
     return false;
-#elif !defined(MOSAIC_GOLDEN_HAS_SHADERS)
+#elif !defined(MOSAIC_TEST_HAS_SHADERS)
     (void)test_name;
     return false;
 #else

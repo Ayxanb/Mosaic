@@ -1,23 +1,29 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/gfx/pass.hpp>
+#include <mosaic/gfx_3d/gpu_cull_pass.hpp>
 #include <mosaic/gfx_3d/render_passes.hpp>
 #include <mosaic/gfx/shader_hot_reload.hpp>
 #include <mosaic/gfx/rhi_pass_utils.hpp>
 #include <mosaic/gfx/shader_pipeline.hpp>
+#include <mosaic/platform/process.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 #include "test_stub_shaders.hpp"
@@ -61,21 +67,59 @@ void WritePackManifest(const std::filesystem::path &pack_root) {
   WriteBytes(pack_root / "pack.json", manifest.data(), manifest.size());
 }
 
-std::filesystem::path FindEngineContentDir() {
-  std::error_code ec;
-  const std::array<std::filesystem::path, 3> candidates = {
-      std::filesystem::current_path(ec) / "content" / "engine",
-      std::filesystem::current_path(ec) / "bin" / "content" / "engine",
-      std::filesystem::current_path(ec) / "build" / "win-mingw-debug" / "bin" / "content" /
-          "engine",
-  };
-  for (const auto &c : candidates) {
-    if (std::filesystem::is_regular_file(c / "assets" / "shaders" / "tonemap_post.fragment.spv",
-                                         ec)) {
-      return c;
+/* False when this build cooks no shaders. Shaders that were cooked but are not found are a failure.
+ */
+[[nodiscard]] bool MountCookedShaders(Assets &assets) {
+#if defined(MOSAIC_TEST_HAS_SHADERS) && MOSAIC_TEST_HAS_SHADERS
+  REQUIRE(assets.MountEngineDefaults(platform::GetExecutablePath()).has_value());
+  REQUIRE(assets.ReadBytes("assets/shaders/tonemap_post.fragment.spv").has_value());
+  return true;
+#else
+  (void)assets;
+  MESSAGE("Skipping: this build cooks no engine shaders");
+  return false;
+#endif
+}
+
+/* Name to byte offset of each member of a storage buffer struct in a SPIR-V module. */
+[[nodiscard]] std::map<std::string, u32> SpirvStructOffsets(std::span<const u32> words,
+                                                            std::string_view struct_name) {
+  constexpr u32 kOpName = 5u;
+  constexpr u32 kOpMemberName = 6u;
+  constexpr u32 kOpMemberDecorate = 72u;
+  constexpr u32 kDecorationOffset = 35u;
+  std::vector<u32> ids;
+  std::map<std::pair<u32, u32>, std::string> names;
+  std::map<std::pair<u32, u32>, u32> offsets;
+  for (size_t i = 5u; i < words.size();) {
+    const u32 count = words[i] >> 16u;
+    if (count == 0u || i + count > words.size())
+      break;
+    const auto text = [&](size_t first) {
+      return std::string(reinterpret_cast<const char *>(&words[i + first]));
+    };
+    switch (words[i] & 0xFFFFu) {
+    case kOpName:
+      if (text(2u).starts_with(struct_name))
+        ids.push_back(words[i + 1u]);
+      break;
+    case kOpMemberName:
+      names[{words[i + 1u], words[i + 2u]}] = text(3u);
+      break;
+    case kOpMemberDecorate:
+      if (words[i + 3u] == kDecorationOffset)
+        offsets[{words[i + 1u], words[i + 2u]}] = words[i + 4u];
+      break;
+    default:
+      break;
     }
+    i += count;
   }
-  return {};
+  std::map<std::string, u32> result;
+  for (const auto &[member, offset] : offsets)
+    if (std::ranges::contains(ids, member.first))
+      result[names[member]] = offset;
+  return result;
 }
 
 } /* namespace */
@@ -239,13 +283,9 @@ TEST_SUITE("ShaderPipeline") {
   }
 
   TEST_CASE("Cooked forward PBR sidecars agree with the engine structs") {
-    const std::filesystem::path engine_content = FindEngineContentDir();
-    if (engine_content.empty()) {
-      MESSAGE("Skipping engine shader ABI test (content/engine shaders not present)");
-      return;
-    }
     Assets assets;
-    REQUIRE(assets.MountPack(engine_content.string()).has_value());
+    if (!MountCookedShaders(assets))
+      return;
     const std::array<std::string_view, 2> paths = {"assets/shaders/forward_pbr.vertex.spv",
                                                    "assets/shaders/forward_pbr.fragment.spv"};
     const auto result =
@@ -255,6 +295,35 @@ TEST_SUITE("ShaderPipeline") {
     if (!result) {
       FAIL_CHECK(result.error().message);
     }
+  }
+
+  TEST_CASE("Cooked instance and object structs have the engine's fields at the engine's offsets") {
+    Assets assets;
+    if (!MountCookedShaders(assets))
+      return;
+    using gfx_3d::GpuInstanceData;
+    using gfx_3d::GpuObjectData;
+    const std::map<std::string, u32> instance = {
+        {"model", offsetof(GpuInstanceData, model)},
+        {"prev_model", offsetof(GpuInstanceData, prev_model)},
+        {"object_index", offsetof(GpuInstanceData, object_index)},
+        {"vertex_stream_slot", offsetof(GpuInstanceData, vertex_stream_slot)},
+        {"prev_skinned_vb_slot", offsetof(GpuInstanceData, prev_skinned_vb_slot)},
+        {"flags", offsetof(GpuInstanceData, flags)}};
+    const std::map<std::string, u32> object = {
+        {"model", offsetof(GpuObjectData, model)},
+        {"prevModel", offsetof(GpuObjectData, prev_model)},
+        {"baseColor", offsetof(GpuObjectData, base_color)},
+        {"emissiveColor", offsetof(GpuObjectData, emissive_color)},
+        {"materialParams", offsetof(GpuObjectData, material_params)},
+        {"texSlots", offsetof(GpuObjectData, tex_slots)},
+        {"meta", offsetof(GpuObjectData, meta)}};
+    const auto bytes = assets.ReadBytes("assets/shaders/depth_velocity.vertex.spv");
+    REQUIRE(bytes.has_value());
+    std::vector<u32> words(bytes->size() / sizeof(u32));
+    std::memcpy(words.data(), bytes->data(), words.size() * sizeof(u32));
+    CHECK(SpirvStructOffsets(words, "GpuInstanceData") == instance);
+    CHECK(SpirvStructOffsets(words, "GpuObjectData") == object);
   }
 
   TEST_CASE("ShaderPipeline creates Material, Fullscreen, Compute and supports hot-reload") {
@@ -270,14 +339,9 @@ TEST_SUITE("ShaderPipeline") {
     }
     auto &dev = **dev_res;
 
-    const std::filesystem::path engine_content = FindEngineContentDir();
-    if (engine_content.empty()) {
-      MESSAGE("Skipping real SPIR-V ShaderPipeline test (content/engine shaders not present)");
-      return;
-    }
-
     Assets assets;
-    REQUIRE(assets.MountPack(engine_content.string()).has_value());
+    if (!MountCookedShaders(assets))
+      return;
 
     auto mat_res = ShaderPipeline::CreateMaterial(
         dev, assets,
@@ -316,12 +380,10 @@ TEST_SUITE("ShaderPipeline") {
 #if defined(MOSAIC_HAS_FILE_WATCHER)
     /* Hot-reload: valid updated SPIR-V swaps handle; corrupt SPIR-V preserves old handle. */
     ScopedTempDir watch_dir;
-    const std::filesystem::path src_fs =
-        engine_content / "assets" / "shaders" / "tonemap_post.fragment.spv";
     const std::filesystem::path watched_fs = watch_dir.path / "tonemap_post.fragment.spv";
-    std::error_code ec;
-    REQUIRE(std::filesystem::copy_file(src_fs, watched_fs,
-                                       std::filesystem::copy_options::overwrite_existing, ec));
+    const auto src_bytes = assets.ReadBytes("assets/shaders/tonemap_post.fragment.spv");
+    REQUIRE(src_bytes.has_value());
+    WriteBytes(watched_fs, src_bytes->data(), src_bytes->size());
 
     ShaderHotReloader reloader;
     REQUIRE(reloader.WatchDirectory(watch_dir.path).has_value());
