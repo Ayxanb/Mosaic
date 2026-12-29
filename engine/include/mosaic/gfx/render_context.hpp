@@ -423,6 +423,18 @@ public:
   [[nodiscard]] VoidResult EndFrame(rhi::RhiDevice &device, FrameBuilder &frame,
                                     rhi::RenderDocHook *renderdoc = nullptr);
 
+  /// One whole frame: BeginFrame, `record(FrameBuilder &)` returning VoidResult, and EndFrame.
+  /// `record` is not called while there is nothing to draw into, and its error abandons the frame.
+  template <typename Record>
+  [[nodiscard]] VoidResult RenderFrame(rhi::RhiDevice &device, Record &&record) {
+    MOSAIC_TRY_ASSIGN(FrameBuilder frame, BeginFrame(device));
+    if (frame.IsSkipped()) {
+      return {};
+    }
+    MOSAIC_TRY(std::forward<Record>(record)(frame));
+    return EndFrame(device, frame);
+  }
+
   /// Waits for the frames submitted by this context only.
   void WaitIdle(rhi::RhiDevice &device);
   void Destroy(rhi::RhiDevice &device) noexcept;

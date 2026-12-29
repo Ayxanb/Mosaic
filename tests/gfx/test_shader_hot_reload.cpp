@@ -361,6 +361,32 @@ TEST_CASE("Callbacks may unsubscribe, subscribe and clear the reloader during a 
 #endif
 }
 
+TEST_CASE("Without rules, WatchSources recooks what the sidecars say and somebody subscribed to") {
+  ScopedTempDir tmp;
+  const std::string dir = tmp.path.generic_string();
+  ShaderHotReloader reloader;
+  const ShaderRecompileConfig config{
+      .source_dir = dir, .output_dir = dir, .cook = platform::GetExecutablePath()};
+  CHECK_FALSE(reloader.WatchSources(config).has_value());
+
+  const auto write = [&](const char *name, std::string_view text) {
+    REQUIRE(platform::fs::WriteTextFile(tmp.path / name, text).has_value());
+  };
+  write("lit.slang", "new");
+  write("lit.vertex.spv.json", R"({"source": "lit.slang", "entry_points": [{"name": "vsMain"}]})");
+  write("lit.fragment.spv.json", R"({"source": "lit.slang", "entry_points": [{"name": "fs"}]})");
+  write("other.compute.spv.json", R"({"source": "gone.slang", "entry_points": [{"name": "cs"}]})");
+  write("by_hand.vertex.spv.json", R"({"entry_points": [{"name": "main"}]})");
+  REQUIRE(reloader.WatchSources(config).has_value());
+
+  const auto subscription = reloader.Subscribe("lit.vertex", rhi::ShaderStage::Vertex,
+                                               [](const ShaderReloadEvent &) { return false; });
+  /* An include: every subscribed shader, so not the one whose source is gone. */
+  CHECK(reloader.Recompile("common.slang").has_value());
+  CHECK(platform::fs::Exists(tmp.path / "lit.vertex.spv"));
+  CHECK_FALSE(platform::fs::Exists(tmp.path / "lit.fragment.spv"));
+}
+
 TEST_CASE("ShaderHotReloader recompiles through mosaic-cook and reports failures") {
   ScopedTempDir tmp;
   const std::string cook = platform::GetExecutablePath();

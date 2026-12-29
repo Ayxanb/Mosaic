@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include <mosaic/base/json.hpp>
 #include <mosaic/gfx/pass.hpp>
 #include <mosaic/platform/filesystem.hpp>
 #include <mosaic/platform/process.hpp>
@@ -45,33 +46,17 @@ namespace {
 }
 
 #if defined(MOSAIC_HAS_FILE_WATCHER)
-[[nodiscard]] const char *StageName(rhi::ShaderStage stage) noexcept {
-  switch (stage) {
-  case rhi::ShaderStage::Vertex:
-    return "vertex";
-  case rhi::ShaderStage::Fragment:
-    return "fragment";
-  case rhi::ShaderStage::Compute:
-    return "compute";
-  case rhi::ShaderStage::Hull:
-    return "hull";
-  case rhi::ShaderStage::Domain:
-    return "domain";
-  }
-  return "";
-}
-
 /* Runs mosaic-cook for one rule without a shell. The error carries the compiler output. */
 [[nodiscard]] VoidResult Cook(const ShaderRecompileConfig &cfg, const ShaderSourceRule &rule) {
   const std::string output =
-      cfg.output_dir + "/" + rule.name + "." + StageName(rule.stage) + ".spv";
+      cfg.output_dir + "/" + rule.name + "." + ShaderStageName(rule.stage) + ".spv";
   std::vector<std::string> args = {"cook-shader",
                                    cfg.source_dir + "/" + rule.source,
                                    output,
                                    "--target",
                                    "spirv",
                                    "--stage",
-                                   StageName(rule.stage),
+                                   ShaderStageName(rule.stage),
                                    "--entry",
                                    rule.entry,
                                    "--debug",
@@ -95,10 +80,58 @@ namespace {
   const std::string output_text = proc->ReadOutput();
   if (status != 0) {
     return std::unexpected(Error{ErrorCategory::ParseFailure, "Compiling " + rule.source + " (" +
-                                                                  StageName(rule.stage) +
+                                                                  ShaderStageName(rule.stage) +
                                                                   ") failed: " + output_text});
   }
   return {};
+}
+
+/* The rules that cooked the shaders of `dir`, read back from their sidecars. */
+[[nodiscard]] Result<std::vector<ShaderSourceRule>> RulesFromSidecars(const std::string &dir) {
+  constexpr std::string_view kSuffix = ".spv.json";
+  constexpr rhi::ShaderStage kStages[] = {rhi::ShaderStage::Vertex, rhi::ShaderStage::Fragment,
+                                          rhi::ShaderStage::Compute, rhi::ShaderStage::Hull,
+                                          rhi::ShaderStage::Domain};
+  std::vector<ShaderSourceRule> rules;
+  std::error_code ec;
+  for (std::filesystem::directory_iterator it(PathFromUtf8<std::filesystem::path>(dir), ec), end;
+       !ec && it != end; it.increment(ec)) {
+    const PathArg path(it->path());
+    const std::string_view file = path.Utf8().substr(path.Utf8().find_last_of("/\\") + 1u);
+    if (!file.ends_with(kSuffix)) {
+      continue;
+    }
+    std::string text;
+    MOSAIC_TRY(platform::fs::ReadTextFile(path, &text));
+    MOSAIC_TRY_ASSIGN(const JsonValue sidecar, JsonValue::Parse(text));
+    const auto source = sidecar.Find("source");
+    const auto entries = sidecar.Find("entry_points");
+    if (!source || !entries || entries->Size() != 1u) {
+      continue; /* not made by cook-shader */
+    }
+    const std::string_view shader = file.substr(0u, file.size() - kSuffix.size());
+    for (const rhi::ShaderStage stage : kStages) {
+      const std::string ending = std::string(".") + ShaderStageName(stage);
+      if (!shader.ends_with(ending)) {
+        continue;
+      }
+      ShaderSourceRule rule{.name = std::string(shader.substr(0u, shader.size() - ending.size())),
+                            .stage = stage};
+      MOSAIC_TRY_ASSIGN(rule.source, source->AsString());
+      const auto entry = entries->At(0u).Find("name");
+      if (!entry) {
+        break;
+      }
+      MOSAIC_TRY_ASSIGN(rule.entry, entry->AsString());
+      rules.push_back(std::move(rule));
+      break;
+    }
+  }
+  if (rules.empty()) {
+    return std::unexpected(
+        Error{ErrorCategory::FileNotFound, "No cooked shader in '" + dir + "' names its source"});
+  }
+  return rules;
 }
 #else
 [[nodiscard]] Error Disabled() {
@@ -108,6 +141,22 @@ namespace {
 #endif
 
 } /* namespace */
+
+const char *ShaderStageName(rhi::ShaderStage stage) noexcept {
+  switch (stage) {
+  case rhi::ShaderStage::Vertex:
+    return "vertex";
+  case rhi::ShaderStage::Fragment:
+    return "fragment";
+  case rhi::ShaderStage::Compute:
+    return "compute";
+  case rhi::ShaderStage::Hull:
+    return "hull";
+  case rhi::ShaderStage::Domain:
+    return "domain";
+  }
+  return "";
+}
 
 ShaderSubscription &ShaderSubscription::operator=(ShaderSubscription &&other) noexcept {
   if (this != &other) {
@@ -176,6 +225,10 @@ VoidResult ShaderHotReloader::WatchDirectory(PathArg shader_dir) {
 
 VoidResult ShaderHotReloader::WatchSources(ShaderRecompileConfig config) {
 #if defined(MOSAIC_HAS_FILE_WATCHER)
+  const bool from_sidecars = config.rules.empty();
+  if (from_sidecars) {
+    MOSAIC_TRY_ASSIGN(config.rules, RulesFromSidecars(config.output_dir));
+  }
   source_watcher_ =
       platform::FileWatcher::Create(config.source_dir, [this](std::vector<std::string> names) {
         std::scoped_lock lock(pending_mutex_);
@@ -186,6 +239,7 @@ VoidResult ShaderHotReloader::WatchSources(ShaderRecompileConfig config) {
                                                                config.source_dir + "' failed"});
   }
   recompile_ = std::move(config);
+  rules_from_sidecars_ = from_sidecars;
   return {};
 #else
   recompile_ = std::move(config);
@@ -200,6 +254,9 @@ VoidResult ShaderHotReloader::Recompile(std::string_view source_file) {
   VoidResult result{};
   for (const ShaderSourceRule &rule : recompile_.rules) {
     if (named && rule.source != source_file) {
+      continue;
+    }
+    if (rules_from_sidecars_ && !subscribers_->Has(rule.name + "." + ShaderStageName(rule.stage))) {
       continue;
     }
     if (auto cooked = Cook(recompile_, rule); !cooked && result) {
@@ -364,6 +421,7 @@ void ShaderHotReloader::Clear() noexcept {
   debounced_pending_.clear();
   pending_sources_.clear();
   recompile_ = {};
+  rules_from_sidecars_ = false;
   subscribers_->entries.clear();
   shader_dir_utf8_.clear();
   total_reloads_ = 0u;

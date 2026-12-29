@@ -18,6 +18,10 @@
 
 namespace mosaic::gfx {
 
+/// The stage as it appears in compiled shader names: "vertex", "fragment", "compute", "hull" or
+/// "domain".
+[[nodiscard]] MOSAIC_GFX_API const char *ShaderStageName(rhi::ShaderStage stage) noexcept;
+
 /// Payload delivered to subscribers when a watched SPIR-V shader reloads on the GPU device.
 struct ShaderReloadEvent {
   std::string name; ///< As subscribed.
@@ -65,6 +69,8 @@ struct ShaderRecompileConfig {
   std::string cook;       ///< mosaic-cook executable.
   std::string slangc;     ///< Empty lets mosaic-cook find it.
   std::vector<std::string> include_dirs;
+  /// Empty takes them from the .spv.json sidecars that mosaic-cook left in output_dir, and then
+  /// only the shaders somebody subscribed to are recooked.
   std::vector<ShaderSourceRule> rules;
 };
 
@@ -125,6 +131,7 @@ private:
 
   std::string shader_dir_utf8_;
   ShaderRecompileConfig recompile_{};
+  bool rules_from_sidecars_ = false;
   std::unique_ptr<platform::FileWatcher> watcher_;
   std::unique_ptr<platform::FileWatcher> source_watcher_;
   std::mutex pending_mutex_;

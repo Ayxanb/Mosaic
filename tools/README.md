@@ -23,7 +23,7 @@ Bundles a pack directory into a standard `.zip` archive (Store level-0 + 4 KB al
 ```text
 mosaic-cook reflect-spv <input.spv> <output.spv.json>
 ```
-Inspects a compiled SPIR-V binary and writes a `.spv.json` reflection sidecar: entry points, descriptor sets and bindings, storage classes, compute local sizes, and for push-constant, uniform, and storage-buffer blocks the struct name (`type_name`) and byte size/stride (`size`). `tests/fuzz/fuzz_spirv_reflect.cpp` fuzzes this reflector, and `tests/fuzz/fuzz_ktx2.cpp` reads textures written by the cooker.
+Inspects a compiled SPIR-V binary and writes a `.spv.json` reflection sidecar: the source file name (from `cook-shader`), entry points, descriptor sets and bindings, storage classes, compute local sizes, and for push-constant, uniform, and storage-buffer blocks the struct name (`type_name`) and byte size/stride (`size`). `tests/fuzz/fuzz_spirv_reflect.cpp` fuzzes this reflector, and `tests/fuzz/fuzz_ktx2.cpp` reads textures written by the cooker.
 
 ```text
 mosaic-cook reflect-slang <input.slang> <output.json> [--slangc <path>] [--entry <name>] [--stage <stage>] [--target <target>] [--include <dir>]

@@ -461,11 +461,11 @@ Create the uploader once with `StagingUploader::Create(device)`. During a frame,
 ### Runtime Shader Hot Reload
 `ShaderHotReloader` (`<mosaic/gfx/shader_hot_reload.hpp>`) watches a directory of compiled shaders. `Subscribe("fade.fragment", stage, callback)` returns a `ShaderSubscription` that unsubscribes when destroyed; any number of subscribers may share a shader, and each gets its own module. `ShaderPipeline::AttachHotReload` subscribes for you. Call `PollAndReload(device, dt)` once a frame, outside `BeginFrame`/`EndFrame`.
 
-`WatchSources` also recooks changed `.slang` files with `mosaic-cook` (blocking that one poll). A shader that fails to compile or load is logged and the previous pipeline stays. Destroying a replaced pipeline is safe while frames are in flight, because the RHI releases it only once the GPU is done.
+`WatchSources` also recooks changed `.slang` files with `mosaic-cook` (blocking that one poll). It finds out what to cook from the `.spv.json` sidecars next to the compiled shaders, or from `rules` you list. A shader that fails to compile or load is logged and the previous pipeline stays. Destroying a replaced pipeline is safe while frames are in flight, because the RHI releases it only once the GPU is done.
 
-Debug builds of `examples/hello_3d` use this: edit `engine/assets/shaders_slang/sky_dome.slang` while it runs. `examples/vulkan_sandbox` draws with a `ShaderPipeline` attached to a reloader: edit `sandbox.slang` and build the `mosaic_shader_sandbox` target. With `MOSAIC_ENABLE_FILE_WATCHER=OFF` (the shipping preset) the watch calls return `UnsupportedFormat`.
+Debug builds of `examples/hello_3d` use all of this: edit `engine/assets/shaders_slang/sky_dome.slang` while it runs. `examples/vulkan_sandbox` draws with a `ShaderPipeline` attached to a reloader: edit `sandbox.slang` and build the `mosaic_shader_sandbox` target. With `MOSAIC_ENABLE_FILE_WATCHER=OFF` (the shipping preset) the watch calls return `UnsupportedFormat`.
 
-`Forward3DPipeline` subscribes to nothing by itself. A callback that reloads one of its passes must go through the pipeline object (`Pbr()`, `Sky()`), which returns null once it is destroyed, and never keep a pointer to a pass.
+`Forward3DPipeline::AttachHotReload(reloader)` subscribes to every shader its configuration uses. After `PollAndReload`, call `ReloadChangedShaders(assets)`: it creates the passes again if one of them changed. Never keep a pointer to a pass (`Pbr()`, `Sky()`) across that call.
 
 ## Screenshots and Golden Frames
 `mosaic::gfx::FrameCapture` (`<mosaic/gfx/frame_capture.hpp>`) copies a color target or the backbuffer into a readback buffer during a frame. `TryRead()` returns the pixels once the GPU is done without stalling; `Read()` waits. A pooled target must be created with `TextureUsage::TransferSource`.

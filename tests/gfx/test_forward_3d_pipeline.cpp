@@ -15,6 +15,7 @@
 #include <mosaic/gfx_3d/depth_convention.hpp>
 #include <mosaic/gfx/shader_hot_reload.hpp>
 #include <mosaic/platform/filesystem.hpp>
+#include <mosaic/platform/process.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 #include "test_stub_shaders.hpp"
@@ -371,6 +372,31 @@ TEST_SUITE("Forward3DPipeline") {
     CHECK_FALSE(build("same_", "same_").has_value());
   }
 
+  TEST_CASE("RenderFrame records a frame, skips an empty one and passes errors on") {
+    Rig rig;
+    u32 recorded = 0u;
+    const auto record = [&recorded](FrameBuilder &frame) -> VoidResult {
+      ++recorded;
+      frame.AddPass("Clear").SideEffect().Execute([](RenderPassCtx &) -> VoidResult { return {}; });
+      return {};
+    };
+    const u64 before = rig.ctx.FrameIndex();
+    REQUIRE(rig.ctx.RenderFrame(*rig.device, record).has_value());
+    CHECK(recorded == 1u);
+    CHECK(rig.ctx.FrameIndex() == before + 1u);
+
+    const auto failed = rig.ctx.RenderFrame(*rig.device, [](FrameBuilder &) -> VoidResult {
+      return std::unexpected(Error{ErrorCategory::InvalidArgument, "no camera"});
+    });
+    REQUIRE_FALSE(failed.has_value());
+    CHECK(failed.error().message == "no camera");
+    CHECK(rig.ctx.RenderFrame(*rig.device, record).has_value());
+
+    REQUIRE(rig.ctx.Resize(*rig.device, 0u, 0u));
+    CHECK(rig.ctx.RenderFrame(*rig.device, record).has_value());
+    CHECK(recorded == 2u);
+  }
+
   TEST_CASE("Failed and skipped frames leave the pipeline usable") {
     Rig rig;
     auto pipeline = Make(rig);
@@ -585,4 +611,61 @@ TEST_SUITE("Forward3DPipeline") {
 
 } /* TEST_SUITE("Forward3DPipeline") */
 
+#endif
+
+#if defined(MOSAIC_TEST_HAS_SHADERS) && defined(MOSAIC_HAS_FILE_WATCHER)
+TEST_CASE("Forward3DPipeline subscribes to every built-in shader and rebuilds after a reload") {
+  using namespace mosaic;
+  auto device = rhi::RhiDevice::Create({});
+  if (!device) {
+    MESSAGE("Skipping: ", device.error().message);
+    return;
+  }
+  rhi::RhiDevice &dev = **device;
+  const std::filesystem::path exe =
+      PathFromUtf8<std::filesystem::path>(platform::GetExecutablePath());
+  const std::filesystem::path shaders = exe.parent_path() / "content/engine/assets/shaders";
+  Assets assets;
+  REQUIRE(assets.MountEngineDefaults(platform::GetExecutablePath()).has_value());
+
+  gfx::ShaderHotReloader reloader;
+  REQUIRE(reloader.WatchDirectory(shaders).has_value());
+  auto created = gfx_3d::Forward3DPipeline::Create(dev, assets,
+                                                   {.enable_water = true,
+                                                    .enable_decals = true,
+                                                    .enable_outlines = true,
+                                                    .enable_particles_3d = true});
+  REQUIRE_MESSAGE(created.has_value(), (created ? "" : created.error().message));
+  created->AttachHotReload(reloader);
+  gfx_3d::Forward3DPipeline pipeline = std::move(*created);
+  CHECK_FALSE(pipeline.ReloadChangedShaders(assets).value());
+
+  const std::string extension(dev.GetCaps().shader_extension);
+  u32 reloaded = 0u;
+  for (const auto &entry : std::filesystem::directory_iterator(shaders)) {
+    const std::string file = entry.path().filename().string();
+    const bool other_module = file.starts_with("skinning.");
+    const bool unsupported =
+        file.starts_with("forward_pbr_tess.") && !dev.GetCaps().tessellation_shader;
+    if (!file.ends_with(extension) || other_module || unsupported) {
+      continue;
+    }
+    const auto accepted =
+        reloader.ReloadFileNow(dev, file.substr(0u, file.size() - extension.size()));
+    CHECK_MESSAGE(accepted.value_or(false), file);
+    ++reloaded;
+  }
+  CHECK(reloaded > 30u);
+
+  const auto rebuilt = pipeline.ReloadChangedShaders(assets);
+  REQUIRE_MESSAGE(rebuilt.has_value(), (rebuilt ? "" : rebuilt.error().message));
+  CHECK(*rebuilt);
+  CHECK(pipeline.IsValid());
+  CHECK_FALSE(pipeline.ReloadChangedShaders(assets).value());
+  /* The subscriptions moved over to the rebuilt passes. */
+  CHECK(reloader.ReloadFileNow(dev, "sky_dome.vertex").value_or(false));
+  CHECK(pipeline.ReloadChangedShaders(assets).value_or(false));
+  pipeline.Destroy();
+  CHECK_FALSE(reloader.ReloadFileNow(dev, "sky_dome.vertex").has_value());
+}
 #endif

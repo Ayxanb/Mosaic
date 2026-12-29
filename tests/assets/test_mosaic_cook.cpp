@@ -614,6 +614,11 @@ TEST_SUITE("MosaicCook") {
     CHECK(*frame.Find("type_name")->AsString() == "Frame");
     CHECK(*frame.Find("binding")->AsU64() == 3u);
 
+    CHECK_FALSE(json->Contains("source"));
+    const auto named = JsonValue::Parse(cook::ReflectSpirv(spirv, "lit.slang").value());
+    REQUIRE(named.has_value());
+    CHECK(*named->Find("source")->AsString() == "lit.slang");
+
     CHECK_FALSE(cook::ReflectSpirv(spirv.first(19u)).has_value());
     CHECK_FALSE(cook::ReflectSpirv(spirv.first(spirv.size() - 4u)).has_value());
     words[0] = 0u;

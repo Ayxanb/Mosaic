@@ -544,7 +544,9 @@ int CmdCookShader(const mosaic::cook::CookShaderOptions &opts) {
     temp_reflect.path.clear();
   }
   if (!opts.reflect_json.empty()) {
-    const auto sidecar = mosaic::cook::ReflectSpirv(*compiled);
+    const std::u8string source = opts.input_slang.filename().u8string();
+    const auto sidecar = mosaic::cook::ReflectSpirv(
+        *compiled, {reinterpret_cast<const char *>(source.data()), source.size()});
     if (!sidecar) {
       return Fail(sidecar.error());
     }
