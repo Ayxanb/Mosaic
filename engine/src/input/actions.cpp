@@ -545,6 +545,23 @@ std::vector<ActionBindingInfo> ActionMap::ListActions() {
   return out;
 }
 
+std::vector<AxisBindingInfo> ActionMap::ListAxes() {
+  std::vector<AxisBindingInfo> out;
+  const auto &axes = state_->axes;
+  out.reserve(axes.size());
+  for (u32 i = 0; i < axes.size(); ++i) {
+    const AxisState::KeyPair keys =
+        axes[i].key_pairs.empty() ? AxisState::KeyPair{kNoKey, kNoKey} : axes[i].key_pairs.front();
+    out.push_back({i, axes[i].name, axes[i].context, keys.positive, keys.negative});
+  }
+  return out;
+}
+
+void ActionMap::SetPrimaryAxisKeyBinding(u32 axis, Keys positive, Keys negative) {
+  if (axis < state_->axes.size())
+    state_->axes[axis].key_pairs = {{positive, negative}};
+}
+
 void ActionMap::SetPrimaryKeyBinding(u32 action, Keys key) {
   if (action >= state_->actions.size())
     return;

@@ -210,6 +210,37 @@ TEST_CASE("InputActions: gamepad button rebind API - list/set/display, "
   actions.UpdateActions();
 }
 
+TEST_CASE("InputActions: an axis takes new keys and keeps its gamepad binding") {
+  input::ActionMap actions;
+  const u32 axis = actions.RegisterAxis("MoveX");
+  CHECK(actions.ListAxes().front().positive_key == input::kNoKey);
+  actions.BindAxisKeys(axis, input::Keys::D, input::Keys::A);
+  actions.BindAxisKeys(axis, input::Keys::Right, input::Keys::Left);
+  actions.BindGamepadAxis(axis, input::GamepadAxis::LeftX);
+
+  actions.SetPrimaryAxisKeyBinding(axis, input::Keys::L, input::Keys::J);
+  actions.SetPrimaryAxisKeyBinding(input::kInvalidId, input::Keys::K, input::Keys::K);
+  const auto info = actions.ListAxes();
+  REQUIRE(info.size() == 1u);
+  CHECK(info.front().id == axis);
+  CHECK(info.front().name == "MoveX");
+  CHECK(info.front().positive_key == input::Keys::L);
+  CHECK(info.front().negative_key == input::Keys::J);
+
+  input::internal::ResetState();
+  input::internal::ProcessKey(input::Keys::D, true);
+  actions.UpdateActions();
+  CHECK(actions.AxisValue(axis) == 0.0f);
+  input::internal::ProcessKey(input::Keys::L, true);
+  actions.UpdateActions();
+  CHECK(actions.AxisValue(axis) == 1.0f);
+  input::internal::ResetState();
+  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, -1.0f);
+  actions.UpdateActions();
+  CHECK(actions.AxisValue(axis) == -1.0f);
+  actions.ClearSyntheticGamepadsForTest();
+}
+
 TEST_CASE("InputActions: rebinding the same key twice does not accumulate (A7)") {
   input::ActionMap actions;
   /* A hot-reloaded project DLL re-runs its binding setup; RegisterAction
