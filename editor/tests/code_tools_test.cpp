@@ -195,6 +195,12 @@ TEST_CASE("code project: scaffolding, modules, validation, and C++ templates") {
   CHECK(fs::is_regular_file(game / "source" / "game.cpp"));
   CHECK(fs::is_regular_file(game / "source" / "game_modules.hpp"));
   CHECK(ReadAll(game / "CMakeLists.txt").find("source/*.cpp") != std::string::npos);
+  // The library must be made as the editor is, or the editor refuses it.
+#if defined(NDEBUG)
+  CHECK(ReadAll(game / "CMakePresets.json").contains(R"("CMAKE_BUILD_TYPE": "Release")"));
+#else
+  CHECK(ReadAll(game / "CMakePresets.json").contains(R"("CMAKE_BUILD_TYPE": "Debug")"));
+#endif
 
   // Module validation helpers.
   CHECK_FALSE(ValidateModuleName("BadName"));

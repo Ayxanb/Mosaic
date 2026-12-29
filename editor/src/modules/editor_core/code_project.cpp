@@ -145,20 +145,45 @@ namespace fs = std::filesystem;
       source_dir, source_dir);
 }
 
+// The editor loads the game's library, so both need the same compiler and configuration.
+struct Toolchain {
+  const char *c = "clang";
+  const char *cxx = "clang++";
+  const char *build_type = "Debug";
+};
+
+[[nodiscard]] constexpr Toolchain EditorToolchain() noexcept {
+  Toolchain made;
+#if defined(_MSC_VER) && defined(__clang__)
+  made.c = made.cxx = "clang-cl";
+#elif defined(_MSC_VER)
+  made.c = made.cxx = "cl";
+#elif !defined(__clang__)
+  made.c = "gcc";
+  made.cxx = "g++";
+#endif
+#if defined(NDEBUG)
+  made.build_type = "Release";
+#endif
+  return made;
+}
+
 [[nodiscard]] std::string MakeCMakePresets(std::string_view sdk_prefix) {
+  constexpr Toolchain kToolchain = EditorToolchain();
   std::string prefix_path = "$env{MOSAIC_SDK_DIR}";
   if (!sdk_prefix.empty()) {
     prefix_path += ";" + ForwardSlashes(sdk_prefix);
   }
   JsonValue cache = JsonValue::Object();
-  (void)cache.Set("CMAKE_C_COMPILER", JsonValue("clang"));
-  (void)cache.Set("CMAKE_CXX_COMPILER", JsonValue("clang++"));
-  (void)cache.Set("CMAKE_BUILD_TYPE", JsonValue("Debug"));
+  (void)cache.Set("CMAKE_C_COMPILER", JsonValue(kToolchain.c));
+  (void)cache.Set("CMAKE_CXX_COMPILER", JsonValue(kToolchain.cxx));
+  (void)cache.Set("CMAKE_BUILD_TYPE", JsonValue(kToolchain.build_type));
   (void)cache.Set("CMAKE_PREFIX_PATH", JsonValue(std::string_view(prefix_path)));
 
   JsonValue cfg = JsonValue::Object();
   (void)cfg.Set("name", JsonValue("dev"));
-  (void)cfg.Set("displayName", JsonValue("Windows LLVM-MinGW Debug"));
+  const std::string title = std::format("{} {}", kToolchain.cxx, kToolchain.build_type);
+  (void)cfg.Set("displayName", JsonValue(std::string_view(title)));
   (void)cfg.Set("generator", JsonValue("Ninja"));
   (void)cfg.Set("binaryDir", JsonValue("${sourceDir}/build/dev"));
   (void)cfg.Set("cacheVariables", std::move(cache));
