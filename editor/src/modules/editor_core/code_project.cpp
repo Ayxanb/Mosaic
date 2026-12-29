@@ -123,7 +123,8 @@ namespace fs = std::filesystem;
       "  \"${{CMAKE_CURRENT_SOURCE_DIR}}/{}/*.cpp\")\n"
       "\n"
       "add_library(game MODULE ${{GAME_SOURCES}})\n"
-      "set_target_properties(game PROPERTIES PREFIX \"\")\n"
+      "set_target_properties(game PROPERTIES PREFIX \"\"\n"
+      "  SUFFIX \"${{CMAKE_SHARED_LIBRARY_SUFFIX}}\")\n"
       "target_include_directories(game PRIVATE \"${{CMAKE_CURRENT_SOURCE_DIR}}/{}\")\n"
       "target_compile_features(game PRIVATE cxx_std_23)\n"
       "target_compile_options(game PRIVATE\n"
@@ -145,20 +146,21 @@ namespace fs = std::filesystem;
       source_dir, source_dir);
 }
 
+// The editor loads only a library whose compiler and build type match its own.
 [[nodiscard]] std::string MakeCMakePresets(std::string_view sdk_prefix) {
   std::string prefix_path = "$env{MOSAIC_SDK_DIR}";
   if (!sdk_prefix.empty()) {
     prefix_path += ";" + ForwardSlashes(sdk_prefix);
   }
   JsonValue cache = JsonValue::Object();
-  (void)cache.Set("CMAKE_C_COMPILER", JsonValue("clang"));
-  (void)cache.Set("CMAKE_CXX_COMPILER", JsonValue("clang++"));
-  (void)cache.Set("CMAKE_BUILD_TYPE", JsonValue("Debug"));
+  (void)cache.Set("CMAKE_C_COMPILER", JsonValue(EDITOR_C_COMPILER));
+  (void)cache.Set("CMAKE_CXX_COMPILER", JsonValue(EDITOR_CXX_COMPILER));
+  (void)cache.Set("CMAKE_BUILD_TYPE", JsonValue(EDITOR_BUILD_TYPE));
   (void)cache.Set("CMAKE_PREFIX_PATH", JsonValue(std::string_view(prefix_path)));
 
   JsonValue cfg = JsonValue::Object();
   (void)cfg.Set("name", JsonValue("dev"));
-  (void)cfg.Set("displayName", JsonValue("Windows LLVM-MinGW Debug"));
+  (void)cfg.Set("displayName", JsonValue("The editor's compiler and build type"));
   (void)cfg.Set("generator", JsonValue("Ninja"));
   (void)cfg.Set("binaryDir", JsonValue("${sourceDir}/build/dev"));
   (void)cfg.Set("cacheVariables", std::move(cache));

@@ -736,16 +736,6 @@ TEST_CASE("modular game project: scaffolded modules compile and hot-reload in th
               ? VoidResult{}
               : VoidResult(std::unexpected(Error{ErrorCategory::Unknown, "DamageMath failed"})));
 
-  // Override game.json build commands to use the test environment's CMake/compiler/SDK prefix.
-  const auto quoted = [](const char *value) { return std::string("-D") + value; };
-  Write(dir / "game.json", "{\"library\": \"build/dev/game.dll\", \"build\": " +
-                               Commands({{"-S", ".", "-B", "build/dev", "-G", "Ninja",
-                                          quoted("CMAKE_BUILD_TYPE=" EDITOR_TEST_BUILD_TYPE),
-                                          quoted("CMAKE_CXX_COMPILER=" EDITOR_TEST_COMPILER),
-                                          quoted("CMAKE_PREFIX_PATH=" EDITOR_TEST_PREFIX_PATH)},
-                                         {"--build", "build/dev"}}) +
-                               "}");
-
   // GameLibrary detects newly created game.json without reopening the project.
   auto &game = editor.Get<GameLibrary>();
   auto &build = editor.Get<GameBuild>();

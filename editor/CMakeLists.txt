@@ -17,6 +17,14 @@ include(EditorShaders)
 include(EditorContent)
 enable_testing()
 
+# What the build of a new game project has to match, because the editor loads its library.
+foreach(_lang IN ITEMS C CXX)
+  cmake_path(GET CMAKE_${_lang}_COMPILER FILENAME _compiler)
+  string(REGEX REPLACE "\\.exe$" "" _compiler "${_compiler}")
+  list(APPEND EDITOR_TOOLCHAIN_DEFINITIONS "EDITOR_${_lang}_COMPILER=\"${_compiler}\"")
+endforeach()
+list(APPEND EDITOR_TOOLCHAIN_DEFINITIONS "EDITOR_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\"")
+
 add_subdirectory(vendor)
 add_subdirectory(assets/shaders_slang)
 

@@ -49,6 +49,7 @@ editor_add_test(code_tools_test
 )
 target_compile_definitions(code_tools_test PRIVATE
   "EDITOR_TEST_TMP=\"${CMAKE_CURRENT_BINARY_DIR}/code_tools_tmp\""
+  ${EDITOR_TOOLCHAIN_DEFINITIONS}
 )
 
 editor_add_test(theme_test SOURCES theme_test.cpp
