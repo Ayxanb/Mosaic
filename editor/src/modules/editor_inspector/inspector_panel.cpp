@@ -41,7 +41,7 @@ constexpr const char *kDegreeSign = "\xC2\xB0";
 constexpr f32 kIndent = 10.0f;
 constexpr f32 kColumnGap = 8.0f;
 constexpr f32 kSmallestLabel = 64.0f;
-constexpr f32 kLargestLabelShare = 0.42f;
+constexpr f32 kLargestLabelShare = 0.36f;
 
 [[nodiscard]] f32 Px(f32 at_scale_one) {
   return std::round(at_scale_one * ImGui::GetStyle().FontScaleMain);
@@ -252,8 +252,8 @@ void InspectorPanel::DrawVector(const Section &section, const FieldRow &row, f32
     numbers = {degrees.x, degrees.y, degrees.z, 0.0};
   }
   const std::array<ImU32, 4> colors = {
-      ToImU32(theme_->colors.danger), ToImU32(theme_->colors.success),
-      ToImU32(theme_->colors.accent), ToImU32(theme_->colors.text_muted)};
+      ToImU32(theme_->colors.axis_x), ToImU32(theme_->colors.axis_y),
+      ToImU32(theme_->colors.axis_z), ToImU32(theme_->colors.text_muted)};
   const f32 gap = Px(2.0f);
   const f32 each =
       std::floor((width - gap * static_cast<f32>(count - 1u)) / static_cast<f32>(count));

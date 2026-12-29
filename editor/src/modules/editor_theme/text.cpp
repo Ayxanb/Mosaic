@@ -41,6 +41,8 @@ bool EmptyState(const ThemeTokens &theme, const char *icon, const char *title, c
                 const char *action, f32 below) {
   const ImVec2 room = ImGui::GetContentRegionAvail();
   const f32 line = ImGui::GetFontSize();
+  // Its own, since lists pack their rows closer than text reads well.
+  ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(line * 0.5f, line * 0.4f));
   const f32 height = line * (kSymbolText + 4.0f + (action != nullptr ? 2.5f : 0.0f));
   ImGui::Dummy(ImVec2(0.0f, std::max((room.y - height - below) * kAbove, 0.0f)));
 
@@ -54,14 +56,18 @@ bool EmptyState(const ThemeTokens &theme, const char *icon, const char *title, c
   ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme.colors.text_muted));
   CenteredLines(hint, room.x);
   ImGui::PopStyleColor();
-  if (action == nullptr)
+  if (action == nullptr) {
+    ImGui::PopStyleVar();
     return false;
+  }
   ImGui::Dummy(ImVec2(0.0f, line * 0.3f));
   const f32 width = std::min(ImGui::CalcTextSize(action).x +
                                  2.0f * (ImGui::GetStyle().FramePadding.x + line * 0.4f),
                              room.x);
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() + std::floor((room.x - width) * 0.5f));
-  return ImGui::Button(action, ImVec2(width, line * 2.0f));
+  const bool pressed = ImGui::Button(action, ImVec2(width, line * 2.0f));
+  ImGui::PopStyleVar();
+  return pressed;
 }
 
 } // namespace mosaic::editor
