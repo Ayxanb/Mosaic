@@ -390,7 +390,7 @@ void AssetsPanel::DrawToolbar() {
 void AssetsPanel::DrawEmpty() {
   if (const auto *service = app_->Query<ThemeService>())
     EmptyState(service->Current(), ICON_LC_FOLDER, "No project is open",
-               "A project is a folder with the scenes and assets of a game.");
+               "A project is a folder with the scenes and assets of a game.", nullptr, Px(80.0f));
   ImGui::Dummy(ImVec2(0.0f, Px(4.0f)));
   const CommandRegistry &commands = *app_->Query<CommandRegistry>();
   const ImVec2 wide(ImGui::GetContentRegionAvail().x, Px(30.0f));

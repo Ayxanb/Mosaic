@@ -38,11 +38,11 @@ void PushTextSize(f32 size, ImFont *font) {
 }
 
 bool EmptyState(const ThemeTokens &theme, const char *icon, const char *title, const char *hint,
-                const char *action) {
+                const char *action, f32 below) {
   const ImVec2 room = ImGui::GetContentRegionAvail();
   const f32 line = ImGui::GetFontSize();
   const f32 height = line * (kSymbolText + 4.0f + (action != nullptr ? 2.5f : 0.0f));
-  ImGui::Dummy(ImVec2(0.0f, std::max((room.y - height) * kAbove, 0.0f)));
+  ImGui::Dummy(ImVec2(0.0f, std::max((room.y - height - below) * kAbove, 0.0f)));
 
   ImGui::PushStyleColor(ImGuiCol_Text, WithAlpha(theme.colors.text_muted, 0.6f));
   PushTextSize(kSymbolText * 0.75f);

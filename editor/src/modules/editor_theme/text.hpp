@@ -18,9 +18,10 @@ inline constexpr f32 kSymbolText = 3.0f; ///< An icon that stands for missing co
 void PushTextSize(f32 size, ImFont *font = nullptr);
 
 /// What a panel shows where it has no content yet: an icon, a title, what to do about it, and
-/// optionally the button that does it. Centered in the room that is left, a bit above the middle.
-/// Returns whether the button was pressed.
+/// optionally the button that does it. Centered in the room that is left, a bit above the middle;
+/// `below` is how much of it the caller needs for more of its own. Returns whether the button was
+/// pressed.
 bool EmptyState(const ThemeTokens &theme, const char *icon, const char *title, const char *hint,
-                const char *action = nullptr);
+                const char *action = nullptr, f32 below = 0.0f);
 
 } // namespace mosaic::editor
