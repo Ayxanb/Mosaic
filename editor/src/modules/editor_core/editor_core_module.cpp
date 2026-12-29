@@ -14,6 +14,7 @@
 #include "modules/editor_core/file_actions.hpp"
 #include "modules/editor_core/file_dialogs.hpp"
 #include "modules/editor_core/log_store.hpp"
+#include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
@@ -33,6 +34,18 @@ namespace {
 [[nodiscard]] FileActions &Files(App &app) { return *app.Query<FileActions>(); }
 
 [[nodiscard]] bool HasDialogs(App &app) { return app.Query<FileDialogs>() != nullptr; }
+
+// Saving ends play mode, and with it what was changed there. Nobody should learn that afterwards.
+[[nodiscard]] bool RefusesToSave(App &app) {
+  constexpr const char *kNotice = "scene.save";
+  auto *notices = app.Query<Notifications>();
+  const bool playing = app.Query<SceneDocument>()->Play() != PlayMode::Editing;
+  if (notices != nullptr && playing) {
+    notices->Post(kNotice, NoticeLevel::Info, "Stop playing to save the scene",
+                  "Changes made while playing are not kept.");
+  }
+  return playing;
+}
 
 [[nodiscard]] VoidResult AddFileCommands(CommandRegistry &commands) {
   using input::Keys;
@@ -55,7 +68,9 @@ namespace {
                            .category = "Scene",
                            .shortcut = KeyChord{.key = Keys::S, .ctrl = true},
                            .run = [](App &app) -> VoidResult {
-                             MOSAIC_TRY(Files(app).SaveScene());
+                             if (!RefusesToSave(app)) {
+                               MOSAIC_TRY(Files(app).SaveScene());
+                             }
                              return {};
                            }}));
   MOSAIC_TRY(commands.Add({.id = "scene.save_as",
@@ -64,7 +79,9 @@ namespace {
                            .shortcut = KeyChord{.key = Keys::S, .ctrl = true, .shift = true},
                            .enabled = &HasDialogs,
                            .run = [](App &app) -> VoidResult {
-                             MOSAIC_TRY(Files(app).SaveSceneAs());
+                             if (!RefusesToSave(app)) {
+                               MOSAIC_TRY(Files(app).SaveSceneAs());
+                             }
                              return {};
                            }}));
   MOSAIC_TRY(commands.Add({.id = "project.open",

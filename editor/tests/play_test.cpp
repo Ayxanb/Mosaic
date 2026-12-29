@@ -253,6 +253,28 @@ TEST_CASE("play: changes made while playing are not kept") {
   CHECK(editor.Create("Next") != made);
 }
 
+TEST_CASE("play: the save commands wait until it stops") {
+  const fs::path file = Scratch("save_command") / "box.scene.json";
+  Editor editor;
+  editor.CreateBox("Box", {0.0f, 5.0f, 0.0f});
+  Require(editor.Document().SaveAs(Utf8(file)));
+  const EditId more = editor.Create("More");
+  editor.Command("play.toggle");
+  for (const char *id : {"scene.save", "scene.save_as"}) {
+    if (editor.Get<CommandRegistry>().IsEnabled(editor.app, id)) {
+      editor.Command(id);
+    }
+    CHECK(editor.Document().Play() == PlayMode::Playing);
+    CHECK(editor.Document().IsDirty());
+  }
+  REQUIRE(editor.notices.Active().size() == 1u);
+  CHECK(editor.notices.Active().front().level == NoticeLevel::Info);
+  editor.Command("play.stop");
+  editor.Command("scene.save");
+  CHECK_FALSE(editor.Document().IsDirty());
+  CHECK(editor.At(more).IsValid());
+}
+
 TEST_CASE("play: files end the session first") {
   const fs::path dir = Scratch("files");
   const std::string file = Utf8(dir / "box.scene.json");
