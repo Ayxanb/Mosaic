@@ -5,6 +5,7 @@
 //   grid      thumbnails of a folder          search     a search and a filter
 //   texture, channel, pixels, mesh, patched, json, sound, shader, other
 //             the preview of such a file; "channel" shows alpha, "pixels" the picture at 1:1
+//   close     a mesh opened and closed with Escape in every 40 frames, printing how often
 //   broken    a shader that stops compiling, with its notice
 //   empty     no project                      ask        the question about unsaved changes
 //   drop      files dragged onto fields of the inspector, printing what they did
@@ -494,6 +495,16 @@ struct Check {
           (void)app->Query<UndoStack>()->Execute(MakeCreateEntity(ctx, {.name = "Pier"}));
           app->Query<FileActions>()->OpenSceneAsset("scenes/port.scene.json");
         });
+      }
+      if (scene == "close" && frame >= 20u) {
+        const u32 turn = (frame - 20u) % 40u;
+        if (turn == 0u) {
+          Show("models/vase.obj");
+        } else if (turn == 30u || turn == 31u) {
+          ImGui::GetIO().AddKeyEvent(ImGuiKey_Escape, turn == 30u);
+        } else if (turn == 35u && app->Query<AssetPreview>()->Path().empty()) {
+          std::printf("closed %u\n", (frame - 20u) / 40u + 1u);
+        }
       }
       constexpr std::array<std::array<const char *, 2>, 11> kShown{
           {{"texture", "textures/leaf.tga"},

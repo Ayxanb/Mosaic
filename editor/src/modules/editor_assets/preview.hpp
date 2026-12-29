@@ -40,7 +40,8 @@ public:
   ~Preview();
 
   /// Follows `path`: draws the card for it, or nothing when it is empty. `changed` are the files
-  /// that changed on disk since the last call. Returns false when the user closed the card.
+  /// that changed on disk since the last call. Returns false when the user closed the card; what it
+  /// shows is kept until the next call, because the frame being built still reads it.
   [[nodiscard]] bool Draw(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &snapshot,
                           const std::string &path, std::span<const std::string> changed,
                           const ThemeTokens &theme);

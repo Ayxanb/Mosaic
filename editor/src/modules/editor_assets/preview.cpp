@@ -446,11 +446,9 @@ bool Preview::Draw(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &s
   const bool escape =
       !popup && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
   ImGui::End();
-  if (outside || escape || !open) {
-    Close();
-    return false;
-  }
-  return true;
+  // What was drawn is read when the frame's graph runs, after this. The caller clears the path, so
+  // the next call lets go of it.
+  return !(outside || escape || !open);
 }
 
 void Preview::DrawHeader(App &app, const AssetSnapshot &snapshot, const ThemeTokens &theme,
