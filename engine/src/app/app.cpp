@@ -13,7 +13,7 @@
 #include <mosaic/core/crash_reporter.hpp>
 #include <mosaic/core/cvar.hpp>
 #include <mosaic/core/jobsystem.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 
 #include "app_log.hpp"
 

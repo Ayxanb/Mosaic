@@ -11,7 +11,6 @@
 #include <mosaic/base/logging.hpp>
 #include <mosaic/core/crash_reporter.hpp>
 #include <mosaic/core/frame_allocator.hpp>
-#include <mosaic/core/logging.hpp>
 #include <mosaic/platform/platform.hpp>
 
 namespace {

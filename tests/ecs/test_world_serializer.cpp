@@ -14,7 +14,7 @@
 #include <mosaic/animation/components.hpp>
 #include <mosaic/audio/components.hpp>
 #include <mosaic/base/hash.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 #include <mosaic/ecs/asset_guid.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/reflect_codec.hpp>

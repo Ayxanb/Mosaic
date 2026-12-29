@@ -16,7 +16,6 @@
 #include <vector>
 
 #include <mosaic/base/logging.hpp>
-#include <mosaic/core/logging.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace {

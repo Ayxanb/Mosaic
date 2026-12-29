@@ -6,7 +6,7 @@
 #include <doctest.h>
 
 #include <mosaic/core/jobsystem.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 
 #include <cstdio>
 #include <cstdlib>

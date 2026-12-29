@@ -2,7 +2,7 @@
 
 ## 1. Logging & Crash Breadcrumbs
 
-Headers: `<mosaic/base/logging.hpp>` (macros, categories, lifecycle, sinks, file rotation, level specs, breadcrumbs; `<mosaic/core/logging.hpp>` forwards to it), `<mosaic/core/crash_reporter.hpp>`.
+Headers: `<mosaic/base/logging.hpp>` (macros, categories, lifecycle, sinks, file rotation, level specs, breadcrumbs), `<mosaic/core/crash_reporter.hpp>`.
 
 ### Lifecycle and output
 

@@ -11,7 +11,7 @@
 #include <vector>
 
 #include <mosaic/core/cvar.hpp>
-#include <mosaic/core/logging.hpp>
+#include <mosaic/base/logging.hpp>
 #include <mosaic/core/profiler.hpp>
 #include <mosaic/platform/filesystem.hpp>
 #include <mosaic/platform/input.hpp>
