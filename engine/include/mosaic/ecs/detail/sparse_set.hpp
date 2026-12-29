@@ -24,7 +24,6 @@ struct BaseSparseSet {
   virtual void Remove(u32 index) noexcept = 0;
   virtual bool Has(u32 index) const noexcept = 0;
   virtual u64 size() const noexcept = 0;
-  virtual u64 GetEpoch() const noexcept = 0;
   virtual u32 MaxAddedTick() const noexcept = 0;
   virtual u32 MaxChangedTick() const noexcept = 0;
   virtual u32 AddedTickForEntity(u32 index) const noexcept = 0;
@@ -46,7 +45,6 @@ template <typename T> struct SparseSet final : BaseSparseSet {
   std::vector<Entity> entities;   // parallel to dense
   std::vector<u32> added_ticks;   // parallel to dense
   std::vector<u32> changed_ticks; // parallel to dense
-  u64 epoch = 0;
   u32 max_added_tick = 0;
   std::atomic<u32> max_changed_tick{0u};
 
@@ -73,7 +71,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
   SparseSet(const SparseSet &other)
     requires std::is_copy_constructible_v<T>
       : BaseSparseSet(other), sparse(other.sparse), dense(other.dense), entities(other.entities),
-        added_ticks(other.added_ticks), changed_ticks(other.changed_ticks), epoch(other.epoch),
+        added_ticks(other.added_ticks), changed_ticks(other.changed_ticks),
         max_added_tick(other.max_added_tick),
         max_changed_tick(other.max_changed_tick.load(std::memory_order_acquire)) {}
 
@@ -87,7 +85,6 @@ template <typename T> struct SparseSet final : BaseSparseSet {
     entities = other.entities;
     added_ticks = other.added_ticks;
     changed_ticks = other.changed_ticks;
-    epoch = other.epoch;
     max_added_tick = other.max_added_tick;
     max_changed_tick.store(other.max_changed_tick.load(std::memory_order_acquire),
                            std::memory_order_release);
@@ -97,10 +94,8 @@ template <typename T> struct SparseSet final : BaseSparseSet {
   SparseSet(SparseSet &&other) noexcept
       : BaseSparseSet(other), sparse(std::move(other.sparse)), dense(std::move(other.dense)),
         entities(std::move(other.entities)), added_ticks(std::move(other.added_ticks)),
-        changed_ticks(std::move(other.changed_ticks)), epoch(other.epoch),
-        max_added_tick(other.max_added_tick),
+        changed_ticks(std::move(other.changed_ticks)), max_added_tick(other.max_added_tick),
         max_changed_tick(other.max_changed_tick.load(std::memory_order_acquire)) {
-    other.epoch = 0;
     other.max_added_tick = 0;
     other.max_changed_tick.store(0u, std::memory_order_release);
   }
@@ -113,11 +108,9 @@ template <typename T> struct SparseSet final : BaseSparseSet {
     entities = std::move(other.entities);
     added_ticks = std::move(other.added_ticks);
     changed_ticks = std::move(other.changed_ticks);
-    epoch = other.epoch;
     max_added_tick = other.max_added_tick;
     max_changed_tick.store(other.max_changed_tick.load(std::memory_order_acquire),
                            std::memory_order_release);
-    other.epoch = 0;
     other.max_added_tick = 0;
     other.max_changed_tick.store(0u, std::memory_order_release);
     return *this;
@@ -139,7 +132,6 @@ template <typename T> struct SparseSet final : BaseSparseSet {
     sparse[e.index] = slot;
     max_added_tick = tick;
     UpdateMaxTick(max_changed_tick, tick);
-    ++epoch;
     return dense.back();
   }
 
@@ -167,7 +159,6 @@ template <typename T> struct SparseSet final : BaseSparseSet {
     added_ticks.pop_back();
     changed_ticks.pop_back();
     sparse[index] = ABSENT;
-    ++epoch;
   }
 
   [[nodiscard]] MOSAIC_INLINE T *Get(u32 index) noexcept {
@@ -196,7 +187,6 @@ template <typename T> struct SparseSet final : BaseSparseSet {
   }
 
   MOSAIC_INLINE u64 size() const noexcept override { return dense.size(); }
-  MOSAIC_INLINE u64 GetEpoch() const noexcept override { return epoch; }
   MOSAIC_INLINE u32 MaxAddedTick() const noexcept override { return max_added_tick; }
   MOSAIC_INLINE u32 MaxChangedTick() const noexcept override {
     return max_changed_tick.load(std::memory_order_acquire);

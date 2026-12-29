@@ -79,7 +79,6 @@ public:
     Archetype &arch = archetypes_[rec.archetype_id];
     for (u32 c = 0; c < static_cast<u32>(arch.columns.size()); ++c) {
       arch.columns[c].SwapRemove(rec.row);
-      BumpEpoch(arch.types[c]);
     }
     SwapRemoveEntityEntry(arch, rec.row);
     records_[e.index] = EntityRecord{};
@@ -127,7 +126,6 @@ public:
     dst.entities.push_back(e);
     SwapRemoveEntityEntry(src, src_row);
     records_[e.index] = EntityRecord{.archetype_id = dst_id, .row = dst_row};
-    BumpEpoch(id);
 
     return dst.columns[new_col].Data<T>()[dst_row];
   }
@@ -166,7 +164,6 @@ public:
 
     for (u32 c = 0u; c < static_cast<u32>(dst.columns.size()); ++c) {
       (void)dst.columns[c].PushUninitialized(tick, tick);
-      BumpEpoch(dst.types[c]);
     }
     dst.NotifyChanged(tick);
     dst.entities.push_back(e);
@@ -208,7 +205,6 @@ public:
     dst.entities.push_back(e);
     SwapRemoveEntityEntry(src, src_row);
     records_[e.index] = EntityRecord{.archetype_id = dst_id, .row = dst_row};
-    BumpEpoch(id);
   }
 
   template <typename T> [[nodiscard]] MOSAIC_INLINE T *TryGetMutable(Entity e, u32 tick) noexcept {
@@ -309,10 +305,6 @@ public:
     return total;
   }
 
-  [[nodiscard]] u64 StructuralEpoch(ComponentId id) const noexcept {
-    return id < structural_epochs_.size() ? structural_epochs_[id] : 0u;
-  }
-
   /// Hot-reload safe teardown of one archetype component type: migrates all live
   /// entities out of archetypes containing `id` (destroying all instances of
   /// `id` while the owning DLL is still mapped), retires those archetypes,
@@ -398,8 +390,6 @@ public:
     component_archetypes_[id].clear();
     if (id < type_infos_.size())
       type_infos_[id] = ComponentTypeInfo{};
-    BumpEpoch(id);
-    ++graph_version_;
   }
 
   /// Points the type info of `info.id` and every column holding it at the
@@ -430,10 +420,7 @@ public:
     type_infos_.clear();
     for (auto &refs : component_archetypes_)
       refs.clear();
-    for (u64 &ep : structural_epochs_)
-      ++ep;
     InitEmptyArchetype();
-    ++graph_version_;
   }
 
   [[nodiscard]] Result<ArchetypeStorage> Clone() const {
@@ -463,8 +450,6 @@ public:
     copy.records_ = records_;
     copy.type_infos_ = type_infos_;
     copy.component_archetypes_ = component_archetypes_;
-    copy.structural_epochs_ = structural_epochs_;
-    copy.graph_version_ = graph_version_;
     return copy;
   }
 
@@ -472,8 +457,6 @@ public:
     for (Archetype &archetype : archetypes_)
       archetype.ClampChangeTicks(now);
   }
-
-  [[nodiscard]] MOSAIC_INLINE u64 GraphVersion() const noexcept { return graph_version_; }
 
   [[nodiscard]] MOSAIC_INLINE u32 ActiveArchetypeCount() const noexcept {
     u32 count = 0u;
@@ -518,13 +501,6 @@ private:
       type_infos_.resize(needed);
     if (component_archetypes_.size() < needed)
       component_archetypes_.resize(needed);
-    if (structural_epochs_.size() < needed)
-      structural_epochs_.resize(needed, 0u);
-  }
-
-  void BumpEpoch(ComponentId id) noexcept {
-    if (id < structural_epochs_.size())
-      ++structural_epochs_[id];
   }
 
   void SwapRemoveEntityEntry(Archetype &arch, u32 row) noexcept {
@@ -559,7 +535,6 @@ private:
     }
     archetypes_.push_back(std::move(arch));
     archetype_lookup_.emplace(std::move(key), new_id);
-    ++graph_version_;
     return new_id;
   }
 
@@ -628,8 +603,6 @@ private:
   std::vector<EntityRecord> records_;
   std::vector<ComponentTypeInfo> type_infos_;
   std::vector<std::vector<ArchetypeColumnRef>> component_archetypes_;
-  std::vector<u64> structural_epochs_;
-  u64 graph_version_ = 1u;
 };
 
 } // namespace mosaic::ecs::detail

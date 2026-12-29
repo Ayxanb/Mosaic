@@ -99,7 +99,6 @@ public:
   /// True while any query of this world is being iterated.
   [[nodiscard]] bool IsIteratingQueries() const noexcept { return active_queries_.Load() > 0u; }
   [[nodiscard]] u32 ActiveQueryCount() const noexcept { return active_queries_.Load(); }
-  [[nodiscard]] u64 StructuralEpoch() const noexcept { return structural_epoch_; }
 
   /// Replaces the fatal check on structural changes during iteration with `fn`, after which the
   /// change proceeds. Meant for tests; nullptr restores the check.
@@ -140,7 +139,6 @@ public:
     AssertNoActiveQueries("World::Create");
     const Entity e = entities_.Create();
     archetypes_.AttachEntity(e);
-    ++structural_epoch_;
     return e;
   }
 
@@ -410,7 +408,6 @@ public:
     sparse_.RemoveEntity(entity);
     relations_.RemoveEntity(entity);
     entities_.Destroy(entity);
-    ++structural_epoch_;
   }
 
   [[nodiscard]] bool IsValid(Entity entity) const noexcept { return entities_.IsValid(entity); }
@@ -436,7 +433,6 @@ public:
     on_component_removed_hooks_.clear();
     destroying_entities_.clear();
     instance_id_ = detail::NextWorldInstanceId();
-    ++structural_epoch_;
   }
 
   /// Attaches T, constructed from `args`. A dead entity or an already attached T is fatal, as is a
@@ -451,7 +447,6 @@ public:
       result = &sparse_.GetOrCreate<T>(ComponentIdFor<T>())
                     .AddWithTick(entity, CurrentTick(), std::forward<Args>(args)...);
     }
-    ++structural_epoch_;
     if (!on_component_added_hooks_.empty()) {
       if (InvokeComponentHooks(on_component_added_hooks_, ComponentIdFor<T>(), entity)) {
         T *refreshed = TryGet<T>(entity);
@@ -501,17 +496,6 @@ public:
     }
   }
 
-  /// Counter that increases on structural changes to T's storage, for caching. Value mutations do
-  /// not move it.
-  template <typename T> [[nodiscard]] u64 StorageEpoch() const noexcept {
-    const ComponentId id = ComponentIdFor<T>();
-    if constexpr (ComponentStorageMode<T>() == StorageMode::Archetype) {
-      return archetypes_.StructuralEpoch(id);
-    } else {
-      return sparse_.Epoch(id);
-    }
-  }
-
   [[nodiscard]] u32 ArchetypeCount() const noexcept { return archetypes_.ActiveArchetypeCount(); }
 
   [[nodiscard]] bool HasById(Entity entity, ComponentId id) const noexcept {
@@ -540,7 +524,6 @@ public:
       archetypes_.RemoveById(entity, id);
     else
       sparse_.Base(id)->Remove(entity.index);
-    ++structural_epoch_;
   }
 
   /// Destroys every instance of `id` and the per-world type info without running hooks, so no code
@@ -549,7 +532,6 @@ public:
     AssertNoActiveQueries("World::ResetComponent");
     archetypes_.ResetComponent(id);
     sparse_.Reset(id);
-    ++structural_epoch_;
   }
 
   /// A component type this world holds storage or type info for, with an address inside the code
@@ -775,11 +757,6 @@ public:
     return relations_.Sources(RelationIdFor<Rel>(), target);
   }
 
-  /// Counter that increases when a relation of this kind is added or removed.
-  template <typename Rel> [[nodiscard]] u64 RelationEpoch() const noexcept {
-    return relations_.Epoch(RelationIdFor<Rel>());
-  }
-
   /// A query over the current archetypes; see Query for the terms. `since_tick` bounds the Added
   /// and Changed filters. Use it before the next structural change.
   template <typename... Terms> [[nodiscard]] Query<Terms...> View(u32 since_tick = 0u) {
@@ -792,17 +769,6 @@ public:
   [[nodiscard]] Query<Terms...> View(u32 since_tick = 0u) const {
     return Query<Terms...>(&archetypes_, &sparse_, CurrentTick(), since_tick,
                            &active_queries_.count);
-  }
-
-  /// A query whose archetype matching is reused across frames; it must not outlive the World.
-  template <typename... Terms> [[nodiscard]] CachedQuery<Terms...> MakeCachedQuery() {
-    return CachedQuery<Terms...>(&archetypes_, &sparse_, &active_queries_.count);
-  }
-
-  template <typename... Terms>
-    requires Query<Terms...>::Spec::kIsReadOnly
-  [[nodiscard]] CachedQuery<Terms...> MakeCachedQuery() const {
-    return CachedQuery<Terms...>(&archetypes_, &sparse_, &active_queries_.count);
   }
 
   /// Derived transform-hierarchy cache maintained by world/world_hierarchy.hpp.
@@ -928,7 +894,6 @@ private:
   u64 instance_id_ = 0u;
   mutable u32 world_tick_ = 1u;
   u32 swept_tick_ = 1u;
-  u64 structural_epoch_ = 0u;
   mutable detail::QueryIterationCounter active_queries_{};
   StructuralMutationViolationFn violation_handler_ = nullptr;
   void *violation_user_data_ = nullptr;

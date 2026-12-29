@@ -59,22 +59,12 @@ public:
   void Reset(ComponentId id) {
     if (id < arrays_.size()) {
       arrays_[id].reset();
-      ++reset_epochs_[id];
     }
-  }
-
-  /// Structural-change counter for `id`, still advancing across Reset() and Clear().
-  [[nodiscard]] u64 Epoch(ComponentId id) const noexcept {
-    const u64 base = id < reset_epochs_.size() ? reset_epochs_[id] : 0u;
-    const u64 local = (id < arrays_.size() && arrays_[id]) ? arrays_[id]->GetEpoch() : 0u;
-    return base + local;
   }
 
   void Clear() noexcept {
-    for (size_t i = 0; i < arrays_.size(); ++i) {
-      arrays_[i].reset();
-      ++reset_epochs_[i];
-    }
+    for (auto &array : arrays_)
+      array.reset();
   }
 
   void ClampChangeTicks(u32 now) noexcept {
@@ -93,7 +83,6 @@ public:
   [[nodiscard]] Result<ComponentStorage> Clone() const {
     ComponentStorage copy;
     copy.arrays_.resize(arrays_.size());
-    copy.reset_epochs_ = reset_epochs_;
     for (size_t index = 0; index < arrays_.size(); ++index) {
       if (arrays_[index]) {
         Result<std::unique_ptr<BaseSparseSet>> cloned = arrays_[index]->Clone();
@@ -113,12 +102,9 @@ private:
     const size_t needed = static_cast<size_t>(id) + 1u;
     if (arrays_.size() < needed)
       arrays_.resize(needed);
-    if (reset_epochs_.size() < needed)
-      reset_epochs_.resize(needed, 0u);
   }
 
   std::vector<std::unique_ptr<BaseSparseSet>> arrays_;
-  std::vector<u64> reset_epochs_;
 };
 
 } // namespace mosaic::ecs
