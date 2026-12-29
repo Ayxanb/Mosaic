@@ -164,6 +164,23 @@ TEST_CASE("platform::fs ReadFile survives a control-character path and fails "
   CHECK_FALSE(platform::fs::ReadTextFile(corrupt, &text));
 }
 
+TEST_CASE("platform::fs WriteFileAtomic takes relative paths and replaces the older file") {
+  const fs::path dir = fs::path("mosaic_atomic_relative") / "nested";
+  const std::string path = "mosaic_atomic_relative/nested/state.bin";
+  const std::string older = "older content";
+  const std::string newer = "newer";
+  REQUIRE(platform::fs::WriteFileAtomic(path, std::as_bytes(std::span{older})));
+  REQUIRE(platform::fs::WriteFileAtomic(path, std::as_bytes(std::span{newer})));
+
+  std::string text;
+  REQUIRE(platform::fs::ReadTextFile(path, &text));
+  CHECK(text == newer);
+  CHECK(std::distance(fs::directory_iterator(dir), fs::directory_iterator()) == 1);
+
+  std::error_code ec;
+  fs::remove_all("mosaic_atomic_relative", ec);
+}
+
 TEST_CASE("platform::fs WriteFileAtomic handles concurrent writers to the same path cleanly") {
   const fs::path dir = TempDir();
   const fs::path target = dir / "shared_state.bin";

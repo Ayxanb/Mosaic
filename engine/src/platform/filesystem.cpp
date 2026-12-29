@@ -1,11 +1,16 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <mutex>
+#include <new>
 #include <system_error>
+#include <vector>
 
 #if defined(MOSAIC_PLATFORM_WINDOWS)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -14,10 +19,12 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#ifndef NTDDI_VERSION
+#define NTDDI_VERSION 0x0A000002 /* Windows 10 1607, for FileRenameInfoEx */
+#endif
 #include <windows.h>
 #else
 #include <cerrno>
-#include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
 #endif
@@ -118,6 +125,32 @@ VoidResult WriteNative(const std::filesystem::path &path, std::span<const std::b
   return {};
 }
 
+#if defined(MOSAIC_PLATFORM_WINDOWS)
+/* Renames the open file `tmp` over `path`. MoveFileEx refuses to replace a file that is open or
+   that another rename is replacing; the POSIX rename does neither, but only NTFS has it. */
+bool ReplaceWithOpenFile(HANDLE file, const std::filesystem::path &tmp,
+                         const std::filesystem::path &path) {
+  const std::wstring &name = path.native();
+  const size_t name_bytes = name.size() * sizeof(wchar_t);
+  std::vector<std::byte> storage(sizeof(FILE_RENAME_INFO) + name_bytes);
+  auto *info = ::new (storage.data()) FILE_RENAME_INFO{};
+  info->Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS;
+  info->FileNameLength = static_cast<DWORD>(name_bytes);
+  std::memcpy(storage.data() + offsetof(FILE_RENAME_INFO, FileName), name.data(), name_bytes);
+
+  static std::mutex rename_mutex; /* NTFS still refuses some renames onto one name at a time */
+  std::lock_guard lock(rename_mutex);
+  if (::SetFileInformationByHandle(file, FileRenameInfoEx, info,
+                                   static_cast<DWORD>(storage.size())))
+    return true;
+  const DWORD error = ::GetLastError();
+  if (error != ERROR_INVALID_PARAMETER && error != ERROR_NOT_SUPPORTED &&
+      error != ERROR_INVALID_FUNCTION)
+    return false;
+  return ::MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+}
+#endif
+
 } /* namespace */
 
 VoidResult WriteFile(PathArg path, std::span<const std::byte> data) {
@@ -150,8 +183,9 @@ VoidResult WriteFileAtomic(PathArg path_arg, std::span<const std::byte> data) {
     const u64 seq = g_atomic_write_seq.fetch_add(1u, std::memory_order_relaxed);
     tmp = path;
     tmp += "." + std::to_string(pid) + "." + std::to_string(seq) + ".tmp";
-    handle = ::CreateFileW(tmp.c_str(), GENERIC_WRITE, 0u, nullptr, CREATE_NEW,
-                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    handle = ::CreateFileW(tmp.c_str(), GENERIC_WRITE | DELETE,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle != INVALID_HANDLE_VALUE)
       break;
     if (::GetLastError() != ERROR_FILE_EXISTS) {
@@ -190,18 +224,12 @@ VoidResult WriteFileAtomic(PathArg path_arg, std::span<const std::byte> data) {
   if (!::FlushFileBuffers(handle)) {
     return fail_win("FlushFileBuffers failed for '" + Utf8(tmp) + "'");
   }
-  if (!::CloseHandle(handle)) {
-    handle = INVALID_HANDLE_VALUE;
-    return fail_win("CloseHandle failed for '" + Utf8(tmp) + "'");
+  if (!ReplaceWithOpenFile(handle, tmp, path)) {
+    const DWORD error = ::GetLastError();
+    return fail_win("rename '" + Utf8(tmp) + "' -> '" + Utf8(path) + "' failed with error " +
+                    std::to_string(error));
   }
-  handle = INVALID_HANDLE_VALUE;
-
-  if (!::MoveFileExW(tmp.c_str(), path.c_str(),
-                     MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-    ::DeleteFileW(tmp.c_str());
-    return std::unexpected(Error(ErrorCategory::IoFailure,
-                                 "rename '" + Utf8(tmp) + "' -> '" + Utf8(path) + "' failed"));
-  }
+  ::CloseHandle(handle);
   return {};
 #else
   const unsigned long pid = static_cast<unsigned long>(::getpid());
