@@ -238,6 +238,10 @@ TEST_CASE("framing fits a sphere into wide and tall pictures") {
       camera.Update(1.0f / 60.0f);
     }
     CHECK(Near(camera.FocusPoint(), center));
+    EditorCamera at_once = camera;
+    at_once.Frame(center + glm::vec3(5.0f, 0.0f, 0.0f), kRadius, aspect);
+    at_once.Arrive();
+    CHECK(Near(at_once.FocusPoint(), center + glm::vec3(5.0f, 0.0f, 0.0f)));
     const gfx_3d::RenderCameraDesc desc = camera.Desc(aspect);
     const glm::vec2 size(400.0f * aspect, 400.0f);
     f32 reach = 0.0f;

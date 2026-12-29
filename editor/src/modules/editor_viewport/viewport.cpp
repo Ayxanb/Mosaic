@@ -36,6 +36,7 @@
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/ui_motion.hpp"
 
 namespace mosaic::editor {
 
@@ -511,6 +512,8 @@ void Viewport::Navigate(size_t index, f32 delta_seconds) {
     BeginDrag(DragKind::Free, index);
     // Skip look delta on entry frame so the camera does not jump.
     view.camera.Update(delta_seconds, glm::vec3(0.0f));
+    if (ReducedMotion())
+      view.camera.Arrive();
     return;
   }
 
@@ -586,6 +589,8 @@ void Viewport::Navigate(size_t index, f32 delta_seconds) {
     }
   }
   view.camera.Update(delta_seconds, velocity);
+  if (ReducedMotion())
+    view.camera.Arrive();
 }
 
 void Viewport::Pick(size_t index, ImVec2 mouse, f32 scale) {

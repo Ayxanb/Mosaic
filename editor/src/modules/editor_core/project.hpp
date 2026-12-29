@@ -44,16 +44,8 @@ public:
   /// Fails with InvalidArgument when the directory already has a pack.json.
   [[nodiscard]] VoidResult Create(std::string_view directory, std::string_view pack_id);
   void Close() noexcept;
-  /// Called by Open and Close just before Content() is remounted, so that whoever reads it on other
-  /// threads can stop. Not called when Open fails. Null takes it back.
-  void SetBeforeRemount(std::function<void()> hook) {
-    if (hook) {
-      AddBeforeRemount(nullptr, std::move(hook));
-    } else {
-      RemoveBeforeRemount(nullptr);
-    }
-  }
-  /// Adds or replaces an owner-keyed hook called before Content() is remounted or closed.
+  /// Adds or replaces the hook of `owner`, called by Open and Close just before Content() is
+  /// remounted, so that whoever reads it on other threads can stop. Not called when Open fails.
   void AddBeforeRemount(const void *owner, std::function<void()> hook);
   void RemoveBeforeRemount(const void *owner) noexcept;
 

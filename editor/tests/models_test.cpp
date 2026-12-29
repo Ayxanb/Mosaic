@@ -236,7 +236,7 @@ TEST_CASE("the project tells before it remounts, while the old content is still 
   ProjectManager projects(folder.Path("engine"));
   int told = 0;
   u64 generation = 0u;
-  projects.SetBeforeRemount([&] {
+  projects.AddBeforeRemount(&told, [&] {
     ++told;
     generation = projects.Generation();
   });
@@ -249,7 +249,7 @@ TEST_CASE("the project tells before it remounts, while the old content is still 
   CHECK(told == 2);
   CHECK(generation == projects.Generation() - 1u);
   REQUIRE(projects.Open(root));
-  projects.SetBeforeRemount(nullptr);
+  projects.RemoveBeforeRemount(&told);
   projects.Close();
   CHECK(told == 3);
 }
