@@ -1,6 +1,7 @@
 #include "modules/editor_assets/shader_service.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <format>
 #include <mutex>
@@ -91,6 +92,7 @@ struct ShaderService::Jobs {
   std::mutex mutex;
   std::vector<Plan> plans; // from the analysis
   std::vector<Stage> stages;
+  std::atomic<bool> abandoned = false; // nobody waits for the results any more
   jobsystem::Counter running; // destroyed first, so that the jobs end before what they write
 };
 
@@ -113,6 +115,8 @@ ShaderService::ShaderService(rhi::RhiDevice &device, gfx::ShaderHotReloader &rel
 }
 
 ShaderService::~ShaderService() {
+  jobs_->abandoned = true;
+  abandoned_.clear();
   jobs_->running.Wait();
   for (auto &[path, shader] : shaders_) {
     Release(*shader);
@@ -125,12 +129,11 @@ void ShaderService::Release(Shader &shader) {
 }
 
 void ShaderService::Reset(Notifications *notices) {
-  jobs_->running.Wait();
-  {
-    const std::scoped_lock lock(jobs_->mutex);
-    jobs_->plans.clear();
-    jobs_->stages.clear();
+  jobs_->abandoned = true;
+  if (jobs_->running.IsBusy()) {
+    abandoned_.push_back(std::move(jobs_));
   }
+  jobs_ = std::make_unique<Jobs>();
   for (auto &[path, shader] : shaders_) {
     Release(*shader);
     if (notices != nullptr) {
@@ -191,6 +194,9 @@ void ShaderService::Analyze(const std::shared_ptr<const AssetSnapshot> &snapshot
   auto request = std::make_shared<const Request>(snapshot, std::move(changed), std::move(wanted));
   Jobs *jobs = jobs_.get();
   jobs_->running.Submit([jobs, request = std::move(request)](const jobsystem::JobArgs &) {
+    if (jobs->abandoned) {
+      return;
+    }
     const AssetSnapshot &project = *request->snapshot;
     std::vector<Plan> plans;
     if (!request->wanted.empty()) {
@@ -237,8 +243,9 @@ void ShaderService::Start(Shader &shader, Notifications *notices) {
   shader.started = Clock::now();
   shader.pending = static_cast<u32>(shader.plan.entries.size());
   const std::string_view file = FileName(shader.plan.path);
-  shader.name =
-      std::format("{:016x}_{}", base::Fnv1a64(shader.plan.path), file.substr(0u, file.rfind('.')));
+  // By the file on disk: a compiler of the project before may still write one of the same path.
+  shader.name = std::format("{:016x}_{}", base::Fnv1a64(shader.plan.source),
+                            file.substr(0u, file.rfind('.')));
   for (const ShaderEntry &entry : shader.plan.entries) {
     auto request =
         std::make_shared<const CompileRequest>(CompileRequest{.cook = setup_.cook,
@@ -251,6 +258,9 @@ void ShaderService::Start(Shader &shader, Notifications *notices) {
     Jobs *jobs = jobs_.get();
     jobs_->running.Submit(
         [jobs, request = std::move(request), path = std::move(path)](const jobsystem::JobArgs &) {
+          if (jobs->abandoned) {
+            return;
+          }
           VoidResult result = CompileShader(*request);
           const std::scoped_lock lock(jobs->mutex);
           jobs->stages.push_back({*path, std::move(result)});
@@ -261,6 +271,8 @@ void ShaderService::Start(Shader &shader, Notifications *notices) {
 
 void ShaderService::Update(const std::shared_ptr<const AssetSnapshot> &snapshot,
                            Notifications *notices) {
+  std::erase_if(abandoned_,
+                [](const std::unique_ptr<Jobs> &jobs) { return !jobs->running.IsBusy(); });
   if (!unlisted_.empty() && snapshot != unlisted_since_) {
     std::vector<std::string> added = std::move(unlisted_);
     unlisted_.clear();

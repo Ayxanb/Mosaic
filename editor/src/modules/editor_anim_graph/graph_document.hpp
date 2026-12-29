@@ -32,13 +32,23 @@ public:
   [[nodiscard]] VoidResult Create(const ProjectManager &project, std::string_view virtual_path);
   void Close() noexcept;
   /// Writes the graph over its file, and the places to a hidden file of the project. The old file
-  /// stays as it was when writing fails.
+  /// stays as it was when writing fails. Fails once, as CheckUnchanged does, when another program
+  /// has changed the file.
   [[nodiscard]] VoidResult Save(const ProjectManager &project);
+
+  /// Writes the graph and its places, as they are, to a file outside of the project and to one with
+  /// ".places" behind its name.
+  [[nodiscard]] VoidResult WriteCopy(std::string_view file) const;
+  /// Opens the graph at `virtual_path` and makes such a copy its unsaved state.
+  [[nodiscard]] VoidResult RestoreCopy(const ProjectManager &project, std::string_view file,
+                                       std::string_view virtual_path);
 
   [[nodiscard]] bool IsOpen() const noexcept { return !path_.empty(); }
   /// Virtual path of the file; empty when none is open.
   [[nodiscard]] const std::string &Path() const noexcept { return path_; }
   [[nodiscard]] bool IsDirty() const noexcept { return IsOpen() && undo_.IsDirty(); }
+  /// Whether the file has other contents than when it was opened or saved. Reads it.
+  [[nodiscard]] bool IsOutdated(const ProjectManager &project) const;
 
   [[nodiscard]] const animation::AnimGraphAsset &Asset() const noexcept { return *state_.asset; }
   [[nodiscard]] const GraphPlaces &Places() const noexcept { return *state_.places; }
@@ -73,6 +83,7 @@ private:
   void Start(std::string path, GraphContent content);
 
   std::string path_{};
+  u64 on_disk_ = 0u; ///< HashFile of the file as last read or written.
   State state_{};
   GraphPath level_{};
   UndoStack undo_{};

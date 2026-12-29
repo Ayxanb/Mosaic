@@ -1,5 +1,7 @@
 #include "modules/editor_play/output_log.hpp"
 
+#include <charconv>
+#include <system_error>
 #include <utility>
 
 namespace mosaic::editor {
@@ -89,6 +91,45 @@ constexpr std::string_view kReplacement = "\xEF\xBF\xBD";
 }
 
 } // namespace
+
+std::optional<SourcePlace> FindSourcePlace(std::string_view line) {
+  const auto is_digit = [](char c) { return c >= '0' && c <= '9'; };
+  for (size_t at = line.find_first_of(":("); at != std::string_view::npos;
+       at = line.find_first_of(":(", at + 1u)) {
+    size_t end = at + 1u;
+    while (end < line.size() && is_digit(line[end])) {
+      ++end;
+    }
+    u32 number = 0u;
+    const std::string_view digits = line.substr(at + 1u, end - at - 1u);
+    if (std::from_chars(digits.data(), digits.data() + digits.size(), number).ec != std::errc{} ||
+        number == 0u) {
+      continue;
+    }
+    const char after = end < line.size() ? line[end] : ':';
+    if (line[at] == ':' ? after != ':' && after != ',' && after != ' '
+                        : after != ')' && after != ',') {
+      continue;
+    }
+    std::string_view file = line.substr(0u, at);
+    for (const std::string_view words : {" from ", " at "}) {
+      if (const size_t found = file.rfind(words); found != std::string_view::npos) {
+        file.remove_prefix(found + words.size());
+      }
+    }
+    while (file.starts_with(' ') || file.starts_with('\t')) {
+      file.remove_prefix(1u);
+    }
+    // A time or a version has numbers behind colons as well, but no extension.
+    const size_t dot = file.rfind('.');
+    if (dot == std::string_view::npos || dot + 1u >= file.size() || is_digit(file[dot + 1u]) ||
+        file.substr(dot).find_first_of("/\\ ") != std::string_view::npos) {
+      continue;
+    }
+    return SourcePlace{std::string(file), number};
+  }
+  return std::nullopt;
+}
 
 void OutputLog::Append(std::string_view bytes) {
   for (const char c : bytes) {

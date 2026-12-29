@@ -59,6 +59,10 @@ private:
     EditId entity = EditId::None;
   };
 
+  /// The palette in the current window. Returns what Enter or a click chose; `active` is false
+  /// while it fades away.
+  [[nodiscard]] const Entry *DrawContents(const ShellContext &context,
+                                          const PaletteSources &sources, f32 presence, bool active);
   void Collect(const ShellContext &context, const PaletteSources &sources);
   void Search();
   void DrawResults(const ShellContext &context, const PaletteSources &sources,
@@ -73,13 +77,13 @@ private:
   std::vector<u32> results_{};
   std::array<char, 128> query_{};
   u32 selected_ = 0u;
-  f32 open_t_ = 0.0f;
   f32 highlight_y_ = 0.0f;
   bool highlight_valid_ = false;
   bool scroll_to_selected_ = false;
   bool open_requested_ = false;
   bool close_requested_ = false;
   bool open_ = false;
+  bool leaving_ = false;
 };
 
 } // namespace mosaic::editor

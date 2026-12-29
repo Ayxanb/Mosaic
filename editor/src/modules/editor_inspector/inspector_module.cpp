@@ -10,6 +10,7 @@
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_inspector/inspector_panel.hpp"
+#include "modules/editor_theme/theme_service.hpp"
 
 namespace mosaic::editor {
 
@@ -59,6 +60,7 @@ VoidResult Activate(App &app) {
          .category = "Entity",
          .icon = ICON_LC_PLUS,
          .enabled = [](App &app) { return !app.Query<SelectionService>()->IsEmpty(); },
+         .needs = "Select an entity first.",
          .run = [](App &app) -> VoidResult {
            app.Query<InspectorPanel>()->RequestAddComponent();
            return {};

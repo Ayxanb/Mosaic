@@ -74,11 +74,15 @@ public:
   /// Changes with every step recorded, undone or redone, and with Clear. An edit that merges into
   /// the latest step leaves it as it was.
   [[nodiscard]] u64 Revision() const noexcept { return revision_; }
+  /// Revision, but it also changes with an edit that merges.
+  [[nodiscard]] u64 Changes() const noexcept { return revision_ + merges_; }
 
   /// The document differs from when MarkSaved was last called. Undoing back to that point makes it
   /// clean again, unless the point has left the history.
   [[nodiscard]] bool IsDirty() const noexcept;
   void MarkSaved() noexcept;
+  /// The document has changes that no step of the history stands for.
+  void MarkUnsaved() noexcept { saved_at_ = kNoSavePoint; }
 
   void Clear() noexcept;
 
@@ -105,6 +109,7 @@ private:
   size_t saved_at_ = 0u;
   size_t limit_ = kDefaultLimit;
   u64 revision_ = 0u;
+  u64 merges_ = 0u;
   bool sealed_ = true;
 };
 

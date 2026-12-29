@@ -26,6 +26,7 @@
 #include "modules/editor_shell/editor_shell.hpp"
 #include "modules/editor_shell/hit_test.hpp"
 #include "modules/editor_core/notifications.hpp"
+#include "modules/editor_shell/shortcut_editor.hpp"
 #include "modules/editor_shell/spring.hpp"
 #include "modules/editor_shell/user_state.hpp"
 #include "modules/editor_shell/workspace.hpp"
@@ -178,12 +179,12 @@ TEST_CASE("the shipped workspaces are the five of the editor") {
   CHECK(compose.sidebar == SidebarMode::Expanded);
   CHECK(compose.sidebar_panels == std::vector<std::string>{"outliner", "assets"});
   CHECK(compose.center == std::vector<std::string>{"viewport"});
-  CHECK(compose.right == DockRegion{.panels = {"inspector"}, .size_px = 300.0f});
+  CHECK(compose.right == DockRegion{.panels = {"inspector"}, .size_px = 320.0f});
   CHECK(compose.bottom == DockRegion{});
 
   const Workspace &lookdev = (*workspaces)[1];
   CHECK(lookdev.sidebar == SidebarMode::Rail);
-  CHECK(lookdev.right == DockRegion{.panels = {"inspector"}, .size_px = 300.0f});
+  CHECK(lookdev.right == DockRegion{.panels = {"inspector"}, .size_px = 320.0f});
   CHECK(lookdev.bottom == DockRegion{.panels = {"material_graph"}, .fraction = 0.45f});
 
   CHECK((*workspaces)[2].bottom == DockRegion{.panels = {"anim_graph"}, .fraction = 0.6f});
@@ -242,7 +243,7 @@ TEST_CASE("the spring takes the same path however time is divided") {
 
 TEST_CASE("the spring comes to rest on its target and overshoots as its constants say") {
   // With a damping ratio of 26 / (2 sqrt(280)) the first overshoot is 2.06 percent.
-  Spring spring;
+  Spring spring{.damping = 26.0f};
   f32 highest = 0.0f;
   for (int frame = 0; frame < 240; ++frame) {
     spring.Update(1.0f, 1.0f / 120.0f);
@@ -281,10 +282,20 @@ TEST_CASE("notices replace by key, age out, and errors stay") {
   CHECK(notices.Active()[1].key == "save");
   notices.Update(Notifications::kLifetimeSeconds * 10.0f);
   REQUIRE(notices.Active().size() == 1u);
+  notices.Update(Notifications::kLeaveSeconds);
+  REQUIRE(notices.Leaving().empty());
   notices.Dismiss("nothing");
   CHECK(notices.Active().size() == 1u);
+  CHECK(notices.Leaving().empty());
   notices.Dismiss("build");
   CHECK(notices.Active().empty());
+  REQUIRE(notices.Leaving().size() == 1u);
+  CHECK(notices.Leaving()[0].age_seconds == 0.0f);
+
+  // Posted again, it is back at once and only there.
+  notices.Post("build", NoticeLevel::Error, "Build failed again");
+  CHECK(notices.Leaving().empty());
+  CHECK(notices.Active().size() == 1u);
 }
 
 TEST_CASE("the user state reads back what was saved") {
@@ -296,13 +307,21 @@ TEST_CASE("the user state reads back what was saved") {
 
   UserState state;
   state.active = "lookdev";
+  state.reduce_motion = true;
   state.workspaces["compose"] = {.sidebar = SidebarMode::Compact,
                                  .layout = "[Window][###viewport]\nPos=1,2\n",
                                  .layout_key = "1;viewport,",
                                  .compact_left_px = 340.0f,
                                  .compact_right_px = 410.0f,
-                                 .compact_bottom_px = 280.0f};
+                                 .compact_bottom_px = 280.0f,
+                                 .sidebar_lower_px = 190.0f};
   state.workspaces["lookdev"] = {.sidebar = SidebarMode::Rail};
+  state.status_bar = false;
+  state.workspaces["lookdev"].panels = {
+      .opened = {"console"},
+      .hidden = {"inspector", "unknown"},
+      .locked = {"viewport"},
+      .auto_hide = {{"assets", Edge::Bottom}, {"outliner", Edge::Right}}};
   REQUIRE(SaveUserState(file, state).has_value());
   const auto read = LoadUserState(file);
   REQUIRE_MESSAGE(read.has_value(), read.error().message);
@@ -314,15 +333,103 @@ TEST_CASE("a broken or outdated state file is an error") {
   for (const std::string_view text :
        {"not json", "[]", R"({ "schema_version": 2, "workspace": "a", "workspaces": {} })",
         R"({ "schema_version": 1, "workspaces": {} })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces": [] })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces": { "a": 3 } })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces":
-             { "a": { "sidebar": "wide", "layout": "", "layout_key": "" } } })",
-        R"({ "schema_version": 1, "workspace": "a", "workspaces":
-             { "a": { "sidebar": "rail", "layout": 1, "layout_key": "" } } })"}) {
+        R"({ "schema_version": 1, "workspace": "a", "workspaces": [] })"}) {
     directory.Write("shell.json", text);
     CHECK_MESSAGE(!LoadUserState(directory.Path("shell.json")).has_value(), text);
   }
+}
+
+TEST_CASE("a broken workspace costs only its own layout") {
+  const TempDir directory("broken_workspace");
+  for (const std::string_view entry :
+       {"3", R"({ "sidebar": "wide", "layout": "", "layout_key": "" })",
+        R"({ "sidebar": "rail", "layout": 1, "layout_key": "" })",
+        R"({ "sidebar": "rail", "layout": "", "layout_key": "", "compact_left_px": -1 })"}) {
+    CAPTURE(entry);
+    directory.Write("shell.json",
+                    R"({ "schema_version": 1, "workspace": "b", "workspaces": { "a": )" +
+                        std::string(entry) +
+                        R"(, "b": { "sidebar": "rail", "layout": "kept", "layout_key": "k" } } })");
+    const auto read = LoadUserState(directory.Path("shell.json"));
+    REQUIRE(read.has_value());
+    CHECK(read->active == "b");
+    REQUIRE(read->workspaces.size() == 1u);
+    CHECK(read->workspaces.at("b").layout == "kept");
+  }
+}
+
+TEST_CASE("panels are hidden, moved into drawers and brought back") {
+  const Workspace workspace{.center = {"viewport"}, .right = {.panels = {"inspector"}}};
+  PanelLayout layout;
+  CHECK(layout.IsShown(workspace, "inspector"));
+  CHECK_FALSE(layout.IsShown(workspace, "console"));
+
+  layout.Toggle(workspace, "inspector");
+  layout.Toggle(workspace, "console");
+  CHECK_FALSE(layout.IsShown(workspace, "inspector"));
+  CHECK(layout.IsShown(workspace, "console"));
+  layout.Toggle(workspace, "inspector");
+  layout.Toggle(workspace, "console");
+  CHECK(layout == PanelLayout{});
+
+  layout.Hide(workspace, "inspector");
+  layout.AutoHide("inspector", Edge::Right);
+  layout.AutoHide("console", Edge::Bottom);
+  layout.AutoHide("viewport", Edge::Right); // stays
+  CHECK(layout.IsShown(workspace, "inspector"));
+  CHECK(layout.auto_hide.size() == 2u);
+  // A panel in a drawer goes back to its place first.
+  layout.Toggle(workspace, "inspector");
+  layout.Toggle(workspace, "console");
+  CHECK(layout.auto_hide.empty());
+  CHECK(layout.IsShown(workspace, "inspector"));
+  CHECK(layout.opened.contains("console"));
+  // What was only opened by the user leaves no trace when it is hidden.
+  layout.AutoHide("console", Edge::Bottom);
+  layout.Hide(workspace, "console");
+  CHECK(layout == PanelLayout{});
+}
+
+TEST_CASE("panels of the sidebar come and go, and it folds when it would be empty") {
+  const Workspace workspace{.sidebar_panels = {"outliner", "assets"}, .center = {"viewport"}};
+  PanelLayout layout;
+  SidebarMode sidebar = SidebarMode::Expanded;
+  const auto shown = [&] {
+    std::string ids;
+    for (const std::string &id : workspace.sidebar_panels)
+      if (sidebar != SidebarMode::Rail && layout.IsInSidebar(workspace, id))
+        ids += id + " ";
+    return ids;
+  };
+  CHECK(shown() == "outliner assets ");
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  CHECK(shown() == "outliner ");
+  layout.ToggleInSidebar(workspace, "outliner", sidebar);
+  CHECK(sidebar == SidebarMode::Rail);
+  // Unfolded without a wish it has what it had last.
+  sidebar = SidebarMode::Expanded;
+  CHECK(shown() == "outliner ");
+  sidebar = SidebarMode::Rail;
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  CHECK(shown() == "assets ");
+  layout.ToggleInSidebar(workspace, "outliner", sidebar);
+  CHECK(shown() == "outliner assets ");
+
+  // Out of a drawer it goes back to the sidebar, and never floats as well.
+  layout.AutoHide("assets", Edge::Bottom);
+  CHECK(shown() == "outliner ");
+  CHECK(layout.IsShown(workspace, "assets"));
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  CHECK(shown() == "outliner assets ");
+  CHECK_FALSE(layout.IsShown(workspace, "assets"));
+  CHECK(layout == PanelLayout{});
+
+  // A sidebar that hides itself stays that way, even without panels.
+  sidebar = SidebarMode::Compact;
+  layout.ToggleInSidebar(workspace, "assets", sidebar);
+  layout.ToggleInSidebar(workspace, "outliner", sidebar);
+  CHECK(sidebar == SidebarMode::Compact);
+  CHECK(shown().empty());
 }
 
 TEST_CASE("the layout key changes with the scale, the preset and the panels that exist") {
@@ -343,7 +450,7 @@ TEST_CASE("the layout key changes with the scale, the preset and the panels that
   const std::string with = LayoutKey(compose, panels, 1.0f);
   CHECK(with != without);
   CHECK(LayoutKey(compose, panels, 1.25f) != with);
-  compose.right.size_px = 320.0f;
+  compose.right.size_px = 340.0f;
   CHECK(LayoutKey(compose, panels, 1.0f) != with);
 }
 
@@ -429,6 +536,7 @@ TEST_CASE("the shell registers its commands, applies the keymaps and keeps the a
     CHECK(app->Query<Notifications>() != nullptr);
     CHECK(shortcut("palette.open") == "Ctrl+K");
     CHECK(shortcut("sidebar.compact") == "Ctrl+Alt+C");
+    CHECK(shortcut("sidebar.toggle") == "Ctrl+Alt+B");
     CHECK(shortcut("workspace.compose") == "Alt+1");
     CHECK(shortcut("workspace.profile") == "Alt+5");
     CHECK(shortcut("workspace.motion") == "");
@@ -470,6 +578,62 @@ TEST_CASE("the shell registers its commands, applies the keymaps and keeps the a
     CHECK(commands.Find("sidebar.compact")->checked(*app));
   }
 
+  // Zen and a maximized panel are ways to look at a workspace, not changes of it.
+  {
+    auto shell = EditorShell::Create(desc);
+    REQUIRE(shell.has_value());
+    REQUIRE(commands.Run(*app, "panels.compact_right").has_value());
+    frame();
+    for (const char *view : {"view.zen_focus", "panel.maximize"}) {
+      CAPTURE(std::string(view));
+      REQUIRE(commands.Run(*app, view).has_value());
+      CHECK(commands.Find(view)->checked(*app));
+      CHECK_FALSE(commands.Find("panel.console")->checked(*app));
+      REQUIRE(commands.Run(*app, view).has_value());
+      CHECK_FALSE(commands.Find(view)->checked(*app));
+      REQUIRE(commands.Run(*app, view).has_value());
+      // Whoever changes the layout wants to see it.
+      REQUIRE(commands.Run(*app, "panel.console").has_value());
+      CHECK_FALSE(commands.Find(view)->checked(*app));
+      CHECK(commands.Find("panel.console")->checked(*app));
+      REQUIRE(commands.Run(*app, "panel.console").has_value());
+    }
+    REQUIRE(commands.Run(*app, "view.zen_focus").has_value());
+  }
+  {
+    const auto left = LoadUserState(user.Path("shell.json"));
+    REQUIRE(left.has_value());
+    const WorkspaceState &compose = left->workspaces.at("compose");
+    CHECK(compose.panels.hidden.empty());
+    CHECK(compose.panels.auto_hide.at("inspector") == Edge::Right);
+    CHECK(compose.sidebar == SidebarMode::Compact); // as it was before Zen
+    CHECK(left->workspaces.at("world").panels.hidden.contains("behavior_tree"));
+  }
+
+  // The user's own workspaces come after the others and can be deleted; a bad one is left out.
+  user.Write("workspaces/my-harbor.json",
+             R"({"schema_version": 1, "order": 1, "name": "Harbor", "icon": "H",
+                 "sidebar": "rail", "sidebar_panels": [], "center": ["viewport"],
+                 "right": {"panels": []}, "bottom": {"panels": []},
+                 "gradient": ["#101010", "#202020"]})");
+  user.Write("workspaces/my-broken.json", "{");
+  {
+    auto shell = EditorShell::Create(desc);
+    REQUIRE(shell.has_value());
+    REQUIRE((*shell)->Workspaces().size() == 6u);
+    CHECK((*shell)->Workspaces().back().own);
+    CHECK_FALSE(commands.IsEnabled(*app, "layout.delete"));
+    CHECK(shortcut("workspace.my-harbor") == "Alt+6");
+    REQUIRE(commands.Run(*app, "workspace.my-harbor").has_value());
+    frame();
+    REQUIRE(commands.Run(*app, "layout.delete").has_value());
+    frame();
+    CHECK((*shell)->Workspaces().size() == 5u);
+    CHECK((*shell)->Active().id == "compose");
+    CHECK(commands.Find("workspace.my-harbor") == nullptr);
+  }
+  CHECK_FALSE(std::filesystem::exists(user.Path("workspaces/my-harbor.json")));
+
   // Broken files of the user leave the defaults.
   user.Write("shell.json", "{");
   user.Write("keymap.json", "{");
@@ -483,4 +647,28 @@ TEST_CASE("the shell registers its commands, applies the keymaps and keeps the a
 
   ImGui::DestroyContext();
   REQUIRE(core.deactivate(*app).has_value());
+}
+
+TEST_CASE("the shortcut editor gives the next keys to the command that waits") {
+  UiRegistry panels;
+  int updates = 0;
+  auto app = App::Create({.install_crash_handler = false});
+  REQUIRE(app.has_value());
+  REQUIRE(
+      panels
+          .AddOverlay({.id = "quiet",
+                       .draw = [](UiFrame &) {},
+                       .update = [&](App &, f32 seconds) { updates += seconds > 0.0f ? 1 : 0; }})
+          .has_value());
+  REQUIRE(panels.AddOverlay({.id = "none", .draw = [](UiFrame &) {}}).has_value());
+  panels.Update(*app, 0.1f); // also without an update
+  CHECK(updates == 1);
+
+  // Without a command that waits, keys go nowhere.
+  CommandRegistry commands;
+  REQUIRE(commands.Add({.id = "a", .run = [](App &) -> VoidResult { return {}; }}).has_value());
+  ShortcutEditor editor;
+  editor.Open();
+  editor.Press(commands, {.key = input::Keys::A, .ctrl = true});
+  CHECK_FALSE(commands.Find("a")->shortcut);
 }

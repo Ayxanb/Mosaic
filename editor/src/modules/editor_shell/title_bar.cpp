@@ -10,6 +10,7 @@
 
 #include "host/ui_registry.hpp"
 #include "modules/editor_core/command_registry.hpp"
+#include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 
 namespace mosaic::editor {
@@ -23,16 +24,22 @@ constexpr f32 kPillHeight = 24.0f;
 constexpr f32 kPillPadding = 14.0f;
 constexpr f32 kPillMinWidth = 240.0f;
 constexpr f32 kDirtyRadius = 3.5f;
+constexpr f32 kPlayButtonWidth = 32.0f;
 
 [[nodiscard]] PixelRect Pixels(ImVec2 min, ImVec2 max) {
   return {static_cast<i32>(min.x), static_cast<i32>(min.y), static_cast<i32>(std::ceil(max.x)),
           static_cast<i32>(std::ceil(max.y))};
 }
 
+struct TitleButtonLook {
+  bool closes = false;              ///< Red under the mouse.
+  const glm::vec4 *color = nullptr; ///< Of the glyph; null is that of text.
+};
+
 /// A button whose whole rectangle takes the click while only an inset of it is painted.
 [[nodiscard]] bool TitleButton(const ShellContext &context, const char *id, const char *icon,
-                               ImVec2 min, ImVec2 size, bool closes,
-                               std::vector<PixelRect> &client) {
+                               ImVec2 min, ImVec2 size, std::vector<PixelRect> &client,
+                               TitleButtonLook look = {}) {
   ImGui::SetCursorScreenPos(min);
   const bool pressed = ImGui::InvisibleButton(id, size);
   const ImGuiID item_id = ImGui::GetItemID();
@@ -47,12 +54,11 @@ constexpr f32 kDirtyRadius = 3.5f;
   const f32 press_t =
       AnimFloat(item_id ^ 0x85ebca6bu, (hovered && held) ? 1.0f : 0.0f, kPressSpeed);
 
-  ImVec4 ink(theme.colors.text_primary.r, theme.colors.text_primary.g, theme.colors.text_primary.b,
-             theme.colors.text_primary.a);
+  ImVec4 ink = ToImVec4(look.color != nullptr ? *look.color : theme.colors.text_primary);
   if (hover_t > 0.01f) {
     const f32 inset = context.Px(kHoverInset);
     ImU32 fill = 0u;
-    if (closes) {
+    if (look.closes) {
       fill = WithAlphaU32(theme.colors.danger, theme.colors.danger.a * hover_t);
       const glm::vec4 contrast(glm::vec3(theme.glass_overlays.surface), 1.0f);
       ink = LerpColor(theme.colors.text_primary, contrast, hover_t);
@@ -65,8 +71,48 @@ constexpr f32 kDirtyRadius = 3.5f;
                             ImVec2(max.x - inset, max.y - inset), fill,
                             ImGui::GetStyle().FrameRounding);
   }
-  CenteredText(draw_list, min, max, ImGui::ColorConvertFloat4ToU32(ink), icon);
+  CenteredText(draw_list, min, max, ImGui::GetColorU32(ink), icon);
   return pressed;
+}
+
+/// Play or stop, which never moves, and to its left what a scene that plays can be told. Ends at
+/// `right`; returns its left edge.
+[[nodiscard]] f32 DrawPlayButtons(const ShellContext &context, PlayMode play, f32 right,
+                                  TitleBarActions &actions, std::vector<PixelRect> &client) {
+  if (context.commands.Find("play.toggle") == nullptr)
+    return right;
+  const ThemeTokens::Colors &colors = context.theme.colors;
+  const bool playing = play != PlayMode::Editing;
+  const ImVec2 size(context.Px(kPlayButtonWidth), context.Px(kTitleBarHeight));
+  f32 x = right;
+  const auto button = [&](const char *command, const char *icon, const char *name,
+                          const glm::vec4 *color = nullptr) {
+    const CommandDesc *const found = context.commands.Find(command);
+    if (found == nullptr)
+      return;
+    x -= size.x;
+    ImGui::BeginDisabled(!context.commands.IsEnabled(context.app, command));
+    if (TitleButton(context, command, icon, ImVec2(x, 0.0f), size, client, {.color = color}))
+      actions.run_command = command;
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("%s  %s", name, ShortcutText(found).c_str());
+  };
+  button("play.toggle", playing ? ICON_LC_SQUARE : ICON_LC_PLAY, playing ? "Stop" : "Play",
+         playing ? &colors.danger : &colors.success);
+  const f32 presence = Presence(ImGui::GetID("##playing"), playing);
+  if (presence <= 0.0f)
+    return x;
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * presence);
+  const bool paused = play == PlayMode::Paused;
+  button("play.step", ICON_LC_STEP_FORWARD, "Single step");
+  button("play.pause", paused ? ICON_LC_PLAY : ICON_LC_PAUSE, paused ? "Resume" : "Pause",
+         paused ? &colors.warning : nullptr);
+  const CommandDesc *const camera = context.commands.Find("viewport.game_camera");
+  const bool game_camera = camera != nullptr && camera->checked && camera->checked(context.app);
+  button("viewport.game_camera", ICON_LC_VIDEO, game_camera ? "Game camera" : "Editor camera",
+         game_camera ? &colors.accent : &colors.text_muted);
+  ImGui::PopStyleVar();
+  return x;
 }
 
 void DrawPill(const ShellContext &context, const TitleBarModel &model, f32 width, f32 side,
@@ -77,7 +123,9 @@ void DrawPill(const ShellContext &context, const TitleBarModel &model, f32 width
     return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
   };
   const f32 dot_space = model.dirty ? context.Px(kDirtyRadius * 2.0f + 8.0f) : 0.0f;
-  const f32 text_width = measure(project) + measure(separator) + measure(model.scene) + dot_space;
+  constexpr std::string_view icon = ICON_LC_SEARCH "  ";
+  const f32 text_width =
+      measure(icon) + measure(project) + measure(separator) + measure(model.scene) + dot_space;
   // Centered in the window, so it may only be as wide as the wider side leaves on both.
   const f32 room = width - 2.0f * side;
   const f32 pill_width = std::min(
@@ -130,6 +178,7 @@ void DrawPill(const ShellContext &context, const TitleBarModel &model, f32 width
     draw_list.AddText(ImVec2(x, text_y), Color(color), text.data(), text.data() + text.size());
     x += measure(text);
   };
+  write(icon, theme.colors.text_muted);
   write(project, theme.colors.text_muted);
   write(separator, theme.colors.text_muted);
   write(model.scene, theme.colors.text_primary);
@@ -165,7 +214,7 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
       0.0f, std::floor((context.Px(context.theme.geometry.sidebar_rail_px) - toggle_width) * 0.5f));
   actions.toggle_sidebar = TitleButton(
       context, "##sidebar", model.sidebar_expanded ? ICON_LC_PANEL_LEFT_CLOSE : ICON_LC_PANEL_LEFT,
-      ImVec2(toggle_x, 0.0f), ImVec2(toggle_width, height), false, client);
+      ImVec2(toggle_x, 0.0f), ImVec2(toggle_width, height), client);
   ImGui::SetItemTooltip("Toggle sidebar  %s",
                         ShortcutText(context.commands.Find("sidebar.toggle")).c_str());
 
@@ -181,6 +230,10 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
     if (ImGui::MenuItem(label, shortcut.empty() ? nullptr : shortcut.c_str(), checked, enabled)) {
       actions.run_command = id;
     }
+    if (!enabled &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal |
+                             ImGuiHoveredFlags_Stationary))
+      ImGui::SetTooltip("%s", context.commands.WhyDisabled(context.app, id).c_str());
   };
 
   f32 menu_x = toggle_x + toggle_width + context.Px(4.0f);
@@ -273,14 +326,25 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
       const std::string id = "workspace." + ws.id;
       command_item(id.c_str());
     }
+    command_item("layout.save_as");
+    command_item("layout.delete");
     ImGui::Separator();
-    command_item("sidebar.toggle");
-    command_item("sidebar.compact");
     command_item("viewport.split");
     command_item("viewport.focus");
     command_item("viewport.free_camera");
     command_item("viewport.game_camera");
+    ImGui::Separator();
+    command_item("view.zen_focus");
+    command_item("panel.maximize");
+    command_item("sidebar.toggle");
+    command_item("sidebar.compact");
+    command_item("panels.compact_right");
+    command_item("panels.compact_bottom");
+    command_item("panels.restore_all");
     command_item("layout.reset");
+    ImGui::Separator();
+    command_item("view.status_bar");
+    command_item("view.reduce_motion");
     if (context.commands.Find("theme.studio") != nullptr) {
       ImGui::Separator();
       command_item("theme.studio");
@@ -299,21 +363,25 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
   });
   menu_button("Help", "##menu_help", [&] {
     command_item("palette.open");
+    command_item("keys.edit");
     ImGui::Separator();
     ImGui::MenuItem("Mosaic Editor 0.1.0 (SDK 0.2.0)", nullptr, false, false);
   });
 
   const f32 button = context.Px(kWindowButtonWidth);
   const ImVec2 size(button, height);
-  actions.close = actions.close || TitleButton(context, "##close", ICON_LC_X,
-                                               ImVec2(width - button, 0.0f), size, true, client);
+  actions.close =
+      actions.close || TitleButton(context, "##close", ICON_LC_X, ImVec2(width - button, 0.0f),
+                                   size, client, {.closes = true});
   actions.toggle_maximize =
       TitleButton(context, "##maximize", model.maximized ? ICON_LC_COPY : ICON_LC_SQUARE,
-                  ImVec2(width - 2.0f * button, 0.0f), size, false, client);
+                  ImVec2(width - 2.0f * button, 0.0f), size, client);
   actions.minimize = TitleButton(context, "##minimize", ICON_LC_MINUS,
-                                 ImVec2(width - 3.0f * button, 0.0f), size, false, client);
+                                 ImVec2(width - 3.0f * button, 0.0f), size, client);
+  const f32 play_x = DrawPlayButtons(context, model.play, width - 3.0f * button - context.Px(12.0f),
+                                     actions, client);
 
-  const f32 side = std::max(menu_x + context.Px(12.0f), 3.0f * button + context.Px(12.0f));
+  const f32 side = std::max(menu_x, width - play_x) + context.Px(12.0f);
   DrawPill(context, model, width, side, actions, client);
   ImGui::End();
   return actions;

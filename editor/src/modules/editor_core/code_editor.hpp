@@ -10,6 +10,10 @@
 #include <mosaic/base/error.hpp>
 #include <mosaic/platform/process.hpp>
 
+namespace mosaic {
+class App;
+} // namespace mosaic
+
 namespace mosaic::editor {
 
 class ProjectManager;
@@ -96,5 +100,11 @@ private:
   CodeEditorConfig config_{};
   LauncherFn launcher_{};
 };
+
+/// Opens a file on disk in the code editor for the user. Says so in a notice when that fails, and
+/// shows the settings when no code editor was chosen yet.
+void OpenInCodeEditor(App &app, std::string_view disk_path, u32 line = 0u);
+/// The settings part of it: returns whether a code editor was chosen.
+[[nodiscard]] bool RequireCodeEditor(App &app);
 
 } // namespace mosaic::editor

@@ -74,6 +74,7 @@ VoidResult Activate(App &app) {
                               .category = "Assets",
                               .icon = ICON_LC_PALETTE,
                               .enabled = has_project,
+                              .needs = "Open a project first.",
                               .run = [material](App &) -> VoidResult {
                                 material->New();
                                 return {};
@@ -84,6 +85,7 @@ VoidResult Activate(App &app) {
                        .category = "Assets",
                        .icon = ICON_LC_PALETTE,
                        .enabled = [material](App &) { return !material->OfSelected().empty(); },
+                       .needs = "Select an entity with a material first.",
                        .run = [material](App &) -> VoidResult {
                          material->Open(material->OfSelected());
                          return {};
@@ -96,7 +98,17 @@ VoidResult Activate(App &app) {
            MOSAIC_TRY(material->Save());
            return true;
          },
-         .renamed = [material](const AssetRename &rename) { material->Renamed(rename); }});
+         .renamed = [material](const AssetRename &rename) { material->Renamed(rename); },
+         .copy = {.path = [material] { return material->Document().Path(); },
+                  .revision = [material] { return material->Document().History().Changes(); },
+                  .write =
+                      [material](const std::string &file) {
+                        return material->Document().WriteCopy(file);
+                      },
+                  .restore =
+                      [material](const std::string &file, const std::string &path) {
+                        return material->RestoreCopy(file, path);
+                      }}});
   }();
   if (!added) {
     (void)Deactivate(app);

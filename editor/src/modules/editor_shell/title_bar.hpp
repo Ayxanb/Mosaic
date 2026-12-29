@@ -8,6 +8,7 @@
 
 #include <mosaic/base/defines.hpp>
 
+#include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_shell/hit_test.hpp"
 #include "modules/editor_shell/shell_widgets.hpp"
 #include "modules/editor_shell/workspace.hpp"
@@ -24,6 +25,7 @@ struct TitleBarModel {
   bool dirty = false;
   bool maximized = false;
   bool sidebar_expanded = false;
+  PlayMode play = PlayMode::Editing;
   std::span<const Workspace> workspaces{};
   std::string_view active_workspace{};
   std::function<bool(std::string_view)> is_panel_visible{};
@@ -39,8 +41,8 @@ struct TitleBarActions {
   std::string toggle_panel{};
 };
 
-/// Draws the title bar over the full width and appends the rectangles of its buttons, menus and
-/// pill to `client`.
+/// Draws the title bar over the full width, with the menus, the pill that opens the palette and the
+/// buttons that play the scene, and appends the rectangles of all of them to `client`.
 [[nodiscard]] TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &model,
                                            std::vector<PixelRect> &client);
 

@@ -1,9 +1,7 @@
 #include "modules/editor_shell/sidebar.hpp"
 
 #include <algorithm>
-#include <array>
 #include <cmath>
-#include <format>
 #include <string>
 #include <vector>
 
@@ -18,71 +16,47 @@ namespace mosaic::editor {
 
 namespace {
 
-constexpr f32 kButtonHeight = 34.0f;
-constexpr f32 kButtonSpacing = 6.0f;
+// Pixels at a UI scale of 1.
+constexpr f32 kButtonSpacing = 4.0f;
 constexpr f32 kPanelTitleHeight = 28.0f;
-constexpr f32 kPanelTitleSize = 0.9f; // of the base font size
+constexpr f32 kLowestPanel = 110.0f;
 
-struct Action {
-  const char *command;
-  const char *title; ///< For a command that does not exist yet.
-  const char *icon;
-};
-
-constexpr std::array<Action, 4> kActions = {
-    Action{"play.toggle", "Play", ICON_LC_PLAY},
-    Action{"gizmo.cycle", "Gizmo mode", ICON_LC_MOVE_3D},
-    Action{"snap.toggle", "Snapping", ICON_LC_MAGNET},
-    Action{"palette.open", "Command palette", ICON_LC_SEARCH},
-};
-
-void ActionButton(const ShellContext &context, const Action &action, ImVec2 size) {
-  const CommandDesc *command = context.commands.Find(action.command);
-  const bool enabled =
-      command != nullptr && context.commands.IsEnabled(context.app, action.command);
-  const bool on = command != nullptr && command->checked && command->checked(context.app);
-  const char *icon =
-      command != nullptr && !command->icon.empty() ? command->icon.c_str() : action.icon;
-  std::string tip = command != nullptr ? command->title : std::string(action.title);
-  if (const std::string shortcut = ShortcutText(command); !shortcut.empty())
-    tip += "  " + shortcut;
-
-  ImGui::BeginDisabled(!enabled);
-  const bool pressed = IconButton(context, action.command, icon, size, {.on = on, .filled = true});
-  ImGui::EndDisabled();
-  ImGui::SetItemTooltip("%s", tip.c_str());
-  if (pressed)
-    RunCommand(context, action.command);
+// Names the button drawn last, beside the rail, where it covers no other button.
+void Tip(const ShellContext &context, const std::string &name, std::string_view command) {
+  if (!ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+    return;
+  const ImVec2 min = ImGui::GetItemRectMin();
+  const ImVec2 max = ImGui::GetItemRectMax();
+  ImGui::SetNextWindowPos(ImVec2(max.x + context.Px(10.0f), std::floor((min.y + max.y) * 0.5f)),
+                          ImGuiCond_Always, ImVec2(0.0f, 0.5f));
+  const std::string shortcut = ShortcutText(context.commands.Find(command));
+  ImGui::SetTooltip("%s", (shortcut.empty() ? name : name + "  " + shortcut).c_str());
 }
 
-void WorkspaceButton(const ShellContext &context, const SidebarModel &model,
-                     const Workspace &workspace, ImVec2 size) {
-  const std::string command = "workspace." + workspace.id;
-  std::string tip = workspace.name;
-  if (const std::string shortcut = ShortcutText(context.commands.Find(command)); !shortcut.empty())
-    tip += "  " + shortcut;
-  const bool active = &workspace == model.active;
-  if (IconButton(context, command.c_str(), workspace.icon.c_str(), size, {.on = active}))
-    RunCommand(context, command);
-  const ImGuiID item_id = ImGui::GetItemID();
-  ImGui::SetItemTooltip("%s", tip.c_str());
-  const f32 bar_t = AnimFloat(item_id ^ 0x517cc1b7u, active ? 1.0f : 0.0f, kSelectSpeed);
-  if (bar_t > 0.01f) {
-    // A short bar under the icon marks the active workspace.
-    const f32 eased = EaseOutCubic(bar_t);
-    const ImVec2 min = ImGui::GetItemRectMin();
-    const ImVec2 max = ImGui::GetItemRectMax();
-    const f32 half = context.Px(7.0f) * eased;
-    const f32 center = std::floor((min.x + max.x) * 0.5f);
-    ImGui::GetWindowDrawList()->AddRectFilled(
-        ImVec2(center - half, max.y - context.Px(3.0f)), ImVec2(center + half, max.y),
-        WithAlphaU32(context.theme.colors.accent, context.theme.colors.accent.a * eased),
-        context.Px(1.5f));
-  }
+// Every panel that has a place in the workspace or was given one, and the console.
+[[nodiscard]] std::vector<const PanelDesc *> RailPanels(const ShellContext &context,
+                                                        const SidebarModel &model) {
+  std::vector<const PanelDesc *> panels;
+  const auto add = [&](std::string_view id) {
+    const PanelDesc *const panel = context.panels.FindPanel(id);
+    if (panel != nullptr && id != "viewport" && std::ranges::find(panels, panel) == panels.end())
+      panels.push_back(panel);
+  };
+  const Workspace &workspace = *model.active;
+  for (const std::vector<std::string> *ids : {&workspace.sidebar_panels, &workspace.center,
+                                              &workspace.right.panels, &workspace.bottom.panels})
+    std::ranges::for_each(*ids, add);
+  std::ranges::for_each(model.own->opened, add);
+  for (const auto &[id, edge] : model.own->auto_hide)
+    add(id);
+  add("console");
+  return panels;
 }
 
-void DrawPanel(const ShellContext &context, UiFrame &ui, const PanelDesc &panel, ImVec2 origin,
-               ImVec2 size, bool card_fill, std::unordered_map<std::string, CompactEdge> *compact) {
+} // namespace
+
+void DrawPanelCard(const ShellContext &context, UiFrame &ui, const PanelDesc &panel, ImVec2 origin,
+                   ImVec2 size, bool card_fill, PanelLayout *layout) {
   const ThemeTokens &theme = context.theme;
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   const f32 rounding = context.Px(theme.geometry.panel_rounding_px);
@@ -93,18 +67,16 @@ void DrawPanel(const ShellContext &context, UiFrame &ui, const PanelDesc &panel,
 
   const f32 title_height = context.Px(kPanelTitleHeight);
   f32 hdr_hover = 0.0f;
-  if (compact != nullptr && size.x > 1.0f && title_height > 1.0f) {
+  if (layout != nullptr && size.x > 1.0f && title_height > 1.0f) {
     ImGui::SetCursorScreenPos(origin);
     ImGui::InvisibleButton(("##sb_hdr_" + panel.id).c_str(), ImVec2(size.x, title_height));
     hdr_hover = AnimFloat(ImGui::GetItemID() ^ 0x9e3779b9u, ImGui::IsItemHovered() ? 1.0f : 0.0f,
                           kHoverSpeed);
     if (ImGui::BeginPopupContextItem(("##sb_ctx_" + panel.id).c_str())) {
-      if (ImGui::MenuItem("Compact to Right Edge")) {
-        (*compact)[panel.id] = CompactEdge::Right;
-      }
-      if (ImGui::MenuItem("Compact to Bottom Edge")) {
-        (*compact)[panel.id] = CompactEdge::Bottom;
-      }
+      if (ImGui::MenuItem("Auto-hide at the Right Edge"))
+        layout->AutoHide(panel.id, Edge::Right);
+      if (ImGui::MenuItem("Auto-hide at the Bottom Edge"))
+        layout->AutoHide(panel.id, Edge::Bottom);
       ImGui::EndPopup();
     }
   }
@@ -119,17 +91,14 @@ void DrawPanel(const ShellContext &context, UiFrame &ui, const PanelDesc &panel,
                         VeilColor(theme, theme.polarity == ThemePolarity::Dark ? 0.07f : 0.09f)),
                     1.0f);
 
-  ImGui::PushFont(nullptr, theme.typography.base_size_px * kPanelTitleSize);
-  const std::string title =
-      panel.icon.empty() ? panel.title : std::format("{}  {}", panel.icon, panel.title);
+  const std::string title = PanelLabel(panel);
   draw_list.PushClipRect(origin, max, true);
   const ImVec4 title_col =
-      LerpColor(theme.colors.text_muted, theme.colors.text_primary, hdr_hover * 0.55f);
+      LerpColor(theme.colors.text_muted, theme.colors.text_primary, 0.6f + hdr_hover * 0.4f);
   draw_list.AddText(ImVec2(origin.x + ImGui::GetStyle().WindowPadding.x,
                            std::floor(origin.y + (title_height - ImGui::GetFontSize()) * 0.5f)),
                     ImGui::ColorConvertFloat4ToU32(title_col), title.c_str());
   draw_list.PopClipRect();
-  ImGui::PopFont();
 
   const ImVec2 body(size.x, size.y - title_height);
   if (body.y < 1.0f)
@@ -148,78 +117,82 @@ void DrawPanel(const ShellContext &context, UiFrame &ui, const PanelDesc &panel,
   ImGui::EndChild();
 }
 
-} // namespace
-
-void DrawExpandedSidebar(const ShellContext &context, UiFrame &ui, const SidebarModel &model,
-                         ImVec2 origin, ImVec2 size, bool card_fill) {
-  const f32 spacing = context.Px(kButtonSpacing);
-  const f32 gap = context.Px(context.theme.geometry.content_gap_px);
-  const f32 row = context.Px(kButtonHeight);
-
-  const f32 action_width =
-      std::floor((size.x - spacing * (kActions.size() - 1u)) / kActions.size());
-  for (size_t i = 0u; i < kActions.size(); ++i) {
-    ImGui::SetCursorScreenPos(
-        ImVec2(origin.x + static_cast<f32>(i) * (action_width + spacing), origin.y));
-    // The last one takes what rounding left over.
-    const f32 width = i + 1u < kActions.size()
-                          ? action_width
-                          : size.x - static_cast<f32>(i) * (action_width + spacing);
-    ActionButton(context, kActions[i], ImVec2(width, row));
-  }
-
-  const f32 count = static_cast<f32>(model.workspaces.size());
-  const f32 slot = std::floor((size.x - spacing * (count - 1.0f)) / count);
-  f32 x = origin.x + std::floor((size.x - count * slot - (count - 1.0f) * spacing) * 0.5f);
-  const f32 workspaces_y = origin.y + size.y - row;
-  for (const Workspace &workspace : model.workspaces) {
-    ImGui::SetCursorScreenPos(ImVec2(x, workspaces_y));
-    WorkspaceButton(context, model, workspace, ImVec2(slot, row));
-    x += slot + spacing;
-  }
-
+void DrawSidebarPanels(const ShellContext &context, UiFrame &ui, const SidebarModel &model,
+                       ImVec2 origin, ImVec2 size, bool card_fill) {
   std::vector<const PanelDesc *> panels;
   for (const std::string &id : model.active->sidebar_panels) {
-    if (model.compact != nullptr && model.compact->contains(id))
-      continue;
-    if (const PanelDesc *panel = context.panels.FindPanel(id))
+    const PanelDesc *const panel = context.panels.FindPanel(id);
+    if (panel != nullptr && model.shown->IsInSidebar(*model.active, id))
       panels.push_back(panel);
   }
-  if (panels.empty())
+  if (panels.empty() || size.x < 1.0f)
     return;
-  const f32 top = origin.y + row + gap;
-  const f32 bottom = workspaces_y - gap;
+  const f32 gap = context.Px(context.theme.geometry.content_gap_px);
   const f32 parts = static_cast<f32>(panels.size());
-  const f32 height = std::floor((bottom - top - gap * (parts - 1.0f)) / parts);
+  const f32 height = std::floor((size.y - gap * (parts - 1.0f)) / parts);
   if (height <= 0.0f)
     return;
+  const f32 bottom = origin.y + size.y;
+  const f32 lowest = context.Px(kLowestPanel);
+  const bool divided = panels.size() == 2u && size.y - gap > 2.0f * lowest;
+  f32 y = origin.y;
   for (size_t i = 0u; i < panels.size(); ++i) {
-    const f32 y = top + static_cast<f32>(i) * (height + gap);
-    const f32 last = i + 1u < panels.size() ? height : bottom - y;
-    DrawPanel(context, ui, *panels[i], ImVec2(origin.x, y), ImVec2(size.x, last), card_fill,
-              model.compact);
+    f32 own = i + 1u < panels.size() ? height : bottom - y;
+    if (divided && i == 0u && *model.lower_px > 0.0f)
+      own = size.y - gap -
+            std::round(std::clamp(context.Px(*model.lower_px), lowest, size.y - gap - lowest));
+    DrawPanelCard(context, ui, *panels[i], ImVec2(origin.x, y), ImVec2(size.x, own), card_fill,
+                  model.own);
+    y += own + gap;
+    if (divided && i == 0u)
+      DrawResizeEdge(context,
+                     {.id = "##sidebar_divider",
+                      .edge = Edge::Bottom,
+                      .min = ImVec2(origin.x, y - gap),
+                      .size = ImVec2(size.x, std::max(gap, 4.0f)),
+                      .free_edge = y,
+                      .fixed_edge = bottom,
+                      .smallest = lowest,
+                      .largest = size.y - gap - lowest},
+                     *model.lower_px, *model.divider);
   }
 }
 
-void DrawRailSidebar(const ShellContext &context, const SidebarModel &model, ImVec2 origin,
+std::string DrawRail(const ShellContext &context, const SidebarModel &model, ImVec2 origin,
                      ImVec2 size) {
+  const std::vector<const PanelDesc *> panels = RailPanels(context, model);
+  const f32 count = static_cast<f32>(model.workspaces.size());
+  // Lower buttons in a window that is too low for all of them.
   const f32 spacing = context.Px(kButtonSpacing);
-  const ImVec2 button(size.x, context.Px(kButtonHeight));
+  const f32 all = static_cast<f32>(panels.size()) + count;
+  const f32 step = std::min(size.x + spacing, std::floor(size.y / std::max(all, 1.0f)));
+  const ImVec2 button(size.x, std::max(step - spacing, 1.0f));
+  std::string clicked;
   f32 y = origin.y;
-  for (const Action &action : kActions) {
+  for (const PanelDesc *panel : panels) {
+    const bool shown = model.is_visible(panel->id);
     ImGui::SetCursorScreenPos(ImVec2(origin.x, y));
-    ActionButton(context, action, button);
-    y += button.y + spacing;
+    if (IconButton(context, ("##rail_" + panel->id).c_str(),
+                   panel->icon.empty() ? ICON_LC_APP_WINDOW : panel->icon.c_str(), button,
+                   {.filled = shown, .quiet = !shown}))
+      clicked = panel->id;
+    Tip(context, panel->title,
+        panel->id == "console" ? "panel.console" : "panel.toggle." + panel->id);
+    y += step;
   }
 
-  const f32 count = static_cast<f32>(model.workspaces.size());
-  // At the bottom, and below the actions when the window is too low for both.
-  f32 at = std::max(y, origin.y + size.y - count * button.y - (count - 1.0f) * spacing);
+  y = origin.y + size.y + spacing - count * step;
   for (const Workspace &workspace : model.workspaces) {
-    ImGui::SetCursorScreenPos(ImVec2(origin.x, at));
-    WorkspaceButton(context, model, workspace, button);
-    at += button.y + spacing;
+    const std::string command = "workspace." + workspace.id;
+    const bool active = &workspace == model.active;
+    ImGui::SetCursorScreenPos(ImVec2(origin.x, y));
+    if (IconButton(context, command.c_str(), workspace.icon.c_str(), button,
+                   {.on = active, .quiet = !active}))
+      RunCommand(context, command);
+    Tip(context, workspace.name + " workspace", command);
+    y += step;
   }
+  return clicked;
 }
 
 } // namespace mosaic::editor

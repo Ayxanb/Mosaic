@@ -21,6 +21,7 @@ constexpr f32 kInactiveSaturation = 0.18f;
 
 struct BackdropPush {
   std::array<std::array<f32, 4>, 3> stops{};
+  std::array<std::array<f32, 4>, 3> lights{};
   std::array<f32, 2> size{};
   std::array<f32, 2> direction{};
   f32 saturation = 1.0f;
@@ -28,6 +29,8 @@ struct BackdropPush {
   f32 alpha = 1.0f;
   u32 linear_output = 0u;
 };
+
+static_assert(sizeof(BackdropPush) <= 128u); // what every device has
 
 struct BlurPush {
   u32 source = 0u;
@@ -173,6 +176,14 @@ void ShellPasses::AddBackdrop(gfx::FrameBuilder &frame, const ShellBackdropInput
   };
   for (u32 i = 0u; const glm::vec4 &stop : {first, middle, last})
     push.stops[i++] = {stop.r, stop.g, stop.b, stop.a};
+  const ThemeGradient &lights = backdrop.lights;
+  const f32 strength = lights.count == 0u ? 0.0f : kLightStrength * backdrop.light_intensity;
+  const f32 phase = 2.0f * std::numbers::pi_v<f32> * input.light_phase;
+  for (u32 i = 0u; i < 3u; ++i) {
+    // With two colors the third light is one of the first.
+    const glm::vec4 &light = lights.stops[lights.count == 0u ? 0u : i % lights.count];
+    push.lights[i] = {light.r, light.g, light.b, i == 0u ? strength : phase};
+  }
   if (backdrop.grey_out_inactive)
     push.saturation = std::lerp(kInactiveSaturation, 1.0f, std::clamp(input.focus, 0.0f, 1.0f));
   if (!input.opaque_target && backdrop.os_effect != OsBackdrop::None)

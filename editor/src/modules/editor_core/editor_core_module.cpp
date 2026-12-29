@@ -14,7 +14,9 @@
 #include "modules/editor_core/file_actions.hpp"
 #include "modules/editor_core/file_dialogs.hpp"
 #include "modules/editor_core/log_store.hpp"
+#include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
@@ -34,6 +36,18 @@ namespace {
 
 [[nodiscard]] bool HasDialogs(App &app) { return app.Query<FileDialogs>() != nullptr; }
 
+// Saving ends play mode, and with it what was changed there. Nobody should learn that afterwards.
+[[nodiscard]] bool RefusesToSave(App &app) {
+  constexpr const char *kNotice = "scene.save";
+  auto *notices = app.Query<Notifications>();
+  const bool playing = app.Query<SceneDocument>()->Play() != PlayMode::Editing;
+  if (notices != nullptr && playing) {
+    notices->Post(kNotice, NoticeLevel::Info, "Stop playing to save the scene",
+                  "Changes made while playing are not kept.");
+  }
+  return playing;
+}
+
 [[nodiscard]] VoidResult AddFileCommands(CommandRegistry &commands) {
   using input::Keys;
   MOSAIC_TRY(commands.Add({.id = "scene.new",
@@ -49,13 +63,16 @@ namespace {
                            .category = "Scene",
                            .shortcut = KeyChord{.key = Keys::O, .ctrl = true},
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) { return Files(app).ChooseScene(); }}));
   MOSAIC_TRY(commands.Add({.id = "scene.save",
                            .title = "Save Scene",
                            .category = "Scene",
                            .shortcut = KeyChord{.key = Keys::S, .ctrl = true},
                            .run = [](App &app) -> VoidResult {
-                             MOSAIC_TRY(Files(app).SaveScene());
+                             if (!RefusesToSave(app)) {
+                               MOSAIC_TRY(Files(app).SaveScene());
+                             }
                              return {};
                            }}));
   MOSAIC_TRY(commands.Add({.id = "scene.save_as",
@@ -63,8 +80,11 @@ namespace {
                            .category = "Scene",
                            .shortcut = KeyChord{.key = Keys::S, .ctrl = true, .shift = true},
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) -> VoidResult {
-                             MOSAIC_TRY(Files(app).SaveSceneAs());
+                             if (!RefusesToSave(app)) {
+                               MOSAIC_TRY(Files(app).SaveSceneAs());
+                             }
                              return {};
                            }}));
   MOSAIC_TRY(commands.Add({.id = "project.open",
@@ -72,16 +92,19 @@ namespace {
                            .category = "Project",
                            .shortcut = KeyChord{.key = Keys::O, .ctrl = true, .shift = true},
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) { return Files(app).ChooseProject(); }}));
   MOSAIC_TRY(commands.Add({.id = "project.new",
                            .title = "New Project...",
                            .category = "Project",
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) { return Files(app).ChooseNewProject(); }}));
   return commands.Add({.id = "project.close",
                        .title = "Close Project",
                        .category = "Project",
                        .enabled = [](App &app) { return app.Query<ProjectManager>()->IsOpen(); },
+                       .needs = "No project is open.",
                        .run = [](App &app) -> VoidResult {
                          Files(app).CloseProject();
                          return {};
@@ -95,18 +118,21 @@ namespace {
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::Z, .ctrl = true},
                            .enabled = [](App &app) { return app.Query<UndoStack>()->CanUndo(); },
+                           .needs = "There is nothing to undo.",
                            .run = [](App &app) { return app.Query<UndoStack>()->Undo(); }}));
   MOSAIC_TRY(commands.Add({.id = "edit.redo",
                            .title = "Redo",
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::Y, .ctrl = true},
                            .enabled = [](App &app) { return app.Query<UndoStack>()->CanRedo(); },
+                           .needs = "There is nothing to redo.",
                            .run = [](App &app) { return app.Query<UndoStack>()->Redo(); }}));
   MOSAIC_TRY(commands.Add({.id = "edit.delete",
                            .title = "Delete",
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::Delete},
                            .enabled = &HasSelection,
+                           .needs = "Select an entity first.",
                            .run = [](App &app) {
                              const EditContext ctx = Context(app);
                              return app.Query<UndoStack>()->Execute(
@@ -117,6 +143,7 @@ namespace {
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::D, .ctrl = true},
                            .enabled = &HasSelection,
+                           .needs = "Select an entity first.",
                            .run = [](App &app) {
                              const EditContext ctx = Context(app);
                              return app.Query<UndoStack>()->Execute(
@@ -127,6 +154,7 @@ namespace {
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::C, .ctrl = true},
                            .enabled = &HasSelection,
+                           .needs = "Select an entity first.",
                            .run = [](App &app) -> VoidResult {
                              const EditContext ctx = Context(app);
                              return app.Query<EntityClipboard>()->Copy(ctx, ctx.selection.Ids());
@@ -137,6 +165,7 @@ namespace {
        .category = "Edit",
        .shortcut = KeyChord{.key = Keys::X, .ctrl = true},
        .enabled = &HasSelection,
+       .needs = "Select an entity first.",
        .run = [](App &app) -> VoidResult {
          const EditContext ctx = Context(app);
          MOSAIC_TRY(app.Query<EntityClipboard>()->Copy(ctx, ctx.selection.Ids()));
@@ -148,6 +177,7 @@ namespace {
                     .category = "Edit",
                     .shortcut = KeyChord{.key = Keys::V, .ctrl = true},
                     .enabled = [](App &app) { return app.Query<EntityClipboard>()->HasEntities(); },
+                    .needs = "Copy an entity first.",
                     .run = [](App &app) -> VoidResult {
                       const EditContext ctx = Context(app);
                       return app.Query<UndoStack>()->Execute(
@@ -167,6 +197,9 @@ namespace {
 
 // Removes those of the module's resources that it registered, newest first.
 void Remove(App &app, int count) {
+  if (count > 14) {
+    app.RemoveResource<Recovery>();
+  }
   if (count > 13) {
     app.RemoveResource<CodeEditorService>();
   }
@@ -253,12 +286,21 @@ VoidResult Activate(App &app) {
     ++count;
     MOSAIC_TRY(app.EmplaceResource<CodeEditorService>());
     ++count;
+    MOSAIC_TRY(app.EmplaceResource<Recovery>(app));
+    ++count;
     MOSAIC_TRY(unsaved->Add(
         {.id = "scene",
          .title = [scene] { return scene->Title(); },
          .is_dirty = [scene] { return scene->IsDirty(); },
          .save = [files] { return files->SaveScene(); },
-         .renamed = [files](const AssetRename &rename) { files->SceneRenamed(rename); }}));
+         .renamed = [files](const AssetRename &rename) { files->SceneRenamed(rename); },
+         .copy = {.path = [scene] { return scene->Path(); },
+                  .revision = [undo] { return undo->Changes(); },
+                  .write = [scene](const std::string &file) { return scene->WriteCopy(file); },
+                  .restore =
+                      [scene](const std::string &file, const std::string &path) {
+                        return scene->RestoreCopy(file, path);
+                      }}}));
     return AddCommands(*commands);
   }();
   if (!registered) {
@@ -268,7 +310,7 @@ VoidResult Activate(App &app) {
 }
 
 VoidResult Deactivate(App &app) {
-  Remove(app, 14);
+  Remove(app, 15);
   return {};
 }
 

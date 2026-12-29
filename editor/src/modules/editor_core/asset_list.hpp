@@ -1,7 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <mosaic/base/defines.hpp>
@@ -16,6 +18,12 @@ struct AssetList {
   /// Virtual paths that changed on disk, as of the last change; `change_count` tells a new batch.
   std::vector<std::string> changed{};
   u64 change_count = 0u;
+
+  /// Whether the last change was of this file, or of all of them.
+  [[nodiscard]] bool HasChanged(std::string_view path) const {
+    return std::ranges::any_of(
+        changed, [&](const std::string &file) { return file == path || file == "*"; });
+  }
 };
 
 } // namespace mosaic::editor

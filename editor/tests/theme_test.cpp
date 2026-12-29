@@ -22,6 +22,7 @@
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/theme_tokens.hpp"
+#include "modules/editor_theme/ui_motion.hpp"
 #include "rhi_imgui/imgui_renderer.hpp"
 
 using namespace mosaic;
@@ -29,7 +30,8 @@ using namespace mosaic::editor;
 
 namespace {
 
-constexpr const char *kThemes[] = {"twilight", "frost", "obsidian"};
+constexpr const char *kThemes[] = {"twilight", "frost",  "obsidian", "aurora",
+                                   "ember",    "orchid", "tidal",    "blossom"};
 
 void MountSource(Assets &assets) {
   REQUIRE(assets.MountPack(EDITOR_SOURCE_ASSETS_DIR).has_value());
@@ -233,6 +235,8 @@ TEST_CASE("a bad document fails with the offending key") {
        "backdrop.gradient_stops[1]: expected"},
       {R"({"backdrop": {"gradient_stops": ["#000000"]}})", "backdrop.gradient_stops: expected"},
       {R"({"backdrop": {"os_effect": "blur"}})", "backdrop.os_effect: expected one of"},
+      {R"({"colors": {"chart": ["#000000"]}})", "colors.chart: expected 8 colors"},
+      {R"({"geometry": {"density": 3}})", "geometry.density: expected a number"},
       {R"({"polarity": "dim"})", "polarity: expected one of"},
       {R"({"schema_version": 2, "added_later": 1})", "schema_version: expected 1"},
   };
@@ -286,9 +290,69 @@ TEST_CASE("blending moves colors and lengths and ends on the target") {
   CHECK(LerpThemeTokens(to, from, 1.0f) == from);
 }
 
+TEST_CASE("axes, chart colors and density are optional") {
+  const ThemeTokens twilight = LoadTokens("twilight"); // its file names none of them
+  CHECK(twilight.colors.axis_x == twilight.colors.danger);
+  CHECK(twilight.colors.axis_y == twilight.colors.success);
+  CHECK(twilight.colors.chart == DefaultChartColors(ThemePolarity::Dark));
+  CHECK(LoadTokens("frost").colors.chart == DefaultChartColors(ThemePolarity::Light));
+  CHECK(twilight.geometry.density == 1.0f);
+
+  ThemeTokens own = twilight;
+  own.colors.axis_z = glm::vec4(1.0f, 0.0f, 1.0f, 1.0f);
+  own.colors.chart[7] = glm::vec4(0.0f, 1.0f, 1.0f, 1.0f);
+  own.geometry.density = 0.5f;
+  const auto read = ParseThemeTokens(WriteThemeTokens(own).View());
+  REQUIRE(read.has_value());
+  CHECK(read->colors.axis_z == own.colors.axis_z);
+  CHECK(read->colors.chart[7] == own.colors.chart[7]);
+  CHECK(LerpThemeTokens(twilight, own, 0.5f).geometry.density == doctest::Approx(0.75f));
+
+  const ImGuiScope imgui;
+  ApplyEditorStyle(*read, 1.0f);
+  CHECK(Same(ImGui::GetStyle().FramePadding, ImVec2(5.0f, 3.0f)));
+}
+
+TEST_CASE("the drifting lights are optional and default to the accents") {
+  const ThemeTokens twilight = LoadTokens("twilight"); // its file does not name them
+  CHECK(twilight.backdrop.lights.count == 2u);
+  CHECK(twilight.backdrop.lights.stops[0] == twilight.colors.accent);
+  CHECK(twilight.backdrop.light_intensity > 0.0f);
+
+  ThemeTokens aurora = LoadTokens("aurora");
+  CHECK(aurora.backdrop.lights.count == 3u);
+  aurora.backdrop.light_intensity = 0.0f;
+  aurora.backdrop.light_speed = 2.5f;
+  const JsonValue written = WriteThemeTokens(aurora);
+  const auto read = ParseThemeTokens(written.View());
+  REQUIRE(read.has_value());
+  CHECK(read->backdrop.lights == aurora.backdrop.lights);
+  CHECK(read->backdrop.light_intensity == 0.0f);
+  CHECK(read->backdrop.light_speed == 2.5f);
+}
+
+TEST_CASE("reduced motion ends every animation at once") {
+  ImGui::CreateContext();
+  ImGui::GetIO().IniFilename = nullptr;
+  ImGui::GetIO().DisplaySize = ImVec2(100.0f, 100.0f);
+  ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+  ImGui::GetIO().BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+  ImGui::NewFrame();
+  CHECK_FALSE(ReducedMotion());
+  CHECK(AnimFloat(1u, 1.0f, kHoverSpeed, 0.0f) < 0.9f);
+  ImGui::EndFrame();
+  ImGui::NewFrame();
+  SetReducedMotion(true);
+  CHECK(AnimFloat(1u, 1.0f, kHoverSpeed, 0.0f) == 1.0f);
+  CHECK(AnimFloat(2u, 1.0f, kHoverSpeed, 0.0f) == 1.0f);
+  CHECK(Damp(0.0f, 5.0f, kSelectSpeed, MotionDelta()) == 5.0f);
+  ImGui::EndFrame();
+  ImGui::DestroyContext();
+}
+
 TEST_CASE("text stays readable on the glass surface and on every gradient stop") {
   for (const char *id : kThemes) {
-    CAPTURE(id);
+    CAPTURE(std::string(id));
     const ThemeTokens tokens = LoadTokens(id);
     const glm::vec4 surface = tokens.glass_overlays.surface;
     std::vector<glm::vec4> backgrounds{surface};
@@ -296,6 +360,12 @@ TEST_CASE("text stays readable on the glass surface and on every gradient stop")
       const glm::vec4 stop = tokens.backdrop.gradient.stops[i];
       backgrounds.push_back(stop);
       backgrounds.push_back(stop + (surface - stop) * surface.a); // the card over that stop
+      for (u32 light = 0u; light < tokens.backdrop.lights.count; ++light) {
+        const f32 strength = kLightStrength * tokens.backdrop.light_intensity;
+        const glm::vec4 lit = stop + (tokens.backdrop.lights.stops[light] - stop) * strength;
+        backgrounds.push_back(lit);
+        backgrounds.push_back(lit + (surface - lit) * surface.a);
+      }
     }
     for (const glm::vec4 &background : backgrounds) {
       CHECK(Contrast(tokens.colors.text_primary, background) >= 7.0);
@@ -338,10 +408,10 @@ TEST_CASE("themes are listed by name, and a theme that cannot load changes nothi
   MountSource(assets);
   const auto service = MakeService(assets);
   const std::vector<ThemeEntry> themes = service->Available();
-  REQUIRE(themes.size() == 3u);
-  CHECK(themes[0].id == "frost");
-  CHECK(themes[1].name == "Obsidian");
-  CHECK(themes[2].id == "twilight");
+  REQUIRE(themes.size() == std::size(kThemes));
+  CHECK(std::ranges::is_sorted(themes, {}, &ThemeEntry::name));
+  CHECK(themes.front().id == "aurora");
+  CHECK(themes.back().name == "Twilight");
 
   CHECK_FALSE(service->SetTheme("missing").has_value());
   CHECK(service->ActiveId() == "twilight");
@@ -586,4 +656,55 @@ TEST_CASE("a glass surface draws the blurred content first and covers its whole 
   REQUIRE(tint != nullptr); // the surface and border lie over the blurred content
   CHECK(glass->ClipRect.x == 100.0f);
   CHECK(glass->ClipRect.z == 400.0f);
+}
+
+TEST_CASE("a new interface starts without the motion state of the one before it") {
+  // The allocator often places the new context where the old one was.
+  for (int i = 0; i < 20; ++i) {
+    const ImGuiScope imgui;
+    CHECK_FALSE(ReducedMotion());
+    SetReducedMotion(true);
+  }
+}
+
+TEST_CASE("what comes and goes fades both ways and starts over when it returns") {
+  const ImGuiScope imgui;
+  const ThemeTokens twilight = LoadTokens("twilight");
+  ApplyEditorStyle(twilight, 1.0f);
+  Assets assets;
+  MountSource(assets);
+  REQUIRE(LoadEditorFonts(assets, twilight.typography).has_value());
+  const auto frame = [](bool drawn, bool shown) {
+    ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+    ImGui::NewFrame();
+    const f32 t = drawn ? Presence(77u, shown) : -1.0f;
+    ImGui::EndFrame();
+    return t;
+  };
+  const f32 first = frame(true, true);
+  CHECK(first > 0.0f);
+  CHECK(first < 1.0f);
+  f32 t = first;
+  for (int i = 0; i < 120; ++i)
+    t = frame(true, true);
+  CHECK(t == doctest::Approx(1.0f));
+
+  CHECK(frame(true, false) < 1.0f);
+  int left = 1;
+  while (frame(true, false) > 0.0f && left < 120)
+    ++left;
+  CHECK(left > 3);
+  CHECK(left < 30);
+
+  // Away without having left: it enters again from the start.
+  for (int i = 0; i < 120; ++i)
+    (void)frame(true, true);
+  (void)frame(false, true);
+  (void)frame(false, true);
+  CHECK(frame(true, true) == doctest::Approx(first));
+
+  SetReducedMotion(true);
+  CHECK(frame(true, false) == 0.0f);
+  CHECK(frame(true, true) == 1.0f);
+  SetReducedMotion(false);
 }

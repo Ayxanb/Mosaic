@@ -64,10 +64,11 @@ private:
   void RebuildWhenStale();
   void RequestCreate(int kind, std::string_view dir, bool from_folder);
   void RequestRename(std::string_view path);
-  void Rename(std::string from, std::string to);
   void RequestDelete(std::string_view path, bool is_dir);
   void DrawCreateMenu(std::string_view dir, bool from_folder);
   void DrawModals();
+  /// Renames a file or directory and lets open documents follow. Posts a notice either way.
+  void Rename(std::string from, std::string to);
 
   AssetLibrary &library_;
   Thumbnails &thumbnails_;

@@ -41,6 +41,9 @@ public:
   /// Makes a project in a directory, named after it, and opens it.
   void CreateProject(std::string directory);
   void CloseProject();
+  /// Posts a notice when the settings of the open project cannot be read, and takes it back
+  /// otherwise.
+  void ReportConfig();
 
   /// Saves the scene, asking for a file when it has none. False when the user chose none.
   [[nodiscard]] Result<bool> SaveScene();

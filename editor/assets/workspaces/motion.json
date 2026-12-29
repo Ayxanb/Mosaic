@@ -4,9 +4,9 @@
   "name": "Motion",
   "icon": "\ue038",
   "sidebar": "rail",
-  "sidebar_panels": [],
+  "sidebar_panels": ["outliner", "assets"],
   "center": ["viewport"],
-  "right": { "panels": ["inspector"], "size_px": 300 },
+  "right": { "panels": ["inspector"], "size_px": 320 },
   "bottom": { "panels": ["anim_graph"], "fraction": 0.6 },
   "gradient": ["#152020", "#1C2E2E", "#203632"]
 }

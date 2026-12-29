@@ -23,8 +23,8 @@ struct StatusBarActions {
 /// Draws the bottom status bar across the full window width.
 [[nodiscard]] StatusBarActions DrawStatusBar(const ShellContext &context,
                                              const SceneDocument &scene,
-                                             const SelectionService &selection,
-                                             std::string_view workspace_name, const LogStore *logs,
+                                             const SelectionService &selection, bool show_times,
+                                             const LogStore *logs,
                                              const GraphicsServices *graphics);
 
 } // namespace mosaic::editor

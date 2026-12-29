@@ -3,6 +3,7 @@ editor_add_library(core
     code_editor.cpp
     code_project.cpp
     command_registry.cpp
+    disk_version.cpp
     editor_core_module.cpp
     entity_clipboard.cpp
     entity_commands.cpp
@@ -14,6 +15,7 @@ editor_add_library(core
     notifications.cpp
     project.cpp
     project_config.cpp
+    recovery.cpp
     scene_document.cpp
     selection.cpp
     undo_stack.cpp
@@ -27,18 +29,21 @@ editor_add_library(core
     code_editor.hpp
     code_project.hpp
     command_registry.hpp
+    disk_version.hpp
     editor_core_module.hpp
     entity_clipboard.hpp
     entity_commands.hpp
     entity_directory.hpp
     entity_snapshot.hpp
     file_actions.hpp
+    file_id.hpp
     file_dialogs.hpp
     fuzzy_match.hpp
     log_store.hpp
     notifications.hpp
     project.hpp
     project_config.hpp
+    recovery.hpp
     scene_document.hpp
     selection.hpp
     undo_stack.hpp

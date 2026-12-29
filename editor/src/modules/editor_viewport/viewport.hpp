@@ -203,7 +203,6 @@ private:
   bool pending_free_ = false;
   // Far from the step counts that a playing scene's own transform system uses on the same world.
   u64 transform_frame_ = u64{1} << 62u;
-  ScreenRect play_bar_{};
   std::string path_{};
   /// Camera poses by scene file, for the run of the program.
   std::unordered_map<std::string, std::array<EditorCamera, kViews>> poses_{};

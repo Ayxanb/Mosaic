@@ -29,6 +29,7 @@
 #include "node_graph/graph_widgets.hpp"
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -219,10 +220,7 @@ void MaterialPanel::FollowFile() {
     return;
   }
   change_count_ = list->change_count;
-  const bool wildcard =
-      std::ranges::find(list->changed, std::string_view("*")) != list->changed.end();
-  if (!document_.IsOpen() || document_.IsDirty() ||
-      (!wildcard && std::ranges::find(list->changed, document_.Path()) == list->changed.end())) {
+  if (!document_.IsOpen() || document_.IsDirty() || !list->HasChanged(document_.Path())) {
     return;
   }
   const ProjectManager &project = *app_.Query<ProjectManager>();
@@ -231,6 +229,10 @@ void MaterialPanel::FollowFile() {
     const std::string path = document_.Path();
     Report("The material cannot be read again", document_.Open(project, path));
   }
+}
+
+VoidResult MaterialPanel::RestoreCopy(const std::string &file, const std::string &path) {
+  return document_.RestoreCopy(*app_.Query<ProjectManager>(), file, path);
 }
 
 void MaterialPanel::Update() {
@@ -295,7 +297,7 @@ void MaterialPanel::Draw() {
   }
   if (shown_path_ != document_.Path()) {
     shown_path_ = document_.Path();
-    canvas_.Frame();
+    canvas_.FrameAtOnce();
   }
   const ThemeTokens &theme = app_.Query<ThemeService>()->Current();
   if (ImGui::BeginChild("canvas", {room.x - fields - ImGui::GetStyle().ItemSpacing.x, 0.0f},
@@ -323,17 +325,13 @@ void MaterialPanel::DrawEmptyState() {
                        std::floor((ImGui::GetContentRegionAvail().x - width) * 0.5f));
   if (ImGui::BeginChild("files", {width, 0.0f}, ImGuiChildFlags_None,
                         ImGuiWindowFlags_NoBackground)) {
-    ImGui::Dummy({0.0f, Px(18.0f)});
-    ImGui::TextUnformatted(ICON_LC_PALETTE "  Lookdev Material Graph");
-    ImGui::TextDisabled(
-        "Open an existing material, create a new PBR graph, or drop a .mat.json here.");
-    ImGui::Dummy({0.0f, Px(8.0f)});
-    if (ImGui::Button(ICON_LC_PLUS "  New Material")) {
+    if (EmptyState(app_.Query<ThemeService>()->Current(), ICON_LC_PALETTE, "No material is open",
+                   "Choose one below, drop one here, or start a new one.",
+                   ICON_LC_PLUS "  New Material")) {
       New();
     }
     const std::string of_selected = OfSelected();
     if (!of_selected.empty()) {
-      ImGui::SameLine();
       const std::string edit_label = std::format(ICON_LC_BOX "  Edit {}", FileName(of_selected));
       if (ImGui::Button(edit_label.c_str())) {
         Open(of_selected);
@@ -539,10 +537,8 @@ void MaterialPanel::DrawFileBar() {
   ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
                        std::max(ImGui::GetContentRegionAvail().x - width, 0.0f));
   ImGui::BeginDisabled(!document_.IsDirty());
-  if (QuietButton(kButtons[0], "Go back to what the file holds")) {
-    const std::string path = document_.Path();
-    Report("The material cannot be read again",
-           document_.Open(*app_.Query<ProjectManager>(), path));
+  if (QuietButton(kButtons[0], "Go back to what the file holds. Undo brings the changes back.")) {
+    Report("The material cannot be read again", document_.Revert(*app_.Query<ProjectManager>()));
   }
   ImGui::SameLine();
   if (QuietButton(kButtons[1])) {
@@ -626,11 +622,10 @@ void MaterialPanel::AcceptDrop() {
         Open(std::string(path));
       } else {
         const glm::vec2 material = document_.Content().material;
-        const ImVec2 mouse = ImGui::GetMousePos();
-        const ImVec2 min = canvas_.ToScreen(material + glm::vec2(0.0f, NodeMetrics::kTitle));
-        const f32 row = (mouse.y - min.y) / Px(NodeMetrics::kRow);
-        const bool on_slot = mouse.x >= min.x && mouse.x < min.x + Px(kMaterialWidth) &&
-                             row >= 0.0f && row < static_cast<f32>(kMaterialSlots.size());
+        const glm::vec2 at = canvas_.ToPosition(ImGui::GetMousePos()) - material;
+        const f32 row = (at.y - NodeMetrics::kTitle) / NodeMetrics::kRow;
+        const bool on_slot = at.x >= 0.0f && at.x < kMaterialWidth && row >= 0.0f &&
+                             row < static_cast<f32>(kMaterialSlots.size());
         Edit(on_slot ? "Link Texture" : "Add Texture", [&](MaterialContent &content) -> VoidResult {
           if (on_slot) {
             content.asset.*kMaterialSlots[static_cast<size_t>(row)].map = path;

@@ -18,8 +18,9 @@ namespace {
 constexpr f32 kSmallestShare = 0.05f;
 constexpr f32 kLargestShare = 0.9f;
 
+// Its tab has the icon that stands for the panel in the rail.
 [[nodiscard]] std::string WindowName(const PanelDesc &panel) {
-  return std::format("{}###{}", panel.title, panel.id);
+  return std::format("{}###{}", PanelLabel(panel), panel.id);
 }
 
 [[nodiscard]] std::vector<const PanelDesc *> Existing(const UiRegistry &registry,
@@ -120,7 +121,7 @@ void DrawCards(const ShellContext &context, const ImGuiDockNode &node) {
   bg.AddRect(min, max, Color(context.theme.glass_overlays.border), rounding, 1.0f);
   if (context.theme.polarity == ThemePolarity::Dark && node.Size.x > 2.0f * rounding + 4.0f) {
     bg.AddLine(ImVec2(min.x + rounding, min.y + 0.5f), ImVec2(max.x - rounding, min.y + 0.5f),
-               IM_COL32(255, 255, 255, 16), 1.0f);
+               Color(context.theme.glass_overlays.border, 0.5f), 1.0f);
   }
 }
 
@@ -177,198 +178,89 @@ void UpdateTabBars(const UiRegistry &panels, ImGuiID dockspace) {
     UpdateTabBars(panels, *root);
 }
 
-void DrawPanelWindows(const ShellContext &context, UiFrame &ui, const Workspace &workspace,
-                      const std::unordered_set<std::string> &extra,
-                      std::unordered_set<std::string> &hidden,
-                      std::unordered_set<std::string> &locked,
-                      std::unordered_map<std::string, CompactEdge> &compact,
-                      std::vector<std::string> &closed_extra) {
+std::string DrawPanelWindows(const ShellContext &context, UiFrame &ui, const Workspace &workspace,
+                             const PanelLayout &shown, PanelLayout &own) {
   const ThemeTokens::Geometry &geometry = context.theme.geometry;
-  std::unordered_set<std::string> seen;
-  for (const std::vector<std::string> *ids :
-       {&workspace.center, &workspace.right.panels, &workspace.bottom.panels}) {
-    for (const PanelDesc *panel : Existing(context.panels, *ids)) {
-      seen.insert(panel->id);
-      if (hidden.contains(panel->id) || (panel->id != "viewport" && compact.contains(panel->id))) {
-        continue;
-      }
-      ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding,
-                          context.Px(panel->full_bleed ? geometry.viewport_rounding_px
-                                                       : geometry.panel_rounding_px));
-      if (panel->full_bleed)
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-      const bool allow_collapse =
-          panel->id != "viewport" && panel->collapsible && !locked.contains(panel->id);
-      bool open = true;
-      bool *const p_open = allow_collapse ? &open : nullptr;
-      const bool visible =
-          ImGui::Begin(WindowName(*panel).c_str(), p_open,
-                       ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing);
-      ImGui::PopStyleVar(panel->full_bleed ? 2 : 1);
-      std::optional<CompactEdge> compact_edge;
-      if (panel->id != "viewport") {
-        const std::string ctx_id = "##panel_ctx_" + panel->id;
-        if (ImGui::BeginPopupContextWindow(ctx_id.c_str(), ImGuiPopupFlags_MouseButtonRight |
-                                                               ImGuiPopupFlags_NoOpenOverItems)) {
-          if (ImGui::MenuItem("Compact to Right Edge")) {
-            compact_edge = CompactEdge::Right;
-          }
-          if (ImGui::MenuItem("Compact to Bottom Edge")) {
-            compact_edge = CompactEdge::Bottom;
-          }
-          if (panel->collapsible) {
-            ImGui::Separator();
-            if (ImGui::MenuItem("Collapse Panel", nullptr, false, allow_collapse)) {
-              open = false;
-            }
-            bool can_collapse = !locked.contains(panel->id);
-            if (ImGui::MenuItem("Collapsible", nullptr, &can_collapse)) {
-              if (can_collapse) {
-                locked.erase(panel->id);
-              } else {
-                locked.insert(panel->id);
-              }
-            }
-          }
-          ImGui::EndPopup();
-        }
-      }
-      if (visible)
-        panel->draw(ui);
-      ImGui::End();
-      if (compact_edge) {
-        compact[panel->id] = *compact_edge;
-        hidden.erase(panel->id);
-      } else if (!open) {
-        hidden.insert(panel->id);
-      }
-    }
-  }
-  for (const PanelDesc &panel : context.panels.Panels()) {
-    if (seen.contains(panel.id) || !extra.contains(panel.id) || compact.contains(panel.id)) {
-      continue;
-    }
-    ImGui::SetNextWindowSize(ImVec2(context.Px(640.0f), context.Px(260.0f)),
-                             ImGuiCond_FirstUseEver);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, context.Px(geometry.panel_rounding_px));
+  std::string maximize;
+  const auto draw = [&](const PanelDesc &panel) {
+    const bool docked = Names(workspace, panel.id);
+    const bool main = panel.id == "viewport";
+    if (!docked)
+      ImGui::SetNextWindowSize(ImVec2(context.Px(640.0f), context.Px(260.0f)),
+                               ImGuiCond_FirstUseEver);
+    ImGui::PushStyleVar(
+        ImGuiStyleVar_WindowRounding,
+        context.Px(panel.full_bleed ? geometry.viewport_rounding_px : geometry.panel_rounding_px));
+    if (panel.full_bleed)
+      ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    const bool closable = !docked || (!main && panel.collapsible && !own.locked.contains(panel.id));
     bool open = true;
     const bool visible =
-        ImGui::Begin(WindowName(panel).c_str(), &open,
+        ImGui::Begin(WindowName(panel).c_str(), closable ? &open : nullptr,
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing);
-    ImGui::PopStyleVar();
-    std::optional<CompactEdge> compact_edge;
-    if (panel.id != "viewport") {
-      const std::string ctx_id = "##extra_ctx_" + panel.id;
-      if (ImGui::BeginPopupContextWindow(ctx_id.c_str(), ImGuiPopupFlags_MouseButtonRight |
-                                                             ImGuiPopupFlags_NoOpenOverItems)) {
-        if (ImGui::MenuItem("Compact to Right Edge")) {
-          compact_edge = CompactEdge::Right;
-        }
-        if (ImGui::MenuItem("Compact to Bottom Edge")) {
-          compact_edge = CompactEdge::Bottom;
-        }
+    ImGui::PopStyleVar(panel.full_bleed ? 2 : 1);
+    std::optional<Edge> edge;
+    if (!main && ImGui::BeginPopupContextWindow(("##panel_ctx_" + panel.id).c_str(),
+                                                ImGuiPopupFlags_MouseButtonRight |
+                                                    ImGuiPopupFlags_NoOpenOverItems)) {
+      if (ImGui::MenuItem("Maximize"))
+        maximize = panel.id;
+      ImGui::Separator();
+      if (ImGui::MenuItem("Auto-hide at the Right Edge"))
+        edge = Edge::Right;
+      if (ImGui::MenuItem("Auto-hide at the Bottom Edge"))
+        edge = Edge::Bottom;
+      if (ImGui::MenuItem("Hide", nullptr, false, closable))
+        open = false;
+      if (docked && panel.collapsible) {
         ImGui::Separator();
-        if (ImGui::MenuItem("Close Panel")) {
-          open = false;
+        bool locked = own.locked.contains(panel.id);
+        if (ImGui::MenuItem("Lock Open", nullptr, &locked)) {
+          if (locked)
+            own.locked.insert(panel.id);
+          else
+            own.locked.erase(panel.id);
         }
-        ImGui::EndPopup();
       }
+      ImGui::EndPopup();
     }
     if (visible)
       panel.draw(ui);
     ImGui::End();
-    if (compact_edge) {
-      compact[panel.id] = *compact_edge;
-    } else if (!open) {
-      closed_extra.push_back(panel.id);
+    if (edge)
+      own.AutoHide(panel.id, *edge);
+    else if (!open)
+      own.Hide(workspace, panel.id);
+  };
+  const auto here = [&](const PanelDesc &panel) {
+    return shown.IsShown(workspace, panel.id) && !shown.auto_hide.contains(panel.id);
+  };
+  for (const std::vector<std::string> *ids :
+       {&workspace.center, &workspace.right.panels, &workspace.bottom.panels}) {
+    for (const PanelDesc *panel : Existing(context.panels, *ids)) {
+      if (here(*panel))
+        draw(*panel);
     }
   }
+  for (const PanelDesc &panel : context.panels.Panels()) {
+    if (!Names(workspace, panel.id) && here(panel))
+      draw(panel);
+  }
+  return maximize;
 }
 
-void DrawCollapsedTabs(const ShellContext &context, const Workspace &workspace, ImVec2 dock_pos,
-                       ImVec2 dock_size, std::unordered_set<std::string> &hidden,
-                       const std::unordered_map<std::string, CompactEdge> &compact) {
-  if (hidden.empty())
-    return;
-  const auto collect = [&](const std::vector<std::string> &ids) {
-    std::vector<const PanelDesc *> collapsed;
-    for (const PanelDesc *panel : Existing(context.panels, ids)) {
-      if (hidden.contains(panel->id) && !compact.contains(panel->id))
-        collapsed.push_back(panel);
-    }
-    return collapsed;
-  };
-  const auto right = collect(workspace.right.panels);
-  const auto bottom = collect(workspace.bottom.panels);
-  const auto center = collect(workspace.center);
-  if (right.empty() && bottom.empty() && center.empty())
-    return;
-
-  const f32 pad = context.Px(6.0f);
-  const f32 chip_h = context.Px(24.0f);
-  const ImVec2 mouse = ImGui::GetIO().MousePos;
-  const bool clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-  ImDrawList &fg = *ImGui::GetForegroundDrawList();
-  const f32 rounding = context.Px(context.theme.geometry.control_rounding_px);
-
-  const auto draw_chip = [&](const PanelDesc *panel, ImVec2 min, ImVec2 max) {
-    const bool hovered = ImGui::IsMousePosValid() && mouse.x >= min.x && mouse.x <= max.x &&
-                         mouse.y >= min.y && mouse.y <= max.y;
-    const ImU32 fill = hovered ? Color(context.theme.colors.accent, 0.28f)
-                               : Color(context.theme.glass_overlays.surface);
-    const ImU32 border = hovered ? Color(context.theme.colors.accent, 0.85f)
-                                 : Color(context.theme.glass_overlays.border);
-    const ImU32 text =
-        hovered ? Color(context.theme.colors.text_primary) : Color(context.theme.colors.text_muted);
-    fg.AddRectFilled(min, max, fill, rounding);
-    fg.AddRect(min, max, border, rounding, 1.0f);
-    const std::string label =
-        panel->icon.empty() ? panel->title : std::format("{}  {}", panel->icon, panel->title);
-    const ImVec2 ts = ImGui::CalcTextSize(label.c_str());
-    fg.AddText(ImVec2(std::floor(min.x + (max.x - min.x - ts.x) * 0.5f),
-                      std::floor(min.y + (max.y - min.y - ts.y) * 0.5f)),
-               text, label.c_str());
-    if (hovered) {
-      ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-      if (clicked) {
-        hidden.erase(panel->id);
-      }
-    }
-  };
-
-  // Right-edge collapsed panels stack vertically near the top-right of the dock.
-  f32 ry = dock_pos.y + pad;
-  for (const PanelDesc *panel : right) {
-    const std::string label =
-        panel->icon.empty() ? panel->title : std::format("{}  {}", panel->icon, panel->title);
-    const f32 w = ImGui::CalcTextSize(label.c_str()).x + context.Px(16.0f);
-    const ImVec2 max(dock_pos.x + dock_size.x - context.Px(2.0f), ry + chip_h);
-    const ImVec2 min(max.x - w, ry);
-    draw_chip(panel, min, max);
-    ry += chip_h + context.Px(4.0f);
-  }
-
-  // Bottom (and any collapsed center) panels line up cleanly along the bottom-right edge.
-  f32 bx = dock_pos.x + dock_size.x - context.Px(2.0f);
-  const auto draw_bottom = [&](const std::vector<const PanelDesc *> &list) {
-    for (const PanelDesc *panel : list) {
-      const std::string label =
-          panel->icon.empty() ? panel->title : std::format("{}  {}", panel->icon, panel->title);
-      const f32 w = ImGui::CalcTextSize(label.c_str()).x + context.Px(16.0f);
-      const ImVec2 max(bx, dock_pos.y + dock_size.y - context.Px(2.0f));
-      const ImVec2 min(bx - w, max.y - chip_h);
-      draw_chip(panel, min, max);
-      bx -= w + context.Px(4.0f);
-    }
-  };
-  draw_bottom(bottom);
-  draw_bottom(center);
+const PanelDesc *FocusedPanel(const UiRegistry &panels) {
+  const ImGuiWindow *focused = ImGui::GetCurrentContext()->NavWindow;
+  if (focused == nullptr)
+    return nullptr;
+  const auto it = std::ranges::find_if(panels.Panels(), [&](const PanelDesc &panel) {
+    return ImHashStr(WindowName(panel).c_str()) == focused->RootWindow->ID;
+  });
+  return it != panels.Panels().end() ? &*it : nullptr;
 }
 
 void DrawPanelSurfaces(const ShellContext &context, ImGuiID dockspace, const Workspace &workspace,
-                       const std::unordered_set<std::string> &extra,
-                       const std::unordered_set<std::string> &hidden,
-                       const std::unordered_map<std::string, CompactEdge> &compact) {
+                       const PanelLayout &shown) {
   if (const ImGuiDockNode *root = ImGui::DockBuilderGetNode(dockspace))
     DrawCards(context, *root);
 
@@ -391,15 +283,8 @@ void DrawPanelSurfaces(const ShellContext &context, ImGuiID dockspace, const Wor
         std::ranges::find(floating, window) == floating.end())
       floating.push_back(window);
   };
-  for (const std::vector<std::string> *ids :
-       {&workspace.center, &workspace.right.panels, &workspace.bottom.panels}) {
-    for (const PanelDesc *panel : Existing(context.panels, *ids)) {
-      if (!hidden.contains(panel->id) && (panel->id == "viewport" || !compact.contains(panel->id)))
-        collect(panel);
-    }
-  }
   for (const PanelDesc &panel : context.panels.Panels()) {
-    if (extra.contains(panel.id) && !compact.contains(panel.id))
+    if (shown.IsShown(workspace, panel.id) && !shown.auto_hide.contains(panel.id))
       collect(&panel);
   }
   for (ImGuiWindow *window : floating)

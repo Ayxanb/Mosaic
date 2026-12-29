@@ -27,6 +27,7 @@
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_tokens.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -436,7 +437,7 @@ bool Preview::Draw(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &s
   ImGui::SetCursorScreenPos(ImVec2(min.x + padding, min.y + padding));
   if (ImGui::BeginChild("##card", ImVec2(size.x - 2.0f * padding, size.y - 2.0f * padding),
                         ImGuiChildFlags_None, ImGuiWindowFlags_NoNav)) {
-    DrawHeader(frame.GetApp(), *snapshot, theme, open);
+    DrawHeader(frame.GetApp(), *snapshot, open);
     DrawBody(frame, snapshot, theme);
   }
   ImGui::EndChild();
@@ -446,15 +447,12 @@ bool Preview::Draw(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &s
   const bool escape =
       !popup && !ImGui::GetIO().WantTextInput && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
   ImGui::End();
-  if (outside || escape || !open) {
-    Close();
-    return false;
-  }
-  return true;
+  // What was drawn is read when the frame's graph runs, after this. The caller clears the path, so
+  // the next call lets go of it.
+  return !(outside || escape || !open);
 }
 
-void Preview::DrawHeader(App &app, const AssetSnapshot &snapshot, const ThemeTokens &theme,
-                         bool &open) {
+void Preview::DrawHeader(App &app, const AssetSnapshot &snapshot, bool &open) {
   const AssetFile *file = FindFile(snapshot.index, path_);
   const std::string_view name = std::string_view(path_).substr(path_.rfind('/') + 1u);
   const f32 close = ImGui::GetFrameHeight();
@@ -470,7 +468,7 @@ void Preview::DrawHeader(App &app, const AssetSnapshot &snapshot, const ThemeTok
                       ImVec2(ImGui::GetCursorScreenPos().x + right - header_buttons - Px(12.0f),
                              ImGui::GetCursorScreenPos().y + Px(80.0f)),
                       true);
-  ImGui::PushFont(nullptr, theme.typography.base_size_px * 1.35f);
+  PushTextSize(kTitleText);
   Muted(KindIcon(KindOfPath(path_)));
   ImGui::SameLine(0.0f, Px(8.0f));
   ImGui::TextUnformatted(name.data(), name.data() + name.size());
@@ -491,20 +489,7 @@ void Preview::DrawHeader(App &app, const AssetSnapshot &snapshot, const ThemeTok
     ImGui::SetCursorPos(ImVec2(right - 2.0f * close - Px(4.0f), top));
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     if (ImGui::Button(ICON_LC_EXTERNAL_LINK "##open_editor", ImVec2(close, close))) {
-      if (!code_editor->IsConfigured()) {
-        if (auto *notices = app.Query<Notifications>()) {
-          notices->Post("assets", NoticeLevel::Info, "No code editor configured",
-                        "Set an executable in Project & Code Settings.");
-        }
-        if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_project_settings) {
-          hooks->open_project_settings(1);
-        }
-      } else if (const VoidResult opened = code_editor->OpenVirtualFile(*project, path_); !opened) {
-        if (auto *notices = app.Query<Notifications>()) {
-          notices->Post("assets", NoticeLevel::Error, "Cannot open in code editor",
-                        opened.error().message);
-        }
-      }
+      OpenInCodeEditor(app, project->DiskPath(path_));
     }
     ImGui::PopStyleColor();
     ImGui::SetItemTooltip("Open in Code Editor");
@@ -540,7 +525,7 @@ void Preview::DrawBody(UiFrame &frame, const std::shared_ptr<const AssetSnapshot
   } else if (data_->mesh) {
     DrawMesh(frame, theme);
   } else if (data_->sound) {
-    DrawSound(theme);
+    DrawSound();
   } else if (kind == AssetKind::Shader) {
     DrawShader(frame, snapshot, theme);
   } else if (kind == AssetKind::Code || EqualsIgnoringCase(AssetExtension(path_), "json")) {
@@ -833,7 +818,7 @@ void Preview::DrawMesh(UiFrame &frame, const ThemeTokens &theme) {
   ImGui::EndChild();
 }
 
-void Preview::DrawSound(const ThemeTokens &theme) {
+void Preview::DrawSound() {
   const Sound &sound = *data_->sound;
   const ImVec2 area = ImGui::GetContentRegionAvail();
   const f32 middle = ImGui::GetCursorPosX() + 0.5f * area.x;
@@ -842,12 +827,12 @@ void Preview::DrawSound(const ThemeTokens &theme) {
     muted ? Muted(text) : ImGui::TextUnformatted(text.c_str());
   };
   ImGui::Dummy(ImVec2(0.0f, std::floor(0.28f * area.y)));
-  ImGui::PushFont(nullptr, theme.typography.base_size_px * 3.0f);
+  PushTextSize(kSymbolText);
   centered(ICON_LC_AUDIO_LINES, true);
   ImGui::PopFont();
   ImGui::Dummy(ImVec2(0.0f, Px(12.0f)));
   const u32 minutes = static_cast<u32>(sound.seconds / 60.0);
-  ImGui::PushFont(nullptr, theme.typography.base_size_px * 1.6f);
+  PushTextSize(kLargeText);
   centered(std::format("{}:{:05.2f}", minutes, sound.seconds - 60.0 * minutes), false);
   ImGui::PopFont();
   const std::string channels = sound.channels == 1u   ? "Mono"

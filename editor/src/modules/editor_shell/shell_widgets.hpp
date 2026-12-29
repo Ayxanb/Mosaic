@@ -19,9 +19,7 @@ class CommandRegistry;
 class Notifications;
 class UiRegistry;
 struct CommandDesc;
-
-/// Which viewport edge a compacted panel drawer docks against.
-enum class CompactEdge : u8 { Right, Bottom };
+struct PanelDesc;
 
 /// What the parts of the shell draw with. Lives for one frame.
 struct ShellContext {
@@ -36,11 +34,17 @@ struct ShellContext {
   [[nodiscard]] f32 Px(f32 at_scale_one) const noexcept { return at_scale_one * scale; }
 };
 
+/// Begins a window without decoration, background or padding of its own.
+void BeginBare(const char *name, ImVec2 pos, ImVec2 size, ImVec2 padding, ImGuiWindowFlags flags);
+
 /// Runs a command that exists and is enabled; a failure is posted as an error notice.
 void RunCommand(const ShellContext &context, std::string_view id);
 
 /// "Ctrl+K" of a command, empty without a shortcut.
 [[nodiscard]] std::string ShortcutText(const CommandDesc *command);
+
+/// The icon and the title of a panel.
+[[nodiscard]] std::string PanelLabel(const PanelDesc &panel);
 
 /// A theme color with the style's alpha, so that faded and disabled items fade.
 [[nodiscard]] ImU32 Color(const glm::vec4 &color, f32 alpha = 1.0f);
@@ -48,6 +52,7 @@ void RunCommand(const ShellContext &context, std::string_view id);
 struct ButtonLook {
   bool on = false;     ///< The state the button switches is on.
   bool filled = false; ///< A resting button has a background.
+  bool quiet = false;  ///< Its glyph is muted until the mouse is over it.
 };
 
 /// A rounded button with one centered glyph, at the cursor.

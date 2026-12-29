@@ -27,6 +27,14 @@ struct GameFile {
 /// extension gets the platform's: .dll, .so or .dylib. Fails with ParseFailure for anything else.
 [[nodiscard]] Result<GameFile> ParseGameFile(std::string_view json_text);
 
+/// False when the engine is linked into the editor: a library would bring an engine of its own,
+/// with other component ids, and crash.
+#if defined(MOSAIC_SHARED_BUILD)
+inline constexpr bool kCanLoadGameLibraries = true;
+#else
+inline constexpr bool kCanLoadGameLibraries = false;
+#endif
+
 /// The code of the open project: a hot-reloadable library that registers components and systems
 /// with the App's TypeRegistry and EcsRuntime. It is native code that can do anything, as are the
 /// commands that build it, so none of it runs before the user has allowed it for that project, once
@@ -76,7 +84,8 @@ private:
   void Report(const VoidResult &loaded);
   [[nodiscard]] std::optional<Stamp> FileStamp() const;
   [[nodiscard]] static std::optional<Stamp> StampOf(const std::filesystem::path &file);
-  [[nodiscard]] std::string PermissionKey() const { return root_ + '\n' + Path(); }
+  /// What the user was shown when asked: the project, its library and what building it runs.
+  [[nodiscard]] std::string PermissionKey() const;
 
   App &app_;
   ShadowCopyModuleLoader loader_{};
@@ -85,7 +94,7 @@ private:
   std::filesystem::path path_{};
   std::string root_{};
   std::vector<GameCommand> build_{};
-  std::unordered_set<std::string> allowed_{}; ///< PermissionKey of each allowed project.
+  std::unordered_set<std::string> allowed_{}; ///< The PermissionKeys that were allowed.
   bool answered_ = false;
   bool asked_ = false;
   f32 until_look_ = 0.0f;

@@ -1,6 +1,5 @@
 #include "modules/editor_play/play_module.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -17,12 +16,14 @@
 
 #include "host/ui_frame.hpp"
 #include "host/ui_registry.hpp"
+#include "modules/editor_core/code_editor.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_play/game_build.hpp"
 #include "modules/editor_play/game_library.hpp"
 #include "modules/editor_play/output_window.hpp"
 #include "modules/editor_play/play_session.hpp"
+#include "modules/editor_theme/card.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 
@@ -59,6 +60,7 @@ constexpr const char *kCommands[] = {"play.toggle", "play.pause",  "play.step", 
                              return app.Query<GameBuild>()->IsRunning() ||
                                     !app.Query<GameLibrary>()->BuildCommands().empty();
                            },
+                       .needs = "The project has no build commands in game.json.",
                        .run = [](App &app) -> VoidResult {
                          app.Query<GameBuild>()->Toggle();
                          return {};
@@ -93,6 +95,7 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
        .icon = ICON_LC_PAUSE,
        .shortcut = KeyChord{.key = Keys::F6},
        .enabled = &IsRunning,
+       .needs = "Play the scene first.",
        .checked = &IsPaused,
        .run = [](App &app) { return app.Query<PlaySession>()->SetPaused(!IsPaused(app)); }}));
   MOSAIC_TRY(commands.Add({.id = kCommands[2],
@@ -101,6 +104,7 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
                            .icon = ICON_LC_STEP_FORWARD,
                            .shortcut = KeyChord{.key = Keys::F10},
                            .enabled = &IsPaused,
+                           .needs = "Pause the game first.",
                            .run = [](App &app) { return app.Query<PlaySession>()->Step(); }}));
   MOSAIC_TRY(commands.Add({.id = kCommands[3],
                            .title = "Stop",
@@ -108,12 +112,14 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
                            .icon = ICON_LC_SQUARE,
                            .shortcut = KeyChord{.key = Keys::F5, .shift = true},
                            .enabled = &IsRunning,
+                           .needs = "Play the scene first.",
                            .run = &Stop}));
   MOSAIC_TRY(commands.Add({.id = kCommands[4],
                            .title = "Load Game Code",
                            .category = "Play",
                            .icon = ICON_LC_REFRESH_CW,
                            .enabled = [](App &app) { return app.Query<GameLibrary>()->IsNamed(); },
+                           .needs = "The project has no game library in game.json.",
                            .run = [](App &app) { return app.Query<GameLibrary>()->Load(); }}));
   MOSAIC_TRY(commands.Add({.id = kCommands[5],
                            .title = "Show Output",
@@ -131,37 +137,13 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
 void DrawQuestion(const ThemeTokens &theme, ImFont *mono, GameLibrary &game) {
   const f32 scale = ImGui::GetStyle().FontScaleMain;
   // Not over another question.
-  if (game.NeedsAnswer() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
-    ImGui::OpenPopup(kPopup);
-  }
-  if (!ImGui::IsPopupOpen(kPopup)) {
+  const bool wanted =
+      game.NeedsAnswer() &&
+      (ImGui::IsPopupOpen(kPopup) || !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+  if (!BeginCard(theme, kPopup, wanted, "Run this project's code?", 460.0f)) {
     return;
   }
-  const f32 padding = 20.0f * scale;
-  const ImVec2 display = ImGui::GetMainViewport()->Size;
-  ImGui::SetNextWindowPos({std::floor(display.x * 0.5f), std::floor(display.y * 0.42f)},
-                          ImGuiCond_Always, {0.5f, 0.5f});
-  ImGui::SetNextWindowSize({std::min(460.0f * scale, display.x - padding), 0.0f});
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  const bool visible =
-      ImGui::BeginPopupModal(kPopup, nullptr,
-                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                                 ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
-                                 ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize);
-  ImGui::PopStyleVar(2);
-  if (!visible) {
-    return;
-  }
-  const ImVec2 min = ImGui::GetWindowPos();
-  const ImVec2 size = ImGui::GetWindowSize();
-  DrawGlassSurface(*ImGui::GetWindowDrawList(), min, {min.x + size.x, min.y + size.y},
-                   ImGui::GetStyle().WindowRounding, theme);
-
   ImGui::PushTextWrapPos(0.0f);
-  ImGui::PushFont(nullptr, theme.typography.base_size_px * 1.15f);
-  ImGui::TextUnformatted("Run this project's code?");
-  ImGui::PopFont();
   ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme.colors.text_muted));
   ImGui::TextUnformatted("It can do anything that you can do on this computer. Allow it only if "
                          "you trust the project. Scenes that use its components cannot be opened "
@@ -200,11 +182,7 @@ void DrawQuestion(const ThemeTokens &theme, ImFont *mono, GameLibrary &game) {
   if (answer) {
     game.Answer(*answer);
   }
-  // Also when the project was closed or its library deleted meanwhile.
-  if (!game.NeedsAnswer()) {
-    ImGui::CloseCurrentPopup();
-  }
-  ImGui::EndPopup();
+  EndCard(!game.NeedsAnswer());
 }
 
 VoidResult Deactivate(App &app) {
@@ -257,26 +235,28 @@ VoidResult Activate(App &app) {
         return std::unexpected(
             Error{ErrorCategory::InvalidArgument, "editor.play needs a ThemeService on the App"});
       }
-      return panels->AddOverlay({.id = kOverlay,
-                                 .order = 60,
-                                 .draw =
-                                     [game, build, output, theme](UiFrame &ui) {
-                                       const App &owner = ui.GetApp();
-                                       if (build->TakeFailure()) {
-                                         output->SetOpen(true);
-                                       }
-                                       const EditorFonts *const fonts = owner.Query<EditorFonts>();
-                                       ImFont *const mono =
-                                           fonts != nullptr ? fonts->mono : nullptr;
-                                       output->Draw(theme->Current(), mono, build->Output());
-                                       DrawQuestion(theme->Current(), mono, *game);
-                                     },
-                                 .update =
-                                     [game, build](App &owner, f32 delta_seconds) {
-                                       game->Update(delta_seconds);
-                                       build->Update();
-                                       SyncBuildTitle(*owner.Query<CommandRegistry>(), *build);
-                                     }});
+      return panels->AddOverlay(
+          {.id = kOverlay,
+           .order = 60,
+           .draw =
+               [game, build, output, theme](UiFrame &ui) {
+                 App &owner = ui.GetApp();
+                 const EditorFonts *const fonts = owner.Query<EditorFonts>();
+                 ImFont *const mono = fonts != nullptr ? fonts->mono : nullptr;
+                 if (const auto place = output->Draw(theme->Current(), mono, build->Output(),
+                                                     build->Directories()))
+                   OpenInCodeEditor(owner, place->file, place->line);
+                 DrawQuestion(theme->Current(), mono, *game);
+               },
+           .update =
+               [game, build, output](App &owner, f32 delta_seconds) {
+                 game->Update(delta_seconds);
+                 build->Update();
+                 SyncBuildTitle(*owner.Query<CommandRegistry>(), *build);
+                 if (build->TakeFailure()) {
+                   output->SetOpen(true);
+                 }
+               }});
     }
     return {};
   }();

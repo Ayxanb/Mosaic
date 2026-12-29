@@ -1,16 +1,20 @@
 editor_add_library(theme
   SOURCES
+    card.cpp
     imgui_style.cpp
     search_field.cpp
     shell_passes.cpp
+    text.cpp
     theme_choice.cpp
     theme_service.cpp
     theme_tokens.cpp
     ui_motion.cpp
   HEADERS
+    card.hpp
     imgui_style.hpp
     search_field.hpp
     shell_passes.hpp
+    text.hpp
     theme_choice.hpp
     theme_service.hpp
     theme_tokens.hpp

@@ -36,6 +36,8 @@ public:
 
   [[nodiscard]] bool IsRunning() const noexcept { return process_.has_value(); }
   [[nodiscard]] OutputLog &Output() noexcept { return output_; }
+  /// What the paths in the output may be relative to: the project, and where its library goes.
+  [[nodiscard]] std::vector<std::string> Directories() const;
   /// Whether a build has failed since the last call.
   [[nodiscard]] bool TakeFailure() noexcept;
 

@@ -28,6 +28,25 @@ namespace fs = std::filesystem;
   return platform::fs::WriteFileAtomic(file, std::as_bytes(std::span(text)));
 }
 
+[[nodiscard]] Result<MaterialContent> Read(const ProjectManager &project,
+                                           std::string_view virtual_path) {
+  if (!project.IsOpen()) {
+    return std::unexpected(Invalid("no project is open"));
+  }
+  MaterialContent content;
+  MOSAIC_TRY_ASSIGN(content.asset, gfx_3d::LoadMaterialAsset(project.Content(), virtual_path));
+  std::string text;
+  // Without readable places the nodes are arranged; the next save writes them anew.
+  if (const fs::path file = PlacesFile(project, virtual_path);
+      platform::fs::Exists(file) && platform::fs::ReadTextFile(file, &text)) {
+    if (const auto document = JsonValue::Parse(text)) {
+      (void)ReadMaterialPlaces(document->View(), content);
+    }
+  }
+  AddMissingNodes(content);
+  return content;
+}
+
 } // namespace
 
 void MaterialDocument::Show(const State &state) {
@@ -48,21 +67,23 @@ void MaterialDocument::Start(std::string path, MaterialContent content) {
 }
 
 VoidResult MaterialDocument::Open(const ProjectManager &project, std::string_view virtual_path) {
-  if (!project.IsOpen()) {
-    return std::unexpected(Invalid("no project is open"));
-  }
-  MaterialContent content;
-  MOSAIC_TRY_ASSIGN(content.asset, gfx_3d::LoadMaterialAsset(project.Content(), virtual_path));
-  std::string text;
-  // Without readable places the nodes are arranged; the next save writes them anew.
-  if (const fs::path file = PlacesFile(project, virtual_path);
-      platform::fs::Exists(file) && platform::fs::ReadTextFile(file, &text)) {
-    if (const auto document = JsonValue::Parse(text)) {
-      (void)ReadMaterialPlaces(document->View(), content);
-    }
-  }
-  AddMissingNodes(content);
+  MOSAIC_TRY_ASSIGN(MaterialContent content, Read(project, virtual_path));
   Start(std::string(virtual_path), std::move(content));
+  return {};
+}
+
+VoidResult MaterialDocument::Revert(const ProjectManager &project) {
+  if (!IsOpen()) {
+    return std::unexpected(Invalid("no material is open"));
+  }
+  MOSAIC_TRY_ASSIGN(MaterialContent content, Read(project, path_));
+  const gfx_3d::MaterialAsset on_disk = content.asset;
+  MOSAIC_TRY(Edit("Revert to File", [&](MaterialContent &now) -> VoidResult {
+    now = std::move(content);
+    return {};
+  }));
+  opened_ = on_disk;
+  undo_.MarkSaved();
   return {};
 }
 
@@ -122,6 +143,34 @@ VoidResult MaterialDocument::Save(const ProjectManager &project) {
   MOSAIC_TRY(WriteText(PlacesFile(project, path_), WriteMaterialPlaces(*state_).Dump(-1) + "\n"));
   undo_.MarkSaved();
   return {};
+}
+
+VoidResult MaterialDocument::WriteCopy(std::string_view file) const {
+  JsonValue copy = JsonValue::Object();
+  MOSAIC_TRY_ASSIGN(JsonValue asset, gfx_3d::WriteMaterialAsset(state_->asset));
+  MOSAIC_TRY(copy.Set("material", std::move(asset)));
+  MOSAIC_TRY(copy.Set("places", WriteMaterialPlaces(*state_)));
+  return WriteText(PathFromUtf8<fs::path>(file), copy.Dump(-1) + "\n");
+}
+
+VoidResult MaterialDocument::RestoreCopy(const ProjectManager &project, std::string_view file,
+                                         std::string_view virtual_path) {
+  std::string text;
+  MOSAIC_TRY(platform::fs::ReadTextFile(file, &text));
+  MOSAIC_TRY_ASSIGN(const JsonValue copy, JsonValue::Parse(text));
+  const auto asset = copy.Find("material");
+  const auto places = copy.Find("places");
+  if (!asset || !places) {
+    return std::unexpected(Invalid("the copy is not one of a material"));
+  }
+  MaterialContent content;
+  MOSAIC_TRY_ASSIGN(content.asset, gfx_3d::ReadMaterialAsset(*asset, virtual_path));
+  MOSAIC_TRY(ReadMaterialPlaces(*places, content));
+  MOSAIC_TRY(Open(project, virtual_path));
+  return Edit("Restore Unsaved Changes", [&](MaterialContent &now) -> VoidResult {
+    now = std::move(content);
+    return {};
+  });
 }
 
 VoidResult MaterialDocument::Edit(std::string label,

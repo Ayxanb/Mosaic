@@ -1,7 +1,9 @@
-// The ambient gradient behind the editor: a soft, warped blend of three colors with static grain.
+// The ambient gradient behind the editor: a soft, warped blend of three colors with static
+// grain, and three wide lights that drift over it.
 
 struct BackdropPush {
   float4 stops[3];    // sRGB-encoded rgb
+  float4 lights[3];   // sRGB-encoded rgb; w of the first is the strength, of the others the phase
   float2 size;        // target, in pixels
   float2 direction;   // unit vector of the gradient angle, y down
   float saturation;
@@ -35,6 +37,25 @@ float3 SrgbToLinear(float3 c) {
   return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4));
 }
 
+// How much of a light arrives at `p`, 0 to 1 and without an edge. In units of the target's height.
+float Glow(float2 p, float2 center, float radius) {
+  float2 d = (p - center * float2(pc.size.x / pc.size.y, 1.0)) / radius;
+  return exp(-dot(d, d));
+}
+
+// The lights move on closed curves: only whole multiples of the phase keep the round seamless.
+float3 AddLights(float3 color, float2 uv) {
+  float strength = pc.lights[0].w;
+  float a = pc.lights[1].w;
+  float2 p = uv * float2(pc.size.x / pc.size.y, 1.0);
+  float2 first = float2(0.20 + 0.16 * sin(a), 0.16 + 0.14 * cos(2.0 * a + 0.6));
+  float2 second = float2(0.82 + 0.14 * cos(a + 1.1), 0.78 + 0.17 * sin(a + 2.0));
+  float2 third = float2(0.52 + 0.30 * sin(2.0 * a + 4.0), 0.48 + 0.34 * cos(a + 3.0));
+  color = lerp(color, pc.lights[0].rgb, strength * Glow(p, first, 0.56 + 0.06 * sin(a + 0.4)));
+  color = lerp(color, pc.lights[1].rgb, strength * Glow(p, second, 0.62 + 0.07 * cos(2.0 * a)));
+  return lerp(color, pc.lights[2].rgb, 0.7 * strength * Glow(p, third, 0.44));
+}
+
 [shader("fragment")]
 float4 fragmentMain(float4 position : SV_Position) : SV_Target {
   float2 uv = position.xy / pc.size;
@@ -54,6 +75,9 @@ float4 fragmentMain(float4 position : SV_Position) : SV_Target {
   float s = 1.0 - t;
   float3 color = s * s * pc.stops[0].rgb + 2.0 * s * t * pc.stops[1].rgb +
                  t * t * pc.stops[2].rgb;
+
+  if (pc.lights[0].w > 0.0)
+    color = AddLights(color, uv);
 
   float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
   color = lerp(float3(luma, luma, luma), color, pc.saturation);

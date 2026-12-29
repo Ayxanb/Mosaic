@@ -8,6 +8,8 @@
 //   enter, wheel    and the mouse         drawergone                    the drawer after its delay
 //   setting, entity Enter on them in the palette
 //   remember, recall  state across two runs
+//   crash, recovery   the same with an abrupt end, and a click on Restore
+//   fold            a panel leaves the sidebar
 // Without --project a small project is made next to the program; the scene noproject opens none.
 
 #include <array>
@@ -37,6 +39,7 @@
 #include "modules/editor_core/entity_commands.hpp"
 #include "modules/editor_core/entity_directory.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/undo_stack.hpp"
@@ -62,6 +65,7 @@ struct Check {
   App *app = nullptr;
   u32 frame = 0u;
   u32 pings = 0u;
+  u32 asked = 0u; // frame of the recovery question
   Clock::time_point start{};
   Clock::time_point last{};
 
@@ -113,6 +117,22 @@ struct Check {
     }
   }
 
+  // The middle of a button of the rail: the panels from the top, the workspaces from the bottom.
+  [[nodiscard]] ImVec2 Rail(int from_top) const {
+    const ImGuiWindow *const sidebar = ImGui::FindWindowByName("##shell_sidebar");
+    const float middle = (static_cast<float>(from_top) * 36.0f + 16.0f) * Scale();
+    if (sidebar == nullptr)
+      return ImVec2(-1.0f, -1.0f);
+    return ImVec2(24.0f * Scale(), sidebar->Pos.y + middle);
+  }
+  [[nodiscard]] ImVec2 RailWorkspace(int from_bottom) const {
+    const ImGuiWindow *const sidebar = ImGui::FindWindowByName("##shell_sidebar");
+    const float middle = (static_cast<float>(from_bottom) * 36.0f + 24.0f) * Scale();
+    if (sidebar == nullptr)
+      return ImVec2(-1.0f, -1.0f);
+    return ImVec2(24.0f * Scale(), sidebar->Pos.y + sidebar->Size.y - middle);
+  }
+
   void Key(input::Keys key, bool down) const {
     if (down)
       events::Dispatch(events::KeyPressed{key});
@@ -126,7 +146,8 @@ struct Check {
     const float height = io.DisplaySize.y;
     const float width = io.DisplaySize.x;
     if (frame == 1u) {
-      Entities();
+      if (scene != "recovery") // which gets them back
+        Entities();
       for (const char *id : {"compose", "lookdev", "motion", "world", "profile"})
         if (scene == id)
           Run(("workspace." + scene).c_str());
@@ -135,8 +156,8 @@ struct Check {
     if ((scene == "rail" || scene == "tooltip") && frame == 2u)
       Run("sidebar.toggle");
     if (scene == "tooltip" && frame > 30u) {
-      // The second workspace button, above the bottom edge of the rail.
-      io.AddMousePosEvent(27.0f * Scale(), height - 160.0f * Scale());
+      const ImVec2 at = RailWorkspace(3); // the second of five
+      io.AddMousePosEvent(at.x, at.y);
     }
     if (scene == "close" && frame > 2u)
       io.AddMousePosEvent(width - 22.0f * Scale(), 17.0f * Scale());
@@ -145,7 +166,102 @@ struct Check {
       if (frame == 2u)
         Run("sidebar.compact");
       if (frame > 10u)
-        io.AddMousePosEvent(frame < 20u ? 3.0f : 120.0f * Scale(), height * 0.5f);
+        io.AddMousePosEvent(frame < 40u ? 3.0f : 120.0f * Scale(), height * 0.5f);
+    }
+    if (scene == "right") {
+      if (frame == 2u)
+        Run("panels.compact_right");
+      // Resting at the edge brings the drawer out; the same edge in passing does not.
+      if (frame > 10u)
+        io.AddMousePosEvent(width - 3.0f, height * 0.5f);
+    }
+    if (scene == "hidden" && frame == 2u) {
+      Run("workspace.world");
+      Run("panel.toggle.inspector");
+    }
+    if (scene == "showagain") {
+      // The hidden inspector, by its button in the rail.
+      if (frame == 2u)
+        Run("panel.toggle.inspector");
+      if (frame == 20u) {
+        const ImVec2 at = Rail(2);
+        io.AddMousePosEvent(at.x, at.y);
+      }
+      if (frame == 24u || frame == 26u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 24u);
+    }
+    if (scene == "fold") {
+      // The outliner, which leaves the assets alone in the sidebar.
+      if (frame == 20u) {
+        const ImVec2 at = Rail(0);
+        io.AddMousePosEvent(at.x, at.y);
+      }
+      if (frame == 24u || frame == 26u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 24u);
+    }
+    if (scene == "zen" && frame == 2u)
+      Run("view.zen_focus");
+    if (scene == "maximize" && frame == 10u) {
+      ImGui::SetWindowFocus("###inspector");
+      Run("panel.maximize");
+    }
+    if (scene == "saveas") {
+      if (frame == 3u)
+        Run("layout.save_as");
+      if (frame == 12u)
+        io.AddInputCharactersUTF8("Harbor view");
+      if (frame == 40u || frame == 42u)
+        io.AddKeyEvent(ImGuiKey_Enter, frame == 40u);
+      if (frame == 60u) {
+        const std::string_view active = ActiveWorkspace();
+        std::printf("active: %.*s\n", static_cast<int>(active.size()), active.data());
+      }
+    }
+    if (scene == "shortcuts") {
+      // Waits for the keys of the first command that the search leaves.
+      if (frame == 3u)
+        Run("keys.edit");
+      if (frame == 12u)
+        io.AddInputCharactersUTF8("sidebar");
+      const ImGuiWindow *const card = ImGui::FindWindowByName("##shell_shortcuts");
+      if (frame == 30u && card != nullptr)
+        io.AddMousePosEvent(card->Pos.x + card->Size.x - 160.0f * Scale(),
+                            card->Pos.y + 135.0f * Scale());
+      if (frame == 34u || frame == 36u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 34u);
+      if (frame == 45u || frame == 47u)
+        Key(input::Keys::F9, frame == 45u);
+    }
+    // "crash" ends without a goodbye while there are unsaved changes; "recovery" is the next start.
+    // It takes some seconds until the first run counts as dead.
+    if ((scene == "crash" || scene == "recovery") && frame == 2u)
+      app->Query<Recovery>()->Start(EDITOR_CHECK_RECOVERY);
+    if (scene == "crash" && frame == 6u) {
+      app->Query<Recovery>()->WriteNow();
+      std::_Exit(3);
+    }
+    if (scene == "recovery") {
+      // Restore, the right one of the three answers, once the question is there.
+      const ImGuiWindow *const card = ImGui::FindWindowByName("##shell_recovery");
+      if (asked == 0u && card != nullptr && card->WasActive)
+        asked = frame;
+      const u32 since = asked != 0u ? frame - asked : 0u;
+      if (since == 30u)
+        io.AddMousePosEvent(card->Pos.x + card->Size.x * 0.82f,
+                            card->Pos.y + card->Size.y - 36.0f * Scale());
+      if (since == 34u || since == 36u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, since == 34u);
+      if (since == 29u || since == 60u)
+        std::printf(
+            "%s: %llu entities, %s\n", since == 29u ? "asked" : "restored",
+            static_cast<unsigned long long>(app->Query<SceneDocument>()->World().EntityCount()),
+            app->Query<SceneDocument>()->IsDirty() ? "unsaved" : "saved");
+    }
+    if (scene == "menu") {
+      if (frame == 5u)
+        io.AddMousePosEvent(245.0f * Scale(), 17.0f * Scale());
+      if (frame == 8u || frame == 10u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 8u);
     }
 
     if (scene == "palette" || scene == "empty" || scene == "frostpalette") {
@@ -216,9 +332,11 @@ struct Check {
   // Each prints the workspace it ends in.
   void DriveMouse(ImGuiIO &io) {
     if (scene == "click") {
-      // The second workspace button under the expanded sidebar.
-      if (frame == 5u)
-        io.AddMousePosEvent(76.0f * Scale(), io.DisplaySize.y - 25.0f * Scale());
+      // The second of the five workspaces.
+      if (frame == 5u) {
+        const ImVec2 at = RailWorkspace(3);
+        io.AddMousePosEvent(at.x, at.y);
+      }
       if (frame == 8u || frame == 10u)
         io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 8u);
     }
@@ -279,7 +397,7 @@ struct Check {
     if (frame == 2u)
       Run("sidebar.compact");
     if (frame > 10u)
-      io.AddMousePosEvent(frame < 30u ? 3.0f : 600.0f * Scale(), io.DisplaySize.y * 0.5f);
+      io.AddMousePosEvent(frame < 40u ? 3.0f : 600.0f * Scale(), io.DisplaySize.y * 0.5f);
   }
 
   void DriveKeys() {

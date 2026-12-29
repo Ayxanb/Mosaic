@@ -1,6 +1,7 @@
 #include "node_graph/graph_canvas.hpp"
 
 #include <algorithm>
+#include <format>
 #include <array>
 #include <cmath>
 
@@ -14,6 +15,11 @@
 namespace mosaic::editor {
 
 namespace {
+
+constexpr f32 kSmallestZoom = 0.35f;
+constexpr f32 kLargestZoom = 1.75f;
+constexpr f32 kZoomStep = 1.15f;    // per notch of the wheel
+constexpr f32 kFrameMargin = 24.0f; // around what is framed, at a zoom of 1
 
 constexpr ImVec2 kPadding{10.0f, 6.0f};
 constexpr f32 kDotSpacing = 24.0f;
@@ -109,6 +115,10 @@ ImVec2 GraphCanvas::ToScreen(glm::vec2 position) const noexcept {
   return {min_.x + panning_.x + position.x * scale_, min_.y + panning_.y + position.y * scale_};
 }
 
+glm::vec2 GraphCanvas::ToPosition(ImVec2 screen) const noexcept {
+  return {(screen.x - min_.x - panning_.x) / scale_, (screen.y - min_.y - panning_.y) / scale_};
+}
+
 void GraphCanvas::ApplyStyle(const ThemeTokens &theme) const {
   const ThemeTokens::Colors &colors = theme.colors;
   ImNodesStyle &style = ImNodes::GetStyle();
@@ -164,22 +174,18 @@ void GraphCanvas::Begin(const ThemeTokens &theme, f32 scale) {
   ImNodes::SetCurrentContext(context_.get());
   ImNodes::EditorContextSet(editor_.get());
   theme_ = &theme;
-  if (scale_ != scale) {
-    panning_ = {panning_.x * scale / scale_, panning_.y * scale / scale_};
-    ImNodes::EditorContextResetPanning(panning_);
-    scale_ = scale;
-  }
   space_held_ = focused_ && !ImGui::GetIO().WantTextInput && ImGui::IsKeyDown(ImGuiKey_Space);
-  ApplyStyle(theme);
-  panning_ = ImNodes::EditorContextGetPanning();
   min_ = ImGui::GetCursorScreenPos();
   const ImVec2 size = ImGui::GetContentRegionAvail();
   max_ = {min_.x + std::max(size.x, 1.0f), min_.y + std::max(size.y, 1.0f)};
+  UpdateView(scale);
+  ApplyStyle(theme);
   DrawDots();
   shown_.clear();
   shown_links_.clear();
   tooltip_.clear();
   ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, 0.0f);
+  ImGui::PushFont(nullptr, ImGui::GetStyle().FontSizeBase * zoom_);
   ImNodes::BeginNodeEditor();
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
 }
@@ -351,7 +357,7 @@ void GraphCanvas::ReadSelection() {
   read(links_, ImNodes::NumSelectedLinks(), &ImNodes::GetSelectedLinks);
 }
 
-void GraphCanvas::MoveView() {
+void GraphCanvas::MoveView(Framing how) {
   glm::vec2 min(1.0e9f);
   glm::vec2 max(-1.0e9f);
   for (const Shown &node : shown_) {
@@ -363,13 +369,48 @@ void GraphCanvas::MoveView() {
   if (min.x > max.x) {
     return;
   }
-  const auto offset = [&](f32 from, f32 to, f32 room) {
-    const f32 margin = 24.0f * scale_;
-    const f32 free = room - (to - from) * scale_;
-    // What does not fit starts at the edge, rather than being cut on both sides.
-    return std::floor(std::max(free * 0.5f, margin) - from * scale_);
-  };
-  panning_ = {offset(min.x, max.x, max_.x - min_.x), offset(min.y, max.y, max_.y - min_.y)};
+  const glm::vec2 view(max_.x - min_.x, max_.y - min_.y);
+  const glm::vec2 room = glm::max(view / ui_scale_ - 2.0f * kFrameMargin, glm::vec2(1.0f));
+  const glm::vec2 fit = room / glm::max(max - min, glm::vec2(1.0f));
+  zoom_to_ = std::clamp(std::min(fit.x, fit.y), kSmallestZoom, 1.0f);
+  center_to_ = (min + max) * 0.5f;
+  if (how == Framing::Jump) {
+    zoom_ = zoom_to_;
+    scale_ = ui_scale_ * zoom_;
+    const glm::vec2 panning = glm::floor(view * 0.5f - *center_to_ * scale_);
+    center_to_.reset();
+    panning_ = {panning.x, panning.y};
+    ImNodes::EditorContextResetPanning(panning_);
+  }
+}
+
+// Takes over how the user has panned, and moves on towards where the view is heading.
+void GraphCanvas::UpdateView(f32 ui_scale) {
+  const ImVec2 now = ImNodes::EditorContextGetPanning();
+  if (std::abs(now.x - panning_.x) + std::abs(now.y - panning_.y) > 0.5f) {
+    center_to_.reset();
+  }
+  panning_ = now;
+  ui_scale_ = ui_scale;
+  if (!dragging_) {
+    zoom_ = Damp(zoom_, zoom_to_, kSlideSpeed, MotionDelta());
+  }
+  const f32 scale = ui_scale_ * zoom_;
+  const glm::vec2 half((max_.x - min_.x) * 0.5f, (max_.y - min_.y) * 0.5f);
+  if (center_to_) {
+    glm::vec2 center = (half - glm::vec2(panning_.x, panning_.y)) / scale_;
+    center.x = Damp(center.x, center_to_->x, kSlideSpeed, MotionDelta());
+    center.y = Damp(center.y, center_to_->y, kSlideSpeed, MotionDelta());
+    panning_ = {half.x - center.x * scale, half.y - center.y * scale};
+    if (center == *center_to_ && zoom_ == zoom_to_) {
+      center_to_.reset();
+    }
+  } else if (scale != scale_) {
+    const f32 ratio = scale / scale_;
+    panning_ = {anchor_.x - (anchor_.x - panning_.x) * ratio,
+                anchor_.y - (anchor_.y - panning_.y) * ratio};
+  }
+  scale_ = scale;
   ImNodes::EditorContextResetPanning(panning_);
 }
 
@@ -380,6 +421,7 @@ GraphCanvas::Events GraphCanvas::End() {
   const bool hovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
   ImGui::PopStyleVar();
   ImNodes::EndNodeEditor();
+  ImGui::PopFont();
   ImGui::PopStyleVar();
 
   const auto valid = [](int id) { return static_cast<u32>(id); };
@@ -398,7 +440,7 @@ GraphCanvas::Events GraphCanvas::End() {
   const ImGuiIO &io = ImGui::GetIO();
   const ImVec2 at =
       hovered ? io.MousePos : ImVec2((min_.x + max_.x) * 0.5f, (min_.y + max_.y) * 0.5f);
-  pointer_ = {(at.x - min_.x - panning_.x) / scale_, (at.y - min_.y - panning_.y) / scale_};
+  pointer_ = ToPosition(at);
 
   int first = 0;
   int second = 0;
@@ -486,9 +528,8 @@ GraphCanvas::Events GraphCanvas::End() {
   // Floating micro-bar anchored above the selected node(s) when idle.
   const bool show_bar =
       !nodes_.empty() && !dragging_ && !cutting_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left);
-  const f32 bar_t =
-      AnimFloat(ImGui::GetID("##ng_microbar"), show_bar ? 1.0f : 0.0f, kOverlaySpeed, 0.0f);
-  if (show_bar && bar_t > 0.01f) {
+  const f32 eased = Presence(ImGui::GetID("##ng_microbar"), show_bar);
+  if (eased > 0.0f) {
     const Shown *anchor = nullptr;
     for (const Shown &node : shown_) {
       if (std::ranges::find(nodes_, node.id) != nodes_.end()) {
@@ -498,22 +539,27 @@ GraphCanvas::Events GraphCanvas::End() {
       }
     }
     if (anchor != nullptr) {
-      const f32 eased = EaseOutCubic(bar_t);
-      const f32 slide_y = std::round((1.0f - eased) * 6.0f * scale_);
+      bar_node_ = anchor->id;
+    } else if (const auto it = std::ranges::find(shown_, bar_node_, &Shown::id);
+               it != shown_.end()) {
+      anchor = &*it; // nothing is selected any more, and the bar leaves
+    }
+    if (anchor != nullptr) {
+      const f32 slide_y = std::round((1.0f - eased) * 6.0f * ui_scale_);
       const ImVec2 node_min = ToScreen(anchor->position);
-      const f32 btn_s = std::round(22.0f * scale_);
-      const f32 gap = std::round(3.0f * scale_);
+      const f32 btn_s = std::round(22.0f * ui_scale_);
+      const f32 gap = std::round(3.0f * ui_scale_);
       const f32 bar_w = btn_s * 3.0f + gap * 4.0f;
       const f32 bar_h = btn_s + gap * 2.0f;
       const ImVec2 bar_min(
           std::clamp(std::round(node_min.x + (anchor->size.x * scale_ - bar_w) * 0.5f),
                      min_.x + 4.0f, std::max(min_.x + 4.0f, max_.x - bar_w - 4.0f)),
-          std::clamp(std::round(node_min.y - bar_h - 6.0f * scale_) + slide_y, min_.y + 4.0f,
+          std::clamp(std::round(node_min.y - bar_h - 6.0f * ui_scale_) + slide_y, min_.y + 4.0f,
                      std::max(min_.y + 4.0f, max_.y - bar_h - 4.0f)));
       const ImVec2 bar_max(bar_min.x + bar_w, bar_min.y + bar_h);
       ImDrawList &fg = *ImGui::GetForegroundDrawList();
       fg.PushClipRect(min_, max_, true);
-      const f32 rad = theme_->geometry.control_rounding_px * scale_;
+      const f32 rad = theme_->geometry.control_rounding_px * ui_scale_;
       fg.AddRectFilled(bar_min, bar_max, MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_PopupBg), eased),
                        rad);
       fg.AddRect(bar_min, bar_max, Color(theme_->glass_overlays.border, eased), rad, 1.0f);
@@ -552,11 +598,11 @@ GraphCanvas::Events GraphCanvas::End() {
                                       : Color(theme_->colors.accent, 0.25f * hover_t * eased);
           fg.AddRectFilled(bmin, bmax, hover_col, rad * 0.7f);
         }
-        if (over) {
+        if (over && show_bar) {
           tooltip_ = kBtns[i].tip;
-          if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+          if (show_bar && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
             if (kBtns[i].action == 0) {
-              frame_ = true;
+              frame_ = Framing::Glide;
             } else if (kBtns[i].action == 1) {
               events.duplicate_requested = true;
             } else if (kBtns[i].action == 2) {
@@ -577,8 +623,20 @@ GraphCanvas::Events GraphCanvas::End() {
     }
   }
 
-  if (std::exchange(frame_, false)) {
-    MoveView();
+  if (hovered && io.MouseWheel != 0.0f && !dragging_) {
+    zoom_to_ =
+        std::clamp(zoom_to_ * std::pow(kZoomStep, io.MouseWheel), kSmallestZoom, kLargestZoom);
+    anchor_ = {io.MousePos.x - min_.x, io.MousePos.y - min_.y};
+    center_to_.reset();
+  }
+  if (std::abs(zoom_to_ - 1.0f) > 0.005f) {
+    const std::string percent = std::format("{:.0f}%", zoom_to_ * 100.0f);
+    ImGui::GetWindowDrawList()->AddText(
+        {min_.x + 8.0f * ui_scale_, max_.y - ImGui::GetFontSize() - 6.0f * ui_scale_},
+        Color(theme_->colors.text_muted), percent.c_str());
+  }
+  if (const Framing how = std::exchange(frame_, Framing::None); how != Framing::None) {
+    MoveView(how);
   }
   if (!tooltip_.empty()) {
     ImGui::SetTooltip("%s", tooltip_.c_str());

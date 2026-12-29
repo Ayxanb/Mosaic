@@ -425,6 +425,77 @@ TEST_CASE("command registry: validation, keymap and running") {
   CHECK_FALSE(commands.Remove("guarded"));
 }
 
+TEST_CASE("command registry: the user's shortcuts go over the shipped ones and back") {
+  CommandRegistry commands;
+  const auto add = [&](const char *id, std::optional<KeyChord> shortcut = std::nullopt) {
+    REQUIRE(commands.Add(
+        {.id = id, .shortcut = shortcut, .run = [](App &) -> VoidResult { return {}; }}));
+  };
+  const auto keys = [&](const char *id) {
+    const auto &shortcut = commands.Find(id)->shortcut;
+    return shortcut ? FormatKeyChord(*shortcut) : std::string();
+  };
+  const KeyChord ctrl_a{.key = input::Keys::A, .ctrl = true};
+  const KeyChord ctrl_q{.key = input::Keys::Q, .ctrl = true};
+  add("a", ctrl_a);
+  add("b", KeyChord{.key = input::Keys::B, .ctrl = true});
+  REQUIRE(commands.ApplyKeymap(R"({"b": "Ctrl+K"})", KeymapLayer::Shipped));
+  CHECK(commands.UserKeymap() == "{}\n");
+
+  // The one that had the keys loses them.
+  commands.SetShortcut("b", ctrl_a);
+  CHECK(keys("b") == "Ctrl+A");
+  CHECK(keys("a").empty());
+  commands.SetShortcut("unknown", ctrl_q);
+  CHECK(commands.FindByShortcut(ctrl_q) == nullptr);
+
+  // What is written gives the same in another run, also for commands that are added later.
+  const std::string saved = commands.UserKeymap();
+  CommandRegistry next;
+  REQUIRE(next.ApplyKeymap(R"({"b": "Ctrl+K"})", KeymapLayer::Shipped));
+  REQUIRE(next.ApplyKeymap(saved));
+  for (const CommandDesc &command : commands.All()) {
+    CommandDesc copy{.id = command.id, .run = command.run};
+    copy.shortcut = command.id == "a" ? std::optional(ctrl_a) : std::nullopt;
+    REQUIRE(next.Add(std::move(copy)));
+    CHECK(next.Find(command.id)->shortcut == command.shortcut);
+    CHECK(next.Find(command.id)->default_shortcut == command.default_shortcut);
+  }
+
+  // The default again is no choice any more.
+  commands.SetShortcut("b", commands.Find("b")->default_shortcut);
+  CHECK(keys("b") == "Ctrl+K");
+  commands.SetShortcut("a", ctrl_a);
+  CHECK(commands.UserKeymap() == "{}\n");
+
+  commands.SetShortcut("a", ctrl_q);
+  commands.SetShortcut("b", ctrl_a);
+  commands.ResetShortcuts();
+  CHECK(keys("a") == "Ctrl+A");
+  CHECK(keys("b") == "Ctrl+K");
+}
+
+TEST_CASE("command registry: a disabled command says what it needs") {
+  auto app = App::Create({.install_crash_handler = false, .log_to_console = false});
+  REQUIRE(app);
+  CommandRegistry commands;
+  bool ready = false;
+  const auto run = [](App &) -> VoidResult { return {}; };
+  REQUIRE(commands.Add({.id = "guarded",
+                        .enabled = [&](App &) { return ready; },
+                        .needs = "Open a project first.",
+                        .run = run}));
+  CHECK(commands.WhyDisabled(*app, "guarded") == "Open a project first.");
+  CHECK(commands.Run(*app, "guarded").error().message.contains("Open a project first."));
+  ready = true;
+  CHECK(commands.WhyDisabled(*app, "guarded").empty());
+  ready = false;
+  const std::array focused{
+      FocusedCommand{.id = "guarded", .enabled = [](App &) { return false; }, .run = run}};
+  commands.SetFocused(focused);
+  CHECK(commands.WhyDisabled(*app, "guarded") != "Open a project first.");
+}
+
 TEST_CASE("command registry: a command may change the registry while it runs") {
   auto app = App::Create({.install_crash_handler = false, .log_to_console = false});
   REQUIRE(app);

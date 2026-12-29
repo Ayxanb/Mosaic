@@ -11,7 +11,7 @@
 
 namespace mosaic {
 class App;
-}
+} // namespace mosaic
 
 namespace mosaic::editor {
 
@@ -40,8 +40,8 @@ struct OverlayDesc {
   std::string id{};
   i32 order = 0; ///< Lower draws first, below the others.
   std::function<void(UiFrame &)> draw{};
-  /// Called before every frame with the seconds since the last one, also while the window is
-  /// minimized and nothing is drawn. May be empty.
+  /// Runs before every frame with the seconds since the last one, also while the window is
+  /// minimized and nothing is drawn: for work that goes on unseen, such as a build. May be empty.
   std::function<void(App &, f32)> update{};
 };
 

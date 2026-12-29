@@ -5,13 +5,17 @@
 #include <cmath>
 #include <unordered_map>
 
+#include <imgui_internal.h>
+
 #include "modules/editor_theme/imgui_style.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
 namespace {
 
 constexpr f32 kMaxStepDt = 0.05f;
+constexpr f32 kEndless = 1000.0f; // seconds
 constexpr f32 kSnapEpsilon = 0.0005f;
 constexpr int kStaleFrames = 180;
 constexpr int kPruneInterval = 120;
@@ -23,6 +27,7 @@ struct AnimEntry {
 
 struct AnimStore {
   ImGuiContext *context = nullptr;
+  bool reduced = false;
   int last_prune_frame = 0;
   std::unordered_map<ImGuiID, AnimEntry> entries{};
 };
@@ -34,25 +39,40 @@ AnimStore &Store() noexcept {
     store.entries.clear();
     store.context = current;
     store.last_prune_frame = 0;
+    store.reduced = false;
+    if (current != nullptr) {
+      // The next context may get the address of this one.
+      ImGuiContextHook hook;
+      hook.Type = ImGuiContextHookType_Shutdown;
+      hook.Callback = [](ImGuiContext *, ImGuiContextHook *) { store.context = nullptr; };
+      ImGui::AddContextHook(current, &hook);
+    }
   }
   return store;
 }
 
 } // namespace
 
-f32 SafeDeltaTime() noexcept {
+void SetReducedMotion(bool reduced) noexcept {
+  if (ImGui::GetCurrentContext() != nullptr) {
+    Store().reduced = reduced;
+  }
+}
+
+bool ReducedMotion() noexcept { return ImGui::GetCurrentContext() != nullptr && Store().reduced; }
+
+f32 MotionDelta() noexcept {
   if (ImGui::GetCurrentContext() == nullptr) {
     return 1.0f / 60.0f;
   }
-  return std::clamp(ImGui::GetIO().DeltaTime, 0.0f, kMaxStepDt);
+  return Store().reduced ? kEndless : std::clamp(ImGui::GetIO().DeltaTime, 0.0f, kMaxStepDt);
 }
 
 f32 Damp(f32 current, f32 target, f32 speed, f32 dt) noexcept {
   if (std::abs(target - current) <= kSnapEpsilon) {
     return target;
   }
-  const f32 clamped_dt = std::clamp(dt, 0.0f, kMaxStepDt);
-  const f32 factor = 1.0f - std::exp(-speed * clamped_dt);
+  const f32 factor = 1.0f - std::exp(-speed * std::max(dt, 0.0f));
   const f32 next = current + (target - current) * factor;
   return std::abs(target - next) <= kSnapEpsilon ? target : next;
 }
@@ -86,28 +106,24 @@ f32 AnimFloat(ImGuiID id, f32 target, f32 speed, f32 initial) noexcept {
     const f32 start = initial >= 0.0f ? initial : target;
     auto [inserted, _] = store.entries.emplace(id, AnimEntry{start, frame});
     if (initial >= 0.0f) {
-      inserted->second.value = Damp(start, target, speed, SafeDeltaTime());
+      inserted->second.value = Damp(start, target, speed, MotionDelta());
     }
     return inserted->second.value;
   }
 
+  if (initial >= 0.0f && frame - it->second.last_frame > 1) {
+    it->second.value = initial; // it was away and enters again
+  }
   if (it->second.last_frame != frame) {
-    it->second.value = Damp(it->second.value, target, speed, SafeDeltaTime());
+    it->second.value = Damp(it->second.value, target, speed, MotionDelta());
     it->second.last_frame = frame;
   }
   return it->second.value;
 }
 
-void ResetAnimFloat(ImGuiID id, f32 value) noexcept {
-  if (ImGui::GetCurrentContext() == nullptr) {
-    return;
-  }
-  AnimStore &store = Store();
-  auto it = store.entries.find(id);
-  if (it != store.entries.end()) {
-    it->second.value = value;
-    it->second.last_frame = ImGui::GetFrameCount();
-  }
+f32 Presence(ImGuiID id, bool shown) noexcept {
+  const f32 t = AnimFloat(id, shown ? 1.0f : 0.0f, shown ? kOverlaySpeed : kLeaveSpeed, 0.0f);
+  return !shown && t < 0.02f ? 0.0f : EaseOutCubic(t);
 }
 
 ImVec4 LerpColor(const ImVec4 &a, const ImVec4 &b, f32 t) noexcept {
@@ -148,7 +164,7 @@ f32 DrawKeycapBadge(ImDrawList &draw_list, ImVec2 right_center, std::string_view
   if (text.empty() || alpha <= 0.01f) {
     return 0.0f;
   }
-  const f32 font_size = ImGui::GetFontSize() * 0.84f;
+  const f32 font_size = ImGui::GetFontSize() * kSmallText;
   const ImVec2 text_size = ImGui::GetFont()->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.data(),
                                                            text.data() + text.size());
   const f32 pad_x = 6.0f * scale;

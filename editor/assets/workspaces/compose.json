@@ -6,7 +6,7 @@
   "sidebar": "expanded",
   "sidebar_panels": ["outliner", "assets"],
   "center": ["viewport"],
-  "right": { "panels": ["inspector"], "size_px": 300 },
+  "right": { "panels": ["inspector"], "size_px": 320 },
   "bottom": { "panels": [] },
   "gradient": ["#181A24", "#22273A", "#292642"]
 }

@@ -28,7 +28,7 @@ void DrawSeparatorLine(ImDrawList &draw_list, f32 x, f32 y0, f32 y1, ImU32 color
 } // namespace
 
 StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument &scene,
-                               const SelectionService &selection, std::string_view workspace_name,
+                               const SelectionService &selection, bool show_times,
                                const LogStore *logs, const GraphicsServices *graphics) {
   StatusBarActions actions;
   const ImVec2 display = ImGui::GetMainViewport()->Size;
@@ -89,39 +89,33 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
     draw_list.AddCircleFilled(ImVec2(x + dot_r, dot_cy), dot_r, Color(theme.colors.warning));
     x += dot_r * 2.0f + context.Px(6.0f);
     draw_text(ICON_LC_PAUSE " Paused", Color(theme.colors.warning));
-  } else {
-    draw_list.AddCircleFilled(ImVec2(x + dot_r, dot_cy), dot_r,
-                              WithAlphaU32(theme.colors.text_muted, 0.5f));
-    x += dot_r * 2.0f + context.Px(6.0f);
-    draw_text("Editing", muted);
   }
-  sep();
-  const std::string sel_text = std::format("{} selected", selection.Ids().size());
-  draw_text(sel_text, muted);
-  if (!workspace_name.empty()) {
-    sep();
-    draw_text(workspace_name, muted);
+  if (const size_t selected = selection.Ids().size(); selected > 0u) {
+    if (play != PlayMode::Editing)
+      sep();
+    draw_text(std::format("{} selected", selected), muted);
   }
 
-  // Right side: frame time/FPS and clickable console counts.
+  // On the right the frame time, when it matters, and what the console has to tell.
   f32 rx = display.x - pad;
-  if (graphics != nullptr && graphics->times.frame_ms > 0.0f) {
+  if (show_times && graphics != nullptr && graphics->times.frame_ms > 0.0f) {
     const f32 fps = 1000.0f / graphics->times.frame_ms;
     const std::string perf = std::format("{:.1f} ms ({:.0f} fps)", graphics->times.frame_ms, fps);
     rx -= TextWidth(perf);
     draw_list.AddText(ImVec2(rx, text_y), muted, perf.data(), perf.data() + perf.size());
-    rx -= sep_gap;
-    DrawSeparatorLine(draw_list, rx, sep_y0, sep_y1, sep_color);
-    rx -= sep_gap;
+    rx -= 2.0f * sep_gap;
   }
 
-  if (logs != nullptr) {
-    const u32 warns = logs->WarnCount();
-    const u32 errors = logs->ErrorCount();
-    const std::string warn_text = std::format(ICON_LC_TRIANGLE_ALERT " {}", warns);
-    const std::string err_text = std::format(ICON_LC_CIRCLE_X " {}", errors);
-    const f32 gap = context.Px(10.0f);
-    const f32 btn_w = TextWidth(warn_text) + gap + TextWidth(err_text) + context.Px(8.0f);
+  const u32 warnings = logs != nullptr ? logs->WarnCount() : 0u;
+  const u32 errors = logs != nullptr ? logs->ErrorCount() : 0u;
+  if (warnings + errors > 0u) {
+    const f32 inner = context.Px(4.0f);
+    const std::string warn_text =
+        warnings > 0u ? std::format(ICON_LC_TRIANGLE_ALERT " {}", warnings) : std::string();
+    const std::string err_text =
+        errors > 0u ? std::format(ICON_LC_CIRCLE_X " {}", errors) : std::string();
+    const f32 gap = warnings > 0u && errors > 0u ? context.Px(10.0f) : 0.0f;
+    const f32 btn_w = TextWidth(warn_text) + gap + TextWidth(err_text) + 2.0f * inner;
     const ImVec2 btn_min(rx - btn_w, top + context.Px(2.0f));
     const ImVec2 btn_max(rx, display.y - context.Px(2.0f));
     ImGui::SetCursorScreenPos(btn_min);
@@ -136,13 +130,10 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
                               ImGui::GetStyle().FrameRounding);
     }
     ImGui::SetItemTooltip("Toggle Console");
-
-    f32 cx = btn_min.x + context.Px(4.0f);
-    draw_list.AddText(ImVec2(cx, text_y), warns > 0u ? Color(theme.colors.warning) : muted,
-                      warn_text.data(), warn_text.data() + warn_text.size());
-    cx += TextWidth(warn_text) + gap;
-    draw_list.AddText(ImVec2(cx, text_y), errors > 0u ? Color(theme.colors.danger) : muted,
-                      err_text.data(), err_text.data() + err_text.size());
+    x = btn_min.x + inner;
+    draw_text(warn_text, Color(theme.colors.warning));
+    x += gap;
+    draw_text(err_text, Color(theme.colors.danger));
   }
 
   ImGui::End();

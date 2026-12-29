@@ -14,27 +14,36 @@ namespace mosaic::editor {
 /// Standard motion speeds for frame-rate-independent exponential damping.
 inline constexpr f32 kHoverSpeed = 18.0f;
 inline constexpr f32 kPressSpeed = 28.0f;
-inline constexpr f32 kSelectSpeed = 16.0f;
+inline constexpr f32 kSelectSpeed = 24.0f;
 inline constexpr f32 kOverlaySpeed = 15.0f;
+inline constexpr f32 kLeaveSpeed = 24.0f;
 inline constexpr f32 kSlideSpeed = 14.0f;
 
-/// Current ImGui frame delta time, clamped to 50 ms so hitches never explode animations.
-[[nodiscard]] f32 SafeDeltaTime() noexcept;
+/// Every animation of the interface ends at once while motion is reduced. Set it every frame.
+void SetReducedMotion(bool reduced) noexcept;
+[[nodiscard]] bool ReducedMotion() noexcept;
+
+/// The time an animation moves on by in this frame: that of ImGui, at most 50 ms so that a hitch
+/// does not skip one, or long enough to end any while motion is reduced.
+[[nodiscard]] f32 MotionDelta() noexcept;
 
 /// Frame-rate-independent exponential smoothing toward `target`.
 [[nodiscard]] f32 Damp(f32 current, f32 target, f32 speed, f32 dt) noexcept;
 
-/// Smooth deceleration easing curve on [0, 1].
+/// Smooth deceleration on [0, 1].
 [[nodiscard]] f32 EaseOutCubic(f32 t) noexcept;
 
 /// Per-widget animated float keyed by an ImGuiID.
-/// When `initial >= 0`, a newly seen ID starts at `initial` (ideal for entrance transitions);
+/// When `initial >= 0`, an ID that was not there in the last frame starts at `initial`, for things
+/// that enter;
 /// otherwise it starts already settled at `target` (ideal for hover/active states).
 [[nodiscard]] f32 AnimFloat(ImGuiID id, f32 target, f32 speed = kHoverSpeed,
                             f32 initial = -1.0f) noexcept;
 
-/// Resets a previously tracked per-widget animated float (e.g. when an overlay closes).
-void ResetAnimFloat(ImGuiID id, f32 value = 0.0f) noexcept;
+/// How far something that comes and goes is there, 0 to 1 and eased. It leaves faster than it
+/// comes. Call every frame while it is `shown`, and after that until it returns 0; then it is new
+/// again.
+[[nodiscard]] f32 Presence(ImGuiID id, bool shown) noexcept;
 
 /// Color interpolation and theme-aware veil helpers.
 [[nodiscard]] ImVec4 LerpColor(const ImVec4 &a, const ImVec4 &b, f32 t) noexcept;

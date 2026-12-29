@@ -211,10 +211,12 @@ VoidResult ProjectManager::Open(std::string_view directory) {
   root_ = std::move(root);
   if (auto loaded = LoadProjectConfig(root_)) {
     config_ = std::move(*loaded);
+    config_error_.clear();
   } else {
     LOG_WARN(LogProject, "Cannot read .editor/project.json in '{}': {}", root_,
              loaded.error().message);
     config_ = {};
+    config_error_ = std::move(loaded.error().message);
   }
   ++config_revision_;
   ++generation_;
@@ -369,6 +371,16 @@ VoidResult ProjectManager::SaveConfig(ProjectConfig config) {
   if (!IsOpen()) {
     return std::unexpected(Invalid("no project is open"));
   }
+  if (!config_error_.empty()) {
+    ReloadConfig();
+    return std::unexpected(
+        Invalid(config_error_.empty()
+                    ? "the settings file was repaired and has been read again; check the values "
+                      "and save once more"
+                    : ".editor/project.json cannot be read, so it is not replaced. Repair or "
+                      "delete it, then save again: " +
+                          config_error_));
+  }
   MOSAIC_TRY(ValidateProjectConfig(config));
   MOSAIC_TRY(SaveProjectConfig(root_, config));
   config_ = std::move(config);
@@ -381,6 +393,7 @@ void ProjectManager::ReloadConfig() {
     return;
   }
   if (auto loaded = LoadProjectConfig(root_)) {
+    config_error_.clear();
     if (*loaded != config_) {
       config_ = std::move(*loaded);
       ++config_revision_;
@@ -388,6 +401,7 @@ void ProjectManager::ReloadConfig() {
   } else {
     LOG_WARN(LogProject, "Cannot reload .editor/project.json in '{}': {}", root_,
              loaded.error().message);
+    config_error_ = std::move(loaded.error().message);
   }
 }
 
@@ -400,6 +414,7 @@ void ProjectManager::Close() noexcept {
   packs_.clear();
   root_.clear();
   config_ = {};
+  config_error_.clear();
   ++config_revision_;
   ++generation_;
 }

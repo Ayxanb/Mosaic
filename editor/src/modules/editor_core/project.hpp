@@ -44,7 +44,7 @@ public:
   /// Fails with InvalidArgument when the directory already has a pack.json.
   [[nodiscard]] VoidResult Create(std::string_view directory, std::string_view pack_id);
   void Close() noexcept;
-  /// Adds or replaces the owner's hook, which Open and Close call just before Content() is
+  /// Adds or replaces the hook of `owner`, called by Open and Close just before Content() is
   /// remounted, so that whoever reads it on other threads can stop. Not called when Open fails.
   void AddBeforeRemount(const void *owner, std::function<void()> hook);
   void RemoveBeforeRemount(const void *owner) noexcept;
@@ -70,7 +70,11 @@ public:
   [[nodiscard]] const ProjectConfig &Config() const noexcept { return config_; }
   /// Changes whenever Config() is loaded, saved, or reset.
   [[nodiscard]] u64 ConfigRevision() const noexcept { return config_revision_; }
-  /// Validates, saves .editor/project.json, and updates Config().
+  /// Why .editor/project.json could not be read; empty when it was, or when there is none. Config()
+  /// then has the values from before, or the defaults for a project just opened.
+  [[nodiscard]] const std::string &ConfigError() const noexcept { return config_error_; }
+  /// Validates, saves .editor/project.json, and updates Config(). Never replaces a file that could
+  /// not be read: it is read again instead, and the call fails either way.
   [[nodiscard]] VoidResult SaveConfig(ProjectConfig config);
   /// Reloads .editor/project.json from disk when a project is open.
   void ReloadConfig();
@@ -85,6 +89,7 @@ private:
   std::vector<ProjectPack> packs_{};
   Assets assets_{};
   ProjectConfig config_{};
+  std::string config_error_{};
   u64 config_revision_ = 0u;
   u64 generation_ = 0u;
   std::vector<std::pair<const void *, std::function<void()>>> before_remount_hooks_{};

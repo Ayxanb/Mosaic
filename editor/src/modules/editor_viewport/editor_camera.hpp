@@ -55,6 +55,8 @@ public:
   void Place(const glm::vec3 &position, const glm::vec3 &forward, const glm::vec3 &right) noexcept;
   /// Advances the motion by `dt` seconds while the goal flies at `velocity` world units a second.
   void Update(f32 dt, const glm::vec3 &velocity = glm::vec3(0.0f)) noexcept;
+  /// Skips the rest of the way to the goal.
+  void Arrive() noexcept { position_ = goal_; }
 
   [[nodiscard]] gfx_3d::RenderCameraDesc Desc(f32 aspect) const noexcept;
 

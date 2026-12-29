@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <optional>
@@ -27,13 +28,14 @@
 #include "modules/editor_core/file_actions.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
-#include "modules/editor_core/scene_document.hpp"
+#include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
 #include "modules/editor_shell/editor_shell.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/shell_passes.hpp"
 #include "modules/editor_theme/theme_choice.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/ui_motion.hpp"
 #include "rhi_imgui/imgui_platform.hpp"
 #include "rhi_imgui/imgui_renderer.hpp"
 #include "scene_view/scene_view.hpp"
@@ -123,6 +125,11 @@ public:
                                                    .content = content_.assets,
                                                    .window = host.GetWindow(),
                                                    .user_directory = paths_.state}));
+    if (auto *recovery = app.Query<Recovery>(); recovery && !paths_.state.empty())
+      recovery->Start(paths_.state + "/recovery");
+    // Only now is there somebody to show it.
+    if (auto *files = app.Query<FileActions>())
+      files->ReportConfig();
     return {};
   }
 
@@ -149,6 +156,8 @@ public:
   }
 
   void Render(RuntimeHost &host, const RuntimeFrameState &state) {
+    if (auto *recovery = host.GetApp().Query<Recovery>())
+      recovery->Update(static_cast<f32>(state.frame_dt));
     registry_.Update(host.GetApp(), static_cast<f32>(state.frame_dt));
     if (state.window_minimized) {
       frame_begun_.reset();
@@ -163,7 +172,9 @@ public:
                       drawn.error().message);
       }
       if (consecutive_draw_failures_ >= kMaxConsecutiveDrawFailures) {
-        SaveRecoveryDump(host.GetApp());
+        gave_up_ = true;
+        if (auto *recovery = host.GetApp().Query<Recovery>())
+          recovery->WriteNow();
         host.RequestExit(1);
       }
     } else {
@@ -176,6 +187,8 @@ public:
       return;
     render_.WaitIdle(*device_);
     shell_.reset();
+    if (auto *recovery = host.GetApp().Query<Recovery>(); recovery && !gave_up_)
+      recovery->Finish();
     if (auto stopped = module_manager_.DeactivateAll(host.GetApp()); !stopped)
       LOG_ERROR(LogEditor, "Module shutdown failed: {}", stopped.error().message);
     if (auto written = screenshot.Finish(); !written) {
@@ -292,6 +305,11 @@ private:
     const f32 focus_target = window::IsFocused(host.GetWindow()) ? 1.0f : 0.0f;
     const f32 focus_step = dt / kFocusFadeSeconds;
     focus_ += std::clamp(focus_target - focus_, -focus_step, focus_step);
+    // The lights rest with the window, and for those who do not want things to move.
+    if (!ReducedMotion())
+      light_phase_ = std::fmod(light_phase_ + focus_ * theme_->Current().backdrop.light_speed *
+                                                  std::min(dt, 0.1f) / kLightCycleSeconds,
+                               1.0f);
 
     const Clock::time_point worked = Clock::now();
     MOSAIC_TRY_ASSIGN(gfx::FrameBuilder frame, render_.BeginFrame(*device_));
@@ -334,6 +352,7 @@ private:
       shell_passes_.AddBackdrop(frame, {.target = screen,
                                         .backdrop = &theme.backdrop,
                                         .focus = focus_,
+                                        .light_phase = light_phase_,
                                         .opaque_target = !see_through_});
       imgui_renderer_.AddToGraph(
           frame, {.draw_data = &draw_data, .target = screen, .sampled = ui.Sampled()});
@@ -343,6 +362,7 @@ private:
     shell_passes_.AddBackdrop(frame, {.target = base,
                                       .backdrop = &theme.backdrop,
                                       .focus = focus_,
+                                      .light_phase = light_phase_,
                                       .opaque_target = !see_through_});
     gfx::GraphHandle blurred{};
     u32 blur_layer = 0u;
@@ -367,24 +387,6 @@ private:
                                   .cmd_begin = slice.first_cmd,
                                   .cmd_end = slice.end_cmd,
                                   .pass_index = layer_idx});
-    }
-  }
-
-  void SaveRecoveryDump(App &app) const {
-    auto *doc = app.Query<SceneDocument>();
-    if (!doc || !doc->IsDirty() || paths_.user.empty())
-      return;
-    const std::string recovery_path = paths_.user + "/recovery.scene.json";
-    if (const auto created = platform::fs::CreateDirectories(paths_.user); !created) {
-      LOG_ERROR(LogEditor, "Recovery directory failed: {}", created.error().message);
-      return;
-    }
-    const std::string previous_path = doc->Path();
-    if (const auto saved = doc->SaveAs(recovery_path); saved) {
-      LOG_WARN(LogEditor, "Saved unsaved scene recovery copy to '{}'", recovery_path);
-    } else {
-      LOG_ERROR(LogEditor, "Failed to save recovery copy to '{}' (original '{}'): {}",
-                recovery_path, previous_path, saved.error().message);
     }
   }
 
@@ -413,6 +415,8 @@ private:
   std::optional<std::pair<OsBackdrop, ThemePolarity>> system_backdrop_{}; // as last applied
   bool see_through_ = false;
   u32 consecutive_draw_failures_ = 0u;
+  f32 light_phase_ = 0.0f;
+  bool gave_up_ = false; // so the user was not asked about unsaved changes
   std::optional<Clock::time_point> frame_begun_{};
 };
 

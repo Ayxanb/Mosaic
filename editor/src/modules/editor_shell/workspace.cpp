@@ -88,6 +88,21 @@ struct Reader {
     return list;
   }
 
+  /// Panels that `list` names out of those that were placed before.
+  [[nodiscard]] std::vector<std::string> Placed(JsonView value, std::string_view key) {
+    std::vector<std::string> list;
+    if (!value.IsArray()) {
+      Fail(key, "expected an array of panel ids");
+      return list;
+    }
+    for (u64 i = 0u; i < value.Size(); ++i) {
+      list.push_back(Text(value.At(i), key));
+      if (std::ranges::find(panels, list.back()) == panels.end())
+        Fail(key, std::format("panel '{}' has no place in the workspace", list.back()));
+    }
+    return list;
+  }
+
   [[nodiscard]] DockRegion Region(JsonView value, std::string_view key) {
     Keys(value, key, {"panels"}, {"size_px", "fraction"});
     DockRegion region;
@@ -156,7 +171,8 @@ Result<Workspace> ParseWorkspace(std::string_view id, JsonView document) {
     reader.Fail("schema_version", "expected 1");
   reader.Keys(document, {},
               {"schema_version", "order", "name", "icon", "sidebar", "sidebar_panels", "center",
-               "right", "bottom", "gradient"});
+               "right", "bottom", "gradient"},
+              {"hidden"});
   const auto order = get("order").AsI64();
   if (!order || *order < -kLargestOrder || *order > kLargestOrder)
     reader.Fail("order", "expected a whole number");
@@ -171,6 +187,8 @@ Result<Workspace> ParseWorkspace(std::string_view id, JsonView document) {
   workspace.right = reader.Region(get("right"), "right");
   workspace.bottom = reader.Region(get("bottom"), "bottom");
   workspace.gradient = reader.Gradient(get("gradient"));
+  if (document.Contains("hidden"))
+    workspace.hidden = reader.Placed(get("hidden"), "hidden");
 
   if (reader.error)
     return std::unexpected(*std::move(reader.error));
