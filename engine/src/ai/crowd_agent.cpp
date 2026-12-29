@@ -161,6 +161,11 @@ void CrowdAvoidanceSystem::Execute(ecs::SystemContext &ctx) {
 
   std::vector<glm::vec3> resolved;
   LocalAvoidanceSolver::ComputeVelocities(solver_agents, resolved, solver_cfg);
+  for (std::size_t i = 0u; i < count; ++i) {
+    if (entries[i].agent->on_link) {
+      resolved[i] = entries[i].pref_vel;
+    }
+  }
 
   /* Write back velocities and integrate positions (clamped to navmesh if present). */
   for (std::size_t i = 0u; i < count; ++i) {
@@ -172,7 +177,9 @@ void CrowdAvoidanceSystem::Execute(ecs::SystemContext &ctx) {
     if (dt > 0.0f && has_motion) {
       glm::vec3 next_pos = a.pos + resolved[i] * dt;
       if (IsFiniteVec3(next_pos)) {
-        next_pos = ClampToNavMesh(mesh, a.prev_pos, next_pos);
+        if (!a.agent->on_link) {
+          next_pos = ClampToNavMesh(mesh, a.prev_pos, next_pos);
+        }
         a.pos = next_pos;
         a.tr->position = next_pos;
         a.tr->dirty = true;
@@ -210,7 +217,7 @@ void CrowdAvoidanceSystem::Execute(ecs::SystemContext &ctx) {
 
     for (std::size_t i = 0u; i < count; ++i) {
       const ActiveCrowdEntry &a = entries[i];
-      if (a.avoidance_weight <= 0.0f)
+      if (a.avoidance_weight <= 0.0f || a.agent->on_link)
         continue;
 
       auto accumulate_overlap = [&](std::size_t j) {
