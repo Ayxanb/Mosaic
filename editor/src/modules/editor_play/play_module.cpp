@@ -257,20 +257,26 @@ VoidResult Activate(App &app) {
         return std::unexpected(
             Error{ErrorCategory::InvalidArgument, "editor.play needs a ThemeService on the App"});
       }
-      return panels->AddOverlay(
-          {.id = kOverlay, .order = 60, .draw = [game, build, output, theme](UiFrame &ui) {
-             App &owner = ui.GetApp();
-             game->Update(ui.DeltaSeconds());
-             build->Update();
-             SyncBuildTitle(*owner.Query<CommandRegistry>(), *build);
-             if (build->TakeFailure()) {
-               output->SetOpen(true);
-             }
-             const EditorFonts *const fonts = owner.Query<EditorFonts>();
-             ImFont *const mono = fonts != nullptr ? fonts->mono : nullptr;
-             output->Draw(theme->Current(), mono, build->Output());
-             DrawQuestion(theme->Current(), mono, *game);
-           }});
+      return panels->AddOverlay({.id = kOverlay,
+                                 .order = 60,
+                                 .draw =
+                                     [game, build, output, theme](UiFrame &ui) {
+                                       const App &owner = ui.GetApp();
+                                       if (build->TakeFailure()) {
+                                         output->SetOpen(true);
+                                       }
+                                       const EditorFonts *const fonts = owner.Query<EditorFonts>();
+                                       ImFont *const mono =
+                                           fonts != nullptr ? fonts->mono : nullptr;
+                                       output->Draw(theme->Current(), mono, build->Output());
+                                       DrawQuestion(theme->Current(), mono, *game);
+                                     },
+                                 .update =
+                                     [game, build](App &owner, f32 delta_seconds) {
+                                       game->Update(delta_seconds);
+                                       build->Update();
+                                       SyncBuildTitle(*owner.Query<CommandRegistry>(), *build);
+                                     }});
     }
     return {};
   }();

@@ -695,6 +695,26 @@ TEST_CASE("values are read again only when something changed") {
   CHECK(editor.model.Refresh());
 }
 
+TEST_CASE("overlays are updated in order, without being drawn") {
+  auto app = App::Create({.install_crash_handler = false, .log_to_console = false});
+  REQUIRE(app);
+  UiRegistry panels;
+  std::vector<std::pair<int, f32>> seen;
+  int drawn = 0;
+  const auto draw = [&](UiFrame &) { ++drawn; };
+  REQUIRE(panels.AddOverlay({.id = "late", .order = 2, .draw = draw, .update = [&](App &, f32 dt) {
+                               seen.emplace_back(2, dt);
+                             }}));
+  REQUIRE(panels.AddOverlay({.id = "none", .order = 1, .draw = draw}));
+  REQUIRE(panels.AddOverlay({.id = "early", .draw = draw, .update = [&](App &running, f32 dt) {
+                               CHECK(&running == &*app);
+                               seen.emplace_back(0, dt);
+                             }}));
+  panels.Update(*app, 0.25f);
+  CHECK(seen == std::vector<std::pair<int, f32>>{{0, 0.25f}, {2, 0.25f}});
+  CHECK(drawn == 0);
+}
+
 TEST_CASE("the modules register their panels and commands and take them back") {
   auto created = App::Create({.install_crash_handler = false, .log_to_console = false});
   REQUIRE(created);

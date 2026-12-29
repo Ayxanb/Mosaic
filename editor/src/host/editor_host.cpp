@@ -149,6 +149,7 @@ public:
   }
 
   void Render(RuntimeHost &host, const RuntimeFrameState &state) {
+    registry_.Update(host.GetApp(), static_cast<f32>(state.frame_dt));
     if (state.window_minimized) {
       frame_begun_.reset();
       return;

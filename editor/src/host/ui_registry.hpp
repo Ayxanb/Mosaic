@@ -9,6 +9,10 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
+namespace mosaic {
+class App;
+}
+
 namespace mosaic::editor {
 
 class UiFrame;
@@ -36,10 +40,13 @@ struct OverlayDesc {
   std::string id{};
   i32 order = 0; ///< Lower draws first, below the others.
   std::function<void(UiFrame &)> draw{};
+  /// Called before every frame with the seconds since the last one, also while the window is
+  /// minimized and nothing is drawn. May be empty.
+  std::function<void(App &, f32)> update{};
 };
 
 /// The panels and overlays of the active modules. Main thread only. Do not add or remove entries
-/// from a draw callback.
+/// from a callback.
 class UiRegistry {
 public:
   /// Fails with InvalidArgument on an empty or used id, or without a draw callback.
@@ -48,6 +55,9 @@ public:
   /// False when there is no such entry.
   bool RemovePanel(std::string_view id) noexcept;
   bool RemoveOverlay(std::string_view id) noexcept;
+
+  /// Runs the update callbacks in the order of Overlays.
+  void Update(App &app, f32 delta_seconds) const;
 
   /// Null when unknown; invalidated by adding or removing panels.
   [[nodiscard]] const PanelDesc *FindPanel(std::string_view id) const noexcept;
