@@ -5,6 +5,8 @@
 #include <cmath>
 #include <unordered_map>
 
+#include <imgui_internal.h>
+
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/text.hpp"
 
@@ -38,6 +40,13 @@ AnimStore &Store() noexcept {
     store.context = current;
     store.last_prune_frame = 0;
     store.reduced = false;
+    if (current != nullptr) {
+      // The next context may get the address of this one.
+      ImGuiContextHook hook;
+      hook.Type = ImGuiContextHookType_Shutdown;
+      hook.Callback = [](ImGuiContext *, ImGuiContextHook *) { store.context = nullptr; };
+      ImGui::AddContextHook(current, &hook);
+    }
   }
   return store;
 }

@@ -658,6 +658,15 @@ TEST_CASE("a glass surface draws the blurred content first and covers its whole 
   CHECK(glass->ClipRect.z == 400.0f);
 }
 
+TEST_CASE("a new interface starts without the motion state of the one before it") {
+  // The allocator often places the new context where the old one was.
+  for (int i = 0; i < 20; ++i) {
+    const ImGuiScope imgui;
+    CHECK_FALSE(ReducedMotion());
+    SetReducedMotion(true);
+  }
+}
+
 TEST_CASE("what comes and goes fades both ways and starts over when it returns") {
   const ImGuiScope imgui;
   const ThemeTokens twilight = LoadTokens("twilight");
