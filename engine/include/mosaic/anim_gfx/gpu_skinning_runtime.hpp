@@ -11,6 +11,7 @@
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 #include <mosaic/gfx/render_context.hpp>
+#include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
 
 namespace mosaic {
@@ -45,6 +46,12 @@ static_assert(sizeof(SkinningPush) == 24u);
 /// a staging buffer. The destructor releases nothing: call Destroy before the device goes away.
 class MOSAIC_ANIM_GFX_API GpuSkinnedMesh {
 public:
+  /// One draw of the mesh, an entry of the scene given to RegisterWith.
+  struct Part {
+    gfx_3d::MeshHandle mesh{};
+    u32 material_index = 0u;
+  };
+
   static constexpr u32 kFramesInFlight = 3u;
   static constexpr u32 kSkinnedBuffers = kFramesInFlight + 1u;
 
@@ -63,10 +70,34 @@ public:
                                     std::span<const assets::MeshSkinWeight> skin_weights,
                                     std::span<const u32> indices, u32 max_bones);
 
+  /// Also removes the parts from their scene, which must still exist.
   void Destroy(rhi::RhiDevice &device);
 
+  /// Adds the mesh to `scene`: one part per submesh, or a single one without submeshes, all drawing
+  /// from this mesh's buffers. The bounds should cover the whole animation, in local space. From
+  /// then on GpuSkinningPass::AddToGraph points the parts at the buffer it writes. Fails, adding
+  /// nothing, if a submesh is outside of the indices.
+  [[nodiscard]] VoidResult RegisterWith(gfx_3d::GpuScene &scene,
+                                        std::span<const assets::SubMesh> submeshes,
+                                        const glm::vec3 &aabb_min, const glm::vec3 &aabb_max);
+  [[nodiscard]] std::span<const Part> Parts() const noexcept { return parts_; }
+
+  /// Submits every part as a copy of `object` with its mesh, the material returned by
+  /// material_of(material_index), and the previous vertices for motion vectors. Call it after
+  /// GpuSkinningPass::AddToGraph, which decides the buffers of the frame.
+  template <typename MaterialOf>
+  void Submit(gfx_3d::GpuScene &scene, gfx_3d::RenderObject object,
+              MaterialOf &&material_of) const {
+    object.prev_skinned_vb_slot = previous_slot_;
+    for (const Part &part : parts_) {
+      object.mesh = part.mesh;
+      object.material = material_of(part.material_index);
+      scene.Submit(object);
+    }
+  }
+
   /// The buffer this frame is skinned into, valid from GpuSkinningPass::AddToGraph on. It changes
-  /// between frames: draws must rebind it (GpuScene::SetExternalMeshVertexBuffer). The layout is
+  /// between frames: draws of your own must rebind it. The layout is
   /// assets::MeshVertex.
   [[nodiscard]] rhi::BufferHandle SkinnedVertexBuffer() const noexcept { return dst_vbs_[write_]; }
   /// StorageBuffer slot matching SkinnedVertexBuffer() for bindless vertex fetch.
@@ -81,6 +112,11 @@ public:
 
 private:
   friend class GpuSkinningPass;
+
+  void PointPartsAtOutput();
+
+  gfx_3d::GpuScene *scene_ = nullptr;
+  std::vector<Part> parts_{};
 
   rhi::BufferHandle src_vb_{};
   rhi::BufferHandle weights_buf_{};

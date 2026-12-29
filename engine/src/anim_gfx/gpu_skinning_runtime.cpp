@@ -101,6 +101,8 @@ GpuSkinnedMesh::GpuSkinnedMesh(GpuSkinnedMesh &&other) noexcept { *this = std::m
 
 GpuSkinnedMesh &GpuSkinnedMesh::operator=(GpuSkinnedMesh &&other) noexcept {
   if (this != &other) {
+    scene_ = std::exchange(other.scene_, nullptr);
+    parts_ = std::exchange(other.parts_, {});
     src_vb_ = std::exchange(other.src_vb_, {});
     weights_buf_ = std::exchange(other.weights_buf_, {});
     ib_ = std::exchange(other.ib_, {});
@@ -360,7 +362,58 @@ Result<void> GpuSkinnedMesh::Create(rhi::RhiDevice &device,
   return {};
 }
 
+VoidResult GpuSkinnedMesh::RegisterWith(gfx_3d::GpuScene &scene,
+                                        std::span<const assets::SubMesh> submeshes,
+                                        const glm::vec3 &aabb_min, const glm::vec3 &aabb_max) {
+  if (!IsValid() || scene_ != nullptr) {
+    return std::unexpected(
+        Error{ErrorCategory::InvalidArgument,
+              "GpuSkinnedMesh::RegisterWith: needs a created mesh that is in no scene yet"});
+  }
+  const std::array whole = {assets::SubMesh{.index_count = index_count_}};
+  if (submeshes.empty()) {
+    submeshes = whole;
+  }
+  for (const assets::SubMesh &submesh : submeshes) {
+    if (submesh.first_index > index_count_ ||
+        submesh.index_count > index_count_ - submesh.first_index) {
+      return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                   "GpuSkinnedMesh::RegisterWith: submesh '" + submesh.name +
+                                       "' is outside of the index buffer"});
+    }
+  }
+  scene_ = &scene;
+  for (const assets::SubMesh &submesh : submeshes) {
+    if (submesh.index_count == 0u) {
+      continue;
+    }
+    MOSAIC_TRY_ASSIGN(const gfx_3d::MeshHandle handle,
+                      scene.RegisterExternalMesh({.vertex_buffer = SkinnedVertexBuffer(),
+                                                  .index_buffer = ib_,
+                                                  .vertex_count = vertex_count_,
+                                                  .index_count = submesh.index_count,
+                                                  .first_index = submesh.first_index,
+                                                  .vertex_buffer_slot = SkinnedVertexBufferSlot(),
+                                                  .aabb_min = aabb_min,
+                                                  .aabb_max = aabb_max,
+                                                  .owns_buffers = false}));
+    parts_.push_back({.mesh = handle, .material_index = submesh.material_index});
+  }
+  return {};
+}
+
+void GpuSkinnedMesh::PointPartsAtOutput() {
+  for (const Part &part : parts_) {
+    /* Fails only for a part that the scene has destroyed, which nothing can draw. */
+    (void)scene_->SetExternalMeshVertexBuffer(part.mesh, SkinnedVertexBuffer(),
+                                              SkinnedVertexBufferSlot());
+  }
+}
+
 void GpuSkinnedMesh::Destroy(rhi::RhiDevice &device) {
+  for (const Part &part : parts_) {
+    (void)scene_->DestroyMesh(device, part.mesh); /* already gone after GpuScene::DestroyAll */
+  }
   auto release = [&device](rhi::BufferHandle &buffer) {
     if (buffer) {
       (void)device.Destroy(buffer);
@@ -490,6 +543,7 @@ std::span<const gfx::GraphHandle> GpuSkinningPass::AddToGraph(gfx::FrameBuilder 
     mesh->write_ = mesh->has_history_ ? (mesh->submitted_ + 1u) % GpuSkinnedMesh::kSkinnedBuffers
                                       : mesh->submitted_;
     mesh->previous_slot_ = mesh->has_history_ ? mesh->dst_vb_slots_[mesh->submitted_] : 0u;
+    mesh->PointPartsAtOutput();
 
     jobs.push_back({.mesh = mesh,
                     .push = {.vertex_count = mesh->vertex_count_,
