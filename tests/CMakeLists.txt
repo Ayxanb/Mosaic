@@ -206,11 +206,8 @@ if(MOSAIC_ENABLE_RHI)
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::rhi
   )
-  if(MOSAIC_RHI_IS_NULL)
-    target_compile_definitions(mosaic_tests PRIVATE MOSAIC_RHI_IS_NULL=1)
-  elseif(MOSAIC_RHI_IS_VULKAN)
-    target_compile_definitions(mosaic_tests PRIVATE MOSAIC_RHI_IS_VULKAN=1)
-  endif()
+  string(TOUPPER "${MOSAIC_RHI_BACKEND}" _backend)
+  target_compile_definitions(mosaic_tests PRIVATE MOSAIC_RHI_IS_${_backend}=1)
 endif()
 
 if(MOSAIC_ENABLE_PHYSICS)

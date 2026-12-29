@@ -1,8 +1,6 @@
 @PACKAGE_INIT@
 
 @MOSAIC_SDK_FEATURE_FLAGS@set(MOSAIC_RHI_BACKEND "@MOSAIC_RHI_BACKEND@")
-set(MOSAIC_RHI_IS_VULKAN @MOSAIC_RHI_IS_VULKAN@)
-set(MOSAIC_USE_VOLK "@MOSAIC_SDK_VOLK@")
 set(MOSAIC_LINK_MODE "@MOSAIC_LINK_MODE@")
 
 set(MOSAIC_ENGINE_ROOT "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/mosaic")
@@ -20,8 +18,7 @@ if(NOT MOSAIC_LINK_MODE STREQUAL "SHARED")
   endif()
 
   # External packages are searched only for what the requested COMPONENTS link (all of them when no
-  # component is named). Every compiled module reaches the platform layer, hence SDL3 in a graphical
-  # SDK; only the header-only foundation and the cook tool do not.
+  # component is named).
   function(_mosaic_components_need out_var)
     set(_needed FALSE)
     if(NOT Mosaic_FIND_COMPONENTS)
@@ -34,19 +31,9 @@ if(NOT MOSAIC_LINK_MODE STREQUAL "SHARED")
     endforeach()
     set(${out_var} ${_needed} PARENT_SCOPE)
   endfunction()
-  set(_mosaic_platform_free base math spatial build_config cook)
-  set(_mosaic_need_platform FALSE)
-  if(NOT Mosaic_FIND_COMPONENTS)
-    set(_mosaic_need_platform TRUE)
-  endif()
-  foreach(_mosaic_comp IN LISTS Mosaic_FIND_COMPONENTS)
-    if(NOT _mosaic_comp IN_LIST _mosaic_platform_free)
-      set(_mosaic_need_platform TRUE)
-    endif()
-  endforeach()
-  _mosaic_components_need(_mosaic_need_assets
-    assets animation audio physics gfx gfx_2d gfx_3d anim_gfx)
-  _mosaic_components_need(_mosaic_need_rhi rhi gfx gfx_2d gfx_3d anim_gfx)
+  _mosaic_components_need(_mosaic_need_platform @MOSAIC_SDK_USES_platform@)
+  _mosaic_components_need(_mosaic_need_assets @MOSAIC_SDK_USES_assets@)
+  _mosaic_components_need(_mosaic_need_rhi @MOSAIC_SDK_USES_rhi@)
 
   # MosaicTargets.cmake rejects the whole package when a target it names is missing, even one that no
   # requested component links. Such a target may be an empty stand-in.
@@ -86,13 +73,11 @@ if(NOT MOSAIC_LINK_MODE STREQUAL "SHARED")
     endif()
   endif()
 
-  if(_mosaic_need_rhi AND MOSAIC_RHI_IS_VULKAN)
-    if(NOT MOSAIC_USE_VOLK)
-      find_dependency(Vulkan)
-    endif()
-  elseif(MOSAIC_RHI_IS_VULKAN)
-    if(NOT MOSAIC_USE_VOLK)
-      _mosaic_unneeded_dependency(Vulkan Vulkan::Vulkan)
+  if(NOT "@MOSAIC_RHI_SDK_PACKAGE@" STREQUAL "")
+    if(_mosaic_need_rhi)
+      find_dependency(@MOSAIC_RHI_SDK_PACKAGE@)
+    else()
+      _mosaic_unneeded_dependency(@MOSAIC_RHI_SDK_PACKAGE@ @MOSAIC_RHI_SDK_TARGET@)
     endif()
   endif()
 

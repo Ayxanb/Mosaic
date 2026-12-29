@@ -1,9 +1,5 @@
 include_guard(GLOBAL)
 
-if(NOT MOSAIC_ENABLE_RHI OR NOT MOSAIC_RHI_IS_VULKAN)
-  return()
-endif()
-
 # Expose a unified mosaic::vulkan_loader target that isolates Vulkan SDK / volk
 # discovery and keeps VK_NO_PROTOTYPES strictly private to mosaic_rhi.
 if(TARGET mosaic::vulkan_loader)
@@ -11,13 +7,15 @@ if(TARGET mosaic::vulkan_loader)
 endif()
 
 add_library(mosaic::vulkan_loader INTERFACE IMPORTED GLOBAL)
-set(MOSAIC_VULKAN_USE_VOLK OFF)
-set(MOSAIC_VULKAN_NO_PROTOTYPES OFF)
+
+option(MOSAIC_USE_VOLK
+  "Load Vulkan entry points dynamically via volk + VK_NO_PROTOTYPES (recommended on LLVM-MinGW/Windows)"
+  ${WIN32})
 
 # The first headers with VK_KHR_swapchain_maintenance1. An older loader library is fine.
 set(_mosaic_vulkan_version 1.4.321)
 string(CONCAT _mosaic_vulkan_missing
-  "Vulkan ${_mosaic_vulkan_version} or newer not found (required when MOSAIC_ENABLE_RHI=ON and MOSAIC_RHI_BACKEND=vulkan). "
+  "Vulkan ${_mosaic_vulkan_version} or newer not found (required when MOSAIC_RHI_BACKEND=vulkan). "
   "Install a newer Vulkan SDK, set VULKAN_SDK and configure again with --fresh, or configure a headless build "
   "with -DMOSAIC_ENABLE_GFX=OFF -DMOSAIC_RHI_BACKEND=null.")
 
@@ -78,9 +76,6 @@ if(MOSAIC_USE_VOLK)
     INTERFACE_LINK_LIBRARIES "vendor::volk;Vulkan::Headers"
     INTERFACE_COMPILE_DEFINITIONS "VK_NO_PROTOTYPES;MOSAIC_VULKAN_USE_VOLK=1"
   )
-  set(MOSAIC_VULKAN_USE_VOLK ON)
-  set(MOSAIC_SDK_VOLK ON CACHE INTERNAL "Installed SDK uses volk" FORCE)
-  set(MOSAIC_VULKAN_NO_PROTOTYPES ON)
   message(STATUS "Vulkan RHI: using volk + Vulkan::Headers with VK_NO_PROTOTYPES")
   return()
 endif()

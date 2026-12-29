@@ -24,7 +24,6 @@ include(CompilerFlags)
 include(MosaicModule)
 include(QualityGates)
 
-set(MOSAIC_SDK_VOLK OFF CACHE INTERNAL "SDK loader" FORCE)
 # Coverage instrumentation has to reach the engine libraries, not only the harnesses.
 if(MOSAIC_BUILD_LIBFUZZERS)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR MSVC)
@@ -87,15 +86,20 @@ include(CMakePackageConfigHelpers)
 
 # MosaicConfig.cmake re-creates every feature flag the SDK was built with.
 set(MOSAIC_SDK_FEATURE_FLAGS "")
-foreach(_feature IN ITEMS
-    ECS SCENE RHI GFX GFX_2D GFX_3D PHYSICS AUDIO ANIMATION ANIM_GFX AI INPUT STATS UI TRACY
-    IMPORTERS FILE_WATCHER SLANG_SHADERS)
+foreach(_feature IN LISTS MOSAIC_MODULE_OPTIONS ITEMS TRACY IMPORTERS FILE_WATCHER SLANG_SHADERS)
   if(MOSAIC_ENABLE_${_feature})
     string(APPEND MOSAIC_SDK_FEATURE_FLAGS "set(MOSAIC_ENABLE_${_feature} ON)\n")
   else()
     string(APPEND MOSAIC_SDK_FEATURE_FLAGS "set(MOSAIC_ENABLE_${_feature} OFF)\n")
   endif()
 endforeach()
+
+# The external packages each module links follow from the module table.
+foreach(_module IN ITEMS platform assets rhi)
+  mosaic_modules_using(${_module} MOSAIC_SDK_USES_${_module})
+endforeach()
+get_property(MOSAIC_RHI_SDK_PACKAGE GLOBAL PROPERTY MOSAIC_RHI_SDK_PACKAGE)
+get_property(MOSAIC_RHI_SDK_TARGET GLOBAL PROPERTY MOSAIC_RHI_SDK_TARGET)
 
 configure_package_config_file(
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MosaicConfig.cmake.in"

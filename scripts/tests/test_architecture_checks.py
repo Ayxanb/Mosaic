@@ -67,17 +67,34 @@ class LayeringTests(unittest.TestCase):
 
     def test_edge_rules(self):
         self.assertIsNone(check_layering.edge_error("gfx_3d", "rhi"))
-        self.assertIn("upward", check_layering.edge_error("app", "ecs"))
-        self.assertIn("within rank", check_layering.edge_error("physics", "audio"))
-        self.assertIn("graphics", check_layering.edge_error("ecs", "rhi"))
+        for src, dst in (("app", "ecs"), ("physics", "audio"), ("ecs", "rhi")):
+            self.assertIn("modules.json", check_layering.edge_error(src, dst))
 
-    def test_edges_within_a_rank_are_acyclic(self):
-        remaining = set(check_layering.SAME_RANK_EDGES)
-        while remaining:
-            sources = {src for src, _ in remaining}
-            removable = {edge for edge in remaining if edge[1] not in sources}
-            self.assertTrue(removable, f"cycle among {remaining}")
-            remaining -= removable
+    def test_module_table_lists_requirements_first(self):
+        with self.assertRaisesRegex(ValueError, "not listed above"):
+            check_layering.allowed_edges(
+                [{"name": "a", "requires": ["b"]}, {"name": "b", "requires": ["a"]}]
+            )
+
+    def test_missing_module_registrations_are_named(self):
+        modules = [
+            {"name": "rhi", "graphics": True, "requires": []},
+            {"name": "net", "requires": ["rhi"]},
+        ]
+        export = "#define MOSAIC_RHI_API X\n"
+        catalog = "| `mosaic::rhi` | x |\n"
+        diagram = "### Acyclic Dependency DAG\n```mermaid\n  rhi --> old & net\n```\n"
+        errors = "\n".join(
+            check_layering.table_errors(modules, export, catalog, diagram)
+        )
+        for expected in (
+            "MOSAIC_NET_API is missing",
+            "no row for mosaic::net",
+            "only graphics modules may",
+            "lacks net --> rhi",
+            "draws rhi --> old",
+        ):
+            self.assertIn(expected, errors)
 
     def test_graphics_directory_is_dissolved_and_gfx_cannot_depend_on_ecs(self):
         self.assertIsNotNone(check_layering.edge_error("gfx", "ecs"))
@@ -106,6 +123,11 @@ class CommentTests(unittest.TestCase):
 
 
 class TreeHygieneTests(unittest.TestCase):
+    def test_source_chosen_by_a_variable_counts_as_listed(self):
+        listed = {"sdl3/surface_*.cpp", "*", "input.cpp"}
+        self.assertTrue(check_tree_hygiene.is_listed("sdl3/surface_null.cpp", listed))
+        self.assertFalse(check_tree_hygiene.is_listed("sdl3/window.cpp", listed))
+
     def test_detects_empty_dirs_stray_artifacts_redundant_gitkeep_orphaned_shaders_and_unregistered_sources(
         self,
     ):

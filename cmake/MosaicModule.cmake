@@ -40,6 +40,16 @@ function(mosaic_add_module)
     message(FATAL_ERROR "mosaic_add_module(${MOD_NAME}): provide SOURCES or specify HEADER_ONLY.")
   endif()
 
+  if(NOT MOD_NAME IN_LIST MOSAIC_MODULES)
+    message(FATAL_ERROR "mosaic_add_module(${MOD_NAME}): add the module to engine/modules.json.")
+  endif()
+  foreach(_dep IN LISTS MOD_PUBLIC_DEPS MOD_PRIVATE_DEPS)
+    if(_dep MATCHES "^mosaic::(.+)$" AND NOT CMAKE_MATCH_1 IN_LIST MOSAIC_MODULE_${MOD_NAME}_REQUIRES)
+      message(FATAL_ERROR
+        "mosaic_add_module(${MOD_NAME}): links ${_dep}, which engine/modules.json does not let it use.")
+    endif()
+  endforeach()
+
   if(MOD_TARGET_NAME)
     set(_tgt "${MOD_TARGET_NAME}")
   else()

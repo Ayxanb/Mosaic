@@ -18,7 +18,7 @@ Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_st
 | Gate | Script | Target |
 |---|---|---|
 | Formatting | `check_format.py` | `.clang-format`; skipped with a warning when `clang-format` is not installed |
-| Module DAG | `check_layering.py --strict all` | no upward or undeclared edges, no `<engine/...>` includes |
+| Module DAG | `check_layering.py --strict all` | no dependency missing from `engine/modules.json`, no `<engine/...>` includes |
 | Comments | `check_comments.py` | no banned markers in C++ and `.slang` comments |
 | Documentation | `check_docs.py` | in the repository's and the editor's docs: no broken links, C++23 lock, `docs/ARCHITECTURE.md` under 400 lines, real `<mosaic/...>` headers and preset names, excerpts match `examples/` |
 | Tree hygiene | `check_tree_hygiene.py` | no stray files, empty directories, orphan shaders or unregistered sources; first-party engine within the line limit in [AGENTS.md](../../AGENTS.md) |

@@ -1,3 +1,5 @@
+include(deps/Recast)
+
 set(MOSAIC_AI_PRIV_DEPS mosaic::serialize)
 if(MOSAIC_SHARED_LIBS)
   list(APPEND MOSAIC_AI_PRIV_DEPS $<BUILD_INTERFACE:vendor::recast>)
