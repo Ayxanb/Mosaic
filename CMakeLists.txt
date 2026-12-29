@@ -44,28 +44,27 @@ if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS)
   mosaic_add_engine_slang_shaders()
 endif()
 
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_2D AND MOSAIC_ENABLE_ECS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/hello_2d/CMakeLists.txt")
-  add_subdirectory(examples/hello_2d)
-endif()
+# Adds an example only when every target it needs is part of this build.
+function(mosaic_add_example name)
+  foreach(_target IN LISTS ARGN)
+    if(NOT TARGET ${_target})
+      message(STATUS "Mosaic: example ${name} skipped (needs ${_target})")
+      return()
+    endif()
+  endforeach()
+  add_subdirectory(examples/${name})
+endfunction()
 
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/hello_3d/CMakeLists.txt")
-  add_subdirectory(examples/hello_3d)
+if(MOSAIC_ENABLE_SLANG_SHADERS)
+  mosaic_add_example(hello_2d mosaic_cook mosaic::ecs mosaic::gfx_2d mosaic::ui)
+  mosaic_add_example(hello_3d mosaic_cook mosaic::ecs mosaic::gfx_3d)
+  mosaic_add_example(vulkan_sandbox mosaic_cook mosaic::ecs mosaic::gfx_3d)
+  mosaic_add_example(fps_sample mosaic_cook mosaic::ai mosaic::audio mosaic::ecs mosaic::gfx_3d
+    mosaic::input mosaic::physics mosaic::scene mosaic::stats)
+  mosaic_add_example(tps_sample mosaic_cook mosaic::ai mosaic::animation mosaic::audio mosaic::ecs
+    mosaic::gfx_3d mosaic::input mosaic::physics mosaic::stats)
 endif()
-
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/vulkan_sandbox/CMakeLists.txt")
-  add_subdirectory(examples/vulkan_sandbox)
-endif()
-
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_ENABLE_PHYSICS AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/fps_sample/CMakeLists.txt")
-  add_subdirectory(examples/fps_sample)
-endif()
-if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_ECS AND MOSAIC_ENABLE_PHYSICS AND MOSAIC_ENABLE_ANIMATION AND MOSAIC_BUILD_TOOLS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/tps_sample/CMakeLists.txt")
-  add_subdirectory(examples/tps_sample)
-endif()
-
-if(MOSAIC_ENABLE_ECS AND MOSAIC_ENABLE_SCENE AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/dedicated_server/CMakeLists.txt")
-  add_subdirectory(examples/dedicated_server)
-endif()
+mosaic_add_example(dedicated_server mosaic::ecs mosaic::scene)
 
 if(NOT MOSAIC_ENABLE_GFX)
   add_executable(mosaic_headless examples/headless/main.cpp)

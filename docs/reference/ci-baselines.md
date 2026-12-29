@@ -39,7 +39,7 @@ These jobs run on pushes to `main`, on pull requests and when the workflow is st
 | Job | What it does |
 |---|---|
 | Repo checks | the source gates and script tests |
-| Linux Null RHI | build and CTest for `linux-gcc14-debug`, `linux-clang-asan-ubsan`, `linux-clang-tsan`; on GCC also the relocated SDK consumers (`verify_sdk.py`) then the same build, tests and consumers for `linux-gcc14-shared-debug` (`MOSAIC_LINK_MODE=SHARED`) |
+| Linux Null RHI | build and CTest for `linux-gcc14-debug`, `linux-gcc14-modules-off`, `linux-clang-asan-ubsan`, `linux-clang-tsan`; on GCC also the relocated SDK consumers (`verify_sdk.py`) then the same build, tests and consumers for `linux-gcc14-shared-debug` (`MOSAIC_LINK_MODE=SHARED`) |
 | Linux headless | `linux-gcc14-headless` build, tests, binary inspection and the SDK consumers |
 | Linux Lavapipe | `linux-vulkan-debug`: builds everything including shaders and samples, runs CTest, uploads the golden frames, smoke runs each sample for 30 frames under Xvfb, and runs the SDK consumers. The last two also run when a test failed |
 | Windows LLVM-MinGW | builds everything in `win-mingw-debug`, then CTest and the SDK consumers |

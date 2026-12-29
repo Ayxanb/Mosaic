@@ -106,6 +106,14 @@ PRESETS: dict[str, PresetInfo] = {
         "Linux GCC 14 Headless (no graphics modules, SDL3, or X11/Wayland)",
         "mosaic_tests",
     ),
+    "linux-gcc14-modules-off": PresetInfo(
+        "linux-gcc14-modules-off",
+        "Debug",
+        "STATIC",
+        False,
+        "Linux GCC 14 Debug without the audio, AI, input, stats and scene modules (Null RHI)",
+        "mosaic_tests",
+    ),
     "linux-gcc14-shared-debug": PresetInfo(
         "linux-gcc14-shared-debug",
         "Debug",

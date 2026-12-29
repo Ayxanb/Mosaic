@@ -50,6 +50,10 @@ jobs:
             cxx: g++-14
             cc: gcc-14
             verify_shared: true
+          - preset: linux-gcc14-modules-off
+            cxx: g++-14
+            cc: gcc-14
+            verify_shared: false
           - preset: linux-clang-asan-ubsan
             cxx: clang++-19
             cc: clang-19

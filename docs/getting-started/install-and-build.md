@@ -35,6 +35,7 @@ All presets live in `CMakePresets.json` and build strictly into `build/<preset>/
 | `win-mingw-headless` | Windows | Debug | Null | Zero-graphics server and CI verification |
 | `linux-gcc14-debug` | Linux | Debug | Null | Linux GCC 14 Null-RHI verification under `-fno-exceptions -fno-rtti` |
 | `linux-gcc14-headless` | Linux | Debug | Null | Zero-graphics server and CI verification; needs no SDL3, X11, or Wayland |
+| `linux-gcc14-modules-off` | Linux | Debug | Null | Checks that the build works without the audio, AI, input, stats and scene modules |
 | `linux-gcc14-shared-debug` | Linux | Debug | Null | Engine modules as shared objects |
 | `linux-vulkan-debug` | Linux | Debug | Vulkan | Linux GCC 14 Vulkan graphical build + tests |
 | `linux-vulkan-shared-debug` | Linux | Debug | Vulkan | Linux Vulkan engine modules as shared objects |
