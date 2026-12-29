@@ -76,7 +76,8 @@ private:
   void Report(const VoidResult &loaded);
   [[nodiscard]] std::optional<Stamp> FileStamp() const;
   [[nodiscard]] static std::optional<Stamp> StampOf(const std::filesystem::path &file);
-  [[nodiscard]] std::string PermissionKey() const { return root_ + '\n' + Path(); }
+  /// What the user was shown when asked: the project, its library and what building it runs.
+  [[nodiscard]] std::string PermissionKey() const;
 
   App &app_;
   ShadowCopyModuleLoader loader_{};
@@ -85,7 +86,7 @@ private:
   std::filesystem::path path_{};
   std::string root_{};
   std::vector<GameCommand> build_{};
-  std::unordered_set<std::string> allowed_{}; ///< PermissionKey of each allowed project.
+  std::unordered_set<std::string> allowed_{}; ///< The PermissionKeys that were allowed.
   bool answered_ = false;
   bool asked_ = false;
   f32 until_look_ = 0.0f;

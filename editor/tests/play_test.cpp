@@ -589,6 +589,52 @@ TEST_CASE("game build: needs permission, once") {
   CHECK(fs::exists(editor.dir / "ran"));
 }
 
+TEST_CASE("game build: other commands need permission again") {
+  Building editor("permission_again", Commands({{"-E", "touch", "first"}}));
+  editor.Allow();
+  editor.Finish();
+  CHECK(fs::exists(editor.dir / "first"));
+
+  const std::string other = Commands({{"-E", "touch", "second_file"}});
+  Write(editor.dir / "game.json", "{\"library\": \"game.dll\", \"build\": " + other + "}");
+  editor.Frame();
+  editor.Command("game.build");
+  CHECK_FALSE(editor.Build().IsRunning());
+  CHECK(editor.Game().NeedsAnswer());
+  CHECK_FALSE(fs::exists(editor.dir / "second_file"));
+  editor.Game().Answer(true);
+  editor.Frame();
+  editor.Finish();
+  CHECK(fs::exists(editor.dir / "second_file"));
+
+  // The commands from before are still allowed.
+  Write(editor.dir / "game.json",
+        "{\"library\": \"game.dll\", \"build\": " + Commands({{"-E", "touch", "first"}}) + "}");
+  editor.Frame();
+  CHECK_FALSE(editor.Game().NeedsAnswer());
+  editor.Command("game.build");
+  CHECK(editor.Build().IsRunning());
+  editor.Finish();
+}
+
+TEST_CASE("build output: the places that lines name") {
+  using Place = std::optional<SourcePlace>;
+  CHECK(FindSourcePlace("D:/game/src/main.cpp:12:5: error: no") ==
+        Place({"D:/game/src/main.cpp", 12u}));
+  CHECK(FindSourcePlace("../../src/a b.hpp:7: note: here") == Place({"../../src/a b.hpp", 7u}));
+  CHECK(FindSourcePlace("C:\\game\\main.cpp(31): error C2065: 'x'") ==
+        Place({"C:\\game\\main.cpp", 31u}));
+  CHECK(FindSourcePlace("water.slang(42,9): error 30015") == Place({"water.slang", 42u}));
+  CHECK(FindSourcePlace("In file included from src/game.cpp:3:") == Place({"src/game.cpp", 3u}));
+  CHECK(FindSourcePlace("CMake Error at CMakeLists.txt:14 (find_package):") ==
+        Place({"CMakeLists.txt", 14u}));
+  for (const char *none :
+       {"", "ninja: build stopped", "[3/14] Building CXX object game.cpp.obj", "12:34:56 done",
+        "version 1.2:3: no", "main.cpp: error", "main.cpp:0: error", "main.cpp:99999999999: x",
+        "see https://example.com:80/x"})
+    CHECK_FALSE_MESSAGE(FindSourcePlace(none), none);
+}
+
 TEST_CASE("game build: the commands run in order in the project") {
   Building editor("order", Commands({{"-E", "touch", "first"},
                                      {"-E", "copy", "first", "second"},

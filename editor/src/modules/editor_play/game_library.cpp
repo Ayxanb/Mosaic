@@ -1,6 +1,7 @@
 #include "modules/editor_play/game_library.hpp"
 
 #include <system_error>
+#include <format>
 #include <utility>
 
 #include <mosaic/app/app.hpp>
@@ -94,6 +95,18 @@ std::optional<GameLibrary::Stamp> GameLibrary::StampOf(const fs::path &file) {
 }
 
 std::optional<GameLibrary::Stamp> GameLibrary::FileStamp() const { return StampOf(path_); }
+
+std::string GameLibrary::PermissionKey() const {
+  // With the lengths, so that no two lists of commands read the same.
+  std::string key = root_ + '\n' + Path() + '\n';
+  for (const GameCommand &command : build_) {
+    key += std::format("{}\n", command.size());
+    for (const std::string &part : command) {
+      key += std::format("{}:{}", part.size(), part);
+    }
+  }
+  return key;
+}
 
 bool GameLibrary::NeedsAnswer() const noexcept {
   return IsNamed() && !answered_ && (seen_.has_value() || asked_);
