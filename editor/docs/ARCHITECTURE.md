@@ -49,6 +49,7 @@ Every feature is a `mosaic::ModuleDesc` with an id such as `editor.viewport`, de
 | `FileDialogs` | host | The system's open and save dialogs |
 | `EditorPaths`, `EditorFonts` | host | Where the program and its user files are; the fonts |
 | `FileActions`, `UnsavedChanges` | `editor.core` | Opening and saving scenes and projects; what asks before changes are lost |
+| `Recovery` | `editor.core` | Copies of unsaved documents, offered after a crash |
 | `AssetPreview` | `editor.core` | The asset to show in the preview |
 | `AssetList` | `editor.core` | The project's files, filled in by `editor.assets` |
 | `AssetServices` | `editor.assets` | The asset library, thumbnails, shader compiler and preview |
@@ -72,6 +73,7 @@ The project's packs are mounted in the `Assets` owned by `ProjectManager`, apart
 
 `RuntimeHost` drives the loop. Work that is not drawing runs as systems in the `FrameUpdate` stage. `on_render` then does the following, all between `BeginFrame` and `EndFrame`:
 
+0. `Recovery::Update` and `UiRegistry::Update`, also while the window is minimized. An overlay's `update` is the place for work that goes on unseen, such as a build.
 1. `RenderContext::BeginFrame`. A skipped frame (minimized) stops here and builds no UI.
 2. `ImGuiPlatform::NewFrame`, `ImGui::NewFrame`, then the shell draws the title bar, the sidebar, each visible panel and each overlay. They receive a `UiFrame`.
 3. A panel that shows rendered content adds its passes to `UiFrame::Graph()` while it draws, sized to the space it has this frame, and draws the result with `UiFrame::Texture(handle)`.
@@ -100,6 +102,8 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **`EditId` names an entity across its deaths.** Undoing a deletion or leaving play mode recreates entities with new `ecs::Entity` handles. Commands and the selection therefore store an `EditId` and resolve it through `EntityDirectory` when they run.
 - **Every change to the edited world is an `EditCommand`.** A drag produces many commands with one `MergeKey`; `UndoStack` folds them into one step until `Seal()`.
 - **A command changes the world only in `Apply` and `Revert`.** `Record` is for a change that already happened live, such as a gizmo drag.
+- **An open document knows its file.** `CheckUnchanged` compares the file's hash before a save, so a change from outside is never written over without a question, and `AssetMove` takes open documents along when a file is renamed.
+- **What is not saved has a copy.** Every document that registers with `UnsavedChanges` can write one and read it back. `Recovery` keeps them in `recovery/` of the user's directory while the editor runs, and offers what a crashed run left at the next start.
 
 ## 6. Asset browser
 
@@ -107,7 +111,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **A preview never blocks a frame.** Decoding, mesh import and JSON comparison run on jobs. Shaders are compiled by the `mosaic-cook` that lies next to the program, into a cache in the user directory.
 - **Every pack stays visible.** The index keeps all packs that have a file, so the browser can tell an overridden file from a JSON document that several packs patch.
 
-- **Models are named, not stored.** A scene keeps `ecs::MeshAssetComponent`; `gfx_3d::MeshAssets`, a resource of `editor.viewport`, loads the files and gives entities the `RenderMeshRefComponent`, which is never registered and so never saved or part of an undo step. Its reads and those of dropped files run on workers, so `ProjectManager::SetBeforeRemount` stops them before the project's content changes. Changed files reach it through `AssetList`, which `editor.assets` fills in.
+- **Models are named, not stored.** A scene keeps `ecs::MeshAssetComponent`; `gfx_3d::MeshAssets`, a resource of `editor.viewport`, loads the files and gives entities the `RenderMeshRefComponent`, which is never registered and so never saved or part of an undo step. Its reads and those of dropped files run on workers, so `ProjectManager::AddBeforeRemount` stops them before the project's content changes. Changed files reach it through `AssetList`, which `editor.assets` fills in.
 
 ## 7. Play mode
 
@@ -115,7 +119,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **Systems are always registered and only attached while playing.** The engine's modules are active from the start, so the inspector knows their components. `EcsRuntime::AttachTo` starts the clock and `Detach` stops it, which is also what pausing does.
 - **Views cache by `SceneDocument::WorldRevision`,** which changes when the world is exchanged. `Generation` changes only when another scene is opened.
 - **Game code** is a hot-reloadable library that `game.json` names. It is never loaded before the user allows it, and never exchanged while the scene plays, because the world set aside holds components that the old build manages.
-- **Building it** runs the commands of `game.json` through `platform::Process`, one after another and polled once a frame, so nothing blocks. It needs the same permission as loading the library. Opening another project or closing the editor ends the running program and all it started. The library is picked up by watching its file, as after a build from outside.
+- **Building it** runs the commands of `game.json` through `platform::Process`, one after another and polled once a frame, so nothing blocks. It needs the same permission as loading the library, which is for these very commands: other ones are asked about again. A line of the output that names a file opens it in the code editor. Opening another project or closing the editor ends the running program and all it started. The library is picked up by watching its file, as after a build from outside.
 - **The Output panel** (`output`) is currently implemented as a floating `NoDocking` window inside `editor_play` rather than a docked `UiRegistry` panel.
 
 ## 8. Profiler
@@ -134,7 +138,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **A material graph shows what `gfx_3d::MaterialAsset` holds,** nothing more: the material node has a pin for each texture slot, a texture node stands for a file, and the values are fields beside the graph. A node that no slot names is kept with the places, not in the file. Saving keeps the keys of the file that the engine does not know.
 - **A material that is being edited is drawn through `MeshAssets::SetMaterial`,** in every frame while it has unsaved changes, because the file may be read again meanwhile. `MeshAssets::Reload` returns to the file once it has none.
 - **The asset browser and the panels meet in `AssetHooks`** (`editor.core`): thumbnails, opening a material, and `editor.code` hooks for creating C++ files/modules and opening project settings.
-- **ImNodes draws the canvas** and holds the selection while indices stay the same. It has no zoom.
+- **ImNodes draws the canvas** and holds the selection while indices stay the same. It has no zoom of its own: `GraphCanvas` scales positions, sizes and the font, so all that it draws goes through `ToScreen`.
 
 ## 10. Theme studio
 
@@ -144,6 +148,16 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **`backdrop.workspace_gradients`** says whether a dark theme gives way to the gradients of the workspaces. Files without it do, and changing the gradient in the studio switches it off.
 - **The chosen theme** is in `theme.json` of the user's directory. `--theme` goes before it, and a theme that no longer loads falls back to the default one.
 
-## 11. Content
+## 11. Shell
+
+- **The arrangement belongs to the workspace.** `PanelLayout` says which panels are opened, hidden, locked open or auto-hidden. `shell.json` keeps one for each workspace, with the dock layout. "Save Layout as Workspace" writes a workspace of the user's own to `workspaces/`.
+- **Zen and Maximize Panel are views.** They change what `Shown()` returns, never the arrangement, so nothing can be left behind when they end.
+- **The words are Hide, Auto-hide and Lock Open.** An auto-hidden panel is in the `Drawer` of its edge, which opens after a short rest of the pointer.
+- **One motion.** Everything moves with `Damp`, `Spring` or `Presence` from `ui_motion.hpp`, over the time that `MotionDelta()` gives; with Reduce Motion that is enough to arrive at once. `Presence` is for what comes and goes: it fades out as well. Behavior never waits for it, so a closed dialog is closed while its picture fades.
+- **Text has four sizes** (`text.hpp`), and an empty panel uses `EmptyState` to say what to do.
+- **Shortcuts have two layers:** the shipped `keymaps/default.json` and the user's `keymap.json`, which "Keyboard Shortcuts" writes.
+- **The drifting lights** are part of the theme's `backdrop` (`lights`, `light_intensity`, `light_speed`). The host advances their phase, and Reduce Motion stops it.
+
+## 12. Content
 
 `assets/` is the pack `mosaic.editor.base`. Themes are JSON files in `themes/`. A theme mod is a pack that depends on `mosaic.editor.base` and carries a file with the same path; `Assets::ResolvePatchedJson` merges it as an RFC 7396 patch. Shaders in `assets/shaders_slang/` are compiled by `mosaic-cook` into the pack's `shaders/`.

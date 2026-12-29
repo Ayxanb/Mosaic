@@ -8,13 +8,17 @@ Engineering status notes for the Mosaic editor.
 - Components with a field that JSON cannot express are not saved in scenes. A notice names them after saving.
 - A collider made from a mesh does not follow changes of the mesh file.
 - The Build Output window floats and cannot be docked.
-- Graph canvases do not support zoom.
+- Undo does not cover project settings, or renaming and deleting assets.
+- A keymap in which two commands share a shortcut is ignored as a whole. A notice says so, and a copy stays beside it.
+- A new project is set up for the compiler and configuration of the editor. One made by an earlier version keeps its `CMakePresets.json`.
 - The editor targets Mosaic `0.2.0` (`main`) until the first tagged `0.2.0` release is published.
 
 ## Not Yet Verified
 
 - "Show in File Manager" manually through the OS shell.
 - "New Material" and the color picker interactively.
+- The recovery question after a real crash. Its parts are tested, but not a crashed run as a whole.
+- Clicking a build error with the mouse. Reading the place and starting the code editor are tested.
 - Closing the editor window while a game build subprocess is running.
 - glTF and FBX models imported and placed directly inside scenes.
 - Real mouse interaction edge cases in the viewport, borderless window dragging, and OS snapping.
