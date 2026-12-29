@@ -90,7 +90,9 @@ struct CompiledFrameGraph {
 
 /// Runtime diagnostics and capture configuration for FrameGraph execution.
 struct FrameGraphConfig {
-  bool dump_graphs = false;  ///< --dump-graphs
+  /// Logs the compiled graph whenever it differs from the last one logged. Pass App::DumpGraphs(),
+  /// which --dump-graphs sets.
+  bool dump_graphs = false;
   u64 capture_frame = ~0ull; ///< --capture-frame N
 };
 
@@ -125,7 +127,7 @@ public:
   /// Needs a successful Compile since the last change. A failing pass callback stops the frame,
   /// calls the sink's AbortFrame and returns its error; otherwise returns the sink's FinishFrame.
   [[nodiscard]] MOSAIC_GFX_API VoidResult Execute(PassContext &ctx,
-                                                  const FrameDebugHooks *hooks = nullptr) const;
+                                                  const FrameDebugHooks *hooks = nullptr);
   /// Removes all resources and passes.
   MOSAIC_GFX_API void Reset();
 
@@ -209,6 +211,7 @@ private:
   std::vector<GraphPassDesc> passes_;
   CompiledFrameGraph compiled_{};
   CompileScratch scratch_{};
+  std::string last_dump_{};
   bool compiled_ok_ = false;
 };
 

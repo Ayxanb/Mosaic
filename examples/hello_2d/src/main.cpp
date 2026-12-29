@@ -74,11 +74,13 @@ struct Hello2DState {
 
     MOSAIC_TRY_ASSIGN(rhi, mosaic::rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
                                                            .app_name = host.Config().title}));
-    MOSAIC_TRY(render_ctx.Initialize(*rhi, {.width = host.FrameState().window_width,
-                                            .height = host.FrameState().window_height,
-                                            .vsync = true,
-                                            .enable_gpu_profiler = false,
-                                            .create_swapchain = true}));
+    MOSAIC_TRY(
+        render_ctx.Initialize(*rhi, {.width = host.FrameState().window_width,
+                                     .height = host.FrameState().window_height,
+                                     .vsync = true,
+                                     .enable_gpu_profiler = false,
+                                     .create_swapchain = true,
+                                     .frame_graph = {.dump_graphs = host.GetApp().DumpGraphs()}}));
     MOSAIC_TRY_ASSIGN(pass_2d, mosaic::gfx_2d::Renderer2DPass::Create(
                                    *rhi, assets, {.target_format = render_ctx.SwapchainFormat()}));
     MOSAIC_TRY(UploadTileset());

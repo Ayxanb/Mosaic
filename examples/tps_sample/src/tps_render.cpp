@@ -115,11 +115,12 @@ mosaic::VoidResult RunOnInit(TpsSampleState &state, mosaic::RuntimeHost &host) {
 
   const u32 init_w = host.FrameState().window_width;
   const u32 init_h = host.FrameState().window_height;
-  if (auto r =
-          state.render_ctx.Initialize(rhi, {.width = init_w,
-                                            .height = init_h,
-                                            .vsync = true,
-                                            .enable_gpu_profiler = !state.screenshot.Requested()});
+  if (auto r = state.render_ctx.Initialize(
+          rhi, {.width = init_w,
+                .height = init_h,
+                .vsync = true,
+                .enable_gpu_profiler = !state.screenshot.Requested(),
+                .frame_graph = {.dump_graphs = host.GetApp().DumpGraphs()}});
       !r) {
     return std::unexpected(r.error());
   }

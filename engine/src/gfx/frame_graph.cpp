@@ -694,7 +694,7 @@ VoidResult FrameGraph::Compile() {
   return {};
 }
 
-VoidResult FrameGraph::Execute(PassContext &ctx, const FrameDebugHooks *hooks) const {
+VoidResult FrameGraph::Execute(PassContext &ctx, const FrameDebugHooks *hooks) {
   if (!compiled_ok_) {
     return std::unexpected(
         Error{ErrorCategory::InvalidArgument, "FrameGraph must be compiled before Execute"});
@@ -702,11 +702,14 @@ VoidResult FrameGraph::Execute(PassContext &ctx, const FrameDebugHooks *hooks) c
 
   const bool should_dump = config_.dump_graphs || (hooks != nullptr && hooks->dump_graphs);
   if (should_dump) {
-    const std::string dump = DumpGraphOneLine();
-    if (hooks != nullptr && hooks->dump_graph_sink != nullptr) {
-      hooks->dump_graph_sink(dump);
-    } else {
-      LOG_INFO(logcat::LogRender, "Frame graph: {}", dump);
+    std::string dump = DumpGraphOneLine();
+    if (dump != last_dump_) {
+      last_dump_ = std::move(dump);
+      if (hooks != nullptr && hooks->dump_graph_sink != nullptr) {
+        hooks->dump_graph_sink(last_dump_);
+      } else {
+        LOG_INFO(logcat::LogRender, "Frame graph: {}", last_dump_);
+      }
     }
   }
 

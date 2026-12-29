@@ -80,6 +80,7 @@ struct Hello3DState {
         .vsync = true,
         .enable_gpu_profiler = false,
         .create_swapchain = true,
+        .frame_graph = {.dump_graphs = host.GetApp().DumpGraphs()},
     };
     MOSAIC_TRY(render_ctx.Initialize(*rhi, ctx_cfg));
 
