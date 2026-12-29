@@ -1,7 +1,6 @@
 include_guard(GLOBAL)
 
 option(MOSAIC_JOLT_DETERMINISTIC "Enable JPH_CROSS_PLATFORM_DETERMINISTIC" OFF)
-option(MOSAIC_JOLT_DOUBLE_PRECISION "Enable JPH_DOUBLE_PRECISION" OFF)
 
 if(NOT MOSAIC_ENABLE_PHYSICS)
   return()
@@ -26,9 +25,6 @@ if(MOSAIC_DETERMINISTIC_FP OR MOSAIC_JOLT_DETERMINISTIC)
       $<$<COMPILE_LANGUAGE:CXX>:-frounding-math>
     )
   endif()
-endif()
-if(MOSAIC_JOLT_DOUBLE_PRECISION)
-  target_compile_definitions(vendor_jolt PUBLIC JPH_DOUBLE_PRECISION)
 endif()
 mosaic_apply_vendor_opt(vendor_jolt)
 if(MSVC)
