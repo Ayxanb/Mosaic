@@ -176,8 +176,8 @@ TEST_CASE("FileWatcher can be destroyed safely from inside its own callback") {
           doomed.reset();
           callback_ran.store(true, std::memory_order_release);
         });
+    REQUIRE(watcher != nullptr);
   }
-  REQUIRE(watcher != nullptr);
 
   {
     std::ofstream file(dir / "self_destroy.txt");

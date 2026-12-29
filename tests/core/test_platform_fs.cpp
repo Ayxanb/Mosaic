@@ -165,8 +165,10 @@ TEST_CASE("platform::fs ReadFile survives a control-character path and fails "
 }
 
 TEST_CASE("platform::fs WriteFileAtomic takes relative paths and replaces the older file") {
-  const fs::path dir = fs::path("mosaic_atomic_relative") / "nested";
-  const std::string path = "mosaic_atomic_relative/nested/state.bin";
+  const fs::path root = TempDir();
+  const fs::path dir = fs::relative(root) / "nested";
+  REQUIRE(dir.is_relative());
+  const std::string path = dir.generic_string() + "/state.bin";
   const std::string older = "older content";
   const std::string newer = "newer";
   REQUIRE(platform::fs::WriteFileAtomic(path, std::as_bytes(std::span{older})));
@@ -178,7 +180,7 @@ TEST_CASE("platform::fs WriteFileAtomic takes relative paths and replaces the ol
   CHECK(std::distance(fs::directory_iterator(dir), fs::directory_iterator()) == 1);
 
   std::error_code ec;
-  fs::remove_all("mosaic_atomic_relative", ec);
+  fs::remove_all(root, ec);
 }
 
 TEST_CASE("platform::fs WriteFileAtomic handles concurrent writers to the same path cleanly") {
