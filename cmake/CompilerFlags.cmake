@@ -86,6 +86,15 @@ else()
       $<BUILD_INTERFACE:$<$<CONFIG:RelWithDebInfo>:-Wl,--pdb=>>
       $<BUILD_INTERFACE:$<$<CONFIG:Release>:-flto=thin>>
     )
+  elseif(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND NOT MINGW)
+    # Fat objects keep machine code beside the LTO data, so any ar and any consumer can use them.
+    target_compile_options(mosaic_build_config INTERFACE
+      $<BUILD_INTERFACE:$<$<CONFIG:Release>:-flto=auto>>
+      $<BUILD_INTERFACE:$<$<CONFIG:Release>:-ffat-lto-objects>>
+    )
+    target_link_options(mosaic_build_config INTERFACE
+      $<BUILD_INTERFACE:$<$<CONFIG:Release>:-flto=auto>>
+    )
   endif()
 endif()
 
@@ -165,9 +174,12 @@ function(mosaic_apply_vendor_opt target)
     target_compile_options(${target} PRIVATE $<$<NOT:$<CONFIG:Debug>>:/O2> /w)
   else()
     target_compile_options(${target} PRIVATE -O2 -w "-ffile-prefix-map=${PROJECT_SOURCE_DIR}=.")
-    # TSan reports false races against code whose synchronization it cannot see.
+    # TSan reports false races against code whose synchronization it cannot see, and the decoders
+    # parse untrusted files. UBSan stays off: upstream undefined behavior is not ours to fix.
     if(MOSAIC_SANITIZE STREQUAL "thread")
       target_compile_options(${target} PRIVATE -g -fsanitize=thread)
+    elseif(MOSAIC_SANITIZE MATCHES "address")
+      target_compile_options(${target} PRIVATE -g -fno-omit-frame-pointer -fsanitize=address)
     endif()
   endif()
 endfunction()
