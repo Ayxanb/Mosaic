@@ -147,4 +147,4 @@ On that frame, pass the attached `RenderDocHook` to `RenderContext::EndFrame(dev
 | Crash or assertion inside `Query` iteration | Adding/removing components while iterating | Defer mutations with `ecs::CommandBuffer` |
 | Shutdown validation errors / use-after-free | Wrong teardown order | Call `render_ctx.WaitIdle(*rhi)` → `rhi->CollectGarbage()` → destroy passes/buffers/textures/`GpuScene`/`RenderContext` → `rhi.reset()` |
 | `check_comments.py` fails | Assistant name, session/workstream tag, or bare `TODO` in a comment | Describe the code instead, or track the work as `TODO(#123)` |
-| `check_tree_hygiene.py` reports the SLOC ceiling | First-party `engine/` code (without comments and blanks) exceeded `75,000` lines | Remove dead/duplicate code before adding new helpers |
+| `check_tree_hygiene.py` reports the SLOC ceiling | First-party `engine/` code (without comments and blanks) exceeded the budget in [AGENTS.md](../../AGENTS.md) | Remove dead/duplicate code before adding new helpers |

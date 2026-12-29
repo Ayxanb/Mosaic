@@ -39,5 +39,5 @@ PREDEFINED             = MOSAIC_AI_API= \
                          MOSAIC_SCENE_API= \
                          MOSAIC_SERIALIZE_API= \
                          MOSAIC_STATS_API= \
-                         MOSAIC_WORLD_API= \
+                         MOSAIC_UI_API= \
                          MOSAIC_INLINE=inline

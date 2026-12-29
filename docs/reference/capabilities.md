@@ -22,7 +22,7 @@ For module-level targets, ranks, and headers, see [Module Catalog](module-catalo
   - Typed thread-safe `CVarRegistry` (`<mosaic/core/cvar.hpp>`) with JSON save/load.
   - Profiling & stats: opt-in Tracy (`-DMOSAIC_ENABLE_TRACY=ON`, `PROFILE_ZONE*`, `PROFILE_PLOT`, `PROFILE_MESSAGE`), `FrameTimeHistory` (`p50`/`p95`/`p99`), and opt-in ECS system/query profiling (`MOSAIC_PROFILE_SYSTEMS`).
 - **Application, Schedule & Modules (`mosaic::app`, `mosaic::modules`):**
-  - Explicit single-process `App` and `RuntimeHost` with fixed-timestep accumulator (`FixedTimestepClock`), interpolation `alpha`, CLI flag parsing (`--headless`, `--width`, `--height`, `--max-frames`, `--fixed-dt`, `--target-fps`, `--log`, `--mosaic-serial`, `--dump-graphs`, `--capture-frame`), and `minimized_fps`.
+  - Explicit single-process `App` and `RuntimeHost` with fixed-timestep accumulator (`FixedTimestepClock`), interpolation `alpha`, [command-line flags](../guides/runtime-and-modules.md#3-command-line-flags), and `minimized_fps`.
   - Acyclic `ModuleDesc` graph resolution (`ResolveModuleGraph`), atomic `ModuleManager` activation with reverse-order rollback, `SemVer` / `HostApiRange()`, `kToolchainAbiHash`, and development C++ hot-reload (`ShadowCopyModuleLoader`, `mosaic_hot_reload_query`, `BindEcsHotReload`).
 
 ## 2. ECS, Scene & Serialization
@@ -40,18 +40,21 @@ For module-level targets, ranks, and headers, see [Module Catalog](module-catalo
 ## 3. Rendering, RHI & Shaders
 
 - **RHI (`mosaic::rhi`):**
-  - **Vulkan 1.3+ runtime backend** (built with Vulkan 1.4 SDK; uses Vulkan 1.4 features when present; Dynamic Rendering, Synchronization2, timeline semaphores, persistent `VkPipelineCache`, VMA, optional `volk`, `VK_EXT_device_fault` diagnostics, deferred frame-in-flight retirement).
+  - **Vulkan 1.3+ runtime backend** (built with Vulkan 1.4 SDK; uses Vulkan 1.4 features when present; [required device features](../../.github/SUPPORT.md#vulkan); Dynamic Rendering, Synchronization2, timeline semaphores, persistent `VkPipelineCache`, VMA, optional `volk`, `VK_EXT_device_fault` diagnostics, deferred frame-in-flight retirement).
   - **Null RHI backend** (`MOSAIC_RHI_BACKEND=null`) with full validation for GPU-less servers, unit tests, and CI.
-  - Global bindless `set = 0` descriptor model (5 typed tables: `SampledImage`, `StorageImage`, `StorageBuffer`, `UniformBuffer`, `Sampler`, slot `0` invalid sentinel), `CreateTextureView`, transient aliasing heaps (`CreateTransientHeap`, `CreatePlacedTexture`/`Buffer`), GPU timestamps, and RenderDoc capture hook (`RenderDocHook`, `ScopedFrameCapture`).
+  - Global bindless `set = 0` descriptor model (5 typed tables: `SampledImage`, `StorageImage`, `StorageBuffer`, `UniformBuffer`, `Sampler`, slot `0` invalid sentinel), `CreateTextureView`, transient aliasing heaps (`CreateTransientHeap`, `CreatePlacedTexture`), GPU timestamps, and RenderDoc capture hook (`RenderDocHook`, `ScopedFrameCapture`).
 - **Frame Graph & Shared Graphics (`mosaic::gfx`):**
   - `RenderContext`, `FrameGraph` / `FrameBuilder`, automatic barrier translation (`FrameGraphSink`), viewport-sized `TargetPool`, multi-view `BeginView` / `target_prefix`, `StagingUploader`, `ShaderPipeline`, live `ShaderHotReloader`, `FrameCapture` / `ScreenshotOption` (`--screenshot`), and `HudRenderer` (quads, 9-slice, scissoring, bitmap + TrueType `HudFontAtlas`).
 - **3D Rendering (`mosaic::gfx_3d`, `mosaic::anim_gfx`):**
   - Reverse-Z depth convention (`ReverseZPerspective`, `ReverseZOrtho`, `ScreenPointToRay`, Halton TAA jitter).
   - `GpuScene` (generational mesh/material handles, static/dynamic mesh updates, external GPU buffers), `EcsRenderSync`, `MeshAssets` (async loading + built-in `shape:box`/`sphere`/`cylinder`/`plane`), `MaterialAsset` (`*.mat.json`), `EntityPicker` (BVH picking).
   - Opt-in composable passes & `Forward3DPipeline`: `ClusteredLightingPass` (16×9×24 clusters, up to 1024 lights), `GpuCullPass` (frustum + Hi-Z), `CascadeShadowPass` (4-cascade 2×2 D32 atlas), `DepthVelocityPass`, `HzbPyramidPass`, `SsaoPass` (half-res + blur), `ForwardPbrPass` (metallic-roughness PBR, IBL, optional tessellation & parallax), `SkyDomePass`, `HdrPostProcessPass` (TAA, bloom downsample/upsample, FXAA/CAS, tonemapping), `DebugDraw` (3D lines/boxes/spheres/axes), and isolated compute skinning (`anim_gfx::GpuSkinningPass`, 4-buffer ring).
-  - 20 built-in Slang shaders under `engine/assets/shaders_slang/` compiled offline via `mosaic-cook`.
-- **2D Rendering & UI (`mosaic::gfx_2d`):**
-  - Zero-3D standalone `Renderer2DPass`, `Camera2D`, `SpriteComponent`, `SpriteAnimationComponent`, `TilemapComponent`, 2D `ParticleEmitterComponent` (`StepParticles2D` with curves and additive blending), and ECS UI layout/widgets (`UIRectComponent`, `PanelComponent`, `ButtonComponent`, `TextComponent`, `UICanvasComponent`, box, grid and scroll containers, `UICheckboxComponent`, `UISliderComponent`, `UITextInputComponent`, `UIStyleSheet`, `StepUI`).
+  - Off by default in `Forward3DPipeline`: `WaterSurfacePass`, `DecalPass`, `OutlinePass` and `Particle3DPass`.
+  - 22 built-in Slang shader programs, from 25 files under `engine/assets/shaders_slang/`, compiled offline via `mosaic-cook`.
+- **2D Rendering (`mosaic::gfx_2d`):**
+  - Zero-3D standalone `Renderer2DPass`, `Camera2D`, `SpriteComponent`, `SpriteAnimationComponent`, `TilemapComponent`, 2D `ParticleEmitterComponent` (`StepParticles2D` with curves and additive blending), and drawing of the UI.
+- **UI (`mosaic::ui`, headless-safe):**
+  - ECS layout and widgets advanced by `StepUI`: `UIRectComponent`, `PanelComponent`, `ButtonComponent`, `TextComponent`, `UICanvasComponent`, box, grid and scroll containers, `UICheckboxComponent`, `UISliderComponent`, `UITextInputComponent`, focus, and `UIStyleSheet` (JSON, patched by packs).
 
 ## 4. Gameplay Subsystems
 

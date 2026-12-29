@@ -10,7 +10,7 @@
 
 **The program fails with "Failed to locate default engine Pack #0".** `MountEngineDefaults` needs `content/engine/` next to the executable or under the current directory. Pass `argv[0]`, and in your own project copy it after building; see [Install & Build](../getting-started/install-and-build.md#2-your-games-cmakeliststxt).
 
-**The program stops at startup on an older GPU.** Graphical builds require Vulkan 1.4 SDK headers to compile, and at run time the renderer needs a Vulkan 1.3 or newer GPU/driver with a specific feature set (using Vulkan 1.4 features when present); see [platform and GPU support](../getting-started/install-and-build.md#platform-and-gpu-support). The log names what failed.
+**The program stops at startup on an older GPU.** Graphical builds require Vulkan SDK headers `1.4.321` or newer to compile, and at run time the renderer needs a Vulkan 1.3 or newer GPU/driver with a specific feature set (using Vulkan 1.4 features when present); see [platform and GPU support](../getting-started/install-and-build.md#platform-and-gpu-support). The log names what failed.
 
 **Where are the logs?** For `RuntimeHost` programs, `logs/<app_name>.log` in the user data directory: under `%LOCALAPPDATA%` on Windows and `$XDG_DATA_HOME` or `~/.local/share` on Linux.
 
@@ -32,19 +32,7 @@
 
 ## Command-line flags
 
-| Flag | Effect |
-|---|---|
-| `--headless` | no window |
-| `--width`, `--height` | window size |
-| `--max-frames N` | exit after `N` frames |
-| `--fixed-dt S` | fixed step length in seconds |
-| `--target-fps N` | frame rate cap; `0` removes it |
-| `--log=SPEC`, `--log-level=LEVEL` | log verbosity, for example `--log=info,Audio:warn` |
-| `--mosaic-serial` | no worker threads, systems one at a time |
-| `--dump-graphs` | logs the stage order and sets `App::DumpGraphs()` for your renderer's frame graph |
-| `--capture-frame N` | sets `App::CaptureFrame()`; the 3D samples use it for a RenderDoc capture |
-
-`RuntimeHost` and `App` read these from the `argv` you pass them. A graphical program still needs its renderer code to cope with `--headless`.
+[Runtime & Modules](runtime-and-modules.md#3-command-line-flags) lists them. `RuntimeHost` and `App` read these from the `argv` you pass them. A graphical program still needs its renderer code to cope with `--headless`.
 
 ## Cookbook
 

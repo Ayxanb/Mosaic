@@ -162,7 +162,7 @@ auto output = pipeline->AddToGraph(frame, {.scene = &gpu_scene,
 
 ### Settings
 
-`Forward3DConfig` chooses the features at `Create`. All default to on.
+`Forward3DConfig` chooses the features at `Create`. All default to on, except `enable_water`, `enable_decals`, `enable_outlines` and `enable_particles_3d`.
 
 | Field | Feature |
 |---|---|

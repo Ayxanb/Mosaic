@@ -9,7 +9,7 @@ This guide covers toolchain prerequisites, building Mosaic with its CMake preset
 | **Compiler** | LLVM-MinGW Clang (primary) or MSVC | GCC 13+ or Clang 17+; the `linux-gcc14-*` presets expect GCC 14 |
 | **Build tools** | CMake 3.25+ and Ninja | CMake 3.25+ and Ninja |
 | **Python** | Python 3, for `scripts/verify.py` | Python 3 |
-| **Graphics** (graphical Vulkan presets only) | Vulkan 1.4 SDK | Vulkan 1.4 headers and loader |
+| **Graphics** (graphical Vulkan presets only) | Vulkan SDK `1.4.321` or newer | Vulkan headers and loader |
 
 CMake fetches SDL3 itself, and downloads the pinned `slangc` shader compiler when a matching one is not installed.
 
@@ -19,7 +19,7 @@ Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphic
 
 CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. The build also accepts macOS (`AppleClang` 16+), which is not built or tested in CI. There is no console support: a port has to add its sources under `engine/src/platform`. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
 
-A graphical program needs a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, scalar block layout, indirect draw count and multi-draw indirect, shader draw parameters, and descriptor indexing with partially bound, update-after-bind, runtime-sized arrays. The exact list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
+A graphical program needs a device with **Vulkan 1.3 or newer** and the features listed in [SUPPORT.md](../../.github/SUPPORT.md#vulkan). The list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
 
 ## CMake Presets
 
@@ -90,11 +90,13 @@ The first-party desktop editor in [`editor/`](../../editor/README.md) links an i
 python scripts/verify.py --build-only --preset win-mingw-shared-debug
 python scripts/install_sdk.py --preset win-mingw-shared-debug --prefix sdk
 
-# 2. Configure, build, test, and run the editor
-cmake -S editor --preset win-mingw-debug
+# 2. Configure, build, test, and run the editor. Its presets have the names of the engine's, so
+#    these commands must run in editor/.
+cd editor
+cmake --preset win-mingw-debug
 cmake --build --preset win-mingw-debug
-ctest --test-dir editor/build/win-mingw-debug --output-on-failure
-./editor/build/win-mingw-debug/bin/mosaic_editor.exe
+ctest --preset win-mingw-debug --output-on-failure
+./build/win-mingw-debug/bin/mosaic_editor.exe
 ```
 
 See [`editor/README.md`](../../editor/README.md) for Linux/macOS editor presets, `CMakeUserPresets.json` overrides, and hot-reloadable game libraries.
@@ -103,13 +105,33 @@ See [`editor/README.md`](../../editor/README.md) for Linux/macOS editor presets,
 
 Mosaic follows a pay-only-for-what-you-use module model. `cmake/MosaicOptions.cmake` declares these; presets override some of them (headless turns graphics and importers off, shipping turns off importers, file watching and tests).
 
+An arrow points at what a module needs. To turn a module off, also turn off what points at it, or configuring stops with an error that names the option. Only `GFX=OFF` turns off `GFX_2D`, `GFX_3D` and `ANIM_GFX` by itself, and `GFX_3D=OFF` turns off `ANIM_GFX`. `input` and `stats` need none of the others.
+
+```mermaid
+flowchart BT
+    scene --> ecs["ecs, serialize"]
+    ui --> ecs
+    physics --> ecs
+    audio --> ecs
+    animation --> ecs
+    ai --> ecs
+    gfx --> rhi
+    gfx_2d --> gfx
+    gfx_2d --> ui
+    gfx_3d --> gfx
+    gfx_3d --> ecs
+    anim_gfx --> gfx_3d
+    anim_gfx --> animation
+```
+
 | Option | Default | Controls |
 |---|---|---|
 | `MOSAIC_ENABLE_ECS` | `ON` | `mosaic::ecs`, `mosaic::serialize` |
 | `MOSAIC_ENABLE_SCENE` | `ON` | `mosaic::scene` (requires `ECS`) |
 | `MOSAIC_ENABLE_RHI` | `ON` | `mosaic::rhi` (Vulkan or Null) |
 | `MOSAIC_ENABLE_GFX` | `ON` | `mosaic::gfx` (`RenderContext`, `FrameGraph`, `HudRenderer`) |
-| `MOSAIC_ENABLE_GFX_2D` | `ON` | `mosaic::gfx_2d` (sprites, 2D UI layout, `Renderer2DPass`) |
+| `MOSAIC_ENABLE_UI` | `ON` | `mosaic::ui` (layout, style sheets, focus, widgets; headless-safe; requires `ECS`) |
+| `MOSAIC_ENABLE_GFX_2D` | `ON` | `mosaic::gfx_2d` (sprites, tilemaps, UI drawing, `Renderer2DPass`; requires `UI`) |
 | `MOSAIC_ENABLE_GFX_3D` | `ON` | `mosaic::gfx_3d` (`GpuScene`, `ForwardPbrPass`, CSM, SSAO, TAA, etc.) |
 | `MOSAIC_ENABLE_PHYSICS` | `ON` | `mosaic::physics` (Jolt Physics; requires `ECS`) |
 | `MOSAIC_ENABLE_AUDIO` | `ON` | `mosaic::audio` (miniaudio; requires `ECS`) |
@@ -170,7 +192,7 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/sdk
 cmake --build build
 ```
 
-Add the modules you use to both lists, for example `scene`, `rhi` and `gfx_3d`. The [Module Catalog](../reference/module-catalog.md) lists them. The engine is built with `-fno-exceptions -fno-rtti`; the imported targets do not add those flags to your code, so add them if you want the same rules. For your own Slang shaders the package provides `mosaic_add_slang_shader(NAME ... SOURCE ... OUTPUT_DIR ... STAGES vertex fragment)`.
+Add the modules you use to both lists, for example `scene`, `rhi` and `gfx_3d`. The [Module Catalog](../reference/module-catalog.md) lists them. With GCC and Clang the imported targets add `-fno-exceptions -fno-rtti` to your code, because the engine's inline code has to be compiled the same way on both sides; code that needs exceptions or RTTI belongs in a target that does not link Mosaic. The MSVC equivalents `/EHs-c- /GR-` are added too. Warning flags are not. For your own Slang shaders the package provides `mosaic_add_slang_shader(NAME ... SOURCE ... OUTPUT_DIR ... STAGES vertex fragment)`.
 
 ### 3. Mount your content
 

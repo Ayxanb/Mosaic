@@ -69,7 +69,7 @@ flowchart TD
     R5 ==> R4 ==> R3 ==> R2 ==> R1 ==> R0
 ```
 
-- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `AI`, `INPUT`, `STATS`). A headless server links zero Vulkan, SDL, or audio symbols.
+- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
 - **Graphics Targets vs Namespaces:** namespaces and include directories match CMake targets. `mosaic::gfx` (`mosaic/gfx/`) holds FrameGraph scheduling and shared context/HUD/font-atlas/text/upload primitives, `mosaic::gfx_3d` (`mosaic/gfx_3d/`) holds the 3D PBR/shadow/cull/world/post-process passes and `Forward3DPipeline`, `mosaic::gfx_2d` (`mosaic/gfx_2d/`) holds the 2D runtime, and `mosaic::ui` (`mosaic/ui/`) holds headless-safe unstyled 2-pass layout, Pack #0 + RFC 7396 `UIStyleSheet`, focus, and retained controls; core ECS components stay in `mosaic::ecs`.
 - **Linkage:** `MOSAIC_LINK_MODE` is `STATIC` (default) or `SHARED`, one DLL or shared object per compiled module. A public declaration carries the `MOSAIC_<MODULE>_API` of the library that implements it (`mosaic/base/export.hpp`), not of the directory its header is in, and inline definitions carry none. `SHARED` builds with hidden visibility, so anything used across libraries must be marked, and process-wide state (ids, registries, counters) is defined in one `.cpp`. `mosaic::base` is the compiled bottom library (logging, checks, `platform::console`) that `platform` and `core` both link.
 - **Bridge Isolation:** `mosaic::animation` remains purely mathematical and headless-safe; GPU compute skinning lives exclusively in `mosaic::anim_gfx`.
@@ -95,7 +95,7 @@ RuntimeHost  ──►  App (MainSchedule, typed services, mosaic::jobsystem lif
 ## 4. RHI & Bindless `set = 0` Descriptor Model
 
 `mosaic::rhi` exposes a single handle-based `RhiDevice` and `CommandEncoder` abstraction over two backends:
-- **Vulkan 1.3/1.4** (`MOSAIC_RHI_BACKEND=vulkan`, dynamically loaded via `volk` + `VK_NO_PROTOTYPES` by default on Windows/MinGW or when vendored) using Dynamic Rendering, Synchronization2, timeline semaphores, persistent `VkPipelineCache`, VMA memory allocation, and deferred frame-in-flight resource retirement.
+- **Vulkan 1.3/1.4** (`MOSAIC_RHI_BACKEND=vulkan`, dynamically loaded via `volk` + `VK_NO_PROTOTYPES` by default on Windows) using Dynamic Rendering, Synchronization2, timeline semaphores, persistent `VkPipelineCache`, VMA memory allocation, and deferred frame-in-flight resource retirement.
 - **Null Backend** (`MOSAIC_RHI_BACKEND=null`) for headless servers, deterministic unit tests, and GPU-less CI lanes.
 
 All built-in graphics and compute shaders share one global bindless descriptor set (`set = 0`) across five typed tables (`SampledImage`, `StorageImage`, `StorageBuffer`, `UniformBuffer`, `Sampler`) with **slot `0` reserved as the invalid sentinel** and **zero `PhysicalStorageBuffer` pointers** in engine shaders.
@@ -104,6 +104,21 @@ All built-in graphics and compute shaders share one global bindless descriptor s
 - **Transient memory.** `CreateTransientHeap` plus `CreatePlacedTexture` let textures share device-local memory. The caller records the aliasing barriers (a `MemoryBarrier`, then a transition from `Undefined`).
 - **Attachments and transfers.** Depth and stencil have separate load/store operations, `DeviceCaps` reports `MIN` / `MAX` depth resolve support, and `CommandEncoder::FillBuffer` clears buffers without a source buffer.
 - **Misuse and faults.** The Null backend validates every operation, whether or not `DeviceDesc::validation` is set. On device loss the Vulkan backend logs `VK_EXT_device_fault` details where the extension exists.
+
+### When GPU memory is really freed
+
+```mermaid
+sequenceDiagram
+    participant App
+    participant Device as RhiDevice
+    participant GPU
+    App->>Device: Destroy(handle)
+    Device-->>App: Handle is invalid from now on
+    Device->>Device: Stamp with last submitted value per queue
+    GPU-->>Device: Finished value moves forward
+    App->>Device: CollectGarbage, or next allocation
+    Device->>Device: Free memory and reuse the bindless slot
+```
 
 ## 5. Composable Rendering (`mosaic::gfx`, `mosaic::gfx_3d`)
 
@@ -119,9 +134,9 @@ Graphical applications compose their own pipeline through `RenderContext` + `Fra
 
 Mosaic treats the base game as **Pack #0**—every content source (base game, expansion, or mod) mounts through one virtual filesystem (`mosaic::Assets`):
 
-- **`Assets`, `ZipPack` & `MountPackSet`:** Mounts `.zip` archives and loose development directories behind a canonical lowercase POSIX VFS with symlink/traversal containment. `Assets::MountPackSet` resolves pack manifests (`pack.json`), dependency graphs, conflict checks, and load order in one step; JSON files compose top-down via RFC 7396 JSON Merge Patch (`$append`, `$prepend`, `$remove`, `$mixins`).
+- **`Assets`, `ZipPack` & `MountPackSet`:** Mounts `.zip` archives and loose development directories behind a canonical, case-sensitive POSIX VFS with symlink/traversal containment. `Assets::MountPackSet` resolves pack manifests (`pack.json`), dependency graphs, conflict checks, and load order in one step; JSON files compose top-down via RFC 7396 JSON Merge Patch (`$append`, `$prepend`, `$remove`, `$mixins`).
 - **Loaders & `AssetCache`:** `MeshLoader` imports rigid and skeletal PBR assets (`.glb`, `.gltf`, `.fbx`, `.obj`, plus standalone Mixamo clips); `TextureLoader` decodes RGBA8 images and hardware-compressed GPU textures including **`.ktx2`** (alongside DDS/BCn) with mip chains; `AssetCache<Tag, T>` provides thread-safe generational caching without holding locks during decode I/O.
-- **Scene & Binary Persistence (`mosaic::serialize`, `mosaic::scene`):** one app-owned `serialize::TypeRegistry` drives JSON scenes, prefabs and schema migration; reflection-driven **`serialize::WorldSerializer`** (`REFLECT_BEGIN` / `REFLECT_FIELD`) is the single versioned, FNV-1a-verified binary world save/load path.
+- **Scene & Binary Persistence (`mosaic::serialize`, `mosaic::scene`):** one app-owned `serialize::TypeRegistry` drives JSON scenes, prefabs and schema migration; reflection-driven **`serialize::SaveWorldToBlob` / `LoadWorldFromBlob`** (`REFLECT_BEGIN` / `REFLECT_FIELD`) are the single versioned, FNV-1a-verified binary world save/load path.
 
 ## 7. Simulation Subsystems: Physics, Animation, AI, Spatial & Audio
 
@@ -141,5 +156,5 @@ All changes are gated by `scripts/verify.py` and tracked in [reference/ci-baseli
 | Public Header Firewall | `python scripts/check_header_firewall.py` | Zero vendor/OS header leaks across public `mosaic/` headers under `-fno-exceptions -fno-rtti` |
 | Comment Standard | `python scripts/check_comments.py` | No AI/assistant names, session/workstream tags, or untracked `TODO`s in C++ and `.slang` comments |
 | Documentation Integrity | `python scripts/check_docs.py` | Scans maintained Markdown: zero broken links, C++23 lock, `docs/ARCHITECTURE.md < 400` lines, valid `#include <mosaic/...>` headers, valid presets, marked excerpts match `examples/` |
-| Tree Hygiene & SLOC Ceiling | `python scripts/check_tree_hygiene.py` | No stray files, orphaned shaders, or unregistered sources; first-party engine within `90,000` source lines |
+| Tree Hygiene & SLOC Ceiling | `python scripts/check_tree_hygiene.py` | No stray files, orphaned shaders, or unregistered sources; first-party engine within the line limit in [AGENTS.md](../AGENTS.md) |
 | Build & Test Matrix | `python scripts/verify.py --preset <preset>` | Warnings-as-errors build and `mosaic_tests` for the chosen preset; [CI baselines](reference/ci-baselines.md) lists what CI runs |

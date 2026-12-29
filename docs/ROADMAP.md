@@ -4,11 +4,10 @@ Intended direction, in order. It carries no dates and is not a commitment. Items
 
 Every item follows the [Manifesto](MANIFESTO.md): one way to do each thing, nothing unwired, and a real execution path that proves it.
 
-## 0.2.0
+The latest release is `0.2.0`, with checked SDK archives for Windows and Linux.
 
-The first tagged release.
+## Next
 
-- **Release packaging.** The tag workflow that publishes checked SDK archives (`win-mingw-shipping` and `linux-vulkan-shipping`) has to complete on its first tag.
 - **CI coverage.** Build `win-mingw-profile` and run smoke tests on Windows (Lavapipe golden frame references are committed under `tests/golden/lavapipe/`; see [CI Baselines](reference/ci-baselines.md#golden-frames)).
 
 ## Planned Future Capabilities

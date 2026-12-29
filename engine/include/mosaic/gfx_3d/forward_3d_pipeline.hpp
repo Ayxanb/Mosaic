@@ -53,7 +53,7 @@ struct Forward3DConfig {
   bool sky = true;
   bool debug_draw = true;
   bool hud = true;
-  /// Opt-in Phase 3 world passes (default off; zero GPU resources when disabled).
+  /// World passes, the only features that are off by default.
   bool enable_water = false;
   bool enable_decals = false;
   bool enable_outlines = false;

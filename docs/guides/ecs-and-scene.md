@@ -213,7 +213,7 @@ mosaic::VoidResult SpawnAndSave(std::vector<u8> &save) {
 }
 ```
 
-## 6. Binary Persistence: `WorldSerializer` (`MOSW`)
+## 6. Binary Persistence (`MOSW`)
 
 `SaveWorldToBlob` / `LoadWorldFromBlob` in `<mosaic/serialize/world_serializer.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity.
 
@@ -235,6 +235,15 @@ mosaic::VoidResult Rewind(mosaic::ecs::World &world, const mosaic::serialize::Ty
 ```
 
 Loading creates new entity handles, so whatever holds handles outside the world (a selection, a spatial index) must look them up again. `examples/dedicated_server` rewinds to a checkpoint this way and checks that the replay ends in the same bytes.
+
+The format exists because scene JSON is too slow for checkpoints. The benchmark `world blob against scene JSON` in `tests/bench/test_perf_bench.cpp` measured this for 20,000 entities (GCC 14 Release, WSL 2, one run):
+
+| | Save | Load | Size |
+| :--- | :--- | :--- | :--- |
+| `MOSW` blob | 20 ms | 18 ms | 6.2 MB |
+| Scene JSON | 76 ms | 174 ms | 4.9 MB |
+
+The blob is larger, so use JSON for content that is edited or shipped and the blob for state that is saved and loaded while the game runs.
 
 ## 7. JSON Helper Note
 

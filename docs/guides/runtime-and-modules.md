@@ -86,8 +86,8 @@ Set `cfg.auto_step_schedule = false` to step the schedule yourself with `app.Ste
 | `--log <spec>` | Levels such as `info,Rhi:debug,Audio:warn`; restored on exit |
 | `--log-level <level>` | `trace`, `debug`, `info`, `warn`/`warning`, `error` or `fatal` |
 | `--mosaic-serial` | No worker threads, for deterministic debugging |
-| `--dump-graphs` | Logs the schedule's stage order; a renderer passes `App::DumpGraphs()` to its frame graph |
-| `--capture-frame <n>` | RenderDoc capture of frame `n` |
+| `--dump-graphs` | Logs the schedule's stage order, and the frame graph each time it changes. The renderer passes `App::DumpGraphs()` to `RenderContextConfig::frame_graph`, as every sample with a `RenderContext` does |
+| `--capture-frame <n>` | Sets `App::CaptureFrame()`; the 3D samples use it for a [RenderDoc capture](debugging-and-profiling.md#3-renderdoc-frame-captures) |
 
 Flags with a value also accept `--flag=value`.
 
@@ -158,6 +158,19 @@ mosaic::VoidResult Start(mosaic::App &app, mosaic::ModuleManager &modules) {
 - Hooks run inside a `ModuleScope`, so `CurrentModuleId()` names the module in both.
 
 The engine's gameplay subsystems are modules too: `mosaic::<domain>::Make*ModuleDesc()` in `<mosaic/<domain>/module.hpp>`, for `input`, `physics`, `audio`, `animation` and `ai`. Provide an `EcsRuntime` (and, where needed, `Assets`) on the `App` before activating them; see [Gameplay Subsystems](gameplay-subsystems.md#turning-a-module-on).
+
+### Activation and rollback
+
+```mermaid
+stateDiagram-v2
+    [*] --> Inactive
+    Inactive --> Resolved: graph is valid
+    Resolved --> Activating: start in dependency order
+    Activating --> Active: every module started
+    Activating --> RollingBack: module k failed
+    RollingBack --> Inactive: stop k-1 down to 0
+    Active --> Inactive: stop in reverse order
+```
 
 ## 6. Hot reload
 
@@ -274,6 +287,10 @@ A reload is refused while a query is iterating, and when the module's code manag
 
 ### Linking a module
 
-The engine must exist once per process. With the static engine build, a module compiles against the engine headers and definitions but **must not link the engine libraries**: each copy would have its own component ids, module ids, job system and logger. The host links the engine libraries whole and exports its symbols, and the module links against the host executable. `cmake/HotReload.cmake` is the working setup (`ENABLE_EXPORTS`, `WHOLE_ARCHIVE`, `--export-all-symbols` on MinGW, `-fno-gnu-unique` for GCC modules). With `MOSAIC_LINK_MODE=SHARED` none of this is needed: the module links the engine libraries like any other target. The installed SDK has no helper for the static layout.
+The engine must exist once per process. With the static engine build, a module compiles against the engine headers and definitions but **must not link the engine libraries**: each copy would have its own component ids, module ids, job system and logger. So the host links the engine libraries whole and exports its symbols, and the module links against the host executable.
+
+`cmake/HotReload.cmake` is the working setup: `ENABLE_EXPORTS`, `WHOLE_ARCHIVE`, `--export-all-symbols` on MinGW, and `-fno-gnu-unique` for GCC modules.
+
+With `MOSAIC_LINK_MODE=SHARED` none of this is needed: the module links the engine libraries like any other target. The installed SDK has no helper for the static layout.
 
 `examples/dedicated_server` keeps its game rules in such a module: run it with `--rules <path to mosaic_server_rules>`, then change `src/rules.cpp` and rebuild that target while it runs.
