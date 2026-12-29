@@ -6,6 +6,7 @@
 #include <format>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <utility>
 
 #include <glm/common.hpp>
@@ -103,6 +104,31 @@ struct Section {
 
   [[nodiscard]] glm::vec4 Color(std::string_view key) const { return ColorAt(Get(key), Path(key)); }
 
+  [[nodiscard]] ThemeGradient Gradient(std::string_view key) const {
+    const JsonView colors = Get(key);
+    ThemeGradient gradient;
+    if (!colors.IsArray() || colors.Size() < 2u || colors.Size() > 3u) {
+      Fail(Path(key), "expected two or three colors");
+      return gradient;
+    }
+    gradient.count = static_cast<u32>(colors.Size());
+    for (u32 i = 0u; i < gradient.count; ++i)
+      gradient.stops[i] = ColorAt(colors.At(i), Path(std::format("{}[{}]", key, i)));
+    return gradient;
+  }
+
+  [[nodiscard]] ChartColors Chart(std::string_view key) const {
+    const JsonView colors = Get(key);
+    ChartColors chart{};
+    if (!colors.IsArray() || colors.Size() != chart.size()) {
+      Fail(Path(key), std::format("expected {} colors", chart.size()));
+      return chart;
+    }
+    for (u32 i = 0u; i < chart.size(); ++i)
+      chart[i] = ColorAt(colors.At(i), Path(std::format("{}[{}]", key, i)));
+    return chart;
+  }
+
   [[nodiscard]] glm::vec4 ColorAt(JsonView value, const std::string &path) const {
     glm::vec4 color{0.0f, 0.0f, 0.0f, 1.0f};
     if (const auto text = value.AsString()) {
@@ -157,6 +183,17 @@ using Member = std::pair<std::string_view, JsonValue>;
   return JsonValue(std::string_view(text));
 }
 
+[[nodiscard]] JsonValue Colors(std::span<const glm::vec4> colors) {
+  JsonValue array = JsonValue::Array();
+  for (const glm::vec4 &color : colors)
+    (void)array.Push(Hex(color));
+  return array;
+}
+
+[[nodiscard]] JsonValue Colors(const ThemeGradient &gradient) {
+  return Colors(std::span(gradient.stops).first(gradient.count));
+}
+
 [[nodiscard]] JsonValue Rgba(const glm::vec4 &color) {
   JsonValue array = JsonValue::Array();
   for (const f32 channel : {color.r, color.g, color.b})
@@ -170,6 +207,20 @@ using Member = std::pair<std::string_view, JsonValue>;
 }
 
 } // namespace
+
+ChartColors DefaultChartColors(ThemePolarity polarity) {
+  constexpr std::array<u32, 8> kDark = {0x338CEDu, 0xE76624u, 0x00A888u, 0xD28E05u,
+                                        0xE24D8Bu, 0x0AAC23u, 0x9887EFu, 0xEB6263u};
+  constexpr std::array<u32, 8> kLight = {0x257DE0u, 0xF47230u, 0x00B894u, 0xF2A600u,
+                                         0xEE7FACu, 0x008A17u, 0x6A4CE2u, 0xEC4647u};
+  const std::array<u32, 8> &hex = polarity == ThemePolarity::Dark ? kDark : kLight;
+  ChartColors colors{};
+  for (size_t i = 0u; i < colors.size(); ++i)
+    colors[i] = glm::vec4(static_cast<f32>(hex[i] >> 16u), static_cast<f32>((hex[i] >> 8u) & 0xFFu),
+                          static_cast<f32>(hex[i] & 0xFFu), 255.0f) /
+                255.0f;
+  return colors;
+}
 
 Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   std::optional<Error> error;
@@ -188,7 +239,7 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   const Section backdrop = root.Child("backdrop");
   backdrop.Keys({"os_effect", "tint_opacity", "gradient_angle_deg", "gradient_stops", "noise_grain",
                  "grey_out_inactive"},
-                {"workspace_gradients"});
+                {"workspace_gradients", "lights", "light_intensity", "light_speed"});
   if (backdrop.object.Contains("workspace_gradients"))
     tokens.backdrop.workspace_gradients = backdrop.Bool("workspace_gradients");
   tokens.backdrop.os_effect = backdrop.Choice<OsBackdrop>("os_effect", kOsBackdrops);
@@ -196,17 +247,11 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.backdrop.gradient_angle_deg = backdrop.Number("gradient_angle_deg", -360.0, 360.0);
   tokens.backdrop.noise_grain = backdrop.Number("noise_grain", 0.0, 0.1);
   tokens.backdrop.grey_out_inactive = backdrop.Bool("grey_out_inactive");
-  const JsonView stops = backdrop.Get("gradient_stops");
-  if (!stops.IsArray() || stops.Size() < 2u || stops.Size() > 3u) {
-    backdrop.Fail(backdrop.Path("gradient_stops"), "expected two or three colors");
-  } else {
-    ThemeGradient &gradient = tokens.backdrop.gradient;
-    gradient.count = static_cast<u32>(stops.Size());
-    for (u32 i = 0u; i < gradient.count; ++i) {
-      gradient.stops[i] =
-          backdrop.ColorAt(stops.At(i), backdrop.Path(std::format("gradient_stops[{}]", i)));
-    }
-  }
+  tokens.backdrop.gradient = backdrop.Gradient("gradient_stops");
+  if (backdrop.object.Contains("light_intensity"))
+    tokens.backdrop.light_intensity = backdrop.Number("light_intensity", 0.0, 1.0);
+  if (backdrop.object.Contains("light_speed"))
+    tokens.backdrop.light_speed = backdrop.Number("light_speed", 0.0, 4.0);
 
   const Section glass = root.Child("glass_overlays");
   glass.Keys({"blur_radius_px", "surface_rgba", "border_rgba"});
@@ -217,7 +262,8 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   const Section geometry = root.Child("geometry");
   geometry.Keys({"content_gap_px", "viewport_rounding_px", "panel_rounding_px",
                  "control_rounding_px", "sidebar_expanded_px", "sidebar_rail_px",
-                 "compact_hover_delay_ms"});
+                 "compact_hover_delay_ms"},
+                {"density"});
   tokens.geometry.content_gap_px = geometry.Number("content_gap_px", 0.0, 64.0);
   tokens.geometry.viewport_rounding_px = geometry.Number("viewport_rounding_px", 0.0, 32.0);
   tokens.geometry.panel_rounding_px = geometry.Number("panel_rounding_px", 0.0, 32.0);
@@ -225,10 +271,13 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.geometry.sidebar_expanded_px = geometry.Number("sidebar_expanded_px", 1.0, 1024.0);
   tokens.geometry.sidebar_rail_px = geometry.Number("sidebar_rail_px", 1.0, 1024.0);
   tokens.geometry.compact_hover_delay_ms = geometry.Number("compact_hover_delay_ms", 0.0, 10000.0);
+  if (geometry.object.Contains("density"))
+    tokens.geometry.density = geometry.Number("density", 0.5, 2.0);
 
   const Section colors = root.Child("colors");
   colors.Keys(
-      {"accent", "accent_hover", "text_primary", "text_muted", "success", "warning", "danger"});
+      {"accent", "accent_hover", "text_primary", "text_muted", "success", "warning", "danger"},
+      {"axis_x", "axis_y", "axis_z", "chart"});
   tokens.colors.accent = colors.Color("accent");
   tokens.colors.accent_hover = colors.Color("accent_hover");
   tokens.colors.text_primary = colors.Color("text_primary");
@@ -236,6 +285,18 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.colors.success = colors.Color("success");
   tokens.colors.warning = colors.Color("warning");
   tokens.colors.danger = colors.Color("danger");
+  const auto optional = [&colors](const char *key, const glm::vec4 &usual) {
+    return colors.object.Contains(key) ? colors.Color(key) : usual;
+  };
+  tokens.colors.axis_x = optional("axis_x", tokens.colors.danger);
+  tokens.colors.axis_y = optional("axis_y", tokens.colors.success);
+  tokens.colors.axis_z = optional("axis_z", tokens.colors.axis_z);
+  tokens.colors.chart =
+      colors.object.Contains("chart") ? colors.Chart("chart") : DefaultChartColors(tokens.polarity);
+  tokens.backdrop.lights =
+      backdrop.object.Contains("lights")
+          ? backdrop.Gradient("lights")
+          : ThemeGradient{.stops = {tokens.colors.accent, tokens.colors.accent_hover}, .count = 2u};
 
   const Section typography = root.Child("typography");
   typography.Keys({"ui_font", "ui_font_bold", "mono_font", "icon_font", "base_size_px"});
@@ -257,10 +318,6 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
   const ThemeTokens::Colors &colors = tokens.colors;
   const ThemeTokens::Typography &typography = tokens.typography;
 
-  JsonValue stops = JsonValue::Array();
-  for (u32 i = 0u; i < backdrop.gradient.count; ++i)
-    (void)stops.Push(Hex(backdrop.gradient.stops[i]));
-
   return Object({
       {"schema_version", JsonValue(1)},
       {"name", JsonValue(std::string_view(tokens.name))},
@@ -269,10 +326,13 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
                        {"os_effect", Name(kOsBackdrops, static_cast<u8>(backdrop.os_effect))},
                        {"tint_opacity", JsonValue(backdrop.tint_opacity)},
                        {"gradient_angle_deg", JsonValue(backdrop.gradient_angle_deg)},
-                       {"gradient_stops", std::move(stops)},
+                       {"gradient_stops", Colors(backdrop.gradient)},
                        {"noise_grain", JsonValue(backdrop.noise_grain)},
                        {"grey_out_inactive", JsonValue(backdrop.grey_out_inactive)},
                        {"workspace_gradients", JsonValue(backdrop.workspace_gradients)},
+                       {"lights", Colors(backdrop.lights)},
+                       {"light_intensity", JsonValue(backdrop.light_intensity)},
+                       {"light_speed", JsonValue(backdrop.light_speed)},
                    })},
       {"glass_overlays", Object({
                              {"blur_radius_px", JsonValue(glass.blur_radius_px)},
@@ -287,6 +347,7 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
                        {"sidebar_expanded_px", JsonValue(geometry.sidebar_expanded_px)},
                        {"sidebar_rail_px", JsonValue(geometry.sidebar_rail_px)},
                        {"compact_hover_delay_ms", JsonValue(geometry.compact_hover_delay_ms)},
+                       {"density", JsonValue(geometry.density)},
                    })},
       {"colors", Object({
                      {"accent", Hex(colors.accent)},
@@ -296,6 +357,10 @@ JsonValue WriteThemeTokens(const ThemeTokens &tokens) {
                      {"success", Hex(colors.success)},
                      {"warning", Hex(colors.warning)},
                      {"danger", Hex(colors.danger)},
+                     {"axis_x", Hex(colors.axis_x)},
+                     {"axis_y", Hex(colors.axis_y)},
+                     {"axis_z", Hex(colors.axis_z)},
+                     {"chart", Colors(colors.chart)},
                  })},
       {"typography", Object({
                          {"ui_font", JsonValue(std::string_view(typography.ui_font))},
@@ -325,20 +390,24 @@ ThemeTokens LerpThemeTokens(const ThemeTokens &from, const ThemeTokens &to, f32 
       t * std::remainder(to.backdrop.gradient_angle_deg - from.backdrop.gradient_angle_deg, 360.0f);
   length(out.backdrop.noise_grain, from.backdrop.noise_grain);
 
-  ThemeGradient start = from.backdrop.gradient;
-  ThemeGradient &gradient = out.backdrop.gradient;
-  if (start.count != gradient.count) {
-    // The middle of two stops is their average, so the added stop does not change the picture.
-    for (ThemeGradient *two : {&start, &gradient}) {
-      if (two->count == 2u) {
-        two->stops[2] = two->stops[1];
-        two->stops[1] = glm::mix(two->stops[0], two->stops[2], 0.5f);
-        two->count = 3u;
+  const auto stops = [&color](ThemeGradient &gradient, ThemeGradient start) {
+    if (start.count != gradient.count) {
+      // The middle of two stops is their average, so the added stop does not change the picture.
+      for (ThemeGradient *two : {&start, &gradient}) {
+        if (two->count == 2u) {
+          two->stops[2] = two->stops[1];
+          two->stops[1] = glm::mix(two->stops[0], two->stops[2], 0.5f);
+          two->count = 3u;
+        }
       }
     }
-  }
-  for (u32 i = 0u; i < gradient.count; ++i)
-    color(gradient.stops[i], start.stops[i]);
+    for (u32 i = 0u; i < gradient.count; ++i)
+      color(gradient.stops[i], start.stops[i]);
+  };
+  stops(out.backdrop.gradient, from.backdrop.gradient);
+  stops(out.backdrop.lights, from.backdrop.lights);
+  length(out.backdrop.light_intensity, from.backdrop.light_intensity);
+  length(out.backdrop.light_speed, from.backdrop.light_speed);
 
   length(out.glass_overlays.blur_radius_px, from.glass_overlays.blur_radius_px);
   color(out.glass_overlays.surface, from.glass_overlays.surface);
@@ -351,6 +420,7 @@ ThemeTokens LerpThemeTokens(const ThemeTokens &from, const ThemeTokens &to, f32 
   length(out.geometry.sidebar_expanded_px, from.geometry.sidebar_expanded_px);
   length(out.geometry.sidebar_rail_px, from.geometry.sidebar_rail_px);
   length(out.geometry.compact_hover_delay_ms, from.geometry.compact_hover_delay_ms);
+  length(out.geometry.density, from.geometry.density);
 
   color(out.colors.accent, from.colors.accent);
   color(out.colors.accent_hover, from.colors.accent_hover);
@@ -359,6 +429,11 @@ ThemeTokens LerpThemeTokens(const ThemeTokens &from, const ThemeTokens &to, f32 
   color(out.colors.success, from.colors.success);
   color(out.colors.warning, from.colors.warning);
   color(out.colors.danger, from.colors.danger);
+  color(out.colors.axis_x, from.colors.axis_x);
+  color(out.colors.axis_y, from.colors.axis_y);
+  color(out.colors.axis_z, from.colors.axis_z);
+  for (size_t i = 0u; i < out.colors.chart.size(); ++i)
+    color(out.colors.chart[i], from.colors.chart[i]);
 
   length(out.typography.base_size_px, from.typography.base_size_px);
   return out;

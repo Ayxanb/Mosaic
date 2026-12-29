@@ -597,6 +597,20 @@ struct Check {
       Edit();
       return;
     }
+    if (scene == "drawer") {
+      // The graph slides up from the bottom edge while the pointer rests there.
+      if (frame == 10u) {
+        Run("panels.compact_bottom");
+      }
+      if (frame >= 20u) {
+        test::Script([] {
+          ImGuiIO &io = ImGui::GetIO();
+          io.AddMousePosEvent(io.DisplaySize.x * 0.5f,
+                              io.DisplaySize.y - 26.0f * ImGui::GetStyle().FontScaleMain);
+        });
+      }
+      return;
+    }
     if (scene == "graph" && frame == 40u) {
       Panel().Canvas().Select({1u});
     } else if (scene == "states" && frame == 40u) {
@@ -684,7 +698,9 @@ int main(int argc, char **argv) {
                            ModuleDesc{.id = "check.graphs",
                                       .version = {0, 1, 0},
                                       .host_api = HostApiRange(),
-                                      .deps = {{.id = "editor.viewport"}, {.id = "editor.graphs"}},
+                                      .deps = {{.id = "editor.viewport"},
+                                               {.id = "editor.anim_graph"},
+                                               {.id = "editor.material"}},
                                       .activate = &Activate,
                                       .deactivate = &Deactivate}};
   return RunEditor(argc, argv, modules);

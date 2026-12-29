@@ -31,6 +31,7 @@ constexpr const char *kCommands[] = {"entity.create", "entity.create_child", "en
                            .category = "Entity",
                            .icon = ICON_LC_PLUS,
                            .enabled = &HasSelection,
+                           .needs = "Select an entity first.",
                            .run = [](App &app) {
                              return app.Query<OutlinerPanel>()->Create(
                                  app.Query<SelectionService>()->Primary());
@@ -41,6 +42,7 @@ constexpr const char *kCommands[] = {"entity.create", "entity.create_child", "en
                        .icon = ICON_LC_PENCIL,
                        .shortcut = KeyChord{.key = input::Keys::F2},
                        .enabled = &HasSelection,
+                       .needs = "Select an entity first.",
                        .run = [](App &app) -> VoidResult {
                          app.Query<OutlinerPanel>()->RequestRename();
                          return {};

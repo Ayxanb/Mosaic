@@ -80,6 +80,7 @@ void UndoStack::Push(std::unique_ptr<EditCommand> command) {
     EditCommand &top = *commands_.back();
     if (command->MergeKey() != 0u && command->MergeKey() == top.MergeKey() &&
         top.MergeWith(*command)) {
+      ++merges_;
       return;
     }
   }

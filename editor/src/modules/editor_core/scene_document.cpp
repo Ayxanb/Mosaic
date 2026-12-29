@@ -7,11 +7,13 @@
 #include <unordered_set>
 #include <utility>
 
+#include <mosaic/base/hash.hpp>
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/platform/filesystem.hpp>
 #include <mosaic/scene/scene.hpp>
 
+#include "modules/editor_core/disk_version.hpp"
 #include "modules/editor_core/entity_snapshot.hpp"
 
 namespace mosaic::editor {
@@ -48,6 +50,24 @@ void CatchUp(ecs::World &world, const ecs::World &other) {
   return order;
 }
 
+[[nodiscard]] std::vector<ecs::Entity> RootsOf(const ecs::World &world) {
+  std::vector<ecs::Entity> roots;
+  for (const ecs::Entity entity : world.Entities()) {
+    if (!detail::ParentOf(world, entity).IsValid()) {
+      roots.push_back(entity);
+    }
+  }
+  std::ranges::sort(roots, {}, &ecs::Entity::index);
+  return roots;
+}
+
+[[nodiscard]] Result<std::string> SceneText(const ecs::World &world,
+                                            const serialize::TypeRegistry &registry) {
+  MOSAIC_TRY_ASSIGN(const JsonValue document,
+                    scene::SerializeScene(world, FileOrder(world, RootsOf(world)), registry));
+  return document.Dump(2) + "\n";
+}
+
 } // namespace
 
 SceneDocument::SceneDocument(const serialize::TypeRegistry &registry, EntityDirectory &directory,
@@ -82,6 +102,7 @@ VoidResult SceneDocument::Open(std::string_view path) {
   CatchUp(world, World());
   World() = std::move(world);
   path_ = std::move(opened);
+  on_disk_ = base::Fnv1a64(text);
   return {};
 }
 
@@ -97,16 +118,35 @@ VoidResult SceneDocument::SaveAs(std::string_view path) {
   if (path.empty()) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "no file name given"});
   }
+  if (path == path_) {
+    MOSAIC_TRY(CheckUnchanged(path, on_disk_));
+  }
   EndPlay();
-  MOSAIC_TRY_ASSIGN(const JsonValue document,
-                    scene::SerializeScene(World(), FileOrder(World(), Roots()), registry_));
-  const std::string text = document.Dump(2) + "\n";
+  MOSAIC_TRY_ASSIGN(const std::string text, SceneText(World(), registry_));
   std::string target(path);
   MOSAIC_TRY(platform::fs::WriteFileAtomic(target, std::as_bytes(std::span(text))));
   path_ = std::move(target);
+  on_disk_ = base::Fnv1a64(text);
   undo_.MarkSaved();
   return {};
 }
+
+VoidResult SceneDocument::WriteCopy(std::string_view file) const {
+  MOSAIC_TRY_ASSIGN(const std::string text,
+                    SceneText(edited_ ? edited_->world : World(), registry_));
+  return platform::fs::WriteFileAtomic(file, std::as_bytes(std::span(text)));
+}
+
+VoidResult SceneDocument::RestoreCopy(std::string_view file, std::string_view path) {
+  std::string own(path);
+  MOSAIC_TRY(Open(file));
+  path_ = std::move(own);
+  on_disk_ = path_.empty() ? 0u : HashFile(path_);
+  undo_.MarkUnsaved();
+  return {};
+}
+
+bool SceneDocument::IsOutdated() const { return !path_.empty() && HashFile(path_) != on_disk_; }
 
 VoidResult SceneDocument::BeginPlay(std::function<void()> on_end) {
   if (edited_) {
@@ -184,16 +224,6 @@ std::vector<std::string> SceneDocument::LeftOutOfFiles() const {
   return titles;
 }
 
-std::vector<ecs::Entity> SceneDocument::Roots() const {
-  const ecs::World &world = World();
-  std::vector<ecs::Entity> roots;
-  for (const ecs::Entity entity : world.Entities()) {
-    if (!detail::ParentOf(world, entity).IsValid()) {
-      roots.push_back(entity);
-    }
-  }
-  std::ranges::sort(roots, {}, &ecs::Entity::index);
-  return roots;
-}
+std::vector<ecs::Entity> SceneDocument::Roots() const { return RootsOf(World()); }
 
 } // namespace mosaic::editor

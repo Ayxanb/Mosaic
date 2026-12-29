@@ -21,6 +21,7 @@
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/undo_stack.hpp"
 #include "modules/editor_theme/search_field.hpp"
+#include "modules/editor_theme/text.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 
@@ -385,20 +386,13 @@ void OutlinerPanel::Draw(UiFrame &ui) {
       scroll_to_.reset();
     }
     if (rows_.All().empty()) {
-      const ImVec2 avail = ImGui::GetContentRegionAvail();
-      const char *msg = search_[0] != '\0' ? "No matching entities" : "Scene is empty";
-      const ImVec2 text_sz = ImGui::CalcTextSize(msg);
-      ImGui::Dummy(ImVec2(0.0f, std::max(Px(16.0f), avail.y * 0.25f)));
-      ImGui::SetCursorPosX(std::max(0.0f, (avail.x - text_sz.x) * 0.5f));
-      ImGui::TextDisabled("%s", msg);
-      if (search_[0] == '\0') {
-        ImGui::Dummy(ImVec2(0.0f, Px(6.0f)));
-        const f32 btn_w = std::min(Px(140.0f), std::max(avail.x - Px(16.0f), Px(80.0f)));
-        ImGui::SetCursorPosX(std::max(0.0f, (avail.x - btn_w) * 0.5f));
-        if (ImGui::Button(ICON_LC_PLUS "  Create entity", ImVec2(btn_w, Px(28.0f)))) {
-          Run("entity.create");
-        }
-      }
+      const ThemeTokens &theme = app_->Query<ThemeService>()->Current();
+      if (search_[0] != '\0')
+        EmptyState(theme, ICON_LC_SEARCH_X, "No matching entities", "Search for another name.");
+      else if (EmptyState(theme, ICON_LC_BOX, "The scene is empty",
+                          "Create an entity, or drop an asset here.",
+                          ICON_LC_PLUS "  Create entity"))
+        Run("entity.create");
     } else {
       ImGuiListClipper clipper;
       clipper.Begin(static_cast<int>(rows_.All().size()), pitch);

@@ -24,16 +24,23 @@ struct Notice {
 class Notifications {
 public:
   static constexpr f32 kLifetimeSeconds = 5.0f;
+  static constexpr f32 kLeaveSeconds = 0.18f;
 
   void Post(std::string key, NoticeLevel level, std::string title, std::string detail = {});
   /// Takes a notice back, for example once the problem is fixed.
-  void Dismiss(std::string_view key) noexcept;
-  void Update(f32 delta_seconds) noexcept;
+  void Dismiss(std::string_view key);
+  void Update(f32 delta_seconds);
   /// Oldest first.
   [[nodiscard]] std::span<const Notice> Active() const noexcept { return notices_; }
+  /// Those that went a moment ago, for a view that lets them fade. Their age counts from then, up
+  /// to kLeaveSeconds.
+  [[nodiscard]] std::span<const Notice> Leaving() const noexcept { return leaving_; }
 
 private:
+  void RemoveIf(auto condition);
+
   std::vector<Notice> notices_{};
+  std::vector<Notice> leaving_{};
 };
 
 } // namespace mosaic::editor

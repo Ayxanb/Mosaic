@@ -1,5 +1,7 @@
 #include "modules/editor_theme_studio/theme_library.hpp"
 
+#include "modules/editor_core/file_id.hpp"
+
 #include <algorithm>
 #include <filesystem>
 #include <format>
@@ -55,22 +57,7 @@ constexpr std::string_view kExtension = ".json";
 
 } // namespace
 
-std::string ThemeIdOf(std::string_view name) {
-  std::string id;
-  for (const char c : name) {
-    if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) {
-      id += c;
-    } else if (c >= 'A' && c <= 'Z') {
-      id += static_cast<char>(c + 32);
-    } else if (!id.empty() && id.back() != '-') {
-      id += '-';
-    }
-  }
-  while (id.ends_with('-')) {
-    id.pop_back();
-  }
-  return id.empty() ? "theme" : id;
-}
+std::string ThemeIdOf(std::string_view name) { return FileIdOf(name, "theme"); }
 
 ThemeLibrary::ThemeLibrary(Assets &content, std::string directory)
     : content_(content), directory_(std::move(directory)) {}

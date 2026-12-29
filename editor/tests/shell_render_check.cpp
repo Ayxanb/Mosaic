@@ -41,6 +41,7 @@ namespace {
 struct Options {
   std::string theme = "twilight";
   f32 focus = 1.0f;
+  f32 light_phase = 0.0f;
   std::optional<f32> radius{};
   bool translucent = false;
   bool pattern = true;
@@ -102,6 +103,9 @@ struct CopyPush {
       ++i;
     } else if (arg == "--focus") {
       MOSAIC_TRY_ASSIGN(options.focus, number(next));
+      ++i;
+    } else if (arg == "--light-phase") {
+      MOSAIC_TRY_ASSIGN(options.light_phase, number(next));
       ++i;
     } else if (arg == "--radius") {
       MOSAIC_TRY_ASSIGN(options.radius, number(next));
@@ -282,6 +286,7 @@ private:
     passes_.AddBackdrop(frame, {.target = scene,
                                 .backdrop = &theme.backdrop,
                                 .focus = options_.focus,
+                                .light_phase = options_.light_phase,
                                 .opaque_target = !options_.translucent});
     if (!options_.size_cycle && options_.pattern)
       AddDraw(frame, "CheckPattern", overlay_, {}, scene, 0u);

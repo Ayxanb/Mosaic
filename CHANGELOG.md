@@ -19,6 +19,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - `BindCallbacks(state)` forwards the host callbacks to the methods of an object, `RenderContext::RenderFrame` runs one whole frame, and `Forward3DPipeline::AttachHotReload` and `ReloadChangedShaders` reload the built-in shaders.
 - `anim_gfx::GpuSkinnedMesh::RegisterWith` and `Submit` draw a skinned mesh, with one part per submesh.
 - Editor: the `library` in `game.json` needs no file extension; the platform's is added.
+- Editor: unsaved work is copied while the editor runs and offered again after a crash.
+- Editor: a panel rail on the left, play buttons in the title bar, and a layout of its own for every workspace.
+- Editor: shortcuts can be changed, build errors open at their line with a click, and node graphs zoom.
+- Editor: five more themes, slow drifting lights behind the panels, and Reduce Motion, which stills every animation.
 
 ### Changed
 
@@ -85,6 +89,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Queries of `DynamicBvh` no longer miss entries in deep trees, and the spatial structures handle very large coordinates.
 - Editor: renaming an asset changes only fields that hold asset references, updates open documents, reports components it cannot check, and undoes everything if a file cannot be written.
 - Editor: game builds and library reloads continue while the window is minimized.
+- Editor: saving no longer ends play mode, and project settings that cannot be read are never replaced.
+- Editor: a file that another program changed is not written over without a question.
+- Editor: a project asks again before it runs build commands that have changed.
+- Editor: an SDK of the other build type is refused when configuring, and an editor with a static engine says why it loads no game code.
 
 ## [0.2.0] - 2026-12-27
 

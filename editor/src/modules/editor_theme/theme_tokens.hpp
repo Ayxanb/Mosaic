@@ -11,8 +11,17 @@
 
 namespace mosaic::editor {
 
+inline constexpr f32 kLightCycleSeconds = 150.0f;
+/// How far a light of intensity 1 moves the color under its middle towards its own.
+inline constexpr f32 kLightStrength = 0.34f;
+
 enum class ThemePolarity : u8 { Dark, Light };
 enum class OsBackdrop : u8 { None, Acrylic, Mica };
+
+/// Colors that tell the series of a chart apart, first ones first.
+using ChartColors = std::array<glm::vec4, 8>;
+/// Neighbors in these orders stay apart for every kind of color vision.
+[[nodiscard]] ChartColors DefaultChartColors(ThemePolarity polarity);
 
 /// A gradient of two or three evenly spaced stops.
 struct ThemeGradient {
@@ -33,6 +42,11 @@ struct ThemeTokens {
     bool grey_out_inactive = true;
     /// A dark theme gives way to the gradient of the workspace. Optional in the file.
     bool workspace_gradients = true;
+    /// Lights that drift slowly over the gradient. All three are optional in the file; without
+    /// colors of their own the lights have the accents.
+    ThemeGradient lights{};
+    f32 light_intensity = 0.35f; ///< 0 draws none.
+    f32 light_speed = 1.0f;      ///< 0 keeps them still, 1 takes kLightCycleSeconds for a round.
     bool operator==(const Backdrop &) const = default;
   };
   struct GlassOverlays {
@@ -47,8 +61,10 @@ struct ThemeTokens {
     f32 panel_rounding_px = 8.0f;
     f32 control_rounding_px = 6.0f;
     f32 sidebar_expanded_px = 248.0f;
-    f32 sidebar_rail_px = 54.0f;
+    f32 sidebar_rail_px = 48.0f;
     f32 compact_hover_delay_ms = 600.0f;
+    /// Times the usual room in and between controls. Optional in the file.
+    f32 density = 1.0f;
     bool operator==(const Geometry &) const = default;
   };
   struct Colors {
@@ -59,6 +75,12 @@ struct ThemeTokens {
     glm::vec4 success{};
     glm::vec4 warning{};
     glm::vec4 danger{};
+    /// Of the grid, the handles and the view cube. These and the chart colors are optional in the
+    /// file; X and Y are then danger and success.
+    glm::vec4 axis_x{};
+    glm::vec4 axis_y{};
+    glm::vec4 axis_z{89.0f / 255.0f, 143.0f / 255.0f, 242.0f / 255.0f, 1.0f};
+    ChartColors chart{};
     bool operator==(const Colors &) const = default;
   };
   /// Font paths are virtual paths in the editor's content.

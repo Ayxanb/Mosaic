@@ -42,7 +42,9 @@ struct Workspace {
   std::vector<std::string> center{};
   DockRegion right{};
   DockRegion bottom{};
+  std::vector<std::string> hidden{}; ///< Panels that start hidden. Optional in the file.
   ThemeGradient gradient{};
+  bool own = false; ///< Made by the user, who can delete it.
   bool operator==(const Workspace &) const = default;
 };
 

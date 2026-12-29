@@ -8,6 +8,7 @@ on:
       - "install.sh"
       - "scripts/setup.py"
       - "cmake/MosaicConfig.cmake.in"
+      - "editor/**"
       - ".github/workflows/setup.yml"
   pull_request:
     paths: *paths

@@ -5,12 +5,32 @@
 
 #include <mosaic/app/app.hpp>
 
+#include "host/ui_registry.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 
 namespace mosaic::editor {
+
+namespace {
+
+constexpr ImGuiWindowFlags kBareWindow =
+    ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoDocking |
+    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove |
+    ImGuiWindowFlags_NoFocusOnAppearing;
+
+} // namespace
+
+void BeginBare(const char *name, ImVec2 pos, ImVec2 size, ImVec2 padding, ImGuiWindowFlags flags) {
+  ImGui::SetNextWindowPos(pos);
+  ImGui::SetNextWindowSize(size);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, padding);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
+  ImGui::Begin(name, nullptr, kBareWindow | flags);
+  ImGui::PopStyleVar(3);
+}
 
 void RunCommand(const ShellContext &context, std::string_view id) {
   if (!context.commands.IsEnabled(context.app, id))
@@ -26,6 +46,10 @@ void RunCommand(const ShellContext &context, std::string_view id) {
 std::string ShortcutText(const CommandDesc *command) {
   return command != nullptr && command->shortcut ? FormatKeyChord(*command->shortcut)
                                                  : std::string();
+}
+
+std::string PanelLabel(const PanelDesc &panel) {
+  return panel.icon.empty() ? panel.title : std::format("{}  {}", panel.icon, panel.title);
 }
 
 ImU32 Color(const glm::vec4 &color, f32 alpha) {
@@ -76,7 +100,9 @@ bool IconButton(const ShellContext &context, const char *id, const char *icon, I
   if (on_t > 0.01f) {
     draw_list.AddRect(min, max, WithAlphaU32(colors.accent, 0.38f * on_t), rounding);
   }
-  const ImVec4 ink = LerpColor(colors.text_primary, colors.accent, on_t);
+  const f32 quiet_t = AnimFloat(item_id ^ 0x27d4eb2fu, look.quiet ? 1.0f : 0.0f, kSelectSpeed);
+  const ImVec4 rest = LerpColor(colors.text_primary, colors.text_muted, quiet_t * (1.0f - hover_t));
+  const ImVec4 ink = LerpColor(rest, ToImVec4(colors.accent), on_t);
   CenteredText(draw_list, min, max, ImGui::ColorConvertFloat4ToU32(ink), icon);
   return pressed;
 }

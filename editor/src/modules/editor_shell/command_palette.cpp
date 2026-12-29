@@ -7,6 +7,7 @@
 
 #include <IconsLucide.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include <mosaic/app/app.hpp>
 #include <mosaic/base/type_id.hpp>
@@ -211,7 +212,7 @@ void CommandPalette::DrawResults(const ShellContext &context, const PaletteSourc
     highlight_y_ = target_y;
     highlight_valid_ = true;
   } else {
-    highlight_y_ = Damp(highlight_y_, target_y, kSelectSpeed * 1.5f, SafeDeltaTime());
+    highlight_y_ = Damp(highlight_y_, target_y, kSelectSpeed * 1.5f, MotionDelta());
   }
   const ImVec2 hl_min(list_origin.x, list_origin.y + highlight_y_);
   const ImVec2 hl_max(list_origin.x + list_width, hl_min.y + row);
@@ -262,7 +263,11 @@ void CommandPalette::DrawResults(const ShellContext &context, const PaletteSourc
         break;
       }
       const std::string shortcut = ShortcutText(command);
-      const bool enabled = command == nullptr || context.commands.IsEnabled(context.app, entry.id);
+      const std::string missing =
+          command != nullptr ? context.commands.WhyDisabled(context.app, entry.id) : std::string();
+      const bool enabled = missing.empty();
+      if (!enabled)
+        detail = missing;
 
       ImGui::PushID(n);
       ImGui::BeginDisabled(!enabled);
@@ -303,58 +308,20 @@ void CommandPalette::DrawResults(const ShellContext &context, const PaletteSourc
   }
 }
 
-void CommandPalette::Draw(const ShellContext &context, const PaletteSources &sources) {
-  if (open_requested_) {
-    open_requested_ = false;
-    close_requested_ = false;
-    open_ = true;
-    open_t_ = 0.0f;
-    highlight_valid_ = false;
-    query_[0] = '\0';
-    Collect(context, sources);
-    Search();
-    ImGui::OpenPopup(kPopup);
-  }
-  if (!open_)
-    return;
-
-  open_t_ = Damp(open_t_, 1.0f, kOverlaySpeed, SafeDeltaTime());
-  const f32 eased = EaseOutCubic(open_t_);
-  const f32 slide_y = std::round((1.0f - eased) * context.Px(14.0f));
-
+const CommandPalette::Entry *CommandPalette::DrawContents(const ShellContext &context,
+                                                          const PaletteSources &sources,
+                                                          f32 presence, bool active) {
   const f32 padding = context.Px(kPadding);
-  const f32 search_height = ImGui::GetFontSize() + 2.0f * context.Px(kSearchPadding);
   const f32 spacing = ImGui::GetStyle().ItemSpacing.y;
-  const ImVec2 display = ImGui::GetMainViewport()->Size;
-  const ImVec2 size(
-      std::min(context.Px(kWidth), display.x - 2.0f * padding),
-      std::min(2.0f * padding + search_height + spacing + kRows * context.Px(kRowHeight),
-               display.y - 2.0f * padding));
-  ImGui::SetNextWindowPos(ImVec2(std::floor((display.x - size.x) * 0.5f),
-                                 std::floor((display.y - size.y) * 0.45f) + slide_y));
-  ImGui::SetNextWindowSize(size);
-  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(0.05f, eased));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  const bool visible = ImGui::BeginPopupModal(
-      kPopup, nullptr,
-      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
-          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav |
-          ImGuiWindowFlags_NoScrollWithMouse);
-  ImGui::PopStyleVar(2);
-  if (!visible) {
-    ImGui::PopStyleVar();
-    open_ = false;
-    return;
-  }
-
   const ImVec2 min = ImGui::GetWindowPos();
+  const ImVec2 size = ImGui::GetWindowSize();
   const ImVec2 max(min.x + size.x, min.y + size.y);
   ImDrawList &win_dl = *ImGui::GetWindowDrawList();
-  DrawGlassSurface(win_dl, min, max, ImGui::GetStyle().WindowRounding, context.theme, eased);
+  DrawGlassSurface(win_dl, min, max, ImGui::GetStyle().WindowRounding, context.theme, presence);
 
   // The field keeps the keyboard: Enter or a click in the list would otherwise take it away.
-  if (ImGui::IsWindowAppearing() || (!ImGui::IsAnyItemActive() && !ImGui::IsAnyMouseDown()))
+  if (active &&
+      (ImGui::IsWindowAppearing() || (!ImGui::IsAnyItemActive() && !ImGui::IsAnyMouseDown())))
     ImGui::SetKeyboardFocusHere();
   ImGui::SetNextItemWidth(-1.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
@@ -362,7 +329,7 @@ void CommandPalette::Draw(const ShellContext &context, const PaletteSources &sou
   const bool edited =
       SearchField("##query", "Search commands, entities, assets and settings", query_);
   ImGui::PopStyleVar();
-  if (edited)
+  if (edited && active)
     Search();
   const f32 sep_y = std::floor(ImGui::GetCursorScreenPos().y - spacing * 0.5f) + 0.5f;
   win_dl.AddLine(ImVec2(min.x + padding, sep_y), ImVec2(max.x - padding, sep_y),
@@ -371,7 +338,7 @@ void CommandPalette::Draw(const ShellContext &context, const PaletteSources &sou
                  1.0f);
 
   const u32 count = static_cast<u32>(results_.size());
-  if (count > 0u) {
+  if (active && count > 0u) {
     if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
       selected_ = (selected_ + 1u) % count;
       scroll_to_selected_ = true;
@@ -383,18 +350,80 @@ void CommandPalette::Draw(const ShellContext &context, const PaletteSources &sou
   }
 
   const Entry *picked = nullptr;
-  if (count > 0u && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                     ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
+  if (active && count > 0u &&
+      (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+       ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)))
     picked = &entries_[results_[selected_]];
 
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
   ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, 0.0f));
   if (ImGui::BeginChild("##results", ImVec2(0.0f, 0.0f), ImGuiChildFlags_None,
-                        ImGuiWindowFlags_NoNav))
+                        ImGuiWindowFlags_NoNav |
+                            (active ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoInputs)))
     DrawResults(context, sources, picked);
   ImGui::EndChild();
   ImGui::PopStyleVar(2);
+  return active ? picked : nullptr;
+}
 
+void CommandPalette::Draw(const ShellContext &context, const PaletteSources &sources) {
+  if (open_requested_) {
+    open_requested_ = false;
+    close_requested_ = false;
+    open_ = true;
+    leaving_ = false;
+    highlight_valid_ = false;
+    query_[0] = '\0';
+    Collect(context, sources);
+    Search();
+    ImGui::OpenPopup(kPopup);
+  }
+  if (!open_ && !leaving_)
+    return;
+  const f32 eased = Presence(ImHashStr(kPopup), open_);
+  if (eased <= 0.0f) {
+    leaving_ = false;
+    return;
+  }
+
+  const f32 padding = context.Px(kPadding);
+  const f32 search_height = ImGui::GetFontSize() + 2.0f * context.Px(kSearchPadding);
+  const f32 spacing = ImGui::GetStyle().ItemSpacing.y;
+  const ImVec2 display = ImGui::GetMainViewport()->Size;
+  const ImVec2 size(
+      std::min(context.Px(kWidth), display.x - 2.0f * padding),
+      std::min(2.0f * padding + search_height + spacing + kRows * context.Px(kRowHeight),
+               display.y - 2.0f * padding));
+  const f32 slide_y = std::round((1.0f - eased) * context.Px(14.0f));
+  ImGui::SetNextWindowPos(ImVec2(std::floor((display.x - size.x) * 0.5f),
+                                 std::floor((display.y - size.y) * 0.45f) + slide_y));
+  ImGui::SetNextWindowSize(size);
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(0.05f, eased));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+  constexpr ImGuiWindowFlags kFlags =
+      ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBackground |
+      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoNav |
+      ImGuiWindowFlags_NoScrollWithMouse;
+  if (!open_) {
+    // No popup any more: what was picked may have opened one, and has the keyboard.
+    ImGui::Begin("##palette_leaving", nullptr,
+                 kFlags | ImGuiWindowFlags_NoInputs | ImGuiWindowFlags_NoFocusOnAppearing);
+    ImGui::PopStyleVar(2);
+    (void)DrawContents(context, sources, eased, false);
+    ImGui::End();
+    ImGui::PopStyleVar();
+    return;
+  }
+  const bool visible = ImGui::BeginPopupModal(kPopup, nullptr, kFlags);
+  ImGui::PopStyleVar(2);
+  if (!visible) {
+    ImGui::PopStyleVar();
+    open_ = false;
+    return;
+  }
+
+  const Entry *picked = DrawContents(context, sources, eased, true);
   const bool outside = ImGui::IsMouseClicked(ImGuiMouseButton_Left) &&
                        !ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows |
                                                ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
@@ -405,6 +434,8 @@ void CommandPalette::Draw(const ShellContext &context, const PaletteSources &sou
       ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
     close_requested_ = false;
     open_ = false;
+    leaving_ = true;
+    scroll_to_selected_ = true;
     ImGui::CloseCurrentPopup();
   }
   ImGui::EndPopup();

@@ -95,7 +95,8 @@ public:
   GraphCanvas(const GraphCanvas &) = delete;
   GraphCanvas &operator=(const GraphCanvas &) = delete;
 
-  /// Starts a canvas that fills the rest of the window. Nodes, links and End must follow.
+  /// Starts a canvas that fills the rest of the window. The wheel zooms, around the mouse. Nodes,
+  /// links and End must follow.
   void Begin(const ThemeTokens &theme, f32 scale);
   void Add(const Node &node);
   void Add(const Link &link);
@@ -106,12 +107,14 @@ public:
   /// Selects these nodes, from the next End on.
   void Select(std::vector<u32> nodes) { select_ = std::move(nodes); }
   void ClearSelection();
-  /// Moves the view, at the next End, so that the selection or else everything is in its middle.
-  void Frame() noexcept { frame_ = true; }
+  /// Glides, from the next End on, to where the selection or else everything fits into the view.
+  void Frame() noexcept { frame_ = Framing::Glide; }
+  /// The same without the way there, for a graph that was not shown before.
+  void FrameAtOnce() noexcept { frame_ = Framing::Jump; }
   /// Selects and centers the view on `id` at the next End.
   void FocusNode(u32 id) {
     select_ = std::vector<u32>{id};
-    frame_ = true;
+    frame_ = Framing::Glide;
   }
 
   [[nodiscard]] const std::vector<u32> &SelectedNodes() const noexcept { return nodes_; }
@@ -123,6 +126,8 @@ public:
   [[nodiscard]] ImVec2 ScreenMin() const noexcept { return min_; }
   [[nodiscard]] ImVec2 ScreenMax() const noexcept { return max_; }
   [[nodiscard]] ImVec2 ToScreen(glm::vec2 position) const noexcept;
+  /// The opposite of ToScreen.
+  [[nodiscard]] glm::vec2 ToPosition(ImVec2 screen) const noexcept;
 
 private:
   struct ContextDeleter {
@@ -133,16 +138,24 @@ private:
   void ApplyStyle(const ThemeTokens &theme) const;
   void DrawDots() const;
   void ReadSelection();
-  void MoveView();
+  enum class Framing : u8 { None, Glide, Jump };
+  void MoveView(Framing how);
+  void UpdateView(f32 ui_scale);
 
   std::unique_ptr<ImNodesContext, ContextDeleter> context_{};
   std::unique_ptr<ImNodesEditorContext, ContextDeleter> editor_{};
   const ThemeTokens *theme_ = nullptr; // between Begin and End
-  f32 scale_ = 1.0f;
-  bool space_held_ = false; // ImNodes keeps a pointer to it
+  f32 scale_ = 1.0f; // of the graph on the screen: that of the interface times the zoom
+  f32 ui_scale_ = 1.0f;
+  f32 zoom_ = 1.0f;
+  f32 zoom_to_ = 1.0f;
+  ImVec2 anchor_{};                      // in the canvas, what stays in place while it zooms
+  std::optional<glm::vec2> center_to_{}; // the position that glides to the middle
+  std::optional<u32> bar_node_{};        // that the micro-bar is above
+  bool space_held_ = false;              // ImNodes keeps a pointer to it
   bool dragging_ = false;
   bool focused_ = false;
-  bool frame_ = false;
+  Framing frame_ = Framing::None;
   glm::vec2 pointer_{0.0f};
   ImVec2 min_{};
   ImVec2 max_{};

@@ -209,25 +209,41 @@ VoidResult CommandRegistry::Add(CommandDesc desc) {
     return std::unexpected(Invalid("command '" + desc.id + "' has no run callback"));
   }
 
-  const auto overridden = [this](std::string_view id) {
-    return std::ranges::find(overrides_, id, &Override::id) != overrides_.end();
+  // The last choice for the id, or null.
+  const auto choice = [this](std::string_view id) -> const Override * {
+    for (const std::vector<Override> *layer : {&overrides_, &shipped_}) {
+      if (const auto it = std::ranges::find(*layer, id, &Override::id); it != layer->end()) {
+        return &*it;
+      }
+    }
+    return nullptr;
   };
-  const auto own = std::ranges::find(overrides_, desc.id, &Override::id);
-  if (own != overrides_.end()) {
+  const auto shipped = std::ranges::find(shipped_, desc.id, &Override::id);
+  desc.default_shortcut = shipped != shipped_.end() ? shipped->shortcut : desc.shortcut;
+  const Override *const own = choice(desc.id);
+  if (own != nullptr) {
     desc.shortcut = own->shortcut;
   }
   if (desc.shortcut) {
     const auto holder = std::ranges::find(commands_, desc.shortcut, &CommandDesc::shortcut);
     if (holder != commands_.end()) {
       // A keymap choice beats a default; two defaults are a mistake of the program.
-      if (own != overrides_.end()) {
+      if (own != nullptr) {
         holder->shortcut.reset();
-      } else if (overridden(holder->id)) {
+      } else if (choice(holder->id) != nullptr) {
         desc.shortcut.reset();
       } else {
         return std::unexpected(Invalid("shortcut " + FormatKeyChord(*desc.shortcut) + " of '" +
                                        desc.id + "' belongs to '" + holder->id + "'"));
       }
+    }
+  }
+  // Taking back the user's choices must not give one shortcut to two commands.
+  if (desc.default_shortcut) {
+    const auto twin =
+        std::ranges::find(commands_, desc.default_shortcut, &CommandDesc::default_shortcut);
+    if (twin != commands_.end()) {
+      (shipped != shipped_.end() ? twin->default_shortcut : desc.default_shortcut).reset();
     }
   }
   commands_.push_back(std::move(desc));
@@ -248,13 +264,14 @@ const CommandDesc *CommandRegistry::FindByShortcut(const KeyChord &chord) const 
   return it == commands_.end() ? nullptr : &*it;
 }
 
-VoidResult CommandRegistry::ApplyKeymap(std::string_view json_text) {
+VoidResult CommandRegistry::ApplyKeymap(std::string_view json_text, KeymapLayer layer) {
   MOSAIC_TRY_ASSIGN(const JsonValue document, JsonValue::Parse(json_text));
   if (!document.IsObject()) {
     return std::unexpected(Error{ErrorCategory::ParseFailure, "a keymap must be a JSON object"});
   }
 
-  std::vector<Override> merged = overrides_;
+  std::vector<Override> &kept = layer == KeymapLayer::User ? overrides_ : shipped_;
+  std::vector<Override> merged = kept;
   std::vector<Override> changes;
   std::optional<Error> error;
   document.View().ForEachMember([&](std::string_view id, JsonView value) {
@@ -303,9 +320,51 @@ VoidResult CommandRegistry::ApplyKeymap(std::string_view json_text) {
 
   for (size_t i = 0u; i < commands_.size(); ++i) {
     commands_[i].shortcut = shortcuts[i];
+    if (layer == KeymapLayer::Shipped) {
+      commands_[i].default_shortcut = shortcuts[i];
+    }
   }
-  overrides_ = std::move(merged);
+  kept = std::move(merged);
   return {};
+}
+
+void CommandRegistry::SetShortcut(std::string_view id, std::optional<KeyChord> shortcut) {
+  const auto command = std::ranges::find(commands_, id, &CommandDesc::id);
+  if (command == commands_.end()) {
+    return;
+  }
+  const auto choose = [this](CommandDesc &of, std::optional<KeyChord> chord) {
+    std::erase_if(overrides_, [&](const Override &o) { return o.id == of.id; });
+    if (chord != of.default_shortcut) {
+      overrides_.push_back({of.id, chord});
+    }
+    of.shortcut = chord;
+  };
+  if (shortcut) {
+    for (CommandDesc &other : commands_) {
+      if (other.id != command->id && other.shortcut == shortcut) {
+        choose(other, std::nullopt);
+      }
+    }
+  }
+  choose(*command, shortcut);
+}
+
+void CommandRegistry::ResetShortcuts() {
+  overrides_.clear();
+  for (CommandDesc &command : commands_) {
+    command.shortcut = command.default_shortcut;
+  }
+}
+
+std::string CommandRegistry::UserKeymap() const {
+  JsonValue document = JsonValue::Object();
+  for (const Override &choice : overrides_) {
+    const std::string text = choice.shortcut ? FormatKeyChord(*choice.shortcut) : std::string();
+    (void)document.Set(choice.id,
+                       choice.shortcut ? JsonValue(std::string_view(text)) : JsonValue());
+  }
+  return document.Dump(2) + "\n";
 }
 
 bool CommandRegistry::IsEnabled(App &app, std::string_view id) const {
@@ -317,6 +376,18 @@ bool CommandRegistry::IsEnabled(App &app, std::string_view id) const {
   const FocusedCommand *const focused = FindFocused(id);
   const auto enabled = focused ? focused->enabled : command->enabled;
   return !enabled || enabled(app);
+}
+
+std::string CommandRegistry::WhyDisabled(App &app, std::string_view id) const {
+  const CommandDesc *const command = Find(id);
+  if (command == nullptr || IsEnabled(app, id)) {
+    return {};
+  }
+  // In a panel that edits something of its own, the command is about that.
+  if (FindFocused(id) != nullptr) {
+    return "There is nothing for it to do in this panel.";
+  }
+  return command->needs.empty() ? "Not available right now." : command->needs;
 }
 
 const FocusedCommand *CommandRegistry::FindFocused(std::string_view id) const noexcept {
@@ -336,7 +407,8 @@ VoidResult CommandRegistry::Run(App &app, std::string_view id) const {
         Invalid("focused command '" + std::string(id) + "' has no run callback"));
   }
   if (!IsEnabled(app, id)) {
-    return std::unexpected(Invalid("command '" + std::string(id) + "' is disabled"));
+    return std::unexpected(
+        Invalid("command '" + std::string(id) + "' is disabled: " + WhyDisabled(app, id)));
   }
   return run(app);
 }

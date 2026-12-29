@@ -173,13 +173,12 @@ struct Check {
     std::printf("\n");
   }
 
-  /// Clicks a button in the pill at the picture's top, the first being 0.
+  /// Clicks pause, single step or stop in the title bar: 0, 1 or 2.
   void Click(u32 since, u32 at, u32 button) const {
-    const ScreenRect area = Get<Viewport>().PictureArea(0);
     const f32 scale = ImGui::GetStyle().FontScaleMain;
-    const ImVec2 center(0.5f * (area.min.x + area.max.x) +
-                            28.0f * scale * (static_cast<f32>(button) - 1.0f),
-                        area.min.y + 28.0f * scale);
+    // To the left of the three buttons of the window.
+    const f32 from_right = 3.0f * 44.0f + 12.0f + 32.0f * (2.5f - static_cast<f32>(button));
+    const ImVec2 center(ImGui::GetIO().DisplaySize.x - from_right * scale, 17.0f * scale);
     test::Script([&] {
       ImGuiIO &io = ImGui::GetIO();
       if (since == at) {

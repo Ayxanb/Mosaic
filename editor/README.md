@@ -9,6 +9,24 @@ Materials (`*.mat.json`) are edited as a graph in the Lookdev workspace: double-
 browser, or use "New Material" or "Edit Material" (`Ctrl+K`). Drag textures from the asset browser onto
 the slots; the scene shows every change before it is saved.
 
+## Making it yours
+
+All of this is in the View menu and in the command palette (`Ctrl+K`).
+
+- **The rail** on the left has a button for every panel and, below them, the workspaces (`Alt+1` to
+  `Alt+5`). `Ctrl+Shift+E`, `A` and `I` show or hide the outliner, the assets and the inspector, and
+  `Ctrl+Alt+B` the whole sidebar. Play is always at the top right, beside the window buttons.
+- **Panels** can be hidden, auto-hidden at an edge, or locked open. Every workspace keeps its own
+  arrangement, and "Save Layout as Workspace" makes a new one of it.
+- **Zen Mode** (`Alt+Z`) leaves only the center, and **Maximize Panel** (`Ctrl+Shift+M`) only one
+  panel. Both leave the arrangement as it is.
+- **Themes** are chosen and changed in the Theme Studio. "Drifting light" there sets the slow lights
+  behind the panels, or turns them off. The room in controls and the colors of axes and charts are
+  there too. **Reduce Motion** stills these and every other animation.
+- **Keyboard Shortcuts** lists all commands; click a shortcut and press the new keys.
+
+Unsaved work is copied while the editor runs. If it closes unexpectedly, the next start offers it.
+
 ## Prerequisites
 
 - A C++23 toolchain matching the installed Mosaic SDK: Windows 11 with LLVM-MinGW (UCRT, CI-tested; see [`../.github/SUPPORT.md`](../.github/SUPPORT.md)), Linux with GCC 14 (`linux-gcc14-*` presets), or macOS with Clang (`macos-clang-*` presets; not yet CI-tested)
@@ -84,7 +102,8 @@ order in the project directory, up to the first that fails. Running it again sto
 shell is involved, so batch files do not work as programs. The output is shown in the "Output" panel
 ("Show Output"), which opens by itself when a build fails.
 
-The editor asks once, in every run, before it loads a project's library or runs its build commands.
+The editor asks once, in every run, before it loads a project's library or runs its build commands, and
+again when these commands change. Click a compiler message in the output to open its file.
 
 ## Layout
 

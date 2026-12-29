@@ -18,6 +18,7 @@
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -27,18 +28,6 @@ constexpr f64 kRefreshSeconds = 0.25;
 constexpr f32 kMarks[] = {1000.0f / 60.0f, 1000.0f / 120.0f};
 constexpr const char *kMarkNames[] = {"60 fps", "120 fps"};
 constexpr const char *kCaptureNotice = "profiler.capture";
-
-// Neighbors in these orders stay apart for every kind of color vision.
-constexpr ImU32 kDarkColors[FrameHistory::kNamed] = {
-    IM_COL32(0x33, 0x8c, 0xed, 0xff), IM_COL32(0xe7, 0x66, 0x24, 0xff),
-    IM_COL32(0x00, 0xa8, 0x88, 0xff), IM_COL32(0xd2, 0x8e, 0x05, 0xff),
-    IM_COL32(0xe2, 0x4d, 0x8b, 0xff), IM_COL32(0x0a, 0xac, 0x23, 0xff),
-    IM_COL32(0x98, 0x87, 0xef, 0xff), IM_COL32(0xeb, 0x62, 0x63, 0xff)};
-constexpr ImU32 kLightColors[FrameHistory::kNamed] = {
-    IM_COL32(0x25, 0x7d, 0xe0, 0xff), IM_COL32(0xf4, 0x72, 0x30, 0xff),
-    IM_COL32(0x00, 0xb8, 0x94, 0xff), IM_COL32(0xf2, 0xa6, 0x00, 0xff),
-    IM_COL32(0xee, 0x7f, 0xac, 0xff), IM_COL32(0x00, 0x8a, 0x17, 0xff),
-    IM_COL32(0x6a, 0x4c, 0xe2, 0xff), IM_COL32(0xec, 0x46, 0x47, 0xff)};
 
 [[nodiscard]] ImU32 Faded(ImU32 color, f32 alpha) noexcept {
   ImVec4 value = ImGui::ColorConvertU32ToFloat4(color);
@@ -143,8 +132,8 @@ const FrameHistory::Frame *ProfilerPanel::Pointed() const noexcept {
 }
 
 ImU32 ProfilerPanel::PlaceColor(u32 place) const noexcept {
-  const bool dark = theme_.Current().polarity == ThemePolarity::Dark;
-  return (dark ? kDarkColors : kLightColors)[place];
+  static_assert(FrameHistory::kNamed == std::tuple_size_v<ChartColors>);
+  return ToImU32(theme_.Current().colors.chart[place]);
 }
 
 u32 ProfilerPanel::FramesPerPoint(f32 width) const noexcept {
@@ -275,7 +264,7 @@ void ProfilerPanel::DrawTitle(const char *title, const std::string &detail) {
 }
 
 bool ProfilerPanel::BeginChart(const char *id, ImVec2 size, f32 top) {
-  ImGui::PushFont(fonts_.mono, theme_.Current().typography.base_size_px * 0.8f);
+  PushTextSize(kSmallText, fonts_.mono);
   if (!ImPlot::BeginPlot(id, size,
                          ImPlotFlags_CanvasOnly | ImPlotFlags_NoInputs | ImPlotFlags_NoFrame)) {
     ImGui::PopFont();
@@ -325,7 +314,7 @@ void ProfilerPanel::DrawTimeLine(const char *name, ImU32 color, f32 value,
   ImGui::PushFont(fonts_.mono, 0.0f);
   ImGui::SameLine(0.0f, Px(8.0f));
   ImGui::Text("%5.2f ms", value);
-  ImGui::PushFont(nullptr, theme_.Current().typography.base_size_px * 0.85f);
+  PushTextSize(kSmallText);
   ImGui::SameLine(0.0f, Px(12.0f));
   ImGui::TextDisabled("average %5.2f  99%% %5.2f", summary.average, summary.p99);
   ImGui::PopFont();

@@ -40,7 +40,8 @@ public:
   ~Preview();
 
   /// Follows `path`: draws the card for it, or nothing when it is empty. `changed` are the files
-  /// that changed on disk since the last call. Returns false when the user closed the card.
+  /// that changed on disk since the last call. Returns false when the user closed the card; what it
+  /// shows is kept until the next call, because the frame being built still reads it.
   [[nodiscard]] bool Draw(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &snapshot,
                           const std::string &path, std::span<const std::string> changed,
                           const ThemeTokens &theme);
@@ -57,14 +58,14 @@ private:
   void Collect();
   void Close();
   void Release();
-  void DrawHeader(App &app, const AssetSnapshot &snapshot, const ThemeTokens &theme, bool &open);
+  void DrawHeader(App &app, const AssetSnapshot &snapshot, bool &open);
   void DrawBody(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &snapshot,
                 const ThemeTokens &theme);
   void DrawComparison(const AssetSnapshot &snapshot, const ThemeTokens &theme);
   void DrawText(const ThemeTokens &theme, std::span<const CompileError> marks);
   void DrawTexture(UiFrame &frame, const ThemeTokens &theme);
   void DrawMesh(UiFrame &frame, const ThemeTokens &theme);
-  void DrawSound(const ThemeTokens &theme);
+  void DrawSound();
   void DrawShader(UiFrame &frame, const std::shared_ptr<const AssetSnapshot> &snapshot,
                   const ThemeTokens &theme);
 

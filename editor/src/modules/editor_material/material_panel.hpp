@@ -38,6 +38,8 @@ public:
 
   /// Opens a material, after asking about unsaved changes of the open one, and shows the panel.
   void Open(std::string path);
+  /// MaterialDocument::RestoreCopy for the open project.
+  [[nodiscard]] VoidResult RestoreCopy(const std::string &file, const std::string &path);
   /// Makes a material under a name that is free, and opens it.
   void New();
   [[nodiscard]] VoidResult Save();

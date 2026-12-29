@@ -71,7 +71,17 @@ VoidResult Activate(App &app) {
            MOSAIC_TRY(graph->Save());
            return true;
          },
-         .renamed = [graph](const AssetRename &rename) { graph->Renamed(rename); }});
+         .renamed = [graph](const AssetRename &rename) { graph->Renamed(rename); },
+         .copy = {.path = [graph] { return graph->Document().Path(); },
+                  .revision = [graph] { return graph->Document().History().Changes(); },
+                  .write =
+                      [graph](const std::string &file) {
+                        return graph->Document().WriteCopy(file);
+                      },
+                  .restore =
+                      [graph](const std::string &file, const std::string &path) {
+                        return graph->RestoreCopy(file, path);
+                      }}});
   }();
   if (!added) {
     (void)Deactivate(app);

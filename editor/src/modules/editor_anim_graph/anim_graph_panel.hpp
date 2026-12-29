@@ -41,6 +41,8 @@ public:
 
   /// Opens a graph of the project, after asking about unsaved changes of the open one.
   void Open(std::string path);
+  /// GraphDocument::RestoreCopy for the open project.
+  [[nodiscard]] VoidResult RestoreCopy(const std::string &file, const std::string &path);
   /// Also makes the entities of the scene that use the file read it again.
   [[nodiscard]] VoidResult Save();
   /// Follows the open graph to its new name.
@@ -75,6 +77,7 @@ private:
   void SelectAll();
   void ShowProblem(const GraphProblem &problem);
   void Report(const VoidResult &result) const;
+  void FollowFile();
   void ReloadEntities(std::string_view path);
   /// The graph component of the selected entity, or null.
   [[nodiscard]] ecs::AnimationGraphComponent *Selected() const;
@@ -96,6 +99,7 @@ private:
   std::string shown_path_{};
   GraphPath shown_level_{};
   u64 shown_layout_ = 0u;
+  u64 change_count_ = 0u; ///< AssetList::change_count as last seen.
   std::vector<std::string> reload_after_play_{};
 
   GraphClip clip_{};

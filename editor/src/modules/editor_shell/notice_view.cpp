@@ -9,6 +9,7 @@
 
 #include <IconsLucide.h>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_shell/title_bar.hpp"
@@ -33,6 +34,8 @@ struct Card {
   f32 title_height = 0.0f;
   f32 detail_height = 0.0f;
   f32 height = 0.0f;
+  f32 rise = 0.0f; // of its lower edge above that of the stack
+  bool leaving = false;
 };
 
 [[nodiscard]] Card Measure(const ShellContext &context, const Notice &notice, f32 width) {
@@ -79,9 +82,10 @@ void SelectableText(const char *id, const std::string &text, f32 width, f32 heig
   const Notice &notice = *card.notice;
   const ThemeTokens &theme = context.theme;
   ImGui::PushID(notice.key.c_str());
-  const f32 enter_t =
-      AnimFloat(ImGui::GetID("##toast_enter") ^ 0x45d9f3bu, 1.0f, kOverlaySpeed, 0.0f);
-  const f32 eased = EaseOutCubic(enter_t);
+  const f32 eased =
+      card.leaving
+          ? 1.0f - std::clamp(notice.age_seconds / Notifications::kLeaveSeconds, 0.0f, 1.0f)
+          : Presence(ImGui::GetID("##toast_enter"), true);
   const f32 slide_x = std::round((1.0f - eased) * context.Px(22.0f));
   const ImVec2 min(base_min.x + slide_x, base_min.y);
   const ImVec2 max(min.x + width, min.y + card.height);
@@ -146,25 +150,40 @@ void SelectableText(const char *id, const std::string &text, f32 width, f32 heig
 
 void DrawNotices(const ShellContext &context) {
   const std::span<const Notice> notices = context.notices.Active();
-  if (notices.empty())
+  const std::span<const Notice> leaving =
+      ReducedMotion() ? std::span<const Notice>() : context.notices.Leaving();
+  if (notices.empty() && leaving.empty())
     return;
   const ImVec2 display = ImGui::GetMainViewport()->Size;
   const f32 gap = context.Px(context.theme.geometry.content_gap_px);
   const f32 margin = 2.0f * gap; // a gap inside the panels, which keep one to the window's edge
   const f32 width = std::min(context.Px(kWidth), display.x - 2.0f * margin);
+  const f32 room = display.y - context.Px(kTitleBarHeight) - 2.0f * margin;
 
-  // As many of the newest as fit under the title bar.
+  // As many of the newest as fit under the title bar, from the bottom up. When one goes, those
+  // above it glide down.
   std::vector<Card> cards;
-  f32 height = 0.0f;
-  for (size_t i = notices.size(); i-- > 0u;) {
-    const Card card = Measure(context, notices[i], width);
-    const f32 next = height + card.height + (cards.empty() ? 0.0f : gap);
-    if (!cards.empty() && next > display.y - context.Px(kTitleBarHeight) - 2.0f * margin)
-      break;
-    height = next;
+  f32 stacked = 0.0f;
+  f32 height = 1.0f;
+  const auto add = [&](const Notice &notice, bool is_leaving) {
+    Card card = Measure(context, notice, width);
+    card.leaving = is_leaving;
+    if (!is_leaving && stacked > 0.0f && stacked + card.height > room)
+      return false;
+    const ImGuiID id = ImHashStr(notice.key.c_str(), 0, ImHashStr("##toast_rise"));
+    // One that leaves stays where it is.
+    card.rise = is_leaving ? AnimFloat(id, 0.0f, 0.0f) : AnimFloat(id, stacked, kSlideSpeed);
+    if (!is_leaving)
+      stacked += card.height + gap;
+    height = std::max(height, card.rise + card.height);
     cards.push_back(card);
+    return true;
+  };
+  for (const Notice &notice : leaving)
+    (void)add(notice, true);
+  for (size_t i = notices.size(); i-- > 0u && add(notices[i], false);) {
   }
-  std::ranges::reverse(cards);
+  height = std::ceil(height);
 
   ImGui::SetNextWindowPos(ImVec2(display.x - margin - width, display.y - margin - height));
   ImGui::SetNextWindowSize(ImVec2(width, height));
@@ -179,11 +198,13 @@ void DrawNotices(const ShellContext &context) {
   ImGui::PopStyleVar(3);
 
   const Notice *dismissed = nullptr;
-  ImVec2 at = ImGui::GetWindowPos();
+  const ImVec2 bottom(ImGui::GetWindowPos().x, ImGui::GetWindowPos().y + height);
   for (const Card &card : cards) {
-    if (DrawCard(context, card, at, width))
+    const ImVec2 at(bottom.x, std::round(bottom.y - card.rise - card.height));
+    ImGui::BeginDisabled(card.leaving);
+    if (DrawCard(context, card, at, width) && !card.leaving)
       dismissed = card.notice;
-    at.y += card.height + gap;
+    ImGui::EndDisabled();
   }
   ImGui::End();
   // After drawing: the list must not change while it is read.

@@ -41,6 +41,7 @@ constexpr const char *kCommands[] = {"profiler.pause", "profiler.capture"};
                        .category = "Profiler",
                        .icon = ICON_LC_CAMERA,
                        .enabled = [](App &app) { return app.Query<ProfilerPanel>()->CanCapture(); },
+                       .needs = "RenderDoc is not loaded in the editor.",
                        .run = [](App &app) { return app.Query<ProfilerPanel>()->Capture(); }});
 }
 

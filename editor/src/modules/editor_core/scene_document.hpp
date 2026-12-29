@@ -41,7 +41,8 @@ public:
   /// document is unchanged. This and all that follows up to SaveAs first call EndPlay.
   [[nodiscard]] VoidResult Open(std::string_view path);
   /// Writes the scene to Path(), or to `path` and makes that the document's path. The file is
-  /// replaced atomically. Fails with InvalidArgument for a document without a path.
+  /// replaced atomically. Fails with InvalidArgument for a document without a path, and once, as
+  /// CheckUnchanged does, when another program has changed the document's file.
   [[nodiscard]] VoidResult Save();
   [[nodiscard]] VoidResult SaveAs(std::string_view path);
   /// The file of the scene has another name now; nothing else changes.
@@ -55,6 +56,12 @@ public:
   /// File name without ".scene.json" or its extension, or "Untitled".
   [[nodiscard]] std::string Title() const;
   [[nodiscard]] bool IsDirty() const noexcept { return undo_.IsDirty(); }
+  /// Writes the edited scene to another file, as it is, and changes nothing else.
+  [[nodiscard]] VoidResult WriteCopy(std::string_view file) const;
+  /// Opens such a copy as the unsaved state of the scene at `path`, which may be empty.
+  [[nodiscard]] VoidResult RestoreCopy(std::string_view file, std::string_view path);
+  /// Whether the file has other contents than when it was opened or saved. Reads it.
+  [[nodiscard]] bool IsOutdated() const;
   /// Changes when New or Open replaces the world.
   [[nodiscard]] u64 Generation() const noexcept { return generation_; }
 
@@ -93,6 +100,7 @@ private:
   UndoStack &undo_;
   ecs::EcsRuntime runtime_{};
   std::string path_{};
+  u64 on_disk_ = 0u; ///< HashFile of the file as last read or written.
   u64 generation_ = 0u;
   u64 world_revision_ = 0u;
   PlayMode play_ = PlayMode::Editing;

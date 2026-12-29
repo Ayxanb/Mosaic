@@ -1,4 +1,8 @@
 {
   "palette.open": "Ctrl+K",
-  "sidebar.compact": "Ctrl+Alt+C"
+  "sidebar.compact": "Ctrl+Alt+C",
+  "sidebar.toggle": "Ctrl+Alt+B",
+  "panel.toggle.outliner": "Ctrl+Shift+E",
+  "panel.toggle.assets": "Ctrl+Shift+A",
+  "panel.toggle.inspector": "Ctrl+Shift+I"
 }

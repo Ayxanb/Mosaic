@@ -11,6 +11,7 @@
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/platform/filesystem.hpp>
 
+#include "modules/editor_core/disk_version.hpp"
 #include "modules/editor_core/project.hpp"
 #include "node_graph/document_files.hpp"
 #include "modules/editor_anim_graph/graph_layout.hpp"
@@ -89,6 +90,7 @@ VoidResult GraphDocument::Open(const ProjectManager &project, std::string_view v
     places = ArrangeGraph(asset);
   }
   Start(std::string(virtual_path), {std::move(asset), std::move(places)});
+  on_disk_ = HashFile(project.DiskPath(path_));
   return {};
 }
 
@@ -119,6 +121,7 @@ VoidResult GraphDocument::Create(const ProjectManager &project, std::string_view
   GraphContent content = MakeEmptyGraph();
   MOSAIC_TRY(animation::SaveGraph(content.asset, file));
   Start(std::string(virtual_path), std::move(content));
+  on_disk_ = HashFile(file);
   return {};
 }
 
@@ -140,13 +143,50 @@ VoidResult GraphDocument::Save(const ProjectManager &project) {
   if (file.empty()) {
     return std::unexpected(Invalid(path_ + " is not in a directory of the project"));
   }
+  MOSAIC_TRY(CheckUnchanged(file, on_disk_));
   MOSAIC_TRY(animation::SaveGraph(*state_.asset, file));
+  on_disk_ = HashFile(file);
   const fs::path places = PlacesFile(project, path_);
   MOSAIC_TRY(platform::fs::CreateDirectories(places.parent_path()));
   const std::string text = WritePlaces(*state_.places).Dump(-1) + "\n";
   MOSAIC_TRY(platform::fs::WriteFileAtomic(places, std::as_bytes(std::span(text))));
   undo_.MarkSaved();
   return {};
+}
+
+VoidResult GraphDocument::WriteCopy(std::string_view file) const {
+  if (!IsOpen()) {
+    return std::unexpected(Invalid("no graph is open"));
+  }
+  MOSAIC_TRY(animation::SaveGraph(*state_.asset, file));
+  const std::string text = WritePlaces(*state_.places).Dump(-1) + "\n";
+  return platform::fs::WriteFileAtomic(std::string(file) + ".places",
+                                       std::as_bytes(std::span(text)));
+}
+
+VoidResult GraphDocument::RestoreCopy(const ProjectManager &project, std::string_view file,
+                                      std::string_view virtual_path) {
+  const fs::path path = PathFromUtf8<fs::path>(file);
+  const auto directory = path.parent_path().u8string();
+  const auto name = path.filename().u8string();
+  Assets copies;
+  MOSAIC_TRY(copies.MountDirectory("recovery", std::string(directory.begin(), directory.end())));
+  GraphContent content;
+  MOSAIC_TRY_ASSIGN(content.asset,
+                    animation::LoadGraph(copies, std::string(name.begin(), name.end())));
+  std::string text;
+  MOSAIC_TRY(platform::fs::ReadTextFile(std::string(file) + ".places", &text));
+  MOSAIC_TRY_ASSIGN(const JsonValue places, JsonValue::Parse(text));
+  MOSAIC_TRY_ASSIGN(content.places, ReadPlaces(places.View(), content.asset));
+  MOSAIC_TRY(Open(project, virtual_path));
+  return Edit("Restore Unsaved Changes", [&](GraphContent &now) -> VoidResult {
+    now = std::move(content);
+    return {};
+  });
+}
+
+bool GraphDocument::IsOutdated(const ProjectManager &project) const {
+  return IsOpen() && HashFile(project.DiskPath(path_)) != on_disk_;
 }
 
 void GraphDocument::SetLevel(const GraphPath &level) {

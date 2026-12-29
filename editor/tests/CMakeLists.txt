@@ -6,9 +6,10 @@ target_link_libraries(editor_test_main
 
 # editor_add_test(<name> SOURCES <file>... [DEPS <target>...])
 # doctest executable registered with CTest under <name>.
-# SLOW names test cases that get a CTest entry of their own, <name>_slow, to run beside the rest.
+# SLOW lists patterns of test cases. Each gets a CTest entry of its own, <name>_slow<n>, to run
+# beside the rest.
 function(editor_add_test name)
-  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "SLOW" "SOURCES;DEPS")
+  cmake_parse_arguments(PARSE_ARGV 1 ARG "" "" "SOURCES;DEPS;SLOW")
   if(ARG_UNPARSED_ARGUMENTS OR NOT ARG_SOURCES)
     message(FATAL_ERROR "editor_add_test(${name}): SOURCES is required and every argument must "
       "follow a keyword.")
@@ -18,8 +19,13 @@ function(editor_add_test name)
   target_include_directories(${name} PRIVATE "${PROJECT_SOURCE_DIR}/src")
   target_link_libraries(${name} PRIVATE editor_test_main editor_build_flags ${ARG_DEPS})
   if(ARG_SLOW)
-    add_test(NAME ${name} COMMAND ${name} "--test-case-exclude=${ARG_SLOW}")
-    add_test(NAME ${name}_slow COMMAND ${name} "--test-case=${ARG_SLOW}")
+    list(JOIN ARG_SLOW "," slow)
+    add_test(NAME ${name} COMMAND ${name} "--test-case-exclude=${slow}")
+    set(index 0)
+    foreach(pattern IN LISTS ARG_SLOW)
+      math(EXPR index "${index} + 1")
+      add_test(NAME ${name}_slow${index} COMMAND ${name} "--test-case=${pattern}")
+    endforeach()
   else()
     add_test(NAME ${name} COMMAND ${name})
   endif()
@@ -109,6 +115,7 @@ target_link_libraries(host_render_check PRIVATE
 )
 target_compile_definitions(host_render_check PRIVATE
   "EDITOR_CHECK_PROJECT=\"${CMAKE_CURRENT_BINARY_DIR}/host_render_check_project/Harbor\""
+  "EDITOR_CHECK_RECOVERY=\"${CMAKE_CURRENT_BINARY_DIR}/host_render_check_recovery\""
 )
 add_dependencies(host_render_check editor_shaders editor_engine_content editor_base_content)
 
@@ -170,7 +177,9 @@ endforeach()
 
 string(REPLACE "\\" "/" _editor_test_prefix_path "${CMAKE_PREFIX_PATH}")
 editor_add_test(play_test SOURCES play_test.cpp
-  DEPS editor::play editor::core mosaic::ai mosaic::animation mosaic::physics mosaic::scene)
+  DEPS editor::play editor::core editor::theme editor_vendor::imgui mosaic::ai mosaic::animation
+       mosaic::physics mosaic::scene
+  SLOW "modular game project*" "game build: a project compiles*" "game build: stopping*")
 target_compile_definitions(play_test PRIVATE
   "EDITOR_TEST_TMP=\"${CMAKE_CURRENT_BINARY_DIR}/play_test_tmp\""
   "EDITOR_TEST_GAME_1=\"$<TARGET_FILE:play_game_1>\""

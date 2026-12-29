@@ -31,10 +31,18 @@ public:
   /// Writes a material with the engine's values to a new file, and opens it. Fails when there is
   /// such a file, or when the path does not end in ".mat.json".
   [[nodiscard]] VoidResult Create(const ProjectManager &project, std::string_view virtual_path);
+  /// Goes back to what the file holds, as a step that can be undone.
+  [[nodiscard]] VoidResult Revert(const ProjectManager &project);
   void Close() noexcept;
   /// Writes what was changed since Open or the last Save into the file, and the places to a hidden
   /// file of the project.
   [[nodiscard]] VoidResult Save(const ProjectManager &project);
+
+  /// Writes the material and its places, as they are, to a file outside of the project.
+  [[nodiscard]] VoidResult WriteCopy(std::string_view file) const;
+  /// Opens the material at `virtual_path` and makes such a copy its unsaved state.
+  [[nodiscard]] VoidResult RestoreCopy(const ProjectManager &project, std::string_view file,
+                                       std::string_view virtual_path);
 
   [[nodiscard]] bool IsOpen() const noexcept { return !path_.empty(); }
   /// Virtual path of the file; empty when none is open.
