@@ -81,7 +81,7 @@ Log where an error is **handled or dropped**, never where it is created. A funct
 ## 2. Profiling
 
 - **CPU Scopes (Tracy):** Enable `-DMOSAIC_ENABLE_TRACY=ON`, then instrument with `PROFILE_ZONE()`, `PROFILE_ZONE_N("name")`, `PROFILE_ZONE_NC("name", color)`, `PROFILE_SCOPE("name")`, `PROFILE_FRAME()`, `PROFILE_PLOT("name", value)`, and `PROFILE_MESSAGE(text, len)` (`<mosaic/core/profiler.hpp>`; zone/plot names must have static lifetime). Compiles to zero-cost no-ops when `MOSAIC_ENABLE_TRACY=OFF`.
-- **Frame Metrics:** `<mosaic/stats/frame_stats.hpp>` provides `FrameStats` (per-frame counters and timings, owned by the application as an `App` resource) and `FrameTimeHistory` (`p50`, `p95`, `p99`, budget overruns).
+- **Frame Metrics:** `<mosaic/stats/frame_stats.hpp>` provides `FrameTimeHistory` (`p50`, `p95`, `p99`, budget overruns).
 - **GPU Pass Timestamps:** Enable `RenderContextConfig::enable_gpu_profiler = true` and read `render_ctx.LastGpuTimings()`; they are a few frames old, and `LastGpuTimingsFrame()` tells which frame they measured. `LastPresentMs()` is the time that `EndFrame` waited to present. Use `mosaic::gfx::ScopedGpuTimestamp` (`<mosaic/gfx/rhi_pass_utils.hpp>`) strictly outside `BeginRendering` / `EndRendering`.
 
 ### Recipe: find slow frames

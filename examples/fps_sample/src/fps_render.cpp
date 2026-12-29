@@ -550,16 +550,7 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
         host.RequestExit(1);
       } else {
         uploader.Reclaim(*rhi);
-        const mosaic::gfx_3d::Forward3DStats &stats = pipeline.Stats();
-        last_active_lights = stats.lights;
-        if (frame_stats != nullptr) {
-          frame_stats->draw_calls = stats.shadow.draw_calls + stats.forward.draw_calls;
-          frame_stats->triangles = stats.shadow.triangles + stats.forward.triangles;
-          frame_stats->objects_considered = stats.objects_considered;
-          frame_stats->objects_submitted = stats.ObjectsSubmitted();
-          frame_stats->lights_total = stats.lights;
-          frame_stats->shadow_count = stats.shadow_cascades;
-        }
+        last_active_lights = pipeline.Stats().lights;
       }
     }
 

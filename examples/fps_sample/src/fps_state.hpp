@@ -213,7 +213,6 @@ struct FpsSampleState {
   mosaic::gfx_3d::Forward3DPipeline pipeline{};
   mosaic::gfx::ProceduralIblResources procedural_ibl{};
   bool has_procedural_ibl = false;
-  mosaic::stats::FrameStats *frame_stats = nullptr;
 
   mosaic::gfx_3d::MeshHandle box_mesh{};
   mosaic::gfx_3d::MeshHandle sphere_mesh{};

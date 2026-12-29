@@ -614,11 +614,6 @@ mosaic::VoidResult FpsSampleState::OnInit(mosaic::RuntimeHost &host) {
   physics_scene = app.Query<mosaic::physics::Scene>();
   audio_runtime = app.Query<mosaic::audio::Runtime>();
 
-  /* Register App-owned FrameStats resource (no global stats singleton). */
-  if (auto fs = app.EmplaceResource<mosaic::stats::FrameStats>(); fs) {
-    frame_stats = *fs;
-  }
-
   auto dev_res = mosaic::rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
                                                  .validation = true,
                                                  .app_name = host.Config().title});

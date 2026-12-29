@@ -71,7 +71,7 @@ flowchart TD
 - [Assets & Modding (Pack #0)](guides/assets-and-modding.md) — Virtual filesystem, `pack.json`, `MountPackSet`, RFC 7396 JSON Merge Patch, loaders, `AssetCache`, and packaging with `mosaic-cook`.
 - [Rendering & Shaders](guides/rendering-and-shaders.md) — Reverse-Z convention, bindless `set = 0` descriptor tables, composable pass order, `FrameUniforms` helpers, `ForwardDrawPush` ABI, custom pipelines, Slang shaders, hot reload, and GPU timestamp rules.
 - [Gameplay Subsystems](guides/gameplay-subsystems.md) — Integration recipes for Jolt Physics, miniaudio Spatial Audio, Input `ActionMap`, Skeletal Animation & GPU skinning, AI/Navigation, and Spatial Indexing.
-- [Debugging & Profiling](guides/debugging-and-profiling.md) — Logging, crash breadcrumbs, Tracy, `FrameStats`, GPU pass timestamps, RenderDoc, sanitizers, and troubleshooting.
+- [Debugging & Profiling](guides/debugging-and-profiling.md) — Logging, crash breadcrumbs, Tracy, frame times, GPU pass timestamps, RenderDoc, sanitizers, and troubleshooting.
 - [Memory & Threading](guides/memory-and-threading.md) — Allocators, the job system, and a thread-safety table.
 - [FAQ & Cookbook](guides/faq-and-cookbook.md) — Short answers and small recipes.
 - [Editor and Tools Integration](guides/editor-and-tools-integration.md) — How the in-repo Mosaic Editor (`editor/`) and external tools link the public SDK, register tool modules, render offscreen, and draw UI overlays.
