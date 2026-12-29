@@ -39,10 +39,20 @@ CVarRegistry::~CVarRegistry() = default;
 template <class T>
 VoidResult CVarRegistry::Register(const char *name, const char *description, const char *category,
                                   T initial, T low, T high, CVarFlags flags) {
-  if (!name || !*name || !description || !category ||
-      (HasFlag(flags, CVarFlags::Clamp) && high < low))
+  if (!name || !*name || !description || !category)
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                  std::string("CVar '") + (name ? name : "") +
+                                     "' needs a name, description, category and ordered limits"});
+  if constexpr (std::is_floating_point_v<T>) {
+    if (!std::isfinite(initial) || !std::isfinite(low) || !std::isfinite(high)) {
+      return std::unexpected(
+          Error{ErrorCategory::InvalidArgument,
+                std::string("CVar '") + name + "' requires finite initial value and clamp bounds"});
+    }
+  }
+  if (HasFlag(flags, CVarFlags::Clamp) && high < low)
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 std::string("CVar '") + name +
                                      "' needs a name, description, category and ordered limits"});
   auto var = std::make_shared<CVar<T>>(name, description, category, initial, low, high, flags);
   std::lock_guard lock(impl_->mutex);
@@ -108,20 +118,20 @@ VoidResult CVarRegistry::SaveToFile(PathArg path) {
   if (path.Utf8().empty())
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "Saving cvars: empty path"});
 
-  std::vector<CVarPair> values;
-
+  std::vector<std::shared_ptr<ICVar>> snapshot;
   {
     auto &impl = *impl_;
     std::scoped_lock lock{impl.mutex};
+    snapshot = impl.cvars;
+  }
 
-    values.reserve(impl.cvars.size());
+  std::vector<CVarPair> values;
+  values.reserve(snapshot.size());
+  for (const auto &cvar : snapshot) {
+    if (!HasFlag(cvar->Flags(), CVarFlags::Save))
+      continue;
 
-    for (const auto &cvar : impl.cvars) {
-      if (!HasFlag(cvar->Flags(), CVarFlags::Save))
-        continue;
-
-      values.push_back({.key = std::string{cvar->Name()}, .value = cvar->ToString()});
-    }
+    values.push_back({.key = std::string{cvar->Name()}, .value = cvar->ToString()});
   }
 
   std::vector<mosaic::core::JsonFieldView> fields;
@@ -156,24 +166,34 @@ VoidResult CVarRegistry::LoadFromFile(PathArg path) {
   u32 applied = 0;
   std::string rejected;
 
+  struct PendingLoad {
+    std::shared_ptr<ICVar> cvar;
+    std::string_view value;
+  };
+  std::vector<PendingLoad> pending;
+  pending.reserve(pairs.size());
+
   {
     auto &impl = *impl_;
     std::scoped_lock lock{impl.mutex};
 
     for (const auto &[name, value] : pairs) {
       auto cvar = FindLocked(impl, name);
-
       if (cvar == nullptr)
         continue;
-      if (HasFlag(cvar->Flags(), CVarFlags::ReadOnly))
-        continue;
-      if (!HasFlag(cvar->Flags(), CVarFlags::Save))
-        continue;
-      if (VoidResult set = cvar->FromString(value); set)
-        ++applied;
-      else
-        rejected += (rejected.empty() ? "" : "; ") + set.error().message;
+      pending.push_back({std::move(cvar), value});
     }
+  }
+
+  for (const PendingLoad &entry : pending) {
+    if (HasFlag(entry.cvar->Flags(), CVarFlags::ReadOnly))
+      continue;
+    if (!HasFlag(entry.cvar->Flags(), CVarFlags::Save))
+      continue;
+    if (VoidResult set = entry.cvar->FromString(entry.value); set)
+      ++applied;
+    else
+      rejected += (rejected.empty() ? "" : "; ") + set.error().message;
   }
 
   if (applied > 0)

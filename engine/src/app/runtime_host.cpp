@@ -89,6 +89,9 @@ Result<f64> ParseFiniteDouble(std::string_view text, std::string_view flag_name)
   return value;
 }
 
+constexpr f64 kMinFps = 1.0;
+constexpr f64 kMaxFps = 10000.0;
+
 VoidResult ValidateConfig(const RuntimeHostConfig &cfg) {
   if (!std::isfinite(cfg.fixed_dt) || cfg.fixed_dt <= 0.0) {
     return std::unexpected(
@@ -101,13 +104,15 @@ VoidResult ValidateConfig(const RuntimeHostConfig &cfg) {
   if (cfg.max_substeps == 0u) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "max_substeps must be >= 1"});
   }
-  if (!std::isfinite(cfg.target_fps) || cfg.target_fps < 0.0) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "target_fps must be finite and non-negative"});
+  if (!std::isfinite(cfg.target_fps) || cfg.target_fps < 0.0 ||
+      (cfg.target_fps > 0.0 && (cfg.target_fps < kMinFps || cfg.target_fps > kMaxFps))) {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 "target_fps must be 0 (uncapped) or in [1.0, 10000.0]"});
   }
-  if (!std::isfinite(cfg.minimized_fps) || cfg.minimized_fps < 0.0) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "minimized_fps must be finite and non-negative"});
+  if (!std::isfinite(cfg.minimized_fps) || cfg.minimized_fps < 0.0 ||
+      (cfg.minimized_fps > 0.0 && (cfg.minimized_fps < kMinFps || cfg.minimized_fps > kMaxFps))) {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 "minimized_fps must be 0 (uncapped) or in [1.0, 10000.0]"});
   }
   if (!cfg.headless && (cfg.width == 0u || cfg.height == 0u)) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument,

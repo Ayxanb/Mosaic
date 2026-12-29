@@ -19,6 +19,7 @@
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/serialize/component_metadata.hpp>
 #endif
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
@@ -169,6 +170,75 @@ TEST_CASE("Saved CVars keep their exact value and replace the file atomically") 
   }
   CHECK(leftover_tmp == 0u);
   std::filesystem::remove_all(dir, ec);
+}
+
+TEST_CASE("CVar rejects non-finite registration bounds and assignment writes") {
+  cvar::CVarRegistry vars;
+  const f32 nan32 = std::numeric_limits<f32>::quiet_NaN();
+  const f32 inf32 = std::numeric_limits<f32>::infinity();
+  const f64 nan64 = std::numeric_limits<f64>::quiet_NaN();
+  const f64 inf64 = std::numeric_limits<f64>::infinity();
+
+  CHECK_FALSE(vars.Register<f32>("bad.nan_init", "d", "c", nan32, 0.0f, 1.0f).has_value());
+  CHECK_FALSE(vars.Register<f32>("bad.inf_low", "d", "c", 0.5f, -inf32, 1.0f).has_value());
+  CHECK_FALSE(vars.Register<f32>("bad.inf_high", "d", "c", 0.5f, 0.0f, inf32).has_value());
+  CHECK_FALSE(vars.Register<f64>("bad.nan_init64", "d", "c", nan64, 0.0, 1.0).has_value());
+  CHECK_FALSE(vars.Register<f64>("bad.inf_low64", "d", "c", 0.5, -inf64, 1.0).has_value());
+  CHECK_FALSE(vars.Register<f64>("bad.inf_high64", "d", "c", 0.5, 0.0, inf64).has_value());
+  CHECK(vars.Count() == 0u);
+
+  cvar::CVar<f32> fvar("local.f32", "d", "c", 2.5f, 0.0f, 10.0f,
+                       cvar::CVarFlags::Save | cvar::CVarFlags::Clamp);
+  fvar = nan32;
+  CHECK(fvar.Value() == doctest::Approx(2.5f));
+  fvar = inf32;
+  CHECK(fvar.Value() == doctest::Approx(2.5f));
+  fvar = -inf32;
+  CHECK(fvar.Value() == doctest::Approx(2.5f));
+  fvar = 20.0f;
+  CHECK(fvar.Value() == doctest::Approx(10.0f));
+
+  cvar::CVar<f64> dvar("local.f64", "d", "c", 3.5, 0.0, 10.0,
+                       cvar::CVarFlags::Save | cvar::CVarFlags::Clamp);
+  dvar = nan64;
+  CHECK(dvar.Value() == doctest::Approx(3.5));
+  dvar = inf64;
+  CHECK(dvar.Value() == doctest::Approx(3.5));
+  dvar = -inf64;
+  CHECK(dvar.Value() == doctest::Approx(3.5));
+}
+
+TEST_CASE("CVarRegistry SaveToFile and LoadFromFile release registry mutex before virtual calls") {
+  cvar::CVarRegistry vars;
+  REQUIRE(vars.Register<std::string>("io.label", "label", "test", "alpha", "", "").has_value());
+  REQUIRE(vars.Register<f64>("io.scale", "scale", "test", 1.5, 0.0, 10.0).has_value());
+
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() / "mosaic_cvar_concurrent_io.json";
+  REQUIRE(vars.SaveToFile(file).has_value());
+
+  auto label_var = vars.Find("io.label");
+  REQUIRE(label_var != nullptr);
+
+  std::atomic<bool> stop{false};
+  std::thread mutator([&] {
+    for (int i = 0; i < 200 && !stop.load(std::memory_order_acquire); ++i) {
+      (void)label_var->FromString((i % 2 == 0) ? "alpha" : "beta");
+      (void)vars.Register<i32>("io.ephemeral", "tmp", "test", i, 0, 1000, cvar::CVarFlags::None);
+      vars.Unregister("io.ephemeral");
+    }
+  });
+
+  for (int i = 0; i < 40; ++i) {
+    CHECK(vars.SaveToFile(file).has_value());
+    CHECK(vars.LoadFromFile(file).has_value());
+  }
+  stop.store(true, std::memory_order_release);
+  mutator.join();
+
+  const std::string final_label = label_var->ToString();
+  CHECK((final_label == "alpha" || final_label == "beta"));
+  std::filesystem::remove(file);
 }
 
 TEST_CASE("Bounded parsing rejects excessive nesting and wrapping priorities") {

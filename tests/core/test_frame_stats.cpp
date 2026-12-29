@@ -2,6 +2,9 @@
 
 #include <mosaic/stats/frame_stats.hpp>
 
+#include <cmath>
+#include <limits>
+
 using namespace mosaic;
 
 TEST_CASE("FrameTimeHistory reports percentiles, overruns, and evicts old samples") {
@@ -29,4 +32,29 @@ TEST_CASE("FrameTimeHistory reports percentiles, overruns, and evicts old sample
 
   history.Reset();
   CHECK(history.ComputePercentiles().sample_count == 0u);
+}
+
+TEST_CASE("FrameTimeHistory ignores NaN, Inf, and negative samples") {
+  stats::FrameTimeHistory history;
+
+  history.PushFrameMs(10.0f, 16.0f);
+  history.PushFrameMs(std::numeric_limits<f32>::quiet_NaN(), 16.0f);
+  history.PushFrameMs(std::numeric_limits<f32>::infinity(), 16.0f);
+  history.PushFrameMs(-std::numeric_limits<f32>::infinity(), 16.0f);
+  history.PushFrameMs(-5.0f, 16.0f);
+  history.PushFrameMs(20.0f, 16.0f);
+  history.PushFrameMs(30.0f, std::numeric_limits<f32>::quiet_NaN());
+
+  const stats::FrameTimePercentiles p = history.ComputePercentiles();
+  CHECK(p.sample_count == 3u);
+  CHECK(p.budget_overruns == 1u);
+  CHECK(std::isfinite(p.min_ms));
+  CHECK(std::isfinite(p.max_ms));
+  CHECK(std::isfinite(p.avg_ms));
+  CHECK(std::isfinite(p.p50_ms));
+  CHECK(std::isfinite(p.p95_ms));
+  CHECK(std::isfinite(p.p99_ms));
+  CHECK(p.min_ms == doctest::Approx(10.0f));
+  CHECK(p.p50_ms == doctest::Approx(20.0f));
+  CHECK(p.max_ms == doctest::Approx(30.0f));
 }
