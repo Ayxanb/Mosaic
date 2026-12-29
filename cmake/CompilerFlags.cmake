@@ -137,9 +137,6 @@ function(mosaic_apply_common_target target)
     CXX_EXTENSIONS OFF
     POSITION_INDEPENDENT_CODE ON
   )
-  if(DEFINED MOSAIC_PLATFORM_DEF)
-    target_compile_definitions(${target} PRIVATE ${MOSAIC_PLATFORM_DEF})
-  endif()
 endfunction()
 
 # Apply per-configuration optimization flags to a first-party target.

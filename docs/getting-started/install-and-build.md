@@ -17,7 +17,7 @@ Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphic
 
 ## Platform and GPU support
 
-CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. `cmake/Platform.cmake` also defines `macOS` (`AppleClang` 16+) and external/console toolchain overrides (`MOSAIC_PLATFORM_NAME` / `MOSAIC_PLATFORM_DEF`), though macOS and console ports are not yet built or tested in CI. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
+CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. The build also accepts macOS (`AppleClang` 16+), which is not built or tested in CI. There is no console support: a port has to add its sources under `engine/src/platform`. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
 
 A graphical program needs a device with **Vulkan 1.3 or newer** and these features: dynamic rendering, synchronization2, timeline semaphores, buffer device address, scalar block layout, indirect draw count and multi-draw indirect, shader draw parameters, and descriptor indexing with partially bound, update-after-bind, runtime-sized arrays. The exact list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
 

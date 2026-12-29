@@ -90,6 +90,6 @@ Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.2
 | **Desktop Editor** | **Supported** in `editor/` (built on public SDK) | Ongoing feature & platform expansion (see [Roadmap](../ROADMAP.md)) |
 | **Networking (Transport & Replication)** | **Not built in yet** (headless server runtime & `examples/dedicated_server` exist today) | **Planned** for a future release |
 | **Additional RHI Backends (D3D12, Metal)** | **Vulkan 1.3+ & Null RHI today** (`mosaic-cook` already compiles DXIL & Metal) | **Planned** for future releases |
-| **macOS & Console Ports** | **Windows & Linux CI-tested today** (`cmake/Platform.cmake` supports AppleClang & console toolchain overrides; editor has macOS presets) | **Planned** (not yet built or tested in CI) |
+| **macOS & Console Ports** | **Windows & Linux CI-tested today** (the build accepts AppleClang; editor has macOS presets) | **Planned** (macOS is not built or tested in CI; consoles have no code yet) |
 | **Embedded Scripting VMs (Lua, C#, etc.)** | **Not included** | **Out of scope by design** ([Manifesto](../MANIFESTO.md) Axiom #7 — pure C++23 + hot-reload + Pack #0 JSON patches) |
 | **Editor / ImGui Inside `engine/`** | **Not included** | **Out of scope by design** (editor stays decoupled in `editor/` over the public SDK) |
