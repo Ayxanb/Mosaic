@@ -358,7 +358,7 @@ set_tests_properties(mosaic_unit_coverage PROPERTIES
   ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1")
 
 option(MOSAIC_BUILD_BENCHMARKS "Build performance benchmark suite (mosaic_bench)" OFF)
-if(MOSAIC_BUILD_BENCHMARKS AND MOSAIC_ENABLE_ECS)
+if(MOSAIC_BUILD_BENCHMARKS AND TARGET mosaic::scene)
   add_executable(mosaic_bench
     main.cpp
     bench/test_perf_bench.cpp
@@ -371,6 +371,8 @@ if(MOSAIC_BUILD_BENCHMARKS AND MOSAIC_ENABLE_ECS)
     MOSAIC_ENABLE_ECS=1
   )
   target_link_libraries(mosaic_bench PRIVATE
+    mosaic::scene
+    mosaic::serialize
     mosaic::ecs
     mosaic::core
     mosaic::platform
