@@ -281,10 +281,20 @@ TEST_CASE("notices replace by key, age out, and errors stay") {
   CHECK(notices.Active()[1].key == "save");
   notices.Update(Notifications::kLifetimeSeconds * 10.0f);
   REQUIRE(notices.Active().size() == 1u);
+  notices.Update(Notifications::kLeaveSeconds);
+  REQUIRE(notices.Leaving().empty());
   notices.Dismiss("nothing");
   CHECK(notices.Active().size() == 1u);
+  CHECK(notices.Leaving().empty());
   notices.Dismiss("build");
   CHECK(notices.Active().empty());
+  REQUIRE(notices.Leaving().size() == 1u);
+  CHECK(notices.Leaving()[0].age_seconds == 0.0f);
+
+  // Posted again, it is back at once and only there.
+  notices.Post("build", NoticeLevel::Error, "Build failed again");
+  CHECK(notices.Leaving().empty());
+  CHECK(notices.Active().size() == 1u);
 }
 
 TEST_CASE("the user state reads back what was saved") {

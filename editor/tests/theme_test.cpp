@@ -632,3 +632,45 @@ TEST_CASE("a glass surface draws the blurred content first and covers its whole 
   CHECK(glass->ClipRect.x == 100.0f);
   CHECK(glass->ClipRect.z == 400.0f);
 }
+
+TEST_CASE("what comes and goes fades both ways and starts over when it returns") {
+  const ImGuiScope imgui;
+  const ThemeTokens twilight = LoadTokens("twilight");
+  ApplyEditorStyle(twilight, 1.0f);
+  Assets assets;
+  MountSource(assets);
+  REQUIRE(LoadEditorFonts(assets, twilight.typography).has_value());
+  const auto frame = [](bool drawn, bool shown) {
+    ImGui::GetIO().DeltaTime = 1.0f / 60.0f;
+    ImGui::NewFrame();
+    const f32 t = drawn ? Presence(77u, shown) : -1.0f;
+    ImGui::EndFrame();
+    return t;
+  };
+  const f32 first = frame(true, true);
+  CHECK(first > 0.0f);
+  CHECK(first < 1.0f);
+  f32 t = first;
+  for (int i = 0; i < 120; ++i)
+    t = frame(true, true);
+  CHECK(t == doctest::Approx(1.0f));
+
+  CHECK(frame(true, false) < 1.0f);
+  int left = 1;
+  while (frame(true, false) > 0.0f && left < 120)
+    ++left;
+  CHECK(left > 3);
+  CHECK(left < 30);
+
+  // Away without having left: it enters again from the start.
+  for (int i = 0; i < 120; ++i)
+    (void)frame(true, true);
+  (void)frame(false, true);
+  (void)frame(false, true);
+  CHECK(frame(true, true) == doctest::Approx(first));
+
+  SetReducedMotion(true);
+  CHECK(frame(true, false) == 0.0f);
+  CHECK(frame(true, true) == 1.0f);
+  SetReducedMotion(false);
+}

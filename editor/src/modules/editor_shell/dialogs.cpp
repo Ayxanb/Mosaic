@@ -39,16 +39,19 @@ constexpr f32 kButtonHeight = 32.0f;
 // A modal card with a title, sliding in. Call EndCard when it returns true.
 [[nodiscard]] bool BeginCard(const ShellContext &context, const char *popup, bool wanted,
                              const std::string &title) {
-  const ImGuiID enter_id = ImHashStr(popup);
   if (!wanted) {
-    ResetAnimFloat(enter_id, 0.0f);
+    // The answer counts at once; only the empty card fades where it was.
+    const ImGuiWindow *const last = ImGui::FindWindowByName(popup);
+    const f32 leaving = Presence(ImHashStr(popup), false);
+    if (last != nullptr && leaving > 0.0f)
+      DrawGlassSurface(*ImGui::GetForegroundDrawList(), last->Pos,
+                       ImVec2(last->Pos.x + last->Size.x, last->Pos.y + last->Size.y),
+                       ImGui::GetStyle().WindowRounding, context.theme, leaving);
     return false;
   }
-  if (!ImGui::IsPopupOpen(popup)) {
-    ResetAnimFloat(enter_id, 0.0f);
+  if (!ImGui::IsPopupOpen(popup))
     ImGui::OpenPopup(popup);
-  }
-  const f32 eased = EaseOutCubic(AnimFloat(enter_id, 1.0f, kOverlaySpeed, 0.0f));
+  const f32 eased = Presence(ImHashStr(popup), true);
   const f32 slide_y = std::round((1.0f - eased) * context.Px(14.0f));
 
   const f32 padding = context.Px(kPadding);

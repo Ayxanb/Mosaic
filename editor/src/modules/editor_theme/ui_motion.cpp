@@ -102,6 +102,9 @@ f32 AnimFloat(ImGuiID id, f32 target, f32 speed, f32 initial) noexcept {
     return inserted->second.value;
   }
 
+  if (initial >= 0.0f && frame - it->second.last_frame > 1) {
+    it->second.value = initial; // it was away and enters again
+  }
   if (it->second.last_frame != frame) {
     it->second.value = Damp(it->second.value, target, speed, MotionDelta());
     it->second.last_frame = frame;
@@ -109,16 +112,9 @@ f32 AnimFloat(ImGuiID id, f32 target, f32 speed, f32 initial) noexcept {
   return it->second.value;
 }
 
-void ResetAnimFloat(ImGuiID id, f32 value) noexcept {
-  if (ImGui::GetCurrentContext() == nullptr) {
-    return;
-  }
-  AnimStore &store = Store();
-  auto it = store.entries.find(id);
-  if (it != store.entries.end()) {
-    it->second.value = value;
-    it->second.last_frame = ImGui::GetFrameCount();
-  }
+f32 Presence(ImGuiID id, bool shown) noexcept {
+  const f32 t = AnimFloat(id, shown ? 1.0f : 0.0f, shown ? kOverlaySpeed : kLeaveSpeed, 0.0f);
+  return !shown && t < 0.02f ? 0.0f : EaseOutCubic(t);
 }
 
 ImVec4 LerpColor(const ImVec4 &a, const ImVec4 &b, f32 t) noexcept {
