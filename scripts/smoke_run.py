@@ -2,7 +2,9 @@
 """Run a Mosaic graphical sample for a bounded frame count and validate clean shutdown."""
 
 import argparse
+import ctypes
 import re
+import statistics
 import subprocess
 import sys
 import time
@@ -17,6 +19,51 @@ TROUBLE = re.compile(
     r"VUID-|Vulkan-Validation|\[Error\]|\bFATAL\b|assertion failed|unhandled exception",
     re.IGNORECASE,
 )
+
+
+class _MemoryCounters(ctypes.Structure):
+    """PROCESS_MEMORY_COUNTERS of the Windows API."""
+
+    _fields_ = [("cb", ctypes.c_ulong), ("PageFaultCount", ctypes.c_ulong)] + [
+        (name, ctypes.c_size_t)
+        for name in (
+            "PeakWorkingSetSize",
+            "WorkingSetSize",
+            "QuotaPeakPagedPoolUsage",
+            "QuotaPagedPoolUsage",
+            "QuotaPeakNonPagedPoolUsage",
+            "QuotaNonPagedPoolUsage",
+            "PagefileUsage",
+            "PeakPagefileUsage",
+        )
+    ]
+
+
+def private_memory_mb(process: subprocess.Popen) -> float | None:
+    """Memory that only this process uses, or None once it has ended."""
+    if sys.platform == "win32":
+        counters = _MemoryCounters(cb=ctypes.sizeof(_MemoryCounters))
+        query = ctypes.windll.kernel32.K32GetProcessMemoryInfo
+        query.argtypes = (ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong)
+        if process.poll() is not None or not query(
+            int(process._handle), ctypes.byref(counters), counters.cb
+        ):
+            return None
+        return counters.PagefileUsage / 2**20
+    try:
+        status = Path(f"/proc/{process.pid}/status").read_text(encoding="ascii")
+    except OSError:
+        return None
+    sizes = re.findall(r"^(?:RssAnon|VmSwap):\s+(\d+) kB", status, re.MULTILINE)
+    return sum(map(int, sizes)) / 2**10 if sizes else None
+
+
+def memory_growth_mb(samples: list[float]) -> float:
+    """Growth after warm-up: the last fifth of the run against the second fifth."""
+    fifth = len(samples) // 5
+    if fifth < 2:
+        raise RuntimeError(f"only {len(samples)} memory samples: run for more --frames")
+    return statistics.median(samples[-fifth:]) - statistics.median(samples[fifth : 2 * fifth])
 
 
 def main() -> int:
@@ -41,6 +88,11 @@ def main() -> int:
     )
     parser.add_argument(
         "--timeout", type=int, default=120, help="total time limit in seconds"
+    )
+    parser.add_argument(
+        "--max-growth-mb",
+        type=float,
+        help="fail if private memory grows by more than this after warm-up; for long runs",
     )
     parser.add_argument("--screenshot", type=Path, help="write one rendered frame as PNG")
     parser.add_argument(
@@ -83,7 +135,14 @@ def main() -> int:
                 stdout=stream,
                 stderr=subprocess.STDOUT,
             )
+            memory: list[float] = []
             try:
+                while process.poll() is None and args.max_growth_mb is not None:
+                    if time.monotonic() > deadline:
+                        break
+                    if (used := private_memory_mb(process)) is not None:
+                        memory.append(used)
+                    time.sleep(0.5)
                 process.wait(timeout=max(0, deadline - time.monotonic()))
             finally:
                 if process.poll() is None:
@@ -92,6 +151,11 @@ def main() -> int:
 
         if process.returncode:
             raise RuntimeError(f"{args.target} exited {process.returncode}")
+        if args.max_growth_mb is not None:
+            growth = memory_growth_mb(memory)
+            print(f"memory: {memory[-1]:.1f} MB at the end, {growth:+.1f} MB after warm-up")
+            if growth > args.max_growth_mb:
+                raise RuntimeError(f"memory grew by {growth:.1f} MB after warm-up")
         console = output.read_text(encoding="utf-8", errors="replace")
         # Loader messages describe layers installed on this machine, not the sample.
         failure = next(
