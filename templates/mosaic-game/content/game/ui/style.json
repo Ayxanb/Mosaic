@@ -1,0 +1,23 @@
+{
+  "tokens": {
+    "accent": "#2F6FB8FF",
+    "text": "#F2F6FCFF"
+  },
+  "classes": {
+    "score": {"text_color": "$text", "font_size": 28.0},
+    "title": {"text_color": "$text", "font_size": 30.0},
+    "menu": {
+      "bg_color": "#10151EF0",
+      "border": 1.0,
+      "border_color": "#4A5A70FF",
+      "size_px": [420.0, 560.0]
+    },
+    "item": {
+      "normal_color": "#263142FF",
+      "hover_color": "$accent",
+      "press_color": "#1F4C80FF",
+      "font_size": 20.0,
+      "size_px": [360.0, 38.0]
+    }
+  }
+}

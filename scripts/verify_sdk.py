@@ -29,7 +29,7 @@ CONSUMERS: dict[str, tuple[str, ...]] = {
     "physics": ("PHYSICS",),
     "audio": ("AUDIO",),
     "mosaic-starter": (),
-    "mosaic-game": ("GFX", "GFX_3D", "INPUT", "SLANG_SHADERS"),
+    "mosaic-game": ("GFX", "GFX_2D", "GFX_3D", "INPUT", "SLANG_SHADERS", "UI"),
 }
 
 CONSUMER_SOURCES: dict[str, Path] = {
