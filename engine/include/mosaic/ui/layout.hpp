@@ -11,12 +11,6 @@
 
 namespace mosaic::ui {
 
-/// Buttons clicked during one UpdateUILayoutAndButtons call.
-struct UIUpdateResult {
-  u32 clicked_count = 0u;
-  ecs::Entity last_clicked = ecs::InvalidEntity;
-};
-
 /// Headless-safe per-frame input snapshot consumed by StepUI.
 struct UIFrameInput {
   glm::vec2 viewport_px = {0.0f, 0.0f};
@@ -76,9 +70,5 @@ MOSAIC_UI_API void ArrangeUI(ecs::World &world, glm::vec2 viewport_px);
 /// Runs 2-pass MeasureUI + ArrangeUI, wheel scrolling, Tab/click focus navigation, and retained
 /// controls (Button, Checkbox, Slider, UTF-8 + IME TextInput).
 MOSAIC_UI_API UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input);
-
-/// Convenience wrapper for legacy callers: runs 2-pass layout and updates ButtonComponent state.
-MOSAIC_UI_API UIUpdateResult UpdateUILayoutAndButtons(ecs::World &world, glm::vec2 viewport_px,
-                                                      glm::vec2 mouse_px, bool mouse_down);
 
 } // namespace mosaic::ui

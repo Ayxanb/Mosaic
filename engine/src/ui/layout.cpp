@@ -799,14 +799,4 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
   return result;
 }
 
-UIUpdateResult UpdateUILayoutAndButtons(ecs::World &world, glm::vec2 viewport_px,
-                                        glm::vec2 mouse_px, bool mouse_down) {
-  UIFrameInput frame{};
-  frame.viewport_px = viewport_px;
-  frame.mouse_px = mouse_px;
-  frame.mouse_down = mouse_down;
-  const UIFrameResult res = StepUI(world, frame);
-  return UIUpdateResult{res.clicked_count, res.last_clicked};
-}
-
 } /* namespace mosaic::ui */

@@ -83,7 +83,7 @@ TEST_SUITE("Gfx2D") {
     CHECK(em.particles.empty());
   }
 
-  TEST_CASE("UpdateUILayoutAndButtons lays out VBox/HBox children and tracks button clicks") {
+  TEST_CASE("StepUI lays out VBox/HBox children and tracks button clicks") {
     World world;
     const glm::vec2 vp{800.0f, 600.0f};
     const Entity vbox = world.Create(), a = world.Create(), b = world.Create();
@@ -100,16 +100,19 @@ TEST_SUITE("Gfx2D") {
     world.Add<UISlotComponent>(b, UISlotComponent{.fill_v = 1.0f});
     world.Add<UIRectComponent>(b);
 
-    const UIUpdateResult r0 = UpdateUILayoutAndButtons(world, vp, {150.0f, 70.0f}, false);
+    const UIFrameResult r0 =
+        StepUI(world, {.viewport_px = vp, .mouse_px = {150.0f, 70.0f}, .mouse_down = false});
     CHECK(r0.clicked_count == 0u);
     CHECK(world.Get<UILayoutBoxComponent>(a).computed_pos.y == doctest::Approx(50.0f));
     CHECK(world.Get<UILayoutBoxComponent>(b).computed_pos.y == doctest::Approx(100.0f));
     CHECK(world.Get<UILayoutBoxComponent>(b).computed_size.y == doctest::Approx(70.0f));
     CHECK(world.Get<ButtonComponent>(a).hovered);
 
-    CHECK(UpdateUILayoutAndButtons(world, vp, {150.0f, 70.0f}, true).clicked_count == 0u);
+    CHECK(StepUI(world, {.viewport_px = vp, .mouse_px = {150.0f, 70.0f}, .mouse_down = true})
+              .clicked_count == 0u);
     CHECK(world.Get<ButtonComponent>(a).pressed);
-    const UIUpdateResult r2 = UpdateUILayoutAndButtons(world, vp, {150.0f, 70.0f}, false);
+    const UIFrameResult r2 =
+        StepUI(world, {.viewport_px = vp, .mouse_px = {150.0f, 70.0f}, .mouse_down = false});
     CHECK(r2.clicked_count == 1u);
     CHECK(r2.last_clicked == a);
 
@@ -124,7 +127,7 @@ TEST_SUITE("Gfx2D") {
     world.Add<UILayoutBoxComponent>(h0, UILayoutBoxComponent{.desired_size = {80.0f, 40.0f}});
     world.Add<UINodeComponent>(h1, UINodeComponent{.parent = hbox, .depth = 1u});
     world.Add<UILayoutBoxComponent>(h1, UILayoutBoxComponent{.desired_size = {100.0f, 40.0f}});
-    (void)UpdateUILayoutAndButtons(world, vp, {0.0f, 0.0f}, false);
+    (void)StepUI(world, {.viewport_px = vp, .mouse_px = {0.0f, 0.0f}, .mouse_down = false});
     CHECK(world.Get<UILayoutBoxComponent>(h1).computed_pos.x == doctest::Approx(100.0f));
   }
 
@@ -190,7 +193,7 @@ TEST_SUITE("Gfx2D") {
                                                       .size_px = {180.0f, 40.0f},
                                                       .anchor = {0.5f, 0.5f}});
 
-    (void)UpdateUILayoutAndButtons(world, vp, {0.0f, 0.0f}, false);
+    (void)StepUI(world, {.viewport_px = vp, .mouse_px = {0.0f, 0.0f}, .mouse_down = false});
     const auto &button = world.Get<ButtonComponent>(child);
     CHECK(button.position == glm::vec2{7.0f, 9.0f});
     CHECK(button.anchor == glm::vec2{0.5f, 0.5f});
@@ -198,7 +201,7 @@ TEST_SUITE("Gfx2D") {
     CHECK(world.Get<UILayoutBoxComponent>(child).computed_pos == glm::vec2{100.0f, 50.0f});
 
     world.Get<PanelComponent>(box).position = {10.0f, 20.0f};
-    (void)UpdateUILayoutAndButtons(world, vp, {0.0f, 0.0f}, false);
+    (void)StepUI(world, {.viewport_px = vp, .mouse_px = {0.0f, 0.0f}, .mouse_down = false});
     CHECK(world.Get<UILayoutBoxComponent>(child).computed_pos == glm::vec2{10.0f, 20.0f});
   }
 
