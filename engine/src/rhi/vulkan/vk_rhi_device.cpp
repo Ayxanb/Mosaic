@@ -174,7 +174,7 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
     const auto platform_extensions = window::GetRequiredSurfaceExtensions();
     if (platform_extensions.empty())
       return Failure("Vulkan surface extensions are unavailable");
-    extensions.assign(platform_extensions.begin(), platform_extensions.end());
+    extensions.insert(extensions.end(), platform_extensions.begin(), platform_extensions.end());
     if (has_instance_ext(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
       extensions.push_back(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
       if (has_instance_ext(VK_KHR_SURFACE_MAINTENANCE_1_EXTENSION_NAME))
