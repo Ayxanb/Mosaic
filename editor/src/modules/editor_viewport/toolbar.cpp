@@ -11,7 +11,6 @@
 #include <mosaic/core/cvar.hpp>
 
 #include "modules/editor_core/command_registry.hpp"
-#include "modules/editor_core/notifications.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 
@@ -23,14 +22,14 @@ namespace {
 constexpr f32 kButton = 28.0f;
 constexpr f32 kPadding = 4.0f;
 constexpr f32 kGroupGap = 9.0f;
-constexpr f32 kShadingWidth = 148.0f;
+constexpr f32 kShadingPadding = 10.0f;
+constexpr f32 kListWidth = 148.0f; // of the shading modes
 
 struct Pill {
   ImDrawList &draw_list;
   const ThemeTokens &theme;
   f32 scale;
   ImVec2 cursor;
-  bool tips_below = false; ///< For a pill at the top of its picture.
 
   /// Nearly opaque: a glass card would blur what lies under the panels, not the picture.
   void Background(ImVec2 min, ImVec2 max) const {
@@ -68,9 +67,8 @@ struct Pill {
     }
     // Beside the pill, not over its other items.
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip)) {
-      const f32 y = tips_below ? cursor.y + size.y + 10.0f * scale : cursor.y - 10.0f * scale;
-      ImGui::SetNextWindowPos({cursor.x + 0.5f * size.x, y}, ImGuiCond_Always,
-                              {0.5f, tips_below ? 0.0f : 1.0f});
+      ImGui::SetNextWindowPos({cursor.x + 0.5f * size.x, cursor.y - 10.0f * scale},
+                              ImGuiCond_Always, {0.5f, 1.0f});
       ImGui::SetTooltip("%s", tooltip.c_str());
     }
     cursor.x += size.x;
@@ -117,8 +115,8 @@ void Switch(const char *label, cvar::ICVar &variable) {
 
 } // namespace
 
-ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center, f32 opacity, f32 scale,
-                       ShadingMode &shading) {
+ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center, f32 room, f32 opacity,
+                       f32 scale, ShadingMode &shading) {
   const auto &[theme, shared, commands, gizmo, sky, icons, free_camera, toggle_free_camera] =
       context;
   // An open list of shading modes keeps its pill.
@@ -131,7 +129,21 @@ ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center, f32 
   }
   const f32 eased = EaseOutCubic(opacity);
   const f32 slide_y = std::round((1.0f - eased) * 8.0f * scale);
-  const f32 width = (6.0f * kButton + 3.0f * kGroupGap + kShadingWidth + 2.0f * kPadding) * scale;
+  const std::string shading_label =
+      std::format("{}  " ICON_LC_CHEVRON_UP, ShadingModeName(shading));
+  // As wide as its text, so that the pill covers no more of the picture than it has to say.
+  const f32 shading_width =
+      ImGui::CalcTextSize(shading_label.c_str()).x / scale + 2.0f * kShadingPadding;
+  f32 width = (6.0f * kButton + 3.0f * kGroupGap + shading_width + 2.0f * kPadding) * scale;
+  const auto fits = [&](f32 without) {
+    if (width <= room)
+      return true;
+    width -= without * scale;
+    return false;
+  };
+  const bool has_camera = fits(kButton + kGroupGap);
+  const bool has_space = fits(2.0f * kButton + kGroupGap);
+  const bool has_shading = fits(shading_width + kGroupGap);
   const f32 height = (kButton + 2.0f * kPadding) * scale;
   const ImVec2 min(std::round(bottom_center.x - 0.5f * width),
                    std::round(bottom_center.y - height) + slide_y);
@@ -165,43 +177,48 @@ ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center, f32 
                 Tip(commands, "Scale", "gizmo.scale"), false)) {
     gizmo.mode = GizmoMode::Scale;
   }
-  pill.Separator();
-  if (pill.Icon("space", gizmo.local ? ICON_LC_BOX : ICON_LC_GLOBE, false,
+  if (has_space)
+    pill.Separator();
+  if (has_space &&
+      pill.Icon("space", gizmo.local ? ICON_LC_BOX : ICON_LC_GLOBE, false,
                 Tip(commands, gizmo.local ? "Local axes" : "World axes", "gizmo.space"))) {
     gizmo.local = !gizmo.local;
   }
-  if (pill.Icon("snap", ICON_LC_MAGNET, gizmo.snap, Tip(commands, "Snapping", "snap.toggle"))) {
+  if (has_space &&
+      pill.Icon("snap", ICON_LC_MAGNET, gizmo.snap, Tip(commands, "Snapping", "snap.toggle"))) {
     gizmo.snap = !gizmo.snap;
   }
-  pill.Separator();
-  if (pill.Icon("free_cam", ICON_LC_NAVIGATION, free_camera,
+  if (has_camera)
+    pill.Separator();
+  if (has_camera &&
+      pill.Icon("free_cam", ICON_LC_NAVIGATION, free_camera,
                 Tip(commands, "Free camera", "viewport.free_camera")) &&
       toggle_free_camera != nullptr) {
     *toggle_free_camera = true;
   }
+  if (!has_shading) {
+    ImGui::PopStyleVar();
+    return {min, max};
+  }
   pill.Separator();
 
   const ImVec2 at = pill.cursor;
-  if (pill.Item("mode", kShadingWidth, listing, "How the view shows the scene")) {
+  if (pill.Item("mode", shading_width, listing, "How the view shows the scene")) {
     ImGui::OpenPopup("shading");
   }
-  const std::string_view name = ShadingModeName(shading);
-  const f32 line = ImGui::GetTextLineHeight();
-  const f32 text_y = at.y + 0.5f * (kButton * scale - line);
-  draw_list.AddText({at.x + 10.0f * scale, text_y}, pill.Color(theme.colors.text_primary),
-                    name.data(), name.data() + name.size());
-  draw_list.AddText({at.x + (kShadingWidth - 20.0f) * scale, text_y},
-                    pill.Color(theme.colors.text_muted), ICON_LC_CHEVRON_UP);
+  draw_list.AddText({std::floor(at.x + kShadingPadding * scale),
+                     std::floor(at.y + 0.5f * (kButton * scale - ImGui::GetTextLineHeight()))},
+                    pill.Color(theme.colors.text_primary), shading_label.c_str());
   ImGui::PopStyleVar();
 
-  ImGui::SetNextWindowPos({at.x + 0.5f * kShadingWidth * scale, min.y - 4.0f * scale},
+  ImGui::SetNextWindowPos({at.x + 0.5f * shading_width * scale, min.y - 4.0f * scale},
                           ImGuiCond_Always, {0.5f, 1.0f});
   if (ImGui::BeginPopup("shading")) {
     for (const ShadingMode mode : kShadingModes) {
       const bool supported = shared.Supports(mode);
       if (ImGui::Selectable(ShadingModeName(mode).data(), shading == mode,
                             supported ? ImGuiSelectableFlags_None : ImGuiSelectableFlags_Disabled,
-                            {kShadingWidth * scale, 0.0f})) {
+                            {kListWidth * scale, 0.0f})) {
         shading = mode;
       }
       if (!supported) {
@@ -213,64 +230,6 @@ ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center, f32 
     Switch("Sky", sky);
     Switch("Icons", icons);
     ImGui::EndPopup();
-  }
-  return {min, max};
-}
-
-ScreenRect DrawPlayBar(App &app, const CommandRegistry &commands, const ThemeTokens &theme,
-                       PlayMode play, ImVec2 top_center, f32 scale) {
-  if (commands.Find("play.stop") == nullptr) {
-    return {};
-  }
-  const f32 enter_t = AnimFloat(ImGui::GetID("##play_bar_enter"), 1.0f, kOverlaySpeed, 0.0f);
-  const f32 eased = EaseOutCubic(enter_t);
-  const f32 slide_y = -std::round((1.0f - eased) * 10.0f * scale);
-  const bool has_cam_toggle = commands.Find("viewport.game_camera") != nullptr;
-  const f32 buttons = has_cam_toggle ? 4.0f : 3.0f;
-  const f32 extra_gap = has_cam_toggle ? kGroupGap : 0.0f;
-  const f32 width = (buttons * kButton + extra_gap + 2.0f * kPadding) * scale;
-  const f32 height = (kButton + 2.0f * kPadding) * scale;
-  const ImVec2 min(std::round(top_center.x - 0.5f * width), std::round(top_center.y) + slide_y);
-  const ImVec2 max(min.x + width, min.y + height);
-  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(0.05f, eased));
-  Pill pill{*ImGui::GetWindowDrawList(),
-            theme,
-            scale,
-            {min.x + kPadding * scale, min.y + kPadding * scale},
-            true};
-  pill.Background(min, max);
-
-  const bool paused = play == PlayMode::Paused;
-  const char *chosen = nullptr;
-  if (pill.Icon("play_pause", paused ? ICON_LC_PLAY : ICON_LC_PAUSE, false,
-                Tip(commands, paused ? "Resume" : "Pause", "play.pause"))) {
-    chosen = "play.pause";
-  }
-  ImGui::BeginDisabled(!paused);
-  if (pill.Icon("play_step", ICON_LC_STEP_FORWARD, false,
-                Tip(commands, "Single step", "play.step"))) {
-    chosen = "play.step";
-  }
-  ImGui::EndDisabled();
-  if (pill.Icon("play_stop", ICON_LC_SQUARE, false, Tip(commands, "Stop", "play.stop"))) {
-    chosen = "play.stop";
-  }
-  if (has_cam_toggle) {
-    pill.Separator();
-    const CommandDesc *cam_cmd = commands.Find("viewport.game_camera");
-    const bool active = cam_cmd->checked && cam_cmd->checked(app);
-    if (pill.Icon("play_cam", ICON_LC_VIDEO, active,
-                  Tip(commands, active ? "Using game camera" : "Using editor camera",
-                      "viewport.game_camera"))) {
-      chosen = "viewport.game_camera";
-    }
-  }
-  ImGui::PopStyleVar();
-  if (chosen != nullptr) {
-    const VoidResult ran = commands.Run(app, chosen);
-    if (Notifications *notices = app.Query<Notifications>(); !ran && notices != nullptr) {
-      notices->Post(chosen, NoticeLevel::Error, "The command failed", ran.error().message);
-    }
   }
   return {min, max};
 }

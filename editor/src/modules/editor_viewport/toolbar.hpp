@@ -54,16 +54,10 @@ struct ToolbarContext {
 };
 
 /// The pill of one picture: gizmo mode, space, snapping and how the picture shows the scene. Its
-/// bottom is centered on `bottom_center`, at `opacity`. Returns the area it takes, empty when it is
-/// faded out. Ids are scoped by the caller's ImGui id stack.
-[[nodiscard]] ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center,
+/// bottom is centered on `bottom_center`, at `opacity`. In less than `room` pixels it leaves out
+/// the free camera first, then space and snapping, then the shading. Returns the area it takes,
+/// empty when it is faded out. Ids are scoped by the caller's ImGui id stack.
+[[nodiscard]] ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center, f32 room,
                                      f32 opacity, f32 scale, ShadingMode &shading);
-
-/// The pill of a scene that plays: pause, single step and stop, which run the commands play.pause,
-/// play.step and play.stop. Its top is centered on `top_center`. Returns the area it takes, empty
-/// when there are no such commands.
-[[nodiscard]] ScreenRect DrawPlayBar(App &app, const CommandRegistry &commands,
-                                     const ThemeTokens &theme, PlayMode play, ImVec2 top_center,
-                                     f32 scale);
 
 } // namespace mosaic::editor

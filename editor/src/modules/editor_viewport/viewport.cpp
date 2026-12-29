@@ -477,8 +477,7 @@ void Viewport::Navigate(size_t index, f32 delta_seconds) {
   const ImGuiIO &io = ImGui::GetIO();
   const ImVec2 mouse = io.MousePos;
   const bool hovered = ImGui::IsWindowHovered() && view.area.Contains(mouse) &&
-                       !view.pill.Contains(mouse) && !view.cube.Contains(mouse) &&
-                       !play_bar_.Contains(mouse);
+                       !view.pill.Contains(mouse) && !view.cube.Contains(mouse);
   const bool moved = io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f;
   view.still_seconds = (moved && view.area.Contains(mouse)) || view.pill.Contains(mouse)
                            ? 0.0f
@@ -740,7 +739,7 @@ bool Viewport::Manipulate(size_t index, const ThemeTokens &theme, f32 scale) {
   ImGuiIO &io = ImGui::GetIO();
   const ImVec2 mouse = io.MousePos;
   if (!gizmo_drag_ && (io.KeyCtrl || !view.area.Contains(mouse) || view.pill.Contains(mouse) ||
-                       play_bar_.Contains(mouse) || view.cube.Contains(mouse))) {
+                       view.cube.Contains(mouse))) {
     io.MousePos = {-1e6f, -1e6f};
   }
   const bool changed =
@@ -960,22 +959,24 @@ void Viewport::Render(UiFrame &frame, size_t index, const ThemeTokens &theme, f3
 
 void Viewport::DrawHelp(const ScreenRect &area, const ThemeTokens &theme, f32 scale) const {
   const CommandDesc *const palette = app_.Query<CommandRegistry>()->Find("palette.open");
-  const std::string help =
-      palette != nullptr && palette->shortcut
-          ? std::format("This scene is empty. Press {} and choose a Create command.",
-                        FormatKeyChord(*palette->shortcut))
-          : "This scene is empty. Choose a Create command to add something.";
+  const std::string help = palette != nullptr && palette->shortcut
+                               ? std::format("Empty scene. Press {} to create something.",
+                                             FormatKeyChord(*palette->shortcut))
+                               : "Empty scene. The Create menu adds something.";
   const ImVec2 size = ImGui::CalcTextSize(help.c_str());
-  const ImVec2 center(0.5f * (area.min.x + area.max.x), area.min.y + 0.62f * area.Height());
+  if (size.x + 40.0f * scale > area.max.x - area.min.x)
+    return; // half a sentence helps nobody
+  // Quiet, and low enough to stay out of the way of what is made first.
+  const ImVec2 center(0.5f * (area.min.x + area.max.x), area.max.y - 78.0f * scale);
   const ImVec2 at(std::round(center.x - 0.5f * size.x), std::round(center.y - 0.5f * size.y));
-  const ImVec2 pad(12.0f * scale, 7.0f * scale);
+  const ImVec2 pad(12.0f * scale, 5.0f * scale);
   glm::vec4 surface = theme.glass_overlays.surface;
-  surface.a = std::max(surface.a, 0.9f);
+  surface.a = std::max(surface.a, 0.8f);
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   draw_list.AddRectFilled({at.x - pad.x, at.y - pad.y},
                           {at.x + size.x + pad.x, at.y + size.y + pad.y}, ToImU32(surface),
-                          theme.geometry.control_rounding_px * scale);
-  draw_list.AddText(at, ToImU32(theme.colors.text_primary), help.c_str());
+                          0.5f * size.y + pad.y);
+  draw_list.AddText(at, ToImU32(theme.colors.text_muted), help.c_str());
 }
 
 void Viewport::DrawFreeCameraBanner(const ScreenRect &area, const ThemeTokens &theme,
@@ -984,8 +985,7 @@ void Viewport::DrawFreeCameraBanner(const ScreenRect &area, const ThemeTokens &t
                                        "Scroll Speed ({:.1f})  |  Esc Exit",
                                        fly_speed_);
   const ImVec2 size = ImGui::CalcTextSize(text.c_str());
-  const f32 top = (document_.Play() != PlayMode::Editing ? play_bar_.max.y + 8.0f * scale
-                                                         : area.min.y + 10.0f * scale);
+  const f32 top = area.min.y + 10.0f * scale;
   const ImVec2 pad(12.0f * scale, 5.0f * scale);
   const ImVec2 min(std::round(0.5f * (area.min.x + area.max.x - size.x) - pad.x), std::round(top));
   const ImVec2 max(min.x + size.x + 2.0f * pad.x, min.y + size.y + 2.0f * pad.y);
@@ -1016,8 +1016,7 @@ void Viewport::Draw(UiFrame &frame) {
 
   if (document_.Play() == PlayMode::Playing) {
     const ImVec2 mouse = ImGui::GetIO().MousePos;
-    const bool over_view0 = views_[0]->area.Contains(mouse) && !views_[0]->pill.Contains(mouse) &&
-                            !play_bar_.Contains(mouse);
+    const bool over_view0 = views_[0]->area.Contains(mouse) && !views_[0]->pill.Contains(mouse);
     const bool hovered =
         ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) && over_view0;
     const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
@@ -1083,11 +1082,11 @@ void Viewport::Draw(UiFrame &frame) {
             : std::clamp(1.0f - (view.still_seconds - kPillSeconds) / kPillFadeSeconds, 0.0f, 1.0f);
     bool toggle_free = false;
     ImGui::PushID(static_cast<int>(i));
-    view.pill =
-        DrawToolbar({theme, *shared_ref_, *app_.Query<CommandRegistry>(), gizmo_, *sky_, *icons_,
-                     IsFreeCamera(), &toggle_free},
-                    {0.5f * (view.area.min.x + view.area.max.x), view.area.max.y - 10.0f * scale},
-                    opacity, scale, view.shading);
+    view.pill = DrawToolbar(
+        {theme, *shared_ref_, *app_.Query<CommandRegistry>(), gizmo_, *sky_, *icons_,
+         IsFreeCamera(), &toggle_free},
+        {0.5f * (view.area.min.x + view.area.max.x), view.area.max.y - 10.0f * scale},
+        view.area.max.x - view.area.min.x - 16.0f * scale, opacity, scale, view.shading);
     ImGui::PopID();
     if (toggle_free) {
       active_ = i;
@@ -1100,13 +1099,6 @@ void Viewport::Draw(UiFrame &frame) {
   }
   for (size_t i = 0; i < count; ++i) {
     DropTarget(i);
-  }
-  // Last, because its commands exchange the world that everything above has drawn.
-  play_bar_ = {};
-  if (document_.Play() != PlayMode::Editing) {
-    play_bar_ =
-        DrawPlayBar(app_, *app_.Query<CommandRegistry>(), theme, document_.Play(),
-                    {0.5f * (panel.min.x + panel.max.x), panel.min.y + 10.0f * scale}, scale);
   }
   if (drag_.kind == DragKind::Free) {
     DrawFreeCameraBanner(views_[drag_.view]->area, theme, scale);
