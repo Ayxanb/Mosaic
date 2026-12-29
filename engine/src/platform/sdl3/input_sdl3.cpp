@@ -185,6 +185,7 @@ void Update() {
   in.wheel_delta = 0;
   in.hwheel_delta = 0;
   g_raw_key_events.clear();
+  g_text_queue.clear();
 }
 
 } /* namespace mosaic::input */

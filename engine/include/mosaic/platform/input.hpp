@@ -33,8 +33,8 @@ MOSAIC_PLATFORM_API bool IsMouseCaptured();
 MOSAIC_PLATFORM_API void SetCaptureGamepad(bool capture);
 MOSAIC_PLATFORM_API bool IsGamepadCaptured();
 
-/// UTF-32 codepoints queued since the last ClearTextInput. Does not clear; the view is valid until
-/// the next event pump or clear.
+/// UTF-32 codepoints typed since the last Update or ClearTextInput. Does not clear; the view is
+/// valid until the next event pump, Update or clear.
 MOSAIC_PLATFORM_API std::span<const u32> DrainTextInput();
 MOSAIC_PLATFORM_API void ClearTextInput();
 

@@ -35,6 +35,8 @@ TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture")
   input::internal::ProcessButton(input::Buttons::Left, true);
   input::internal::ProcessMouseWheel(120);
   input::internal::ProcessMouseHWheel(-120);
+  input::internal::ProcessTextInput(U'a');
+  CHECK(input::DrainTextInput().size() == 1u);
 
   CHECK_FALSE(input::IsKeyDown(input::Keys::A));
   CHECK(input::IsKeyHeldRaw(input::Keys::A));
@@ -53,8 +55,9 @@ TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture")
   CHECK_FALSE(raw_events[0].repeat);
   CHECK(raw_events[1].repeat);
 
-  /* Next frame Update rolls key state and clears raw key events + wheel deltas. */
+  /* Next frame Update rolls key state and clears raw key events, text + wheel deltas. */
   input::Update();
+  CHECK(input::DrainTextInput().empty());
   CHECK(input::DrainRawKeyEvents().empty());
   CHECK(input::GetMouseWheelDeltaRaw() == 0);
   CHECK(input::GetMouseHWheelDeltaRaw() == 0);
