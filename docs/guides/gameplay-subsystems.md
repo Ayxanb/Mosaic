@@ -100,7 +100,6 @@ mosaic::VoidResult DropCrate() {
 ```
 
 - **Teleport trap:** Never write `TransformComponent::position` directly on a simulated body—`BeginFixedStep` reverts it. Always call `physics.Teleport(world, entity, pos, rot)`.
-- **Large worlds:** Use `physics.ShiftOrigin(world, offset)` at fixed-step boundaries for floating-origin rebasing.
 - **Events:** `ContactEvents()` and `TriggerEvents()` return spans valid until the next step or `ResetWorld()`.
 
 ## 2. Spatial Audio (`mosaic::audio` — miniaudio)
@@ -236,7 +235,7 @@ The flags are global and stay set until you clear them. The UI can still read th
 
 ## 4. Skeletal Animation & GPU Skinning (`mosaic::animation`, `mosaic::anim_gfx`)
 
-Headers: `<mosaic/animation/anim_graph.hpp>`, `<mosaic/animation/anim_graph_builder.hpp>`, `<mosaic/animation/locomotion.hpp>`, `<mosaic/animation/ik.hpp>`, `<mosaic/animation/inertialization.hpp>`, `<mosaic/animation/montage.hpp>`, `<mosaic/animation/root_motion.hpp>`, `<mosaic/animation/components.hpp>`, `<mosaic/animation/module.hpp>`, `<mosaic/anim_gfx/gpu_skinning_runtime.hpp>`.
+Headers: `<mosaic/animation/anim_graph.hpp>`, `<mosaic/animation/locomotion.hpp>`, `<mosaic/animation/ik.hpp>`, `<mosaic/animation/inertialization.hpp>`, `<mosaic/animation/montage.hpp>`, `<mosaic/animation/root_motion.hpp>`, `<mosaic/animation/components.hpp>`, `<mosaic/animation/module.hpp>`, `<mosaic/anim_gfx/gpu_skinning_runtime.hpp>`.
 
 - **`mosaic::animation`** is **100% headless-safe** (pure math: poses, blend graphs, locomotion, inertialization, IK including TwoBone/FootIK/LookAt/FABRIK, root motion, montages, notifies).
 - **`mosaic::anim_gfx`** is the isolated GPU bridge. `GpuSkinningPass` follows the pass contract: `AddToGraph` takes every `GpuSkinnedMesh` with its pose behind one barrier pair and returns the handles to pass as `Forward3DFrameInput::geometry_reads`. Each mesh cycles through a 4-buffer ring (`kSkinnedBuffers = kFramesInFlight + 1u`), so after `AddToGraph`, point the registered mesh at `SkinnedVertexBuffer()` (`GpuScene::SetExternalMeshVertexBuffer`) and submit it with `prev_skinned_vb_slot = PreviousSkinnedVertexSlot()` to get correct motion vectors.
@@ -244,7 +243,7 @@ Headers: `<mosaic/animation/anim_graph.hpp>`, `<mosaic/animation/anim_graph_buil
 
 ```mermaid
 flowchart LR
-    B["AnimGraphBuilder"] -->|Build| A["AnimGraphAsset"] -->|Compile| D["AnimGraphDef (shared)"]
+    A["AnimGraphAsset"] -->|Compile| D["AnimGraphDef (shared)"]
     D --> C["AnimGraphContext (one per character)"] -->|Evaluate| P["pose"] --> G["anim_gfx skinning (optional)"]
 ```
 
@@ -253,19 +252,26 @@ flowchart LR
 The skeleton and clips come from `LoadMesh` and `LoadAnimationClips` (see [Assets & Modding](assets-and-modding.md)); the clip names must match theirs.
 
 ```cpp
-#include <utility>
 #include <vector>
 
 #include <mosaic/animation/anim_graph.hpp>
-#include <mosaic/animation/anim_graph_builder.hpp>
 
 mosaic::Result<mosaic::animation::AnimGraphDef> BuildLocomotionGraph() {
-  mosaic::animation::AnimGraphBuilder builder;
-  builder.Float("speed");
-  const auto move = builder.BlendSpace1D(
-      {.x_var = "speed", .samples = {{"Idle", 0.0f}, {"Walk", 1.5f}, {"Run", 4.0f}}});
-  MOSAIC_TRY_ASSIGN(const auto asset, std::move(builder).Build(move));
-  return mosaic::animation::Compile(asset);
+  using namespace mosaic::animation;
+  AnimGraphAsset graph;
+  graph.variables = {{.name = "speed", .type = VarType::Float}};
+  graph.nodes.resize(2u);
+
+  GraphNode &move = graph.nodes[0];
+  move.kind = NodeKind::BlendSpace1D;
+  move.x_var = "speed";
+  move.samples_1d = {{"Idle", 0.0f}, {"Walk", 1.5f}, {"Run", 4.0f}};
+
+  GraphNode &result = graph.nodes[1];
+  result.kind = NodeKind::Result;
+  result.inputs = {0u}; /* the pose of node 0 */
+  graph.result_node = 1u;
+  return Compile(graph);
 }
 
 void Animate(const mosaic::animation::AnimGraphDef &graph,

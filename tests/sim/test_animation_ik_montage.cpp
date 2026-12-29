@@ -1,7 +1,6 @@
 #include <doctest.h>
 
 #include <mosaic/animation/anim_graph.hpp>
-#include <mosaic/animation/anim_graph_builder.hpp>
 #include <mosaic/animation/animation_system.hpp>
 #include <mosaic/animation/components.hpp>
 #include <mosaic/animation/ik.hpp>
@@ -14,6 +13,8 @@
 #include <mosaic/ecs/system_context.hpp>
 #include <mosaic/ecs/system_scheduler.hpp>
 #include <mosaic/ecs/world.hpp>
+
+#include "anim_graph_builder.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
