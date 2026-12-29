@@ -520,6 +520,86 @@ jobs:
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
 
+  # Configurations that no pull request builds, so that none breaks unseen before a release.
+  linux-weekly:
+    name: Linux Weekly (${{ matrix.name }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Shipping
+            run: python3 scripts/verify.py --skip-checks --preset linux-vulkan-shipping
+          - name: Shared Vulkan
+            run: |
+              xvfb-run -a python3 scripts/verify.py --skip-checks --preset linux-vulkan-shared-debug
+              python3 scripts/verify_sdk.py --preset linux-vulkan-shared-debug
+          - name: Tracy and deterministic FP
+            run: |
+              cmake --preset linux-gcc14-debug -DMOSAIC_ENABLE_TRACY=ON -DMOSAIC_DETERMINISTIC_FP=ON
+              cmake --build --preset linux-gcc14-debug
+              ctest --preset linux-gcc14-debug --output-on-failure
+          - name: Benchmarks
+            run: |
+              cmake --preset linux-gcc14-debug -DCMAKE_BUILD_TYPE=Release -DMOSAIC_BUILD_BENCHMARKS=ON
+              cmake --build --preset linux-gcc14-debug --target mosaic_bench
+              ctest --preset linux-gcc14-debug -L benchmark --no-tests=error --verbose
+    env:
+      VULKAN_SDK_VERSION: "1.4.341.1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Install toolchain, Vulkan headers, and Mesa Lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake \
+            ninja-build \
+            g++-14 \
+            gcc-14 \
+            vulkan-tools \
+            mesa-vulkan-drivers \
+            xvfb \
+            zlib1g-dev \
+            libx11-dev \
+            libxext-dev \
+            libxrandr-dev \
+            libxcursor-dev \
+            libxi-dev \
+            libxfixes-dev \
+            libxss-dev \
+            libxtst-dev \
+            libwayland-dev \
+            libxkbcommon-dev \
+            libdrm-dev \
+            libgbm-dev \
+            pkg-config
+
+      - name: Locate Mesa Lavapipe ICD
+        run: |
+          icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json 2>/dev/null | head -n 1)"
+          if [ -z "$icd" ]; then
+            echo "No Mesa Lavapipe ICD JSON found under /usr/share/vulkan/icd.d/:"
+            ls -la /usr/share/vulkan/icd.d/ || true
+            exit 1
+          fi
+          echo "Using Lavapipe ICD: $icd"
+          echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+          echo "VK_DRIVER_FILES=$icd" >> "$GITHUB_ENV"
+
+      # The engine needs Vulkan 1.4 headers, which are newer than the distribution's.
+      - name: Install Vulkan SDK headers and loader
+        uses: humbletim/install-vulkan-sdk@v1.2
+        with:
+          version: ${{ env.VULKAN_SDK_VERSION }}
+
+      - name: Build and test
+        run: ${{ matrix.run }}
+
   linux-libfuzzer:
     name: Linux libFuzzer (Clang, ASan)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
