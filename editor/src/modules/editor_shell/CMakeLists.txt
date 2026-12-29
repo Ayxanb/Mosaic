@@ -1,6 +1,7 @@
 editor_add_library(shell
   SOURCES
     command_palette.cpp
+    dialogs.cpp
     dock_layout.cpp
     drawer.cpp
     editor_shell.cpp
@@ -8,11 +9,11 @@ editor_add_library(shell
     notice_view.cpp
     panel_layout.cpp
     shell_widgets.cpp
+    shortcut_editor.cpp
     sidebar.cpp
     spring.cpp
     status_bar.cpp
     title_bar.cpp
-    dialogs.cpp
     user_state.cpp
     workspace.cpp
   HEADERS

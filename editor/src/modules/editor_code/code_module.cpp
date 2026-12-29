@@ -76,6 +76,7 @@ VoidResult Activate(App &app) {
                               .category = "Code",
                               .icon = ICON_LC_BLOCKS,
                               .enabled = &HasProject,
+                              .needs = "Open a project first.",
                               .run = [tools](App &) -> VoidResult {
                                 tools->OpenSettings(2);
                                 return {};
@@ -85,6 +86,7 @@ VoidResult Activate(App &app) {
                               .category = "Code",
                               .icon = ICON_LC_PUZZLE,
                               .enabled = &HasProject,
+                              .needs = "Open a project first.",
                               .run = [tools](App &) -> VoidResult {
                                 tools->OpenNewModule();
                                 return {};
@@ -94,6 +96,7 @@ VoidResult Activate(App &app) {
                               .category = "Code",
                               .icon = ICON_LC_FILE_CODE_2,
                               .enabled = &HasProject,
+                              .needs = "Open a project first.",
                               .run = [tools](App &) -> VoidResult {
                                 tools->OpenNewCppFile({});
                                 return {};
@@ -103,6 +106,7 @@ VoidResult Activate(App &app) {
                               .category = "Code",
                               .icon = ICON_LC_EXTERNAL_LINK,
                               .enabled = &HasProject,
+                              .needs = "Open a project first.",
                               .run = [tools](App &) -> VoidResult {
                                 tools->OpenProjectInEditor();
                                 return {};
@@ -112,6 +116,7 @@ VoidResult Activate(App &app) {
                               .category = "Code",
                               .icon = ICON_LC_WRENCH,
                               .enabled = &HasProject,
+                              .needs = "Open a project first.",
                               .run = [tools](App &) -> VoidResult {
                                 tools->InitializeProject();
                                 return {};

@@ -61,6 +61,7 @@ constexpr const char *kCommands[] = {"play.toggle", "play.pause",  "play.step", 
                              return app.Query<GameBuild>()->IsRunning() ||
                                     !app.Query<GameLibrary>()->BuildCommands().empty();
                            },
+                       .needs = "The project has no build commands in game.json.",
                        .run = [](App &app) -> VoidResult {
                          app.Query<GameBuild>()->Toggle();
                          return {};
@@ -95,6 +96,7 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
        .icon = ICON_LC_PAUSE,
        .shortcut = KeyChord{.key = Keys::F6},
        .enabled = &IsRunning,
+       .needs = "Play the scene first.",
        .checked = &IsPaused,
        .run = [](App &app) { return app.Query<PlaySession>()->SetPaused(!IsPaused(app)); }}));
   MOSAIC_TRY(commands.Add({.id = kCommands[2],
@@ -103,6 +105,7 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
                            .icon = ICON_LC_STEP_FORWARD,
                            .shortcut = KeyChord{.key = Keys::F10},
                            .enabled = &IsPaused,
+                           .needs = "Pause the game first.",
                            .run = [](App &app) { return app.Query<PlaySession>()->Step(); }}));
   MOSAIC_TRY(commands.Add({.id = kCommands[3],
                            .title = "Stop",
@@ -110,12 +113,14 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
                            .icon = ICON_LC_SQUARE,
                            .shortcut = KeyChord{.key = Keys::F5, .shift = true},
                            .enabled = &IsRunning,
+                           .needs = "Play the scene first.",
                            .run = &Stop}));
   MOSAIC_TRY(commands.Add({.id = kCommands[4],
                            .title = "Load Game Code",
                            .category = "Play",
                            .icon = ICON_LC_REFRESH_CW,
                            .enabled = [](App &app) { return app.Query<GameLibrary>()->IsNamed(); },
+                           .needs = "The project has no game library in game.json.",
                            .run = [](App &app) { return app.Query<GameLibrary>()->Load(); }}));
   MOSAIC_TRY(commands.Add({.id = kCommands[5],
                            .title = "Show Output",

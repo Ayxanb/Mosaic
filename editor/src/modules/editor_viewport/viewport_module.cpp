@@ -99,6 +99,7 @@ constexpr std::array kCommands = {
              return SelectedMesh(app) != nullptr &&
                     app.Query<serialize::TypeRegistry>()->Find("mesh_collider") != nullptr;
            },
+       .needs = "Select an entity with a mesh first.",
        .run = [convex](App &app) -> VoidResult {
          const ecs::MeshAssetComponent *const mesh = SelectedMesh(app);
          if (mesh == nullptr) {
@@ -235,6 +236,7 @@ constexpr std::array kCommands = {
                              .icon = mode.icon,
                              .shortcut = KeyChord{.key = mode.key},
                              .enabled = &NotFlying,
+                             .needs = "Not while the camera flies.",
                              .run = mode.run}));
   }
   MOSAIC_TRY(commands.Add({.id = "gizmo.space",
@@ -243,6 +245,7 @@ constexpr std::array kCommands = {
                            .icon = ICON_LC_GLOBE,
                            .shortcut = KeyChord{.key = Keys::X},
                            .enabled = &NotFlying,
+                           .needs = "Not while the camera flies.",
                            .checked = [](App &app) { return View(app).Gizmo().local; },
                            .run = [](App &app) -> VoidResult {
                              View(app).Gizmo().local = !View(app).Gizmo().local;
@@ -265,6 +268,7 @@ constexpr std::array kCommands = {
        .shortcut = KeyChord{.key = Keys::F},
        .enabled =
            [](App &app) { return NotFlying(app) && !app.Query<SelectionService>()->IsEmpty(); },
+       .needs = "Select an entity first.",
        .run = [](App &app) -> VoidResult {
          View(app).FocusSelection();
          return {};

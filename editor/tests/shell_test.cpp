@@ -26,6 +26,7 @@
 #include "modules/editor_shell/editor_shell.hpp"
 #include "modules/editor_shell/hit_test.hpp"
 #include "modules/editor_core/notifications.hpp"
+#include "modules/editor_shell/shortcut_editor.hpp"
 #include "modules/editor_shell/spring.hpp"
 #include "modules/editor_shell/user_state.hpp"
 #include "modules/editor_shell/workspace.hpp"
@@ -602,4 +603,28 @@ TEST_CASE("the shell registers its commands, applies the keymaps and keeps the a
 
   ImGui::DestroyContext();
   REQUIRE(core.deactivate(*app).has_value());
+}
+
+TEST_CASE("the shortcut editor gives the next keys to the command that waits") {
+  UiRegistry panels;
+  int updates = 0;
+  auto app = App::Create({.install_crash_handler = false});
+  REQUIRE(app.has_value());
+  REQUIRE(
+      panels
+          .AddOverlay({.id = "quiet",
+                       .draw = [](UiFrame &) {},
+                       .update = [&](App &, f32 seconds) { updates += seconds > 0.0f ? 1 : 0; }})
+          .has_value());
+  REQUIRE(panels.AddOverlay({.id = "none", .draw = [](UiFrame &) {}}).has_value());
+  panels.Update(*app, 0.1f); // also without an update
+  CHECK(updates == 1);
+
+  // Without a command that waits, keys go nowhere.
+  CommandRegistry commands;
+  REQUIRE(commands.Add({.id = "a", .run = [](App &) -> VoidResult { return {}; }}).has_value());
+  ShortcutEditor editor;
+  editor.Open();
+  editor.Press(commands, {.key = input::Keys::A, .ctrl = true});
+  CHECK_FALSE(commands.Find("a")->shortcut);
 }

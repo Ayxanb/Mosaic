@@ -190,6 +190,21 @@ struct Check {
         std::printf("active: %.*s\n", static_cast<int>(active.size()), active.data());
       }
     }
+    if (scene == "shortcuts") {
+      // Waits for the keys of the first command that the search leaves.
+      if (frame == 3u)
+        Run("keys.edit");
+      if (frame == 12u)
+        io.AddInputCharactersUTF8("sidebar");
+      const ImGuiWindow *const card = ImGui::FindWindowByName("##shell_shortcuts");
+      if (frame == 30u && card != nullptr)
+        io.AddMousePosEvent(card->Pos.x + card->Size.x - 160.0f * Scale(),
+                            card->Pos.y + 135.0f * Scale());
+      if (frame == 34u || frame == 36u)
+        io.AddMouseButtonEvent(ImGuiMouseButton_Left, frame == 34u);
+      if (frame == 45u || frame == 47u)
+        Key(input::Keys::F9, frame == 45u);
+    }
     if (scene == "menu") {
       if (frame == 5u)
         io.AddMousePosEvent(245.0f * Scale(), 17.0f * Scale());

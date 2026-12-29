@@ -98,6 +98,7 @@ struct AssetServices {
                     .category = "Assets",
                     .icon = ICON_LC_REFRESH_CW,
                     .enabled = [](App &app) { return app.Query<ProjectManager>()->IsOpen(); },
+                    .needs = "Open a project first.",
                     .run = [](App &app) -> VoidResult {
                       app.Query<AssetServices>()->library.Refresh();
                       return {};
@@ -109,6 +110,7 @@ struct AssetServices {
        .icon = ICON_LC_EYE,
        .enabled =
            [](App &app) { return !app.Query<AssetServices>()->panel.SelectedFile().empty(); },
+       .needs = "Select a file in Assets first.",
        .run = [](App &app) -> VoidResult {
          app.Query<AssetPreview>()->Show(app.Query<AssetServices>()->panel.SelectedFile());
          return {};

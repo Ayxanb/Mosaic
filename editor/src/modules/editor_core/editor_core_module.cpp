@@ -63,6 +63,7 @@ namespace {
                            .category = "Scene",
                            .shortcut = KeyChord{.key = Keys::O, .ctrl = true},
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) { return Files(app).ChooseScene(); }}));
   MOSAIC_TRY(commands.Add({.id = "scene.save",
                            .title = "Save Scene",
@@ -79,6 +80,7 @@ namespace {
                            .category = "Scene",
                            .shortcut = KeyChord{.key = Keys::S, .ctrl = true, .shift = true},
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) -> VoidResult {
                              if (!RefusesToSave(app)) {
                                MOSAIC_TRY(Files(app).SaveSceneAs());
@@ -90,16 +92,19 @@ namespace {
                            .category = "Project",
                            .shortcut = KeyChord{.key = Keys::O, .ctrl = true, .shift = true},
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) { return Files(app).ChooseProject(); }}));
   MOSAIC_TRY(commands.Add({.id = "project.new",
                            .title = "New Project...",
                            .category = "Project",
                            .enabled = &HasDialogs,
+                           .needs = "This system has no file dialogs.",
                            .run = [](App &app) { return Files(app).ChooseNewProject(); }}));
   return commands.Add({.id = "project.close",
                        .title = "Close Project",
                        .category = "Project",
                        .enabled = [](App &app) { return app.Query<ProjectManager>()->IsOpen(); },
+                       .needs = "No project is open.",
                        .run = [](App &app) -> VoidResult {
                          Files(app).CloseProject();
                          return {};
@@ -113,18 +118,21 @@ namespace {
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::Z, .ctrl = true},
                            .enabled = [](App &app) { return app.Query<UndoStack>()->CanUndo(); },
+                           .needs = "There is nothing to undo.",
                            .run = [](App &app) { return app.Query<UndoStack>()->Undo(); }}));
   MOSAIC_TRY(commands.Add({.id = "edit.redo",
                            .title = "Redo",
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::Y, .ctrl = true},
                            .enabled = [](App &app) { return app.Query<UndoStack>()->CanRedo(); },
+                           .needs = "There is nothing to redo.",
                            .run = [](App &app) { return app.Query<UndoStack>()->Redo(); }}));
   MOSAIC_TRY(commands.Add({.id = "edit.delete",
                            .title = "Delete",
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::Delete},
                            .enabled = &HasSelection,
+                           .needs = "Select an entity first.",
                            .run = [](App &app) {
                              const EditContext ctx = Context(app);
                              return app.Query<UndoStack>()->Execute(
@@ -135,6 +143,7 @@ namespace {
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::D, .ctrl = true},
                            .enabled = &HasSelection,
+                           .needs = "Select an entity first.",
                            .run = [](App &app) {
                              const EditContext ctx = Context(app);
                              return app.Query<UndoStack>()->Execute(
@@ -145,6 +154,7 @@ namespace {
                            .category = "Edit",
                            .shortcut = KeyChord{.key = Keys::C, .ctrl = true},
                            .enabled = &HasSelection,
+                           .needs = "Select an entity first.",
                            .run = [](App &app) -> VoidResult {
                              const EditContext ctx = Context(app);
                              return app.Query<EntityClipboard>()->Copy(ctx, ctx.selection.Ids());
@@ -155,6 +165,7 @@ namespace {
        .category = "Edit",
        .shortcut = KeyChord{.key = Keys::X, .ctrl = true},
        .enabled = &HasSelection,
+       .needs = "Select an entity first.",
        .run = [](App &app) -> VoidResult {
          const EditContext ctx = Context(app);
          MOSAIC_TRY(app.Query<EntityClipboard>()->Copy(ctx, ctx.selection.Ids()));
@@ -166,6 +177,7 @@ namespace {
                     .category = "Edit",
                     .shortcut = KeyChord{.key = Keys::V, .ctrl = true},
                     .enabled = [](App &app) { return app.Query<EntityClipboard>()->HasEntities(); },
+                    .needs = "Copy an entity first.",
                     .run = [](App &app) -> VoidResult {
                       const EditContext ctx = Context(app);
                       return app.Query<UndoStack>()->Execute(

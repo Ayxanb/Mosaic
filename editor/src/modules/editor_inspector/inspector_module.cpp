@@ -58,6 +58,7 @@ VoidResult Activate(App &app) {
          .category = "Entity",
          .icon = ICON_LC_PLUS,
          .enabled = [](App &app) { return !app.Query<SelectionService>()->IsEmpty(); },
+         .needs = "Select an entity first.",
          .run = [](App &app) -> VoidResult {
            app.Query<InspectorPanel>()->RequestAddComponent();
            return {};

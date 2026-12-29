@@ -74,6 +74,7 @@ VoidResult Activate(App &app) {
                               .category = "Assets",
                               .icon = ICON_LC_PALETTE,
                               .enabled = has_project,
+                              .needs = "Open a project first.",
                               .run = [material](App &) -> VoidResult {
                                 material->New();
                                 return {};
@@ -84,6 +85,7 @@ VoidResult Activate(App &app) {
                        .category = "Assets",
                        .icon = ICON_LC_PALETTE,
                        .enabled = [material](App &) { return !material->OfSelected().empty(); },
+                       .needs = "Select an entity with a material first.",
                        .run = [material](App &) -> VoidResult {
                          material->Open(material->OfSelected());
                          return {};

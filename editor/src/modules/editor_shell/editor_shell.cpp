@@ -46,6 +46,7 @@
 #include "modules/editor_shell/notice_view.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_shell/shell_widgets.hpp"
+#include "modules/editor_shell/shortcut_editor.hpp"
 #include "modules/editor_shell/sidebar.hpp"
 #include "modules/editor_shell/spring.hpp"
 #include "modules/editor_shell/status_bar.hpp"
@@ -83,6 +84,17 @@ constexpr size_t kWorkspaceShortcuts = 9u;
     path = path.parent_path();
   const std::u8string name = path.filename().u8string();
   return {name.begin(), name.end()};
+}
+
+/// The next save replaces the file, which may only need a small repair, so a copy stays.
+void KeepBroken(const std::string &file) {
+  std::error_code ec;
+  const auto path = PathFromUtf8<std::filesystem::path>(file);
+  auto kept = path;
+  kept += ".bak";
+  std::filesystem::copy_file(path, kept, std::filesystem::copy_options::overwrite_existing, ec);
+  if (ec)
+    LOG_WARN(LogShell, "{} is not backed up: {}", file, ec.message());
 }
 
 /// How a workspace is before the user changes it.
@@ -125,6 +137,7 @@ struct EditorShell::Impl {
   EdgeDrag sidebar_drag{};
   f32 wheel = 0.0f;
   CommandPalette palette{};
+  ShortcutEditor shortcuts{};
   std::optional<std::pair<size_t, bool>> gradient_of{}; // workspace and dark theme, as last applied
 
   std::vector<std::string> own_commands{};
@@ -217,6 +230,7 @@ struct EditorShell::Impl {
   [[nodiscard]] VoidResult AddCommand(CommandDesc desc);
   [[nodiscard]] VoidResult AddCommands();
   void ApplyKeymaps();
+  void SaveKeymap();
   void LoadState();
   void SaveState();
   void CaptureLayout();
@@ -312,11 +326,20 @@ VoidResult EditorShell::Impl::AddCommands() {
                            .title = "Delete This Workspace",
                            .category = "Workspace",
                            .enabled = [this](App &) { return workspaces[active].own; },
+                           .needs = "This workspace comes with the editor.",
                            .run = [this](App &) -> VoidResult {
                              to_delete = workspaces[active].id;
                              return {};
                            }}));
   }
+  MOSAIC_TRY(AddCommand({.id = "keys.edit",
+                         .title = "Keyboard Shortcuts...",
+                         .category = "View",
+                         .icon = ICON_LC_KEYBOARD,
+                         .run = [this](App &) -> VoidResult {
+                           shortcuts.Open();
+                           return {};
+                         }}));
   MOSAIC_TRY(AddCommand({.id = "sidebar.toggle",
                          .title = "Toggle Sidebar",
                          .category = "View",
@@ -392,6 +415,7 @@ VoidResult EditorShell::Impl::AddCommands() {
        .category = "View",
        .icon = ICON_LC_PANEL_RIGHT,
        .enabled = [this](App &) { return !workspaces[active].right.panels.empty(); },
+       .needs = "This workspace has no panels there.",
        .checked = [this](App &) { return AreAutoHidden(workspaces[active].right.panels); },
        .run = [this](App &) -> VoidResult {
          ToggleAutoHide(workspaces[active].right.panels, Edge::Right);
@@ -403,6 +427,7 @@ VoidResult EditorShell::Impl::AddCommands() {
        .category = "View",
        .icon = ICON_LC_PANEL_BOTTOM,
        .enabled = [this](App &) { return !workspaces[active].bottom.panels.empty(); },
+       .needs = "This workspace has no panels there.",
        .checked = [this](App &) { return AreAutoHidden(workspaces[active].bottom.panels); },
        .run = [this](App &) -> VoidResult {
          ToggleAutoHide(workspaces[active].bottom.panels, Edge::Bottom);
@@ -467,7 +492,8 @@ VoidResult EditorShell::Impl::AddCommands() {
 void EditorShell::Impl::ApplyKeymaps() {
   const auto defaults = content.ResolvePatchedJson("keymaps/default.json");
   const VoidResult applied =
-      defaults ? commands.ApplyKeymap(defaults->value.Dump()) : std::unexpected(defaults.error());
+      defaults ? commands.ApplyKeymap(defaults->value.Dump(), KeymapLayer::Shipped)
+               : std::unexpected(defaults.error());
   if (!applied)
     LOG_WARN(LogShell, "keymaps/default.json is ignored: {}", applied.error().message);
 
@@ -480,8 +506,23 @@ void EditorShell::Impl::ApplyKeymaps() {
   VoidResult read = platform::fs::ReadTextFile(file, &text);
   if (read)
     read = commands.ApplyKeymap(text);
-  if (!read)
+  if (!read) {
     LOG_WARN(LogShell, "{} is ignored: {}", file, read.error().message);
+    notices.Post("keymap", NoticeLevel::Warning, "Your keyboard shortcuts are not used",
+                 read.error().message);
+    KeepBroken(file);
+  }
+}
+
+void EditorShell::Impl::SaveKeymap() {
+  if (user_directory.empty())
+    return;
+  const std::string text = commands.UserKeymap();
+  const VoidResult written =
+      platform::fs::WriteFileAtomic(user_directory + kKeymapFile, std::as_bytes(std::span(text)));
+  if (!written)
+    notices.Post("keymap", NoticeLevel::Error, "The keyboard shortcuts are not saved",
+                 written.error().message);
 }
 
 void EditorShell::Impl::LoadState() {
@@ -491,14 +532,7 @@ void EditorShell::Impl::LoadState() {
       state = *std::move(read);
     else {
       LOG_WARN(LogShell, "{} is ignored: {}", file, read.error().message);
-      // The next save replaces the file, which may only need a small repair.
-      std::error_code ec;
-      const auto path = PathFromUtf8<std::filesystem::path>(file);
-      auto kept = path;
-      kept += ".bak";
-      std::filesystem::copy_file(path, kept, std::filesystem::copy_options::overwrite_existing, ec);
-      if (ec)
-        LOG_WARN(LogShell, "{} is not backed up: {}", file, ec.message());
+      KeepBroken(file);
     }
   }
   for (size_t i = 0u; i < workspaces.size(); ++i) {
@@ -716,6 +750,10 @@ void EditorShell::Impl::RunShortcuts(const ShellContext &shell) {
   for (const KeyChord &chord : std::exchange(pressed, {})) {
     if (asking)
       break;
+    if (shortcuts.IsOpen()) {
+      shortcuts.Press(commands, chord);
+      continue;
+    }
     const CommandDesc *command = commands.FindByShortcut(chord);
     if (!command)
       continue;
@@ -1168,6 +1206,8 @@ void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
   DrawUnsavedDialog(shell, unsaved);
   if (auto *recovery = app.Query<Recovery>())
     DrawRecoveryDialog(shell, *recovery, unsaved.IsAsking() || palette.IsOpen());
+  if (shortcuts.Draw(shell))
+    SaveKeymap();
   if (DrawNameDialog(shell, naming, name)) {
     if (const VoidResult saved = SaveWorkspaceAs(name.data()); !saved)
       notices.Post("workspace", NoticeLevel::Error, "The workspace is not saved",

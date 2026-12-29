@@ -263,7 +263,11 @@ void CommandPalette::DrawResults(const ShellContext &context, const PaletteSourc
         break;
       }
       const std::string shortcut = ShortcutText(command);
-      const bool enabled = command == nullptr || context.commands.IsEnabled(context.app, entry.id);
+      const std::string missing =
+          command != nullptr ? context.commands.WhyDisabled(context.app, entry.id) : std::string();
+      const bool enabled = missing.empty();
+      if (!enabled)
+        detail = missing;
 
       ImGui::PushID(n);
       ImGui::BeginDisabled(!enabled);

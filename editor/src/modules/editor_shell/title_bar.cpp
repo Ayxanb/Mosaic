@@ -181,6 +181,10 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
     if (ImGui::MenuItem(label, shortcut.empty() ? nullptr : shortcut.c_str(), checked, enabled)) {
       actions.run_command = id;
     }
+    if (!enabled &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled | ImGuiHoveredFlags_DelayNormal |
+                             ImGuiHoveredFlags_Stationary))
+      ImGui::SetTooltip("%s", context.commands.WhyDisabled(context.app, id).c_str());
   };
 
   f32 menu_x = toggle_x + toggle_width + context.Px(4.0f);
@@ -310,6 +314,7 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
   });
   menu_button("Help", "##menu_help", [&] {
     command_item("palette.open");
+    command_item("keys.edit");
     ImGui::Separator();
     ImGui::MenuItem("Mosaic Editor 0.1.0 (SDK 0.2.0)", nullptr, false, false);
   });
