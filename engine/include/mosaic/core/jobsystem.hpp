@@ -69,7 +69,7 @@ struct Counter {
 
 private:
   friend void detail::Execute(detail::Job &);
-  friend void Shutdown();
+  friend MOSAIC_CORE_API void Shutdown();
   void WaitInternal(bool in_shutdown);
   MOSAIC_CORE_API bool FinishJob() noexcept;
   std::atomic<u64> pending{0};
