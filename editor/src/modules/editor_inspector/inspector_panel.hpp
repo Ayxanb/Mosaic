@@ -19,7 +19,6 @@ class App;
 
 namespace mosaic::editor {
 
-class UiFrame;
 struct ThemeTokens;
 
 /// The components of the selected entities. Main thread only.
@@ -28,7 +27,8 @@ public:
   InspectorPanel(EditContext context, UndoStack &undo) noexcept
       : ctx_(context), model_(context, undo) {}
 
-  void Draw(UiFrame &ui);
+  /// Draws into the current ImGui window.
+  void Draw(App &app, const ThemeTokens &theme);
   /// Opens the list of components to add at the next Draw.
   void RequestAddComponent() noexcept { add_requested_ = true; }
 

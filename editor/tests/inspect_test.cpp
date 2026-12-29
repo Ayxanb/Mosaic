@@ -4,6 +4,7 @@
 #include <vector>
 
 #include <glm/trigonometric.hpp>
+#include <imgui.h>
 
 #include <mosaic/app/app.hpp>
 #include <mosaic/ecs/asset_guid.hpp>
@@ -14,8 +15,10 @@
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_inspector/inspector_model.hpp"
 #include "modules/editor_inspector/inspector_module.hpp"
+#include "modules/editor_inspector/inspector_panel.hpp"
 #include "modules/editor_outliner/outliner_model.hpp"
 #include "modules/editor_outliner/outliner_module.hpp"
+#include "modules/editor_theme/theme_tokens.hpp"
 
 #include "editor_core_fixture.hpp"
 
@@ -581,6 +584,70 @@ TEST_CASE("the components to add are matched and grouped") {
   CHECK(std::ranges::find(all, "world_transform") == all.end());
   CHECK(names("joi") == std::vector<std::string>{"joint"});
   CHECK(names("qqq").empty());
+}
+
+TEST_CASE("the open list of components forgets those of game code that is unloaded") {
+  constexpr u16 kGame = 7u;
+  Inspected editor;
+  auto game = serialize::DescribeComponent<Stop>("game.stop", "Stop of the game", "Game",
+                                                 serialize::kCompSnapshot);
+  game.owner_module = kGame;
+  REQUIRE(editor.types.Register(std::move(game)));
+  editor.Create("thing");
+
+  auto app = App::Create({.install_crash_handler = false, .log_to_console = false});
+  REQUIRE(app);
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+  io.DisplaySize = ImVec2(800.0f, 900.0f);
+  InspectorPanel panel(editor.ctx, editor.undo);
+  const ThemeTokens theme;
+  const auto frame = [&] {
+    ImGui::NewFrame();
+    ImGui::SetNextWindowSize(ImVec2(320.0f, 800.0f));
+    ImGui::Begin("inspector");
+    panel.Draw(*app, theme);
+    ImGui::End();
+    ImGui::EndFrame();
+  };
+  frame(); // a request for nothing selected is dropped
+  const auto choose = [&](const char *query) {
+    panel.RequestAddComponent();
+    for (int i = 0; i < 4; ++i)
+      frame();
+    REQUIRE(ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+    io.AddInputCharactersUTF8(query);
+    frame();
+    frame();
+  };
+  const auto enter = [&] {
+    io.AddKeyEvent(ImGuiKey_Enter, true);
+    frame();
+    io.AddKeyEvent(ImGuiKey_Enter, false);
+    frame();
+  };
+  const auto has = [&] {
+    return editor.World().TryGetConst<Stop>(editor.At(editor.selection.Primary())) != nullptr;
+  };
+
+  choose("stop of");
+  editor.types.UnregisterModule(kGame); // while its component is listed
+  frame();
+  enter();
+  CHECK_FALSE(has());
+  io.AddKeyEvent(ImGuiKey_Escape, true);
+  frame();
+  io.AddKeyEvent(ImGuiKey_Escape, false);
+  frame();
+
+  // The same keys add it once it is there again.
+  REQUIRE(editor.types.Register<Stop>("game.stop", "Stop of the game", "Game"));
+  choose("stop of");
+  enter();
+  CHECK(has());
+  ImGui::DestroyContext();
 }
 
 TEST_CASE("values are read again only when something changed") {

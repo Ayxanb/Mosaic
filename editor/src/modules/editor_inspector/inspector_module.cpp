@@ -4,11 +4,13 @@
 
 #include <mosaic/app/app.hpp>
 
+#include "host/ui_frame.hpp"
 #include "host/ui_registry.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_inspector/inspector_panel.hpp"
+#include "modules/editor_theme/theme_service.hpp"
 
 namespace mosaic::editor {
 
@@ -50,7 +52,10 @@ VoidResult Activate(App &app) {
                                        .title = "Inspector",
                                        .icon = ICON_LC_SLIDERS_HORIZONTAL,
                                        .area = PanelArea::Right,
-                                       .draw = [panel](UiFrame &ui) { panel->Draw(ui); }});
+                                       .draw = [panel](UiFrame &ui) {
+                                         App &app = ui.GetApp();
+                                         panel->Draw(app, app.Query<ThemeService>()->Current());
+                                       }});
   if (added) {
     added = commands->Add(
         {.id = kAddCommand,

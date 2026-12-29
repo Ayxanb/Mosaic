@@ -18,7 +18,6 @@
 #include <mosaic/base/hash.hpp>
 #include <mosaic/base/logging.hpp>
 
-#include "host/ui_frame.hpp"
 #include "modules/editor_core/asset_drag.hpp"
 #include "modules/editor_core/asset_preview.hpp"
 #include "modules/editor_core/fuzzy_match.hpp"
@@ -26,7 +25,7 @@
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/search_field.hpp"
-#include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/theme_tokens.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 #include "modules/editor_theme/text.hpp"
 
@@ -761,9 +760,9 @@ void InspectorPanel::DrawAddComponent() {
   ImGui::EndPopup();
 }
 
-void InspectorPanel::Draw(UiFrame &ui) {
-  app_ = &ui.GetApp();
-  theme_ = &app_->Query<ThemeService>()->Current();
+void InspectorPanel::Draw(App &app, const ThemeTokens &theme) {
+  app_ = &app;
+  theme_ = &theme;
   if (model_.Ids().empty()) {
     add_requested_ = false;
     model_.Refresh();

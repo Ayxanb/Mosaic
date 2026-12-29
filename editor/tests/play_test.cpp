@@ -12,6 +12,8 @@
 #include <vector>
 
 #include <doctest/doctest.h>
+#include <imgui.h>
+#include <imgui_internal.h>
 
 #include <mosaic/ai/module.hpp>
 #include <mosaic/animation/module.hpp>
@@ -38,8 +40,10 @@
 #include "modules/editor_play/game_build.hpp"
 #include "modules/editor_play/game_library.hpp"
 #include "modules/editor_play/output_log.hpp"
+#include "modules/editor_play/output_window.hpp"
 #include "modules/editor_play/play_module.hpp"
 #include "modules/editor_play/play_session.hpp"
+#include "modules/editor_theme/theme_tokens.hpp"
 
 namespace {
 
@@ -633,6 +637,60 @@ TEST_CASE("build output: the places that lines name") {
         "version 1.2:3: no", "main.cpp: error", "main.cpp:0: error", "main.cpp:99999999999: x",
         "see https://example.com:80/x"})
     CHECK_FALSE_MESSAGE(FindSourcePlace(none), none);
+}
+
+TEST_CASE("build output: a click on a line opens the place it names") {
+  const fs::path directory = fs::path(EDITOR_TEST_TMP) / "output_click";
+  fs::create_directories(directory / "src");
+  std::ofstream(directory / "src" / "game.cpp") << "int x\n";
+  OutputLog log;
+  log.Add("nothing to open here", OutputKind::Plain);
+  log.Add("src/game.cpp:12:5: error: expected ';'", OutputKind::Error);
+  log.Add("src/gone.cpp:3:1: error: no such file", OutputKind::Error);
+
+  ImGui::CreateContext();
+  ImGuiIO &io = ImGui::GetIO();
+  io.IniFilename = nullptr;
+  io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+  io.DisplaySize = ImVec2(1000.0f, 700.0f);
+  OutputWindow window;
+  window.SetOpen(true);
+  const ThemeTokens theme;
+  const std::vector<std::string> directories{directory.generic_string()};
+  const auto frame = [&] {
+    ImGui::NewFrame();
+    auto clicked = window.Draw(theme, nullptr, log, directories);
+    ImGui::EndFrame();
+    return clicked;
+  };
+  frame();
+  frame();
+  const ImGuiWindow *lines = nullptr;
+  for (const ImGuiWindow *found : ImGui::GetCurrentContext()->Windows) {
+    if ((found->Flags & ImGuiWindowFlags_ChildWindow) != 0)
+      lines = found;
+  }
+  REQUIRE(lines != nullptr);
+  const auto click = [&](int line) {
+    const f32 pitch = ImGui::GetFontSize() + 1.0f;
+    io.AddMousePosEvent(lines->InnerRect.Min.x + lines->WindowPadding.x + 20.0f,
+                        lines->InnerRect.Min.y + lines->WindowPadding.y +
+                            (static_cast<f32>(line) + 0.5f) * pitch);
+    frame();
+    frame(); // ImGui knows what the mouse is over from the frame before
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, true);
+    auto clicked = frame();
+    io.AddMouseButtonEvent(ImGuiMouseButton_Left, false);
+    frame();
+    return clicked;
+  };
+  CHECK_FALSE(click(0));
+  const auto place = click(1);
+  REQUIRE(place);
+  CHECK(place->line == 12u);
+  CHECK(fs::equivalent(place->file, directory / "src" / "game.cpp"));
+  CHECK_FALSE(click(2)); // the file is not there
+  ImGui::DestroyContext();
 }
 
 TEST_CASE("game build: the commands run in order in the project") {
