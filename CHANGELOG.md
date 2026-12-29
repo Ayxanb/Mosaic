@@ -44,6 +44,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Fixed
 
+- Editor: it compiles on Linux with GCC 14.
 - Components, resources, services and events whose types have the same name in the anonymous namespaces of two files no longer share an id and corrupt each other. An ECS component id that is reused with another size or alignment aborts.
 - `platform::fs::ReadFile` and `ReadTextFile` return an error for a directory on POSIX instead of aborting.
 - Collecting garbage while another thread submits no longer marks the RHI device as lost.

@@ -91,10 +91,12 @@ namespace fs = std::filesystem;
   return {};
 }
 
+#ifdef _WIN32
 [[nodiscard]] std::string EnvVar(const char *name) {
   const char *val = std::getenv(name);
   return val != nullptr ? std::string(val) : std::string{};
 }
+#endif
 
 void ReadStringArray(JsonView obj, std::string_view key, std::vector<std::string> &out) {
   const auto field = obj.Find(key);
