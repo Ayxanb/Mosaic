@@ -1,6 +1,7 @@
 #pragma once
 
 #include <deque>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -14,6 +15,17 @@ struct OutputLine {
   std::string text{}; ///< Valid UTF-8 without control characters but tabs.
   OutputKind kind = OutputKind::Plain;
 };
+
+/// A place in a source file that a line of a compiler or a build tool names.
+struct SourcePlace {
+  std::string file{}; ///< As it is written there.
+  u32 line = 0u;
+  bool operator==(const SourcePlace &) const = default;
+};
+
+/// Reads "file.cpp:12:5: error" and "file.cpp(12,5): error", also after words such as "In file
+/// included from". Nothing when the line names no place.
+[[nodiscard]] std::optional<SourcePlace> FindSourcePlace(std::string_view line);
 
 /// The lines that programs wrote, from bytes that arrive in any pieces: ANSI escape sequences are
 /// removed, bytes that are not UTF-8 become U+FFFD and a lone carriage return starts the line over.

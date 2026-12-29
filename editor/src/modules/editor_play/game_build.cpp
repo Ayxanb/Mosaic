@@ -120,6 +120,11 @@ void GameBuild::NotifyBuilding() {
   Notify(app_, NoticeLevel::Info, "Building the game", commands_[next_].front());
 }
 
+std::vector<std::string> GameBuild::Directories() const {
+  const auto text = PathFromUtf8<fs::path>(library_.Path()).parent_path().u8string();
+  return {app_.Query<ProjectManager>()->Root(), std::string(text.begin(), text.end())};
+}
+
 bool GameBuild::TakeFailure() noexcept { return std::exchange(failed_, false); }
 
 void GameBuild::Start() {

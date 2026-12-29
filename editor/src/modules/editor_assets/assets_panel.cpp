@@ -185,21 +185,11 @@ void AssetsPanel::Open(const AssetNode &node) {
 }
 
 void AssetsPanel::OpenInCodeEditor(std::string_view virtual_path, bool is_dir) {
+  if (!RequireCodeEditor(*app_)) {
+    return;
+  }
   auto *editor = app_->Query<CodeEditorService>();
   auto *notices = app_->Query<Notifications>();
-  if (editor == nullptr) {
-    return;
-  }
-  if (!editor->IsConfigured()) {
-    if (notices != nullptr) {
-      notices->Post("assets", NoticeLevel::Info, "No code editor configured",
-                    "Set an executable in Project & Code Settings.");
-    }
-    if (const auto *hooks = app_->Query<AssetHooks>(); hooks && hooks->open_project_settings) {
-      hooks->open_project_settings(1);
-    }
-    return;
-  }
   const ProjectManager &project = *app_->Query<ProjectManager>();
   std::string path;
   if (!is_dir) {

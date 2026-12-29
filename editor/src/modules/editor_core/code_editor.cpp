@@ -9,10 +9,13 @@
 #include <unordered_set>
 #include <utility>
 
+#include <mosaic/app/app.hpp>
 #include <mosaic/base/json.hpp>
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/platform/filesystem.hpp>
 
+#include "modules/editor_core/asset_hooks.hpp"
+#include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
 
 namespace mosaic::editor {
@@ -422,6 +425,33 @@ VoidResult CodeEditorService::OpenVirtualFile(const ProjectManager &project,
                                                                   "' is not a loose file on disk"});
   }
   return OpenFile(project.Root(), disk, line);
+}
+
+bool RequireCodeEditor(App &app) {
+  const auto *editor = app.Query<CodeEditorService>();
+  if (editor != nullptr && editor->IsConfigured()) {
+    return true;
+  }
+  if (auto *notices = app.Query<Notifications>()) {
+    notices->Post("code_editor", NoticeLevel::Info, "No code editor configured",
+                  "Set an executable in Project & Code Settings.");
+  }
+  if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_project_settings) {
+    hooks->open_project_settings(1);
+  }
+  return false;
+}
+
+void OpenInCodeEditor(App &app, std::string_view disk_path, u32 line) {
+  if (!RequireCodeEditor(app)) {
+    return;
+  }
+  const VoidResult opened = app.Query<CodeEditorService>()->OpenFile(
+      app.Query<ProjectManager>()->Root(), disk_path, line);
+  if (auto *notices = app.Query<Notifications>(); !opened && notices != nullptr) {
+    notices->Post("code_editor", NoticeLevel::Error, "Cannot open in code editor",
+                  opened.error().message);
+  }
 }
 
 } // namespace mosaic::editor

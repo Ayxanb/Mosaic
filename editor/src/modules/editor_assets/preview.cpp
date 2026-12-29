@@ -489,20 +489,7 @@ void Preview::DrawHeader(App &app, const AssetSnapshot &snapshot, bool &open) {
     ImGui::SetCursorPos(ImVec2(right - 2.0f * close - Px(4.0f), top));
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
     if (ImGui::Button(ICON_LC_EXTERNAL_LINK "##open_editor", ImVec2(close, close))) {
-      if (!code_editor->IsConfigured()) {
-        if (auto *notices = app.Query<Notifications>()) {
-          notices->Post("assets", NoticeLevel::Info, "No code editor configured",
-                        "Set an executable in Project & Code Settings.");
-        }
-        if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_project_settings) {
-          hooks->open_project_settings(1);
-        }
-      } else if (const VoidResult opened = code_editor->OpenVirtualFile(*project, path_); !opened) {
-        if (auto *notices = app.Query<Notifications>()) {
-          notices->Post("assets", NoticeLevel::Error, "Cannot open in code editor",
-                        opened.error().message);
-        }
-      }
+      OpenInCodeEditor(app, project->DiskPath(path_));
     }
     ImGui::PopStyleColor();
     ImGui::SetItemTooltip("Open in Code Editor");

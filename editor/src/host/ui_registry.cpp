@@ -48,6 +48,13 @@ bool UiRegistry::RemoveOverlay(std::string_view id) noexcept {
   return std::erase_if(overlays_, [id](const OverlayDesc &o) { return o.id == id; }) != 0u;
 }
 
+void UiRegistry::Update(App &app, f32 delta_seconds) const {
+  for (const OverlayDesc &overlay : overlays_) {
+    if (overlay.update)
+      overlay.update(app, delta_seconds);
+  }
+}
+
 const PanelDesc *UiRegistry::FindPanel(std::string_view id) const noexcept {
   const auto it = std::ranges::find(panels_, id, &PanelDesc::id);
   return it != panels_.end() ? &*it : nullptr;

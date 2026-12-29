@@ -2,9 +2,15 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <string_view>
+#include <system_error>
+#include <utility>
 
 #include <IconsLucide.h>
 #include <imgui.h>
+
+#include <mosaic/base/path_arg.hpp>
 
 #include "modules/editor_play/output_log.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
@@ -12,6 +18,8 @@
 namespace mosaic::editor {
 
 namespace {
+
+namespace fs = std::filesystem;
 
 [[nodiscard]] ImVec4 ColorOf(const ThemeTokens &theme, OutputKind kind) {
   switch (kind) {
@@ -27,12 +35,38 @@ namespace {
   return ToImVec4(theme.colors.text_primary);
 }
 
+// The place that the line names, if its file is there.
+[[nodiscard]] std::optional<SourcePlace> Existing(std::string_view line,
+                                                  std::span<const std::string> directories) {
+  std::optional<SourcePlace> place = FindSourcePlace(line);
+  if (!place) {
+    return std::nullopt;
+  }
+  std::error_code ec;
+  const fs::path file = PathFromUtf8<fs::path>(place->file);
+  if (file.is_absolute()) {
+    return fs::is_regular_file(file, ec) ? place : std::nullopt;
+  }
+  for (const std::string &directory : directories) {
+    const fs::path found = (PathFromUtf8<fs::path>(directory) / file).lexically_normal();
+    if (fs::is_regular_file(found, ec)) {
+      const std::u8string text = found.generic_u8string();
+      place->file.assign(text.begin(), text.end());
+      return place;
+    }
+  }
+  return std::nullopt;
+}
+
 } // namespace
 
-void OutputWindow::Draw(const ThemeTokens &theme, ImFont *mono, OutputLog &log) {
+std::optional<SourcePlace> OutputWindow::Draw(const ThemeTokens &theme, ImFont *mono,
+                                              OutputLog &log,
+                                              std::span<const std::string> directories) {
+  std::optional<SourcePlace> clicked;
   if (!open_) {
     follow_ = true;
-    return;
+    return clicked;
   }
   const f32 scale = ImGui::GetStyle().FontScaleMain;
   const ImVec2 display = ImGui::GetMainViewport()->Size;
@@ -100,6 +134,21 @@ void OutputWindow::Draw(const ThemeTokens &theme, ImFont *mono, OutputLog &log) 
           ImGui::PushStyleColor(ImGuiCol_Text, ColorOf(theme, line.kind));
           ImGui::TextUnformatted(line.text.data(), line.text.data() + line.text.size());
           ImGui::PopStyleColor();
+          // Only the line under the mouse is looked at, since that asks the disk.
+          if (!ImGui::IsItemHovered()) {
+            continue;
+          }
+          if (std::optional<SourcePlace> place = Existing(line.text, directories)) {
+            const ImVec2 min_at = ImGui::GetItemRectMin();
+            const ImVec2 max_at = ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddLine({min_at.x, max_at.y}, max_at,
+                                                ImGui::GetColorU32(ColorOf(theme, line.kind)));
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+            ImGui::SetTooltip("Open line %u in the code editor", place->line);
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+              clicked = std::move(place);
+            }
+          }
         }
       }
       ImGui::PopStyleVar();
@@ -113,6 +162,7 @@ void OutputWindow::Draw(const ThemeTokens &theme, ImFont *mono, OutputLog &log) 
     ImGui::PopStyleColor();
   }
   ImGui::End();
+  return clicked;
 }
 
 } // namespace mosaic::editor

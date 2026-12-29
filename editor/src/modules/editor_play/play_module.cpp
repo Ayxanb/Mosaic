@@ -17,6 +17,7 @@
 
 #include "host/ui_frame.hpp"
 #include "host/ui_registry.hpp"
+#include "modules/editor_core/code_editor.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_play/game_build.hpp"
@@ -259,19 +260,27 @@ VoidResult Activate(App &app) {
             Error{ErrorCategory::InvalidArgument, "editor.play needs a ThemeService on the App"});
       }
       return panels->AddOverlay(
-          {.id = kOverlay, .order = 60, .draw = [game, build, output, theme](UiFrame &ui) {
-             App &owner = ui.GetApp();
-             game->Update(ui.DeltaSeconds());
-             build->Update();
-             SyncBuildTitle(*owner.Query<CommandRegistry>(), *build);
-             if (build->TakeFailure()) {
-               output->SetOpen(true);
-             }
-             const EditorFonts *const fonts = owner.Query<EditorFonts>();
-             ImFont *const mono = fonts != nullptr ? fonts->mono : nullptr;
-             output->Draw(theme->Current(), mono, build->Output());
-             DrawQuestion(theme->Current(), mono, *game);
-           }});
+          {.id = kOverlay,
+           .order = 60,
+           .draw =
+               [game, build, output, theme](UiFrame &ui) {
+                 App &owner = ui.GetApp();
+                 const EditorFonts *const fonts = owner.Query<EditorFonts>();
+                 ImFont *const mono = fonts != nullptr ? fonts->mono : nullptr;
+                 if (const auto place = output->Draw(theme->Current(), mono, build->Output(),
+                                                     build->Directories()))
+                   OpenInCodeEditor(owner, place->file, place->line);
+                 DrawQuestion(theme->Current(), mono, *game);
+               },
+           .update =
+               [game, build, output](App &owner, f32 delta_seconds) {
+                 game->Update(delta_seconds);
+                 build->Update();
+                 SyncBuildTitle(*owner.Query<CommandRegistry>(), *build);
+                 if (build->TakeFailure()) {
+                   output->SetOpen(true);
+                 }
+               }});
     }
     return {};
   }();
