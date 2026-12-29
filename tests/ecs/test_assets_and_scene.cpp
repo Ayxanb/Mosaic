@@ -22,6 +22,10 @@
 #include <mosaic/ecs/transforms.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 namespace {
 
 namespace fs = std::filesystem;
@@ -790,3 +794,40 @@ TEST_SUITE("AssetsAndScene") {
   }
 
 } /* TEST_SUITE("AssetsAndScene") */
+
+#if defined(_WIN32) || defined(__linux__)
+TEST_CASE("ZipStreamWriter refuses to finish an archive after an entry failed midway") {
+  const fs::path dir = fs::temp_directory_path() / "mosaic_zip_failed_entry";
+  fs::remove_all(dir);
+  fs::create_directories(dir);
+  const fs::path archive = dir / "out.zip";
+
+  /* A file that opens but cannot be read. */
+#ifdef _WIN32
+  const fs::path unreadable = dir / "locked.bin";
+  std::ofstream(unreadable, std::ios::binary) << std::string(4096u, 'x');
+  const HANDLE lock = CreateFileW(unreadable.c_str(), GENERIC_READ | GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                                  FILE_ATTRIBUTE_NORMAL, nullptr);
+  REQUIRE(lock != INVALID_HANDLE_VALUE);
+  REQUIRE(LockFile(lock, 0u, 0u, 4096u, 0u));
+#else
+  const fs::path unreadable = "/proc/self/mem";
+#endif
+
+  const std::vector<u8> good(16u, u8{7u});
+  for (const bool compress : {false, true}) {
+    mosaic::ZipStreamWriter writer;
+    REQUIRE(writer.Begin(archive.string()));
+    REQUIRE(writer.AddBytes("good.bin", good));
+    CHECK_FALSE(writer.AddFileFromDisk("bad.bin", unreadable.string(), false, compress));
+    CHECK_FALSE(writer.AddBytes("later.bin", good));
+    CHECK_FALSE(writer.Finish());
+    CHECK_FALSE(fs::exists(archive));
+  }
+#ifdef _WIN32
+  CloseHandle(lock);
+#endif
+  fs::remove_all(dir);
+}
+#endif
