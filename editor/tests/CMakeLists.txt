@@ -165,7 +165,8 @@ endforeach()
 
 string(REPLACE "\\" "/" _editor_test_prefix_path "${CMAKE_PREFIX_PATH}")
 editor_add_test(play_test SOURCES play_test.cpp
-  DEPS editor::play editor::core mosaic::ai mosaic::animation mosaic::physics mosaic::scene)
+  DEPS editor::play editor::core mosaic::ai mosaic::animation mosaic::physics mosaic::scene
+  SLOW "modular game project*")
 target_compile_definitions(play_test PRIVATE
   "EDITOR_TEST_TMP=\"${CMAKE_CURRENT_BINARY_DIR}/play_test_tmp\""
   "EDITOR_TEST_GAME_1=\"$<TARGET_FILE:play_game_1>\""

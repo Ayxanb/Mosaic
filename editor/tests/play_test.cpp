@@ -2,8 +2,10 @@
 #include <array>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <optional>
+#include <random>
 #include <string>
 #include <system_error>
 #include <thread>
@@ -83,7 +85,13 @@ std::string EnginePack() {
   std::error_code ec;
   fs::create_directories(dir, ec);
   REQUIRE_FALSE(ec);
-  Write(dir / "pack.json", R"({"id": "engine", "version": "1.0.0"})");
+  // The slow cases run in a process of their own, so the file must never be seen half written.
+  if (!fs::exists(dir / "pack.json")) {
+    const fs::path made = dir / std::format("pack-{:x}.tmp", std::random_device{}());
+    Write(made, R"({"id": "engine", "version": "1.0.0"})");
+    fs::rename(made, dir / "pack.json", ec);
+    REQUIRE_FALSE(ec);
+  }
   return Utf8(dir);
 }
 
@@ -587,6 +595,29 @@ TEST_CASE("game build: it stops at the first command that fails or cannot start"
     CHECK_FALSE(fs::exists(editor.dir / "never"));
     CHECK(editor.Build().Output().Lines().back().kind == OutputKind::Error);
     CHECK(editor.notices.Active().back().level == NoticeLevel::Error);
+  }
+}
+
+TEST_CASE("game build: a build keeps the commands it started with") {
+  for (const bool valid : {true, false}) {
+    CAPTURE(valid);
+    Building editor(
+        "changed",
+        Commands({{"-E", "touch", "first"}, {"-E", "sleep", "1"}, {"-E", "touch", "last"}}));
+    editor.Allow();
+    for (int i = 0; i < 2000 && !fs::exists(editor.dir / "first"); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      editor.Frame();
+    }
+    REQUIRE(editor.Build().IsRunning());
+    // The library follows the file at once, while the second command still runs.
+    Write(editor.dir / "game.json", valid ? R"({"library": "game.dll", "build": []})" : "{");
+    editor.Frame();
+    CHECK(editor.Game().BuildCommands().empty());
+    CHECK(editor.Build().IsRunning());
+    editor.Finish();
+    CHECK(fs::exists(editor.dir / "last"));
+    CHECK_FALSE(editor.Build().TakeFailure());
   }
 }
 

@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <string>
+#include <vector>
 
 #include <mosaic/base/defines.hpp>
 #include <mosaic/platform/process.hpp>
@@ -51,7 +52,8 @@ private:
   GameLibrary &library_;
   OutputLog output_{};
   std::optional<platform::Process> process_{};
-  size_t next_ = 0u;     ///< Index of the command that runs.
+  std::vector<std::vector<std::string>> commands_{}; ///< As they were when the build started.
+  size_t next_ = 0u;                                 ///< Index of the command that runs.
   u64 project_ = 0u;     ///< ProjectManager generation that the build or the question belongs to.
   bool waiting_ = false; ///< For the user's answer.
   bool failed_ = false;
