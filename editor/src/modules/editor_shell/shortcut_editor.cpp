@@ -11,7 +11,7 @@
 #include <imgui.h>
 #include <imgui_internal.h>
 
-#include "modules/editor_shell/dialogs.hpp"
+#include "modules/editor_theme/card.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
@@ -122,7 +122,7 @@ void ShortcutEditor::DrawRow(const ShellContext &context, const CommandDesc &com
 
 bool ShortcutEditor::Draw(const ShellContext &context) {
   const bool pressed = std::exchange(pressed_, false);
-  if (!BeginCard(context, kCard, open_, "Keyboard shortcuts", kWidth))
+  if (!BeginCard(context.theme, kCard, open_, "Keyboard shortcuts", kWidth))
     return std::exchange(changed_, false);
 
   ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(context.theme.colors.text_muted));

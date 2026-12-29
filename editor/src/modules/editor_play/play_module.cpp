@@ -1,6 +1,5 @@
 #include "modules/editor_play/play_module.hpp"
 
-#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -24,9 +23,9 @@
 #include "modules/editor_play/game_library.hpp"
 #include "modules/editor_play/output_window.hpp"
 #include "modules/editor_play/play_session.hpp"
+#include "modules/editor_theme/card.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
-#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -138,37 +137,13 @@ void SyncBuildTitle(CommandRegistry &commands, const GameBuild &build) {
 void DrawQuestion(const ThemeTokens &theme, ImFont *mono, GameLibrary &game) {
   const f32 scale = ImGui::GetStyle().FontScaleMain;
   // Not over another question.
-  if (game.NeedsAnswer() && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup)) {
-    ImGui::OpenPopup(kPopup);
-  }
-  if (!ImGui::IsPopupOpen(kPopup)) {
+  const bool wanted =
+      game.NeedsAnswer() &&
+      (ImGui::IsPopupOpen(kPopup) || !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopup));
+  if (!BeginCard(theme, kPopup, wanted, "Run this project's code?", 460.0f)) {
     return;
   }
-  const f32 padding = 20.0f * scale;
-  const ImVec2 display = ImGui::GetMainViewport()->Size;
-  ImGui::SetNextWindowPos({std::floor(display.x * 0.5f), std::floor(display.y * 0.42f)},
-                          ImGuiCond_Always, {0.5f, 0.5f});
-  ImGui::SetNextWindowSize({std::min(460.0f * scale, display.x - padding), 0.0f});
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  const bool visible =
-      ImGui::BeginPopupModal(kPopup, nullptr,
-                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                                 ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
-                                 ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize);
-  ImGui::PopStyleVar(2);
-  if (!visible) {
-    return;
-  }
-  const ImVec2 min = ImGui::GetWindowPos();
-  const ImVec2 size = ImGui::GetWindowSize();
-  DrawGlassSurface(*ImGui::GetWindowDrawList(), min, {min.x + size.x, min.y + size.y},
-                   ImGui::GetStyle().WindowRounding, theme);
-
   ImGui::PushTextWrapPos(0.0f);
-  PushTextSize(kTitleText);
-  ImGui::TextUnformatted("Run this project's code?");
-  ImGui::PopFont();
   ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme.colors.text_muted));
   ImGui::TextUnformatted("It can do anything that you can do on this computer. Allow it only if "
                          "you trust the project. Scenes that use its components cannot be opened "
@@ -207,11 +182,7 @@ void DrawQuestion(const ThemeTokens &theme, ImFont *mono, GameLibrary &game) {
   if (answer) {
     game.Answer(*answer);
   }
-  // Also when the project was closed or its library deleted meanwhile.
-  if (!game.NeedsAnswer()) {
-    ImGui::CloseCurrentPopup();
-  }
-  ImGui::EndPopup();
+  EndCard(!game.NeedsAnswer());
 }
 
 VoidResult Deactivate(App &app) {

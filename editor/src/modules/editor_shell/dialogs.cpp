@@ -7,14 +7,14 @@
 #include <string>
 #include <vector>
 
-#include <imgui_internal.h>
+#include <imgui.h>
 
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/recovery.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
+#include "modules/editor_theme/card.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
-#include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
 
@@ -24,8 +24,7 @@ constexpr const char *kPopup = "##shell_unsaved";
 constexpr const char *kName = "##shell_name";
 constexpr const char *kRecovery = "##shell_recovery";
 constexpr const char *kNotice = "unsaved";
-// Lengths at a UI scale of 1.
-constexpr f32 kPadding = 20.0f;
+// Pixels at a UI scale of 1.
 constexpr f32 kButtonHeight = 32.0f;
 
 [[nodiscard]] std::string Question(const std::vector<std::string> &titles) {
@@ -78,64 +77,9 @@ void DrawDetails(const ShellContext &context, const std::vector<std::string> &na
 
 } // namespace
 
-bool BeginCard(const ShellContext &context, const char *popup, bool wanted,
-               const std::string &title, f32 width) {
-  if (!wanted) {
-    // The answer counts at once; only the empty card fades where it was.
-    const ImGuiWindow *const last = ImGui::FindWindowByName(popup);
-    const f32 leaving = Presence(ImHashStr(popup), false);
-    if (last != nullptr && leaving > 0.0f)
-      DrawGlassSurface(*ImGui::GetForegroundDrawList(), last->Pos,
-                       ImVec2(last->Pos.x + last->Size.x, last->Pos.y + last->Size.y),
-                       ImGui::GetStyle().WindowRounding, context.theme, leaving);
-    return false;
-  }
-  if (!ImGui::IsPopupOpen(popup))
-    ImGui::OpenPopup(popup);
-  const f32 eased = Presence(ImHashStr(popup), true);
-  const f32 slide_y = std::round((1.0f - eased) * context.Px(14.0f));
-
-  const f32 padding = context.Px(kPadding);
-  const ImVec2 display = ImGui::GetMainViewport()->Size;
-  ImGui::SetNextWindowPos(
-      ImVec2(std::floor(display.x * 0.5f), std::floor(display.y * 0.42f) + slide_y),
-      ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(std::min(context.Px(width), display.x - padding), 0.0f));
-  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, std::max(0.05f, eased));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(padding, padding));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  const bool visible =
-      ImGui::BeginPopupModal(popup, nullptr,
-                             ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
-                                 ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
-                                 ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_AlwaysAutoResize);
-  ImGui::PopStyleVar(2);
-  if (!visible) {
-    ImGui::PopStyleVar();
-    return false;
-  }
-  const ImVec2 min = ImGui::GetWindowPos();
-  const ImVec2 size = ImGui::GetWindowSize();
-  DrawGlassSurface(*ImGui::GetWindowDrawList(), min, ImVec2(min.x + size.x, min.y + size.y),
-                   ImGui::GetStyle().WindowRounding, context.theme, eased);
-  ImGui::PushTextWrapPos(0.0f);
-  PushTextSize(kTitleText);
-  ImGui::TextUnformatted(title.c_str());
-  ImGui::PopFont();
-  ImGui::PopTextWrapPos();
-  return true;
-}
-
-void EndCard(bool close) {
-  if (close)
-    ImGui::CloseCurrentPopup();
-  ImGui::EndPopup();
-  ImGui::PopStyleVar();
-}
-
 void DrawUnsavedDialog(const ShellContext &context, UnsavedChanges &unsaved) {
   const std::vector<std::string> titles = unsaved.Titles();
-  if (!BeginCard(context, kPopup, unsaved.IsAsking(), Question(titles)))
+  if (!BeginCard(context.theme, kPopup, unsaved.IsAsking(), Question(titles)))
     return;
   DrawDetails(context, titles.size() > 1u ? titles : std::vector<std::string>{},
               "What is not saved is lost.");
@@ -157,7 +101,7 @@ void DrawRecoveryDialog(const ShellContext &context, Recovery &recovery, bool bu
   const bool wanted =
       found != nullptr && !busy &&
       (ImGui::IsPopupOpen(kRecovery) || !ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup));
-  if (!BeginCard(context, kRecovery, wanted, "Bring back unsaved changes?"))
+  if (!BeginCard(context.theme, kRecovery, wanted, "Bring back unsaved changes?"))
     return;
   std::vector<std::string> titles;
   for (const Recovery::Document &document : found->documents)
@@ -174,7 +118,7 @@ void DrawRecoveryDialog(const ShellContext &context, Recovery &recovery, bool bu
 }
 
 bool DrawNameDialog(const ShellContext &context, bool &open, std::span<char> name) {
-  if (!BeginCard(context, kName, open, "Save this layout as a workspace"))
+  if (!BeginCard(context.theme, kName, open, "Save this layout as a workspace"))
     return false;
   DrawDetails(context, {}, "It keeps the panels as they are now and gets a button in the sidebar.");
   if (ImGui::IsWindowAppearing())
