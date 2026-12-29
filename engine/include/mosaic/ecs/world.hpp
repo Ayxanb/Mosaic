@@ -458,6 +458,11 @@ public:
     return *result;
   }
 
+  /// The same for a braced value, as in Add<LightComponent>(entity, {.intensity = 3.0f}).
+  template <ComponentType T> T &Add(Entity entity, T &&value) {
+    return Add<T, T>(entity, std::move(value));
+  }
+
   /// Replaces the value of T, marking it changed, or adds it. A dead entity is fatal.
   template <ComponentType T, typename... Args> T &Set(Entity entity, Args &&...args) {
     MOSAIC_CHECK(IsValid(entity), "ecs::World::Set requires a live entity");
@@ -472,7 +477,10 @@ public:
       }
       return *existing;
     }
-    return Add<T>(entity, std::forward<Args>(args)...);
+    return Add<T, Args...>(entity, std::forward<Args>(args)...);
+  }
+  template <ComponentType T> T &Set(Entity entity, T &&value) {
+    return Set<T, T>(entity, std::move(value));
   }
 
   /// Direct SparseSet access is available exclusively for StorageMode::Sparse

@@ -910,6 +910,14 @@ TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::ClearForModule")
     (void)ent;
     CHECK(player.title == "Kept");
   }
+
+  /* A braced value needs no second mention of the type. */
+  const Entity lit = world.Create();
+  CHECK(world.Add<TestPlayerComponent>(lit, {.title = "a"}).title == "a");
+  CHECK(world.Set<TestPlayerComponent>(lit, {.title = "b"}).title == "b");
+  cmd.Set<TestPlayerComponent>(lit, {.title = "c"});
+  cmd.Flush(world);
+  CHECK(world.Get<TestPlayerComponent>(lit).title == "c");
 }
 
 TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dirty orphans") {

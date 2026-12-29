@@ -88,10 +88,16 @@ public:
   template <typename T, typename... Args> void Add(Entity entity, Args &&...args) {
     PushComponentOp<T>(entity, std::forward<Args>(args)...);
   }
+  template <typename T> void Add(Entity entity, T &&value) {
+    PushComponentOp<T>(entity, std::move(value));
+  }
 
   /// Same as Add().
   template <typename T, typename... Args> void Set(Entity entity, Args &&...args) {
     PushComponentOp<T>(entity, std::forward<Args>(args)...);
+  }
+  template <typename T> void Set(Entity entity, T &&value) {
+    PushComponentOp<T>(entity, std::move(value));
   }
 
   /// Deferred World::Remove.
