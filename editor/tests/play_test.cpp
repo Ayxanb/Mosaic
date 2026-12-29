@@ -335,6 +335,15 @@ TEST_CASE("game library: reading game.json") {
   const auto plain = ParseGameFile(R"({"library": "build/game.dll"})");
   REQUIRE(plain);
   CHECK(plain->library == "build/game.dll");
+  const auto portable = ParseGameFile(R"({"library": "build/game"})");
+  REQUIRE(portable);
+#if defined(_WIN32)
+  CHECK(portable->library == "build/game.dll");
+#elif defined(__APPLE__)
+  CHECK(portable->library == "build/game.dylib");
+#else
+  CHECK(portable->library == "build/game.so");
+#endif
   CHECK(plain->build.empty());
   const auto built = ParseGameFile(
       R"({"library": "a.dll", "build": [["cmake", "--preset", "dev"], ["ninja", ""]]})");

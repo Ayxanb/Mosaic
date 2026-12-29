@@ -70,12 +70,12 @@ A project can name a hot-reloadable library in `game.json` next to its `pack.jso
 
 ```json
 {
-  "library": "build/dev/game.dll",
+  "library": "build/dev/game",
   "build": [["cmake", "--preset", "dev"], ["cmake", "--build", "build/dev", "--target", "game"]]
 }
 ```
 
-The library's path is relative to the project. The library exports `mosaic_hot_reload_query` and registers its
+The library's path is relative to the project and gets the platform's extension if it has none. The library exports `mosaic_hot_reload_query` and registers its
 components and systems in `on_load`, as `tests/play_game/game.cpp` does. It links the shared engine
 libraries of the same SDK. The editor loads it again whenever the file changes.
 
@@ -90,7 +90,7 @@ The editor asks once, in every run, before it loads a project's library or runs 
 
 - `src/`: the executable and the editor libraries (`editor_add_library`)
 - `assets/`: the `mosaic.editor.base` content pack and `shaders_slang/` (`editor_add_shader`)
-- `samples/`: sample editor project (`rollball/`)
+- `samples/`: sample editor project (`rollball/`). Its `dev` preset names the compiler and build type of the `win-mingw-debug` editor; change both to those of your editor on another platform
 - `scripts/`: editor verification scripts (`check_editor_layers.py`)
 - `tests/`: doctest tests run by CTest (`editor_add_test`)
 - `vendor/`: pinned third-party sources, listed in `vendor/README.md`

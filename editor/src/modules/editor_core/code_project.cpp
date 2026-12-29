@@ -189,16 +189,14 @@ namespace fs = std::filesystem;
   return root.Dump(2) + "\n";
 }
 
-[[nodiscard]] std::string MakeGameJson() {
-  return std::format("{{\n"
-                     "  \"library\": \"{}\",\n"
-                     "  \"build\": [\n"
-                     "    [\"cmake\", \"--preset\", \"dev\"],\n"
-                     "    [\"cmake\", \"--build\", \"--preset\", \"dev\"]\n"
-                     "  ]\n"
-                     "}}\n",
-                     DefaultGameLibraryRelPath());
+constexpr std::string_view kGameJson = R"({
+  "library": "build/dev/game",
+  "build": [
+    ["cmake", "--preset", "dev"],
+    ["cmake", "--build", "--preset", "dev"]
+  ]
 }
+)";
 
 [[nodiscard]] std::string MakeGameEntryCpp() {
   return R"(#include <string>
@@ -503,16 +501,6 @@ std::string ToPascalCase(std::string_view snake) {
   return out;
 }
 
-std::string DefaultGameLibraryRelPath() {
-#if defined(_WIN32)
-  return "build/dev/game.dll";
-#elif defined(__APPLE__)
-  return "build/dev/game.dylib";
-#else
-  return "build/dev/game.so";
-#endif
-}
-
 CodeProjectStatus InspectCodeProject(const ProjectManager &project) {
   CodeProjectStatus status{};
   if (!project.IsOpen()) {
@@ -537,7 +525,7 @@ VoidResult InitializeCodeProject(ProjectManager &project, const CodeProjectOptio
   MOSAIC_TRY(platform::fs::CreateDirectories(src / "modules"));
   MOSAIC_TRY(WriteIfMissing(root / "CMakeLists.txt", MakeCMakeLists(source_dir)));
   MOSAIC_TRY(WriteIfMissing(root / "CMakePresets.json", MakeCMakePresets(opts.sdk_prefix)));
-  MOSAIC_TRY(WriteIfMissing(root / "game.json", MakeGameJson()));
+  MOSAIC_TRY(WriteIfMissing(root / "game.json", kGameJson));
   if (opts.write_gitignore) {
     MOSAIC_TRY(WriteIfMissing(root / ".gitignore", "build/\nCMakeUserPresets.json\n*.hot.*\n"));
   }

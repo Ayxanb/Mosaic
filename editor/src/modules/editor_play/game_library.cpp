@@ -19,6 +19,14 @@ namespace mosaic::editor {
 
 namespace {
 
+#if defined(_WIN32)
+constexpr std::string_view kLibrarySuffix = ".dll";
+#elif defined(__APPLE__)
+constexpr std::string_view kLibrarySuffix = ".dylib";
+#else
+constexpr std::string_view kLibrarySuffix = ".so";
+#endif
+
 namespace fs = std::filesystem;
 
 constexpr const char *kFile = "game.json";
@@ -63,6 +71,9 @@ Result<GameFile> ParseGameFile(std::string_view json_text) {
     return std::unexpected(Invalid("\"library\" must be a path relative to the project"));
   }
   GameFile file{.library = std::string(path)};
+  if (!PathFromUtf8<fs::path>(path).has_extension()) {
+    file.library += kLibrarySuffix;
+  }
   if (const std::optional<JsonView> build = document.Find("build")) {
     if (!build->IsArray()) {
       return std::unexpected(Invalid("\"build\" must be a list of commands"));

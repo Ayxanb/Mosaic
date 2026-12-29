@@ -8,7 +8,7 @@ endif()
 find_package(Mosaic 0.2 CONFIG REQUIRED)
 
 add_library(game MODULE src/game.cpp)
-set_target_properties(game PROPERTIES PREFIX "")
+set_target_properties(game PROPERTIES PREFIX "" SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")
 target_compile_features(game PRIVATE cxx_std_23)
 target_compile_options(game PRIVATE
   $<$<CXX_COMPILER_ID:MSVC>:/EHs-c- /GR->
