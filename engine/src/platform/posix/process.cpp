@@ -236,16 +236,22 @@ Result<Process> Process::Start(const ProcessDesc &desc) {
 }
 
 std::string Process::ReadOutput() {
+  if (!impl_)
+    return {};
   impl_->Drain();
   return std::exchange(impl_->pending, {});
 }
 
 std::optional<i32> Process::TryWait() {
+  if (!impl_)
+    return std::nullopt;
   impl_->Poll(WNOHANG);
   return impl_->code;
 }
 
 i32 Process::Wait() {
+  if (!impl_)
+    return -1;
   while (impl_->output.value >= 0 && !impl_->Poll(WNOHANG)) {
     if (!impl_->Drain()) {
       pollfd entry{impl_->output.value, POLLIN, 0};
@@ -257,6 +263,8 @@ i32 Process::Wait() {
 }
 
 void Process::Terminate() {
+  if (!impl_)
+    return;
   impl_->Drain();
   impl_->Kill();
 }

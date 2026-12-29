@@ -143,3 +143,54 @@ TEST_CASE("FileWatcher created on a short-lived thread survives and sees deletes
   watcher->Stop();
   fs::remove_all(dir, ec);
 }
+
+TEST_CASE("FileWatcher can be destroyed safely from inside its own callback") {
+  const fs::path dir = TempDir();
+  std::mutex guard;
+  std::unique_ptr<platform::FileWatcher> watcher;
+  std::atomic<bool> callback_ran{false};
+  auto cleanup_done = std::make_shared<std::atomic<bool>>(false);
+
+  struct SignalOnDestroy {
+    std::shared_ptr<std::atomic<bool>> flag;
+    SignalOnDestroy(std::shared_ptr<std::atomic<bool>> f) : flag(std::move(f)) {}
+    SignalOnDestroy(SignalOnDestroy &&) noexcept = default;
+    SignalOnDestroy &operator=(SignalOnDestroy &&) noexcept = default;
+    SignalOnDestroy(const SignalOnDestroy &) = delete;
+    SignalOnDestroy &operator=(const SignalOnDestroy &) = delete;
+    ~SignalOnDestroy() {
+      if (flag)
+        flag->store(true, std::memory_order_release);
+    }
+  };
+
+  {
+    std::scoped_lock lock(guard);
+    watcher = platform::FileWatcher::Create(
+        dir, [&, done = SignalOnDestroy(cleanup_done)](std::vector<std::string>) {
+          std::unique_ptr<platform::FileWatcher> doomed;
+          {
+            std::scoped_lock lk(guard);
+            doomed = std::move(watcher);
+          }
+          doomed.reset();
+          callback_ran.store(true, std::memory_order_release);
+        });
+  }
+  REQUIRE(watcher != nullptr);
+
+  {
+    std::ofstream file(dir / "self_destroy.txt");
+    file << "trigger";
+  }
+
+  CHECK(WaitUntil([&] { return callback_ran.load(std::memory_order_acquire); }));
+  CHECK(WaitUntil([&] { return cleanup_done->load(std::memory_order_acquire); }));
+  {
+    std::scoped_lock lock(guard);
+    CHECK(watcher == nullptr);
+  }
+
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}

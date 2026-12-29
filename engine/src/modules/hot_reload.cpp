@@ -45,7 +45,8 @@ bool IsValidShadowTag(std::string_view tag) noexcept {
 
 std::string Utf8(const fs::path &path) { return std::string(PathArg(path).Utf8()); }
 
-u32 SweepDirectoryImpl(const fs::path &dir, const std::string &exclude_path) noexcept {
+u32 SweepDirectoryImpl(const fs::path &dir, const std::string &exclude_path,
+                       std::string_view stem_filter = {}) noexcept {
   std::error_code ec;
   if (dir.empty() || !fs::is_directory(dir, ec)) {
     return 0u;
@@ -66,6 +67,9 @@ u32 SweepDirectoryImpl(const fs::path &dir, const std::string &exclude_path) noe
             std::string_view(filename).substr(marker + 5u, ext_dot - (marker + 5u))) ||
         (candidate.extension() != ".so" && candidate.extension() != ".dll" &&
          candidate.extension() != ".dylib" && candidate.extension() != ".pdb")) {
+      continue;
+    }
+    if (!stem_filter.empty() && std::string_view(filename).substr(0u, marker) != stem_filter) {
       continue;
     }
     if (!exclude_path.empty() && Utf8(candidate) == exclude_path) {
@@ -116,17 +120,21 @@ ShadowCopyModuleLoader::OpenImage(std::string_view source_library_path) {
   }
 
   const fs::path shadow_dir = src.parent_path();
+  const std::string src_stem = Utf8(src.stem());
   const std::string shadow_dir_str = Utf8(shadow_dir);
-  if (swept_directory_ != shadow_dir_str) {
-    (void)SweepDirectoryImpl(shadow_dir, shadow_path_);
-    swept_directory_ = shadow_dir_str;
+  const std::string sweep_key = shadow_dir_str + "\n" + src_stem;
+  if (swept_directory_ != shadow_dir_str && swept_directory_ != sweep_key) {
+    /* Only sweep shadow files matching this library's stem so concurrent
+       loaders sharing a directory never unlink each other's active shadows. */
+    (void)SweepDirectoryImpl(shadow_dir, shadow_path_, src_stem);
+    swept_directory_ = sweep_key;
   }
 
   const auto nonce = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) +
                      "-" + std::to_string(reinterpret_cast<std::uintptr_t>(this));
-  const fs::path dst = shadow_dir / PathFromUtf8<fs::path>(
-                                        Utf8(src.stem()) + ".hot." + nonce + "-" +
-                                        std::to_string(reload_count_ + 1u) + Utf8(src.extension()));
+  const fs::path dst = shadow_dir / PathFromUtf8<fs::path>(src_stem + ".hot." + nonce + "-" +
+                                                           std::to_string(reload_count_ + 1u) +
+                                                           Utf8(src.extension()));
   fs::copy_file(src, dst, fs::copy_options::none, ec);
   if (ec) {
     fs::remove(dst, ec); /* a copy that failed halfway */

@@ -337,3 +337,105 @@ TEST_CASE("JobSystem handles submissions from short-lived external threads") {
     th.join();
   CHECK(ran.load() == 32u);
 }
+
+TEST_CASE("JobSystem invalidates thread-local worker index and stats across epochs") {
+  const JobSystemRestoreGuard restore;
+  REQUIRE(jobsystem::Initialize(2u));
+  CHECK(jobsystem::GetCurrentWorkerIndex() == 2u);
+
+  /* Populate main-thread queue/stats TLS, then shut down from another thread
+     so this thread retains stale TLS pointers from the previous epoch. */
+  {
+    jobsystem::Counter warmup;
+    warmup.Submit([](const jobsystem::JobArgs &) {});
+    warmup.Wait();
+  }
+
+  std::thread other([&] { jobsystem::Shutdown(); });
+  other.join();
+
+  CHECK(jobsystem::GetCurrentWorkerIndex() == U32_MAX);
+
+  /* Re-initialize from a different thread and submit from this thread so
+     EnqueueJob() hits the overflow lane and calls IncOwnStat() with stale TLS. */
+  std::thread reinit([&] { REQUIRE(jobsystem::Initialize(2u)); });
+  reinit.join();
+
+  CHECK(jobsystem::GetCurrentWorkerIndex() == U32_MAX);
+
+  std::atomic<u32> executed{0u};
+  jobsystem::Counter ctr;
+  for (u32 i = 0u; i < 32u; ++i) {
+    ctr.Submit([&](const jobsystem::JobArgs &args) {
+      CHECK(args.worker_thread != U32_MAX);
+      executed.fetch_add(1u, std::memory_order_relaxed);
+    });
+  }
+  ctr.Wait();
+  CHECK(executed.load() == 32u);
+
+  jobsystem::Shutdown();
+  CHECK(jobsystem::GetCurrentWorkerIndex() == U32_MAX);
+}
+
+TEST_CASE("JobSystem Counter::Wait races safely with concurrent Shutdown") {
+  const JobSystemRestoreGuard restore;
+
+  for (u32 iter = 0u; iter < 16u; ++iter) {
+    REQUIRE(jobsystem::Initialize(2u));
+
+    std::atomic<u32> ran{0u};
+    std::atomic<bool> start_shutdown{false};
+    jobsystem::Counter ctr;
+    ctr.Dispatch(64u, 1u, [&](const jobsystem::JobArgs &a) {
+      if (a.group_id == 0u) {
+        start_shutdown.store(true, std::memory_order_release);
+      }
+      if ((a.group_id % 16u) == 0u) {
+        jobsystem::Counter nested;
+        nested.Submit(
+            [&](const jobsystem::JobArgs &) { ran.fetch_add(1u, std::memory_order_relaxed); });
+        nested.Wait();
+      }
+      ran.fetch_add(1u, std::memory_order_relaxed);
+    });
+
+    std::thread stopper([&] {
+      while (!start_shutdown.load(std::memory_order_acquire))
+        std::this_thread::yield();
+      jobsystem::Shutdown();
+    });
+
+    ctr.Wait();
+    stopper.join();
+
+    CHECK(ctr.PendingCount() == 0u);
+    CHECK(ran.load() == 68u);
+  }
+
+  /* Verify a 1-worker nested Counter::Wait does not deadlock when another
+     thread initiates Shutdown() while the sole worker is waiting. */
+  REQUIRE(jobsystem::Initialize(1u));
+  std::atomic<bool> in_nested_wait{false};
+  std::atomic<u32> nested_done{0u};
+  jobsystem::Counter outer;
+  outer.Submit([&](const jobsystem::JobArgs &) {
+    jobsystem::Counter nested;
+    nested.Dispatch(8u, 1u, [&](const jobsystem::JobArgs &) {
+      nested_done.fetch_add(1u, std::memory_order_relaxed);
+    });
+    in_nested_wait.store(true, std::memory_order_release);
+    nested.Wait();
+  });
+
+  std::thread stopper([&] {
+    while (!in_nested_wait.load(std::memory_order_acquire))
+      std::this_thread::yield();
+    jobsystem::Shutdown();
+  });
+
+  outer.Wait();
+  stopper.join();
+  CHECK(nested_done.load() == 8u);
+  CHECK(outer.PendingCount() == 0u);
+}

@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <filesystem>
+#include <memory>
 #include <mutex>
 #include <thread>
 #include <unordered_map>
@@ -34,12 +35,12 @@ namespace {
 constexpr uint32_t kInotifyWatchMask = IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_MOVED_FROM |
                                        IN_CREATE | IN_DELETE | IN_DELETE_SELF | IN_MOVE_SELF;
 
-class InotifyFileWatcher final : public FileWatcher {
+class InotifyState final : public std::enable_shared_from_this<InotifyState> {
 public:
-  InotifyFileWatcher(std::filesystem::path dir, FileChangedFn callback, bool recursive)
+  InotifyState(std::filesystem::path dir, FileChangedFn callback, bool recursive)
       : dir_(std::move(dir)), callback_(std::move(callback)), recursive_(recursive) {}
 
-  ~InotifyFileWatcher() override { Stop(); }
+  ~InotifyState() { CloseFds(); }
 
   bool Start() {
     inotify_fd_ = ::inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
@@ -59,19 +60,28 @@ public:
     }
 
     /* Arm all watches before starting the worker thread so early changes are
-     * never missed. */
-    thread_ = std::thread([this] {
-      worker_id_.store(std::this_thread::get_id());
-      Run();
-      worker_id_.store({});
+     * never missed. Hold a shared_ptr on the worker so destroying FileWatcher
+     * from inside the callback cannot free State while Run() is unwinding. */
+    std::shared_ptr<InotifyState> self = shared_from_this();
+    thread_ = std::thread([self = std::move(self)] {
+      self->worker_id_.store(std::this_thread::get_id(), std::memory_order_release);
+      self->Run();
+      self->worker_id_.store({}, std::memory_order_release);
     });
     return true;
   }
 
-  void Stop() override {
+  void Stop(bool destroying) {
     stopped_.store(true, std::memory_order_release);
-    if (worker_id_.load() == std::this_thread::get_id())
+    if (worker_id_.load(std::memory_order_acquire) == std::this_thread::get_id()) {
+      if (destroying) {
+        std::scoped_lock lock(stop_mutex_);
+        if (thread_.joinable()) {
+          thread_.detach();
+        }
+      }
       return;
+    }
     std::scoped_lock lock(stop_mutex_);
     if (stop_fd_ >= 0) {
       const uint64_t wake_val = 1u;
@@ -253,30 +263,55 @@ private:
   std::thread thread_;
 };
 
+class InotifyFileWatcher final : public FileWatcher {
+public:
+  explicit InotifyFileWatcher(std::shared_ptr<InotifyState> state) : state_(std::move(state)) {}
+
+  ~InotifyFileWatcher() override {
+    if (state_)
+      state_->Stop(true);
+  }
+
+  void Stop() override {
+    if (state_)
+      state_->Stop(false);
+  }
+
+private:
+  std::shared_ptr<InotifyState> state_;
+};
+
 #else
 
-class PollingFileWatcher final : public FileWatcher {
+class PollingState final : public std::enable_shared_from_this<PollingState> {
 public:
-  PollingFileWatcher(std::filesystem::path dir, FileChangedFn callback, bool recursive)
-      : dir_(std::move(dir)), callback_(std::move(callback)), recursive_(recursive) {
+  PollingState(std::filesystem::path dir, FileChangedFn callback, bool recursive)
+      : dir_(std::move(dir)), callback_(std::move(callback)), recursive_(recursive) {}
+
+  void Start() {
     Snapshot(timestamps_);
-    thread_ = std::thread([this] {
-      worker_id_.store(std::this_thread::get_id());
-      Run();
-      worker_id_.store({});
+    std::shared_ptr<PollingState> self = shared_from_this();
+    thread_ = std::thread([self = std::move(self)] {
+      self->worker_id_.store(std::this_thread::get_id(), std::memory_order_release);
+      self->Run();
+      self->worker_id_.store({}, std::memory_order_release);
     });
   }
 
-  ~PollingFileWatcher() override { Stop(); }
-
-  void Stop() override {
+  void Stop(bool destroying) {
     {
       std::scoped_lock lock(wake_mutex_);
       stopped_.store(true, std::memory_order_release);
     }
     wake_.notify_all();
-    if (worker_id_.load() == std::this_thread::get_id())
+    if (worker_id_.load(std::memory_order_acquire) == std::this_thread::get_id()) {
+      if (destroying) {
+        std::scoped_lock lock(stop_mutex_);
+        if (thread_.joinable())
+          thread_.detach();
+      }
       return;
+    }
     std::scoped_lock lock(stop_mutex_);
     if (thread_.joinable())
       thread_.join();
@@ -354,6 +389,24 @@ private:
   std::thread thread_;
 };
 
+class PollingFileWatcher final : public FileWatcher {
+public:
+  explicit PollingFileWatcher(std::shared_ptr<PollingState> state) : state_(std::move(state)) {}
+
+  ~PollingFileWatcher() override {
+    if (state_)
+      state_->Stop(true);
+  }
+
+  void Stop() override {
+    if (state_)
+      state_->Stop(false);
+  }
+
+private:
+  std::shared_ptr<PollingState> state_;
+};
+
 #endif
 
 } /* namespace */
@@ -365,13 +418,15 @@ std::unique_ptr<FileWatcher> FileWatcher::Create(PathArg dir_arg, FileChangedFn 
   if (!std::filesystem::is_directory(dir, ec))
     return nullptr;
 #if defined(__linux__)
-  auto watcher = std::make_unique<InotifyFileWatcher>(dir, std::move(callback), recursive);
-  if (!watcher->Start()) {
+  auto state = std::make_shared<InotifyState>(dir, std::move(callback), recursive);
+  if (!state->Start()) {
     return nullptr;
   }
-  return watcher;
+  return std::make_unique<InotifyFileWatcher>(std::move(state));
 #else
-  return std::make_unique<PollingFileWatcher>(dir, std::move(callback), recursive);
+  auto state = std::make_shared<PollingState>(dir, std::move(callback), recursive);
+  state->Start();
+  return std::make_unique<PollingFileWatcher>(std::move(state));
 #endif
 }
 

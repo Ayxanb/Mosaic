@@ -28,6 +28,7 @@ struct Controls {
   bool add_stray = false;
   mosaic::u32 fail_revision = 0;
   mosaic::u32 score_added = 0;
+  mosaic::u32 unload_calls = 0;
   bool fail_unload = false;
   /* A pointer into the last loaded build, held outside the ECS binding. */
   mosaic::u32 (*revision)() noexcept = nullptr;
