@@ -11,7 +11,10 @@ if(DEFINED ZLIB_LIBRARY AND ZLIB_LIBRARY STREQUAL "zlibstatic")
   unset(ZLIB_LIBRARIES CACHE)
 endif()
 
-find_package(ZLIB QUIET)
+# A sanitizer only sees into the zlib that this build compiles.
+if(NOT MOSAIC_SANITIZE)
+  find_package(ZLIB QUIET)
+endif()
 if(ZLIB_FOUND)
   set(MOSAIC_SDK_BUNDLED_ZLIB OFF CACHE INTERNAL "Mosaic SDK ships bundled FetchContent zlib archive" FORCE)
   set(MOSAIC_SDK_BUNDLED_ZLIB_FILE "" CACHE INTERNAL "Bundled zlib archive filename" FORCE)
@@ -22,7 +25,7 @@ if(ZLIB_FOUND)
   return()
 endif()
 
-set(MOSAIC_ZLIB_VERSION "v1.3.1")
+set(MOSAIC_ZLIB_VERSION "1.3.1")
 include(FetchContent)
 
 if(FETCHCONTENT_BASE_DIR)
@@ -42,9 +45,8 @@ endif()
 message(STATUS "zlib (${MOSAIC_ZLIB_VERSION}): configuring static library via FetchContent into ${_mosaic_deps_dir}/")
 FetchContent_Declare(
   zlib
-  GIT_REPOSITORY https://github.com/madler/zlib.git
-  GIT_TAG        ${MOSAIC_ZLIB_VERSION}
-  GIT_SHALLOW    TRUE
+  URL            "https://github.com/madler/zlib/releases/download/v${MOSAIC_ZLIB_VERSION}/zlib-${MOSAIC_ZLIB_VERSION}.tar.gz"
+  URL_HASH       SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
   SOURCE_DIR     "${_mosaic_deps_dir}/zlib-src"
   BINARY_DIR     "${CMAKE_BINARY_DIR}/_deps/zlib-build"
 )

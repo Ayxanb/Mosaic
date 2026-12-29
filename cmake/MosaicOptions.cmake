@@ -137,7 +137,7 @@ endif()
 
 # Dynamic Vulkan loader (volk + VK_NO_PROTOTYPES): avoids linking MSVC vulkan-1.lib on LLVM-MinGW.
 set(_mosaic_default_use_volk OFF)
-if(MOSAIC_RHI_IS_VULKAN AND (MINGW OR WIN32 OR EXISTS "${PROJECT_SOURCE_DIR}/engine/vendor/volk/volk.h"))
+if(MOSAIC_RHI_IS_VULKAN AND WIN32)
   set(_mosaic_default_use_volk ON)
 endif()
 option(MOSAIC_USE_VOLK

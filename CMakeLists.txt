@@ -25,7 +25,6 @@ include(MosaicModule)
 include(QualityGates)
 
 set(MOSAIC_SDK_VOLK OFF CACHE INTERNAL "SDK loader" FORCE)
-set(MOSAIC_SDK_SYSTEM_VOLK OFF CACHE INTERNAL "SDK system loader" FORCE)
 # Coverage instrumentation has to reach the engine libraries, not only the harnesses.
 if(MOSAIC_BUILD_LIBFUZZERS)
   if(NOT CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR MSVC)

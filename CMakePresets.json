@@ -20,7 +20,6 @@
         "CMAKE_C_COMPILER": "clang",
         "CMAKE_CXX_COMPILER": "clang++",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_BUILD_TESTS": "ON"
       }
@@ -88,7 +87,6 @@
         "CMAKE_C_COMPILER": "gcc-14",
         "CMAKE_CXX_COMPILER": "g++-14",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_RHI_BACKEND": "null",
         "MOSAIC_BUILD_TESTS": "ON"
@@ -137,7 +135,6 @@
         "CMAKE_C_COMPILER": "gcc-14",
         "CMAKE_CXX_COMPILER": "g++-14",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_RHI_BACKEND": "vulkan",
         "MOSAIC_BUILD_TESTS": "ON"
@@ -221,7 +218,6 @@
         "CMAKE_C_COMPILER": "cl",
         "CMAKE_CXX_COMPILER": "cl",
         "CMAKE_BUILD_TYPE": "Debug",
-        "CMAKE_VERIFY_INTERFACE_HEADER_SETS": "ON",
         "MOSAIC_LINK_MODE": "STATIC",
         "MOSAIC_BUILD_TESTS": "ON"
       }

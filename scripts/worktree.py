@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import re
 import shutil
 import sys
@@ -22,7 +21,6 @@ from _common import (
 from _ui import TerminalUI  # noqa: E402
 
 SLOT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
-ASSIMP_LIB_REL = Path("engine/vendor/assimp/lib")
 
 
 def validate_slot_name(slot: str) -> str:
@@ -36,30 +34,6 @@ def validate_slot_name(slot: str) -> str:
 
 def worktrees_dir(primary_root: Path) -> Path:
     return primary_root / "out" / "worktrees"
-
-
-def stage_vendor_libs(primary_root: Path, worktree_path: Path) -> int:
-    """Hardlink (or copy) gitignored prebuilt Assimp static libraries into a worktree."""
-    src_dir = primary_root / ASSIMP_LIB_REL
-    if not src_dir.is_dir():
-        return 0
-    dst_dir = worktree_path / ASSIMP_LIB_REL
-    staged = 0
-    for src_file in sorted(src_dir.iterdir()):
-        if not src_file.is_file():
-            continue
-        dst_dir.mkdir(parents=True, exist_ok=True)
-        dst_file = dst_dir / src_file.name
-        if dst_file.is_file() and dst_file.stat().st_size == src_file.stat().st_size:
-            continue
-        if dst_file.exists():
-            dst_file.unlink()
-        try:
-            os.link(src_file, dst_file)
-        except OSError:
-            shutil.copy2(src_file, dst_file)
-        staged += 1
-    return staged
 
 
 def worktree_status_info(path: Path) -> tuple[str, int, list[str]]:
@@ -155,7 +129,6 @@ def cmd_ensure(
                 )
                 return 1
             cur_branch = target_branch
-        stage_vendor_libs(primary_root, target_dir)
         warm_str = ",".join(warm) if warm else "none"
         ui.ok(
             f"Worktree ready: {target_dir.relative_to(primary_root).as_posix()} "
@@ -173,11 +146,9 @@ def cmd_ensure(
         ui.error(f"git worktree add failed: {res.combined_output.strip()}")
         return 1
 
-    staged = stage_vendor_libs(primary_root, target_dir)
-    extra = f", staged {staged} vendor lib(s)" if staged else ""
     ui.ok(
         f"Created worktree: {target_dir.relative_to(primary_root).as_posix()} "
-        f"(branch={target_branch}{extra})"
+        f"(branch={target_branch})"
     )
     return 0
 
@@ -204,12 +175,8 @@ def cmd_remove(primary_root: Path, ui: TerminalUI, *, slot: str, force: bool) ->
             )
             return 1
 
-    # Remove gitignored nested artifacts (out/, vendor hardlinks) before git worktree remove
-    # so git does not complain about untracked ignored directories left inside the worktree.
-    for ignored_rel in (Path("out"), ASSIMP_LIB_REL):
-        ignored_path = target_dir / ignored_rel
-        if ignored_path.exists():
-            shutil.rmtree(ignored_path, ignore_errors=True)
+    # git does not remove a worktree that still holds ignored directories.
+    shutil.rmtree(target_dir / "out", ignore_errors=True)
 
     rm_cmd = ["git", "worktree", "remove"]
     if force:
