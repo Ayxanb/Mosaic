@@ -160,8 +160,9 @@ u64 RunConfig(u32 workers) {
   ecs::ResourceContext resources;
   ecs::SystemContext ctx{&world, commands, resources, 0.016f, 0.016f, 0};
   const auto t1 = Clock::now();
-  sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
+  const VoidResult ran = sched.Run(ecs::SystemDomain::Simulation, ecs::SystemPhase::Update, ctx);
   const f64 run_ms = Ms(t1, Clock::now());
+  REQUIRE(ran.has_value());
   std::printf("[perf] scheduler(%u workers): build %.3f ms  run(32 empty "
               "systems) %.3f ms\n",
               active_workers, build_ms, run_ms);
