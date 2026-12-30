@@ -17,6 +17,8 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 | Editor stability and interface | #17, with a test follow-up in #19 |
 | One-command setup on Windows and Linux | #18 |
 | Geometry and UI made at run time, programs that run without the editor, an optimized shared preset | #24 |
+| One function to package games and editor projects | #26 |
+| Concurrent file writes on Windows, a false audio warning, miniaudio 0.11.26 | #29 |
 | Public API audit, first part | #23. More parts follow |
 
 ## API decisions
@@ -45,6 +47,8 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 | Setup workflow, all four jobs | Passed for #22 | GitHub Actions, 2026-12-30 |
 | Editor on Windows, Debug, shared SDK | 19 of 19 tests, also in the local run of 2026-12-30; render checks looked at | #17 |
 | Run time content on Windows: debug, shared debug and shared profile; headless; editor, Debug and RelWithDebInfo | 39 of 39 tests each; 32 of 32; 19 of 19 each | #24 |
+| Fixes of #29 on Windows: debug and shared debug; headless; editor, Debug | 39 of 39 tests each; 32 of 32; 19 of 19 | #29 |
+| From an empty directory to a packaged game in the editor | The render check has a scene for it, `journey` | #29 |
 | Menu of `templates/mosaic-game`, with simulated keys | Passed | #16 |
 | Four samples, 3,000 frames each | No memory growth | #16 |
 
@@ -52,8 +56,8 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 
 - 0.3.0 breaks the source API of 0.2.0. The changelog lists what was removed.
 - Packs with `host_api` `^0.2.0` and projects with `find_package(Mosaic 0.2)` need the new version.
-- The weekly libFuzzer job fails. Since #12 every harness compiles, and 9 ran for 300 seconds without a finding; the audio and the Assimp harness fail.
-  - Audio: the vendored miniaudio 0.11.25 is to be updated to 0.11.26, which has decoder fixes.
+- The weekly libFuzzer job fails. Since #12 every harness compiles, and 9 ran for 300 seconds without a finding; the audio and the Assimp harness failed. The job has not run since #29.
+  - Audio: #29 updates miniaudio, with decoder fixes.
   - Assimp: a small leak on a malformed text FBX file. Importers are off in the shipping presets.
 - No CI machine has a hardware GPU. Local runs used one GPU (#17), and fullscreen was checked by hand on one Intel GPU (#15).
 - Not tested: macOS, a physical gamepad, runs of several hours, Debian (#16, #17, #18).
