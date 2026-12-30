@@ -140,7 +140,7 @@ void BuildTurret(mosaic::ecs::World &world, u64 frame_index) {
   /* The barrel's world matrix now includes the base's position. */
   mosaic::world::UpdateTransforms(world, frame_index);
 
-  /* Destroys the base and its children. */
+  /* Destroys the base. The barrel stays and becomes a root. */
   mosaic::world::DestroyEntity(world, base);
 }
 ```
@@ -213,9 +213,65 @@ mosaic::VoidResult SpawnAndSave(std::vector<u8> &save) {
 }
 ```
 
-## 6. Binary Persistence (`MOSW`)
+## 6. Loading While the Game Runs, and Large Distances
 
-`SaveWorldToBlob` / `LoadWorldFromBlob` in `<mosaic/serialize/world_serializer.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity.
+`InstantiateScene` does all of its work before it returns, which is right for a menu or a level behind a loading screen. `scene::SceneLoader` in `<mosaic/scene/scene_loader.hpp>` does the same in the background: it reads, parses and creates the entities on worker threads, in a world of their own, and `Update()` moves them into the running world when they are finished. Unloading destroys the entities a few at a time.
+
+The loader has no opinion on what should be loaded when. That may be the next room, the level after this one or the surroundings of the player, and it is the game that decides:
+
+```cpp
+#include <string_view>
+
+#include <mosaic/assets/assets.hpp>
+#include <mosaic/scene/scene_loader.hpp>
+
+struct Annex {
+  mosaic::scene::SceneHandle scene{};
+  glm::dvec3 position{120.0, 0.0, -40.0};
+
+  /* Loads the annex when the player comes near and drops it when they are far away again. */
+  void Update(mosaic::scene::SceneLoader &loader, const glm::dvec3 &player) {
+    const f64 distance = glm::distance(player, position);
+    if (!scene.IsValid() && distance < 200.0) {
+      scene = loader.Load("scenes/annex.scene.json", position);
+    } else if (scene.IsValid() && distance > 250.0) {
+      loader.Unload(scene);
+      scene = {};
+    }
+  }
+};
+
+mosaic::Result<mosaic::JsonValue> ReadScene(const mosaic::Assets &assets, std::string_view path) {
+  MOSAIC_TRY_ASSIGN(const std::string text, assets.ReadText(path));
+  return mosaic::JsonValue::Parse(text);
+}
+
+/* Once:       mosaic::scene::SceneLoader loader(world, types, [&](std::string_view path) {
+                 return ReadScene(assets, path); });
+   Each frame: annex.Update(loader, player_position); loader.Update(); */
+```
+
+- A scene arrives in one frame, all of it or, after an error, none of it (`Status`, `LoadError`). Several small scenes spread the work better than a large one.
+- JSON functions and migrators in the `TypeRegistry` run on worker threads while scenes load. They may use nothing but the world they are given, and no types may be registered meanwhile.
+- To fill a world in some other way, by generating it for example, create the entities in a separate `ecs::World` on a worker thread and hand them over with `World::MoveEntitiesFrom`.
+
+Positions are `f32`, which resolve 0.5 mm at 4 km from the origin but only 8 mm at 100 km: things begin to shake. A game that goes that far moves the origin of the world with the player, with `<mosaic/ecs/world_origin.hpp>`:
+
+```cpp
+#include <mosaic/ecs/world_origin.hpp>
+
+/* Between frames, before the world is updated. */
+void KeepNearOrigin(mosaic::ecs::World &world, const glm::vec3 &player) {
+  if (glm::length(player) > 4000.0f)
+    mosaic::world::ShiftOrigin(world, glm::round(player));
+}
+```
+
+Nothing moves on the screen. Transforms, the renderer's history, navigation and playing sounds follow by themselves, and `World::Origin()` tells where the world is now, in `f64` metres. `ToAbsolute` and `FromAbsolute` convert, for example for a map or for `SceneLoader::Load`, which takes absolute positions. Positions that the game itself keeps, in components or elsewhere, are its own to move: `OriginTracker::Moved` says by how much. A shift touches everything in the world, so do it every few kilometres and not every frame.
+
+## 7. Binary Persistence (`MOSW`)
+
+`SaveWorldToBlob` / `LoadWorldFromBlob` in `<mosaic/serialize/world_serializer.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity. The blob also holds `World::Origin()`: an empty world takes it over, and in any other the loaded transforms are converted.
 
 Only types in the `TypeRegistry` are saved. It starts with the core components and `ChildOf`, and the domain modules add theirs when they are activated; register the 2D, light, camera and mesh reference components yourself (`types.Register<T>(...)`) if a blob must hold them. Runtime state outside a `REFLECT` list comes back with its default value.
 
@@ -245,7 +301,7 @@ The format exists because scene JSON is too slow for checkpoints. The benchmark 
 
 The blob is larger, so use JSON for content that is edited or shipped and the blob for state that is saved and loaded while the game runs.
 
-## 7. JSON Helper Note
+## 8. JSON Helper Note
 
 Public headers expose exactly two JSON layers; no public header includes `nlohmann/json.hpp`:
 - **`mosaic::JsonValue` / `mosaic::JsonView`** (`<mosaic/base/json.hpp>`) — Opaque PIMPL DOM (owning value plus non-owning read-only view) used by scene codecs, schema migrators, prefabs, and `ResolvePatchedJson`. Parsing is bounded and never aborts under `-fno-exceptions`.

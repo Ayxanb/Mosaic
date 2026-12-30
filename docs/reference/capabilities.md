@@ -35,6 +35,8 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
 - **Scenes, Prefabs & Binary Persistence (`mosaic::scene`, `mosaic::serialize`):**
   - Reflection-driven `serialize::TypeRegistry` with schema versioning and forward migrators (`RegisterMigrator`).
   - JSON scene serialization/instantiation (`InstantiateSceneFromJsonText` with atomic rollback on error) and `PrefabRegistry`.
+  - `SceneLoader`: scenes loaded into and unloaded from a running world, prepared on background jobs. What is loaded when is up to the game.
+  - A movable origin (`world::ShiftOrigin`, `World::Origin()` in `f64`), which keeps `f32` positions precise at any distance.
   - Versioned, FNV-1a-verified binary world persistence (`MOSW` format via `serialize::SaveWorldToBlob` / `LoadWorldFromBlob`).
 
 ## 3. Rendering, RHI & Shaders
@@ -47,7 +49,7 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
   - `RenderContext`, `FrameGraph` / `FrameBuilder`, automatic barrier translation (`FrameGraphSink`), viewport-sized `TargetPool`, multi-view `BeginView` / `target_prefix`, `StagingUploader`, `ShaderPipeline`, live `ShaderHotReloader`, `FrameCapture` / `ScreenshotOption` (`--screenshot`), and `HudRenderer` (quads, 9-slice, scissoring, bitmap + TrueType `HudFontAtlas`).
 - **3D Rendering (`mosaic::gfx_3d`, `mosaic::anim_gfx`):**
   - Reverse-Z depth convention (`ReverseZPerspective`, `ReverseZOrtho`, `ScreenPointToRay`, Halton TAA jitter).
-  - `GpuScene` (generational mesh/material handles, static/dynamic mesh updates, external GPU buffers), `EcsRenderSync`, `MeshAssets` (async loading + built-in `shape:box`/`sphere`/`cylinder`/`plane`, and geometry made while running through `RuntimeMeshComponent`), `MaterialAsset` (`*.mat.json`), `EntityPicker` (BVH picking).
+  - `GpuScene` (generational mesh/material handles, static/dynamic mesh updates, external GPU buffers), `EcsRenderSync`, `MeshAssets` (async loading, levels of detail made while loading, built-in `shape:box`/`sphere`/`cylinder`/`plane`, and geometry made while running through `RuntimeMeshComponent`), `MaterialAsset` (`*.mat.json`), `EntityPicker` (BVH picking).
   - Opt-in composable passes & `Forward3DPipeline`: `ClusteredLightingPass` (16×9×24 clusters, up to 1024 lights), `GpuCullPass` (frustum + Hi-Z), `CascadeShadowPass` (4-cascade 2×2 D32 atlas), `DepthVelocityPass`, `HzbPyramidPass`, `SsaoPass` (half-res + blur), `ForwardPbrPass` (metallic-roughness PBR, IBL, optional tessellation & parallax), `SkyDomePass`, `HdrPostProcessPass` (TAA, bloom downsample/upsample, FXAA/CAS, tonemapping), `DebugDraw` (3D lines/boxes/spheres/axes), and isolated compute skinning (`anim_gfx::GpuSkinningPass`, 4-buffer ring).
   - Off by default in `Forward3DPipeline`: `WaterSurfacePass`, `DecalPass`, `OutlinePass` and `Particle3DPass`.
   - 22 built-in Slang shader programs, from 25 files under `engine/assets/shaders_slang/`, compiled offline via `mosaic-cook`.
