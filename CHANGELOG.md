@@ -78,6 +78,7 @@ These still work, and will be removed in the next minor release after this one.
 
 ### Fixed
 
+- The audio runtime warns that the device was lost only when it was. Before, it warned at every shutdown, and the editor at every end of play mode.
 - `platform::fs::WriteFileAtomic` on Windows waits up to half a second for a program, such as a virus scanner, that has the older file open. Before, saving could fail at random.
 - Editor: a `library` in `game.json` with a drive letter is refused on Linux too, not only on Windows.
 - Editor: it compiles on Linux with GCC 14.
