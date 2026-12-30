@@ -35,6 +35,16 @@ template <typename... Ts> struct AreTypesUnique : std::true_type {};
 template <typename Head, typename... Tail>
 struct AreTypesUnique<Head, Tail...>
     : std::bool_constant<(!std::is_same_v<Head, Tail> && ...) && AreTypesUnique<Tail...>::value> {};
+
+struct WorldAccess;
+
+/// A component type a world holds storage or type info for, with an address inside the code image
+/// whose functions manage it.
+struct StorageOwner {
+  ComponentId id = kInvalidComponentId;
+  const void *code = nullptr;
+  u64 count = 0u;
+};
 } // namespace detail
 
 /// Component types are unqualified, movable object types.
@@ -309,10 +319,8 @@ public:
     list.push_back(HookEntry{fn, user_data});
   }
 
-  void NotifyComponentAddedById(ComponentId id, Entity entity) {
-    if (!on_component_added_hooks_.empty())
-      InvokeComponentHooks(on_component_added_hooks_, id, entity);
-  }
+  [[deprecated("engine internal, without a replacement")]] void
+  NotifyComponentAddedById(ComponentId id, Entity entity);
 
   /// Removes the entity with its components and relations. Invalid or already-destroyed handles are
   /// ignored, as are recursive calls from its own hooks.
@@ -492,15 +500,9 @@ public:
     return Set<T, T>(entity, std::move(value));
   }
 
-  /// Direct SparseSet access is available exclusively for StorageMode::Sparse
-  /// components (Archetype-mode components span multiple SoA archetype tables).
-  ///
   template <typename T>
     requires(ComponentStorageMode<T>() == StorageMode::Sparse)
-  /// The set holding T, created on demand. Only Sparse components have one.
-  SparseSet<T> &SparseStorage() {
-    return sparse_.GetOrCreate<T>(ComponentIdFor<T>());
-  }
+  [[deprecated("internal; use View, TryGet and Add")]] SparseSet<T> &SparseStorage();
 
   /// Number of live instances of T.
   template <typename T> [[nodiscard]] u64 ComponentCount() const noexcept {
@@ -551,34 +553,14 @@ public:
     sparse_.Reset(id);
   }
 
-  /// A component type this world holds storage or type info for, with an address inside the code
-  /// image whose functions manage it.
-  struct StorageOwner {
-    ComponentId id = kInvalidComponentId;
-    const void *code = nullptr;
-    u64 count = 0u;
-  };
-  [[nodiscard]] std::vector<StorageOwner> StorageOwners() const {
-    std::vector<StorageOwner> owners;
-    archetypes_.ForEachTypeInfo([&](ComponentId id, const void *code) {
-      owners.push_back({id, code, archetypes_.ComponentCount(id)});
-    });
-    for (ComponentId id = 0u; id < sparse_.TypeCount(); ++id)
-      if (const BaseSparseSet *set = sparse_.Base(id))
-        owners.push_back({id, set->CodeAddress(), set->size()});
-    return owners;
-  }
+  using StorageOwner [[deprecated("engine internal, without a replacement")]] =
+      detail::StorageOwner;
+  [[deprecated(
+      "engine internal, without a replacement")]] [[nodiscard]] std::vector<detail::StorageOwner>
+  StorageOwners() const;
 
-  /// Moves the storage of `component.id` onto functions instantiated in the caller's code image, so
-  /// the previous module can be unloaded while the data stays. `component` must describe the stored
-  /// type.
-  void RebindComponent(const DefaultComponent &component) {
-    AssertNoActiveQueries("World::RebindComponent");
-    if (component.rebind_sparse)
-      component.rebind_sparse(*this);
-    else
-      archetypes_.Rebind(component.archetype);
-  }
+  [[deprecated("engine internal, without a replacement")]] void
+  RebindComponent(const DefaultComponent &component);
 
   /// Registers the lifecycle hooks of `other` here too, with their user_data. They are not called
   /// for what this world already holds.
@@ -593,19 +575,10 @@ public:
         RegisterOnComponentRemovedById(id, hook.fn, hook.user_data);
   }
 
-  /// Removes every lifecycle hook whose function `matches` selects.
-  void RemoveHooksIf(bool (*matches)(const void *code, void *context), void *context) {
-    const auto pred = [matches, context](const HookEntry &hook) {
-      return matches(reinterpret_cast<const void *>(hook.fn), context);
-    };
-    std::erase_if(on_destroy_hooks_, pred);
-    for (auto *table : {&on_component_added_hooks_, &on_component_removed_hooks_})
-      for (auto &[id, hooks] : *table)
-        std::erase_if(hooks, pred);
-  }
-
-  /// Raw storage for CommandBuffer's batch commit.
-  [[nodiscard]] detail::ArchetypeStorage &ArchetypeStorageMutable() noexcept { return archetypes_; }
+  [[deprecated("engine internal, without a replacement")]] void
+  RemoveHooksIf(bool (*matches)(const void *code, void *context), void *context);
+  [[deprecated("engine internal, without a replacement")]] [[nodiscard]] detail::ArchetypeStorage &
+  ArchetypeStorageMutable() noexcept;
 
   /// Component of a live entity, or null. The non-const form marks T changed; use TryGetConst() to
   /// read.
@@ -813,6 +786,7 @@ public:
 
 private:
   friend struct WorldTickAccess; // tests start the tick near a wrap
+  friend struct detail::WorldAccess;
 
   void AssertNoActiveQueries(const char *operation) const noexcept {
     if (!IsIteratingQueries()) [[likely]]
@@ -949,5 +923,83 @@ private:
   StructuralMutationViolationFn violation_handler_ = nullptr;
   void *violation_user_data_ = nullptr;
 };
+
+namespace detail {
+
+/// The storage and hooks of a World, for CommandBuffer and module hot reload.
+struct WorldAccess {
+  [[nodiscard]] static ArchetypeStorage &Archetypes(World &world) noexcept {
+    return world.archetypes_;
+  }
+
+  /// The set holding T, created on demand.
+  template <typename T>
+    requires(ComponentStorageMode<T>() == StorageMode::Sparse)
+  [[nodiscard]] static SparseSet<T> &Sparse(World &world) {
+    return world.sparse_.template GetOrCreate<T>(ComponentIdFor<T>());
+  }
+
+  static void NotifyAdded(World &world, ComponentId id, Entity entity) {
+    if (!world.on_component_added_hooks_.empty())
+      world.InvokeComponentHooks(world.on_component_added_hooks_, id, entity);
+  }
+
+  [[nodiscard]] static std::vector<StorageOwner> StorageOwners(const World &world) {
+    std::vector<StorageOwner> owners;
+    world.archetypes_.ForEachTypeInfo([&](ComponentId id, const void *code) {
+      owners.push_back({id, code, world.archetypes_.ComponentCount(id)});
+    });
+    for (ComponentId id = 0u; id < world.sparse_.TypeCount(); ++id)
+      if (const BaseSparseSet *set = world.sparse_.Base(id))
+        owners.push_back({id, set->CodeAddress(), set->size()});
+    return owners;
+  }
+
+  /// Moves the storage of `component.id` onto functions instantiated in the caller's code image, so
+  /// the previous module can be unloaded while the data stays. `component` must describe the stored
+  /// type.
+  static void Rebind(World &world, const World::DefaultComponent &component) {
+    world.AssertNoActiveQueries("WorldAccess::Rebind");
+    if (component.rebind_sparse)
+      component.rebind_sparse(world);
+    else
+      world.archetypes_.Rebind(component.archetype);
+  }
+
+  /// Removes every lifecycle hook whose function `matches` selects.
+  static void RemoveHooksIf(World &world, bool (*matches)(const void *code, void *context),
+                            void *context) {
+    const auto pred = [matches, context](const World::HookEntry &hook) {
+      return matches(reinterpret_cast<const void *>(hook.fn), context);
+    };
+    std::erase_if(world.on_destroy_hooks_, pred);
+    for (auto *table : {&world.on_component_added_hooks_, &world.on_component_removed_hooks_})
+      for (auto &[id, hooks] : *table)
+        std::erase_if(hooks, pred);
+  }
+};
+
+} // namespace detail
+
+inline void World::NotifyComponentAddedById(ComponentId id, Entity entity) {
+  detail::WorldAccess::NotifyAdded(*this, id, entity);
+}
+template <typename T>
+  requires(ComponentStorageMode<T>() == StorageMode::Sparse)
+SparseSet<T> &World::SparseStorage() {
+  return detail::WorldAccess::Sparse<T>(*this);
+}
+inline std::vector<detail::StorageOwner> World::StorageOwners() const {
+  return detail::WorldAccess::StorageOwners(*this);
+}
+inline void World::RebindComponent(const DefaultComponent &component) {
+  detail::WorldAccess::Rebind(*this, component);
+}
+inline void World::RemoveHooksIf(bool (*matches)(const void *code, void *context), void *context) {
+  detail::WorldAccess::RemoveHooksIf(*this, matches, context);
+}
+inline detail::ArchetypeStorage &World::ArchetypeStorageMutable() noexcept {
+  return detail::WorldAccess::Archetypes(*this);
+}
 
 } // namespace mosaic::ecs

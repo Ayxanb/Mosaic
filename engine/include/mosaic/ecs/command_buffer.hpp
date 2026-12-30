@@ -141,19 +141,20 @@ public:
       for (u32 k = 1u; k <= count; ++k) {
         Command &sub = stream.commands[i + k];
         if (sub.is_archetype) {
-          world.ArchetypeStorageMutable().RegisterTypeInfo(sub.ops->type_info(sub.component));
+          detail::WorldAccess::Archetypes(world).RegisterTypeInfo(
+              sub.ops->type_info(sub.component));
           batch_ids.push_back(sub.component);
           batch_arch_indices.push_back(i + k);
         }
       }
 
       if (!batch_ids.empty()) {
-        if (world.ArchetypeStorageMutable().IsInEmptyArchetype(created)) {
+        if (detail::WorldAccess::Archetypes(world).IsInEmptyArchetype(created)) {
           std::sort(batch_ids.begin(), batch_ids.end());
           batch_ids.erase(std::unique(batch_ids.begin(), batch_ids.end()), batch_ids.end());
-          const auto alloc = world.ArchetypeStorageMutable().AllocateBatchRow(created, batch_ids,
-                                                                              world.CurrentTick());
-          auto &arch = world.ArchetypeStorageMutable().ArchetypeAt(alloc.archetype_id);
+          const auto alloc = detail::WorldAccess::Archetypes(world).AllocateBatchRow(
+              created, batch_ids, world.CurrentTick());
+          auto &arch = detail::WorldAccess::Archetypes(world).ArchetypeAt(alloc.archetype_id);
 
           for (const size_t idx : batch_arch_indices) {
             Command &sub = stream.commands[idx];
@@ -164,7 +165,7 @@ public:
           }
           for (const ComponentId cid : batch_ids)
             if (world.IsValid(created))
-              world.NotifyComponentAddedById(cid, created);
+              detail::WorldAccess::NotifyAdded(world, cid, created);
         } else {
           for (const size_t idx : batch_arch_indices) {
             Command &sub = stream.commands[idx];
