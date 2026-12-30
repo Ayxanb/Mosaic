@@ -1,4 +1,5 @@
 #include <mosaic/input/actions.hpp>
+#include <mosaic/input/detail/synthetic_input.hpp>
 
 #include <mosaic/base/reflect.hpp>
 
@@ -788,25 +789,27 @@ bool ActionMap::ConsumeBufferedAction(u32 action, f32 buffer_window_seconds) {
   a.buffered = false;
   return true;
 }
-void ActionMap::InjectSyntheticActionPressForTest(u32 action, bool down) {
-  if (action < state_->actions.size())
-    state_->actions[action].synthetic_down = down;
+void detail::SyntheticInput::PressAction(ActionMap &map, u32 action, bool down) {
+  if (action < map.state_->actions.size())
+    map.state_->actions[action].synthetic_down = down;
 }
-void ActionMap::InjectSyntheticGamepadAxisForTest(GamepadAxis axis, f32 raw_value, u32 pad) {
+void detail::SyntheticInput::SetGamepadAxis(ActionMap &map, GamepadAxis axis, f32 raw_value,
+                                            u32 pad) {
   const std::size_t idx = static_cast<std::size_t>(axis);
-  if (pad < MAX_GAMEPADS && idx < state_->synthetic_pads[pad].axes.size()) {
-    state_->synthetic_pads[pad].active = true;
-    state_->synthetic_pads[pad].axes[idx] = raw_value;
+  if (pad < MAX_GAMEPADS && idx < map.state_->synthetic_pads[pad].axes.size()) {
+    map.state_->synthetic_pads[pad].active = true;
+    map.state_->synthetic_pads[pad].axes[idx] = raw_value;
   }
 }
-void ActionMap::InjectSyntheticGamepadButtonForTest(GamepadButton button, bool down, u32 pad) {
+void detail::SyntheticInput::SetGamepadButton(ActionMap &map, GamepadButton button, bool down,
+                                              u32 pad) {
   const std::size_t idx = static_cast<std::size_t>(button);
-  if (pad < MAX_GAMEPADS && idx < state_->synthetic_pads[pad].buttons.size()) {
-    state_->synthetic_pads[pad].active = true;
-    state_->synthetic_pads[pad].buttons[idx] = down;
+  if (pad < MAX_GAMEPADS && idx < map.state_->synthetic_pads[pad].buttons.size()) {
+    map.state_->synthetic_pads[pad].active = true;
+    map.state_->synthetic_pads[pad].buttons[idx] = down;
   }
 }
-void ActionMap::ClearSyntheticGamepadsForTest() { state_->synthetic_pads = {}; }
+void detail::SyntheticInput::ClearGamepads(ActionMap &map) { map.state_->synthetic_pads = {}; }
 VoidResult ActionMap::SetGamepad(u32 pad) {
   if (pad != kAnyGamepad && pad >= MAX_GAMEPADS) {
     return std::unexpected(

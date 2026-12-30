@@ -40,8 +40,18 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - An example is built only when every module it uses is enabled.
 - `engine/modules.json` lists every module with the modules it requires, and the CMake options, build order, SDK dependencies and layering check follow it. Turning a module off also turns off the modules that need it instead of failing. An RHI backend is a directory with a `backend.cmake`.
 
+### Deprecated
+
+These still work, and will be removed in the next minor release after this one.
+
+- `input::DrainTextInput` and `DrainRawKeyEvents`, which never emptied anything; call `GetTextInput` and `GetRawKeyEvents`.
+- `input::GetMouseDelta`; call `GetMouseDeltaF`, which returns nothing while the UI has the mouse.
+- `input::GetPreviousMousePosition`; keep the result of `GetMousePosition` from the frame before.
+- `input::ActionSet`, `InputMap`, `ActionRef` and `AxisRef`; call `ActionMap` and keep the ids that it returns.
+
 ### Removed
 
+- **Breaking:** the namespace `input::internal`, now `input::detail`. To ignore the user's input, call `SetCaptureKeyboard` and `SetCaptureMouse`.
 - `setup.bat` and `scripts/setup.ps1`; use `install.ps1`.
 - `ui::UpdateUILayoutAndButtons`; call `ui::StepUI`.
 - `ecs::CommandBuffer::CreateDeferred` and `DeferredEntity`; pass the components to `Create`. Cached queries and the epochs behind them.

@@ -80,11 +80,11 @@ bool IsKeyboardCaptured() { return g_capture_keyboard; }
 bool IsMouseCaptured() { return g_capture_mouse; }
 void SetCaptureGamepad(bool capture) { g_capture_gamepad = capture; }
 bool IsGamepadCaptured() { return g_capture_gamepad; }
-std::span<const u32> DrainTextInput() { return g_text_queue; }
+std::span<const u32> GetTextInput() { return g_text_queue; }
 void ClearTextInput() { g_text_queue.clear(); }
 const TextComposition &GetTextComposition() { return g_text_composition; }
 void ClearTextComposition() { g_text_composition = {}; }
-std::span<const RawKeyEvent> DrainRawKeyEvents() { return g_raw_key_events; }
+std::span<const RawKeyEvent> GetRawKeyEvents() { return g_raw_key_events; }
 void ClearRawKeyEvents() { g_raw_key_events.clear(); }
 void SetCursorVisible(bool) {}
 void SetCursorShape(CursorShape) {}
@@ -107,7 +107,7 @@ void Update() {
   g_text_queue.clear();
 }
 
-namespace internal {
+namespace detail {
 void ProcessKey(Keys key, bool pressed) {
   const u32 k = static_cast<u32>(key);
   if (k < platform::KEY_COUNT)
@@ -147,7 +147,7 @@ void ResetState() {
   in.wheel_delta = 0;
   in.hwheel_delta = 0;
 }
-} /* namespace internal */
+} /* namespace detail */
 
 void UpdateGamepads() {}
 bool GamepadConnected(u32) { return false; }

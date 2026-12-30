@@ -82,7 +82,7 @@ void GameUi::SetMenuText(MenuItem item, std::string text) {
 
 std::optional<MenuItem> GameUi::StepMenu(const RuntimeFrameState &frame, ui::UINavigation navigate,
                                          bool listening) {
-  const auto keys = input::DrainRawKeyEvents();
+  const auto keys = input::GetRawKeyEvents();
   if (!menu_open_ || listening) {
     return std::nullopt;
   }
