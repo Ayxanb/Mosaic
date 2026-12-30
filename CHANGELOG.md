@@ -53,6 +53,7 @@ These still work, and will be removed in the next minor release after this one.
 
 - **Breaking:** `events::RegisterRaw`, `UnregisterRaw`, `DispatchRaw`, `EventTypeID`, `RegisterEventTypeID` and `ErasedHandler`, now in `events::detail`; call `Register`, `Unregister` and `Dispatch`.
 - **Breaking:** the namespace `input::internal`, now `input::detail`. To ignore the user's input, call `SetCaptureKeyboard` and `SetCaptureMouse`.
+- **Breaking:** the test hooks `ActionMap::InjectSynthetic*ForTest`, `ActionMap::ClearSyntheticGamepadsForTest` and `AsyncAssetLoader::NotifyFileChangedForTest`. They have no public replacement.
 - `setup.bat` and `scripts/setup.ps1`; use `install.ps1`.
 - `ui::UpdateUILayoutAndButtons`; call `ui::StepUI`.
 - `ecs::CommandBuffer::CreateDeferred` and `DeferredEntity`; pass the components to `Create`. Cached queries and the epochs behind them.
