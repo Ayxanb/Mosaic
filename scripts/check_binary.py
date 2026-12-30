@@ -36,6 +36,17 @@ HEADLESS = (
 )
 
 
+def embedded_path(data: bytes, paths: set[str]) -> str | None:
+    """The whole string around the first of the paths in the data, to tell where it came from."""
+    for path in sorted(paths):
+        for encoding in ("utf-8", "utf-16-le"):
+            start = data.find(path.encode(encoding))
+            if start >= 0:
+                text = data[start : start + 1024].decode(encoding, "replace")
+                return text.split("\0", 1)[0][:300]
+    return None
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("profile", choices=BINARIES)
@@ -103,12 +114,9 @@ def main():
     elif args.require_link_map:
         failures.append(f"missing link map: {link_map}")
 
-    if any(
-        path.encode(encoding) in data
-        for path in {str(ROOT), ROOT.as_posix()}
-        for encoding in ("utf-8", "utf-16-le")
-    ):
-        failures.append("absolute source directory embedded in executable")
+    found = embedded_path(data, {str(ROOT), ROOT.as_posix()})
+    if found:
+        failures.append(f"absolute source directory embedded in executable: {found}")
 
     for failure in failures:
         print(f"FAIL: {failure}", file=sys.stderr)
