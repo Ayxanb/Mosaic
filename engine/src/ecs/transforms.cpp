@@ -279,14 +279,20 @@ void PropagateWorldTransforms(ecs::World &world, u64 frame_index) {
           parent.IsValid() ? world.TryGetConst<ecs::WorldTransformComponent>(parent) : nullptr;
 
       if (p_wt) {
-        if (wt->last_update_frame == frame_index || p_wt->last_update_frame == frame_index) {
+        /* kNeverUpdated is left only without a TransformComponent, after the parent changed. */
+        if (wt->last_update_frame == frame_index || p_wt->last_update_frame == frame_index ||
+            wt->last_update_frame == ecs::WorldTransformComponent::kNeverUpdated) {
           wt->world = p_wt->world * wt->local;
           wt->last_update_frame = frame_index;
         }
-      } else {
-        if (wt->last_update_frame == frame_index) {
-          wt->world = wt->local;
-        }
+      } else if (wt->last_update_frame == frame_index) {
+        wt->world = wt->local;
+      } else if (parent.IsValid() &&
+                 world.Has<ecs::TransformComponent>(h.depth_entity_storage[i]) &&
+                 std::memcmp(&wt->world, &wt->local, sizeof(wt->world)) != 0) {
+        /* The parent lost its transform, which leaves no mark on the child. */
+        wt->world = wt->local;
+        wt->last_update_frame = frame_index;
       }
     };
 

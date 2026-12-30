@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+
+- `world::UpdateTransforms` gives children their local pose when the parent loses its transform, and moves an entity without `TransformComponent` when it gets a new parent.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
