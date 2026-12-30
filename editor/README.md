@@ -107,6 +107,18 @@ While the scene plays, its 2D and UI components are drawn over it. Game code ask
 resource of the App, where the pointer is in the picture and whether the UI took a click or a key. Geometry
 that the code makes goes into `ecs::RuntimeMeshComponent`.
 
+A new code project can also be built as a program that runs without the editor. Open the scene that it
+should begin with, choose "Use as Startup Scene", and run in the project directory:
+
+```powershell
+cmake --preset dev
+cmake --build --preset dev --target standalone
+```
+
+`build/dev/standalone/` then has the program and all it needs. For a release, configure another build
+directory with `CMAKE_BUILD_TYPE=Release` and a static SDK (`win-mingw-shipping`) in `CMAKE_PREFIX_PATH`.
+A code project made by an earlier version lacks the target; copy it from the `CMakeLists.txt` of a new one.
+
 The editor asks once, in every run, before it loads a project's library or runs its build commands, and
 again when these commands change. Click a compiler message in the output to open its file.
 

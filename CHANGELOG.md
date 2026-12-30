@@ -30,7 +30,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - `mosaic::standalone`: `standalone::Run` shows one project in a window of its own, and `mosaic_deploy_app()` of the CMake package gathers what such a program needs beside it.
 - `gfx_3d::RegisterSceneComponents`, the names that scenes use for lights, cameras and meshes.
 - Preset `win-mingw-shared-profile`: optimized engine DLLs, for an optimized editor that loads game code.
-- Editor: the UI of a playing world is drawn in the viewport and takes the pointer and the keys.
+- Editor: the UI of a playing world is drawn in the viewport and takes the pointer and the keys; "Use as Startup Scene"; new code projects can also be built as a program that runs without the editor.
 
 ### Changed
 
