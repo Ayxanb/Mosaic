@@ -630,11 +630,8 @@ TEST_CASE("Forward3DPipeline subscribes to every built-in shader and rebuilds af
 
   gfx::ShaderHotReloader reloader;
   REQUIRE(reloader.WatchDirectory(shaders).has_value());
-  auto created = gfx_3d::Forward3DPipeline::Create(dev, assets,
-                                                   {.enable_water = true,
-                                                    .enable_decals = true,
-                                                    .enable_outlines = true,
-                                                    .enable_particles_3d = true});
+  auto created = gfx_3d::Forward3DPipeline::Create(
+      dev, assets, {.water = true, .decals = true, .outlines = true, .particles_3d = true});
   REQUIRE_MESSAGE(created.has_value(), (created ? "" : created.error().message));
   created->AttachHotReload(reloader);
   gfx_3d::Forward3DPipeline pipeline = std::move(*created);
