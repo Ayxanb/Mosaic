@@ -1,4 +1,4 @@
-// Runs a project from the content that mosaic_deploy_app() puts beside the program, without a
+// Runs a project from the content that mosaic_add_game_content() puts beside the program, without a
 // window, and rejects an SDK whose engine content or scene does not arrive.
 #include <array>
 #include <memory>

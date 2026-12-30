@@ -130,7 +130,6 @@ install(FILES
   "${CMAKE_CURRENT_BINARY_DIR}/MosaicConfig.cmake"
   "${CMAKE_CURRENT_BINARY_DIR}/MosaicConfigVersion.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/MosaicGame.cmake"
-  "${CMAKE_CURRENT_SOURCE_DIR}/cmake/DeployApp.cmake"
   "${CMAKE_CURRENT_SOURCE_DIR}/cmake/SlangShaders.cmake"
   DESTINATION "${CMAKE_INSTALL_LIBDIR}/cmake/Mosaic"
 )
