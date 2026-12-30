@@ -391,11 +391,12 @@ void EnqueueJob(Job *job, Priority priority) {
   NotifyWorkers(false);
 }
 
-Job *PopLocal() noexcept {
+/* Both take from the first `lanes` lanes, in order of priority. */
+Job *PopLocal(size_t lanes) noexcept {
   WorkerQueues *q = CurrentQueues();
   if (!q)
     return nullptr;
-  for (size_t lane = 0; lane < kLaneCount; ++lane) {
+  for (size_t lane = 0; lane < lanes; ++lane) {
     Job *job = nullptr;
     if (q->lanes[lane].PopBottom(job)) {
       IncOwnStat(&WorkerStats::pop_own_successes);
@@ -405,13 +406,13 @@ Job *PopLocal() noexcept {
   return nullptr;
 }
 
-Job *StealOrPull() noexcept {
+Job *StealOrPull(size_t lanes) noexcept {
   const u32 n = g_state.worker_count.load(std::memory_order_acquire) + 1;
   if (n == 0 || !g_state.workers_q)
     return nullptr;
 
   /* Priority-ordered drain: always inspect High -> Normal -> Background. */
-  for (size_t lane = 0; lane < kLaneCount; ++lane) {
+  for (size_t lane = 0; lane < lanes; ++lane) {
     if (Job *inj = g_state.overflow[lane].Pop()) {
       return inj;
     }
@@ -463,11 +464,11 @@ void WorkerLoop(u32 worker_index) {
   /* A stop request only ends a worker once it finds nothing to run: queued jobs are owed to their
      counters. */
   for (;;) {
-    if (Job *job = PopLocal()) {
+    if (Job *job = PopLocal(kLaneCount)) {
       RunPooledJob(job);
       continue;
     }
-    if (Job *job = StealOrPull()) {
+    if (Job *job = StealOrPull(kLaneCount)) {
       RunPooledJob(job);
       continue;
     }
@@ -480,7 +481,7 @@ void WorkerLoop(u32 worker_index) {
          spin < kSpinIterations && !g_state.stop_requested.load(std::memory_order_acquire);
          ++spin) {
       platform::CpuRelax();
-      if (Job *job = StealOrPull()) {
+      if (Job *job = StealOrPull(kLaneCount)) {
         RunPooledJob(job);
         found = true;
         break;
@@ -496,7 +497,7 @@ void WorkerLoop(u32 worker_index) {
     g_state.sleeping_workers.fetch_add(1u, std::memory_order_acq_rel);
     std::atomic_thread_fence(std::memory_order_seq_cst);
 
-    if (Job *job = StealOrPull()) {
+    if (Job *job = StealOrPull(kLaneCount)) {
       g_state.sleeping_workers.fetch_sub(1u, std::memory_order_acq_rel);
       RunPooledJob(job);
       continue;
@@ -555,6 +556,8 @@ bool Counter::FinishJob() noexcept {
 void Counter::Submit(JobFn fn, Priority priority) {
   if (!fn)
     return;
+  if (priority == Priority::Background)
+    has_background.store(true, std::memory_order_release);
   pending.fetch_add(1, std::memory_order_acq_rel);
 
   ActiveCallerGuard caller_guard;
@@ -579,6 +582,8 @@ void Counter::Submit(JobFn fn, Priority priority) {
 void Counter::Dispatch(u32 work_count, u32 group_size, JobFn fn, Priority priority) {
   if (!fn || work_count == 0)
     return;
+  if (priority == Priority::Background)
+    has_background.store(true, std::memory_order_release);
   if (group_size == 0)
     group_size = 1;
 
@@ -632,6 +637,12 @@ void Counter::WaitInternal(bool in_shutdown) {
   if (!IsBusy())
     return;
 
+  /* Background work may take far longer than a frame, so whoever waits for frame work leaves it to
+     the workers. */
+  const size_t lanes = in_shutdown || has_background.load(std::memory_order_acquire)
+                           ? kLaneCount
+                           : LaneIndex(Priority::Background);
+
   const auto wait_passive = [&](bool timed) {
     g_state.external_waiters.fetch_add(1u, std::memory_order_seq_cst);
     {
@@ -658,12 +669,12 @@ void Counter::WaitInternal(bool in_shutdown) {
         g_state.worker_count.load(std::memory_order_acquire) > 0u && CurrentQueues() != nullptr) {
       u32 empty_spins = 0u;
       while (IsBusy() && g_state.running.load(std::memory_order_acquire)) {
-        if (Job *job = PopLocal()) {
+        if (Job *job = PopLocal(lanes)) {
           RunPooledJob(job);
           empty_spins = 0u;
           continue;
         }
-        if (Job *job = StealOrPull()) {
+        if (Job *job = StealOrPull(lanes)) {
           RunPooledJob(job);
           empty_spins = 0u;
           continue;
@@ -699,12 +710,12 @@ void Counter::WaitInternal(bool in_shutdown) {
         can_help = true;
         while (IsBusy() && g_state.running.load(std::memory_order_acquire) &&
                !g_state.shutting_down.load(std::memory_order_acquire)) {
-          if (Job *job = PopLocal()) {
+          if (Job *job = PopLocal(lanes)) {
             RunPooledJob(job);
             empty_spins = 0u;
             continue;
           }
-          if (Job *job = StealOrPull()) {
+          if (Job *job = StealOrPull(lanes)) {
             RunPooledJob(job);
             empty_spins = 0u;
             continue;
@@ -864,11 +875,11 @@ bool HelpExecuteOne() noexcept {
   if (!caller_guard.Engaged() || g_state.worker_count.load(std::memory_order_acquire) == 0u) {
     return false;
   }
-  if (Job *job = PopLocal()) {
+  if (Job *job = PopLocal(kLaneCount)) {
     RunPooledJob(job);
     return true;
   }
-  if (Job *job = StealOrPull()) {
+  if (Job *job = StealOrPull(kLaneCount)) {
     RunPooledJob(job);
     return true;
   }
