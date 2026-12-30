@@ -102,53 +102,55 @@ public:
 
   /// Closest hit along a ray; `direction` need not be normalized.
   [[nodiscard]] bool RayCast(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance,
-                             RayHit &out_hit, u32 layer_mask = ~0u) const;
+                             RayHit &out_hit, const QueryFilter &filter = {}) const;
 
-  /// Closest hit along a ray with explicit QueryFilter (sensors, ignore_entity, layer_mask).
-  [[nodiscard]] bool RayCast(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance,
-                             RayHit &out_hit, const QueryFilter &filter) const;
-
-  /// All hits along a ray (direction need not be normalized), sorted closest-first by distance;
-  /// returns count written (<= out_hits.size()).
+  /// All hits along a ray, sorted closest-first by distance; returns count written (<=
+  /// out_hits.size()).
   [[nodiscard]] u32 RayCastAll(const glm::vec3 &origin, const glm::vec3 &direction,
                                f32 max_distance, std::span<RayHit> out_hits,
-                               u32 layer_mask = ~0u) const;
+                               const QueryFilter &filter = {}) const;
 
-  /// All hits along a ray with explicit QueryFilter, sorted closest-first by distance; returns
-  /// count written (<= out_hits.size()).
-  [[nodiscard]] u32 RayCastAll(const glm::vec3 &origin, const glm::vec3 &direction,
-                               f32 max_distance, std::span<RayHit> out_hits,
-                               const QueryFilter &filter) const;
-
-  /// Closest hit along a swept sphere (direction is normalized internally). layer_mask: bit i =
-  /// include layer i.
-  [[nodiscard]] bool SweepSphere(const glm::vec3 &origin, f32 radius, const glm::vec3 &direction,
-                                 f32 max_distance, RayHit &out_hit, u32 layer_mask = ~0u) const;
-
-  /// Closest hit along a swept sphere with explicit QueryFilter (sensors, ignore_entity,
-  /// layer_mask).
+  /// Closest hit along a swept sphere (direction is normalized internally).
   [[nodiscard]] bool SweepSphere(const glm::vec3 &origin, f32 radius, const glm::vec3 &direction,
                                  f32 max_distance, RayHit &out_hit,
-                                 const QueryFilter &filter) const;
+                                 const QueryFilter &filter = {}) const;
 
   /// Entities overlapping a sphere; returns count written (<= out.size()).
   [[nodiscard]] u32 OverlapSphere(const glm::vec3 &center, f32 radius, std::span<ecs::Entity> out,
-                                  u32 layer_mask = ~0u) const;
-
-  /// Entities overlapping a sphere with explicit QueryFilter (sensors, ignore_entity, layer_mask).
-  [[nodiscard]] u32 OverlapSphere(const glm::vec3 &center, f32 radius, std::span<ecs::Entity> out,
-                                  const QueryFilter &filter) const;
+                                  const QueryFilter &filter = {}) const;
 
   /// Entities overlapping an oriented box; returns count written (<= out.size()).
   [[nodiscard]] u32 OverlapBox(const glm::vec3 &center, const glm::vec3 &half_extents,
                                const glm::quat &rotation, std::span<ecs::Entity> out,
-                               u32 layer_mask = ~0u) const;
+                               const QueryFilter &filter = {}) const;
 
-  /// Entities overlapping an oriented box with explicit QueryFilter (sensors, ignore_entity,
-  /// layer_mask).
-  [[nodiscard]] u32 OverlapBox(const glm::vec3 &center, const glm::vec3 &half_extents,
-                               const glm::quat &rotation, std::span<ecs::Entity> out,
-                               const QueryFilter &filter) const;
+  [[deprecated("pass a QueryFilter with this layer_mask")]] [[nodiscard]] bool
+  RayCast(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance, RayHit &out_hit,
+          u32 layer_mask) const {
+    return RayCast(origin, direction, max_distance, out_hit, QueryFilter{.layer_mask = layer_mask});
+  }
+  [[deprecated("pass a QueryFilter with this layer_mask")]] [[nodiscard]] u32
+  RayCastAll(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance,
+             std::span<RayHit> out_hits, u32 layer_mask) const {
+    return RayCastAll(origin, direction, max_distance, out_hits,
+                      QueryFilter{.layer_mask = layer_mask});
+  }
+  [[deprecated("pass a QueryFilter with this layer_mask")]] [[nodiscard]] bool
+  SweepSphere(const glm::vec3 &origin, f32 radius, const glm::vec3 &direction, f32 max_distance,
+              RayHit &out_hit, u32 layer_mask) const {
+    return SweepSphere(origin, radius, direction, max_distance, out_hit,
+                       QueryFilter{.layer_mask = layer_mask});
+  }
+  [[deprecated("pass a QueryFilter with this layer_mask")]] [[nodiscard]] u32
+  OverlapSphere(const glm::vec3 &center, f32 radius, std::span<ecs::Entity> out,
+                u32 layer_mask) const {
+    return OverlapSphere(center, radius, out, QueryFilter{.layer_mask = layer_mask});
+  }
+  [[deprecated("pass a QueryFilter with this layer_mask")]] [[nodiscard]] u32
+  OverlapBox(const glm::vec3 &center, const glm::vec3 &half_extents, const glm::quat &rotation,
+             std::span<ecs::Entity> out, u32 layer_mask) const {
+    return OverlapBox(center, half_extents, rotation, out, QueryFilter{.layer_mask = layer_mask});
+  }
 
   void SetLinearVelocity(ecs::World &world, ecs::Entity e, const glm::vec3 &v);
   [[nodiscard]] glm::vec3 LinearVelocity(const ecs::World &world, ecs::Entity e) const;

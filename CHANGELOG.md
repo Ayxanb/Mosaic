@@ -51,6 +51,8 @@ These still work, and will be removed in the next minor release after this one.
 - `input::GetPreviousMousePosition`; keep the result of `GetMousePosition` from the frame before.
 - `input::ActionSet`, `InputMap`, `ActionRef` and `AxisRef`; call `ActionMap` and keep the ids that it returns.
 - `platform::g_platform_state`, and with it `PlatformState`, `WindowState` and `InputState`; call the functions of `mosaic::input` and `mosaic::window`.
+- The overloads of `physics::Scene::RayCast`, `RayCastAll`, `SweepSphere`, `OverlapSphere` and `OverlapBox` that take a `layer_mask`; pass `physics::QueryFilter{.layer_mask = mask}`.
+- `RigidbodyComponent::is_sensor`; set `ColliderComponent::is_trigger`, which does the same. Scenes that contain `is_sensor` still load.
 
 ### Removed
 

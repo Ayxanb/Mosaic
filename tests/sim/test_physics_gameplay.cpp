@@ -782,4 +782,39 @@ TEST_SUITE("PhysicsGameplay") {
     CHECK_FALSE(scene.IsInitialized());
   }
 
+  MOSAIC_ALLOW_DEPRECATED_BEGIN
+  TEST_CASE("The deprecated is_sensor and layer mask queries still work") {
+    mosaic::physics::Scene scene;
+    REQUIRE(scene.Initialize(128u, 1));
+    mosaic::ecs::World world;
+    const auto spawn = [&world](f32 x, bool is_sensor, u8 layer) {
+      const mosaic::ecs::Entity e = world.Create();
+      mosaic::ecs::AddTransform(world, e).position = {x, 0.0f, 0.0f};
+      world.Add<mosaic::ecs::ColliderComponent>(e).layer = layer;
+      auto &rb = world.Add<mosaic::ecs::RigidbodyComponent>(e);
+      rb.motion_type = mosaic::ecs::MotionType::Static;
+      rb.is_sensor = is_sensor;
+      return e;
+    };
+    (void)spawn(0.0f, true, 0u);
+    const mosaic::ecs::Entity near_body = spawn(3.0f, false, 0u);
+    const mosaic::ecs::Entity far_body = spawn(6.0f, false, 2u);
+    mosaic::world::UpdateTransforms(world, 1u);
+    scene.StepSimulation(world, 1.0f / 60.0f, 1);
+
+    const glm::vec3 from{-3.0f, 0.0f, 0.0f};
+    const glm::vec3 along{1.0f, 0.0f, 0.0f};
+    mosaic::physics::RayHit hit{};
+    REQUIRE(scene.RayCast(from, along, 20.0f, hit));
+    CHECK(hit.entity == near_body);
+    REQUIRE(scene.RayCast(from, along, 20.0f, hit, 1u << 2u));
+    CHECK(hit.entity == far_body);
+    std::array<mosaic::ecs::Entity, 4> found{};
+    CHECK(scene.OverlapSphere({3.0f, 0.0f, 0.0f}, 5.0f, found) == 2u);
+    CHECK(scene.OverlapSphere({3.0f, 0.0f, 0.0f}, 5.0f, found, 1u << 2u) == 1u);
+    CHECK(found[0] == far_body);
+    scene.Shutdown();
+  }
+  MOSAIC_ALLOW_DEPRECATED_END
+
 } /* TEST_SUITE("PhysicsGameplay") */

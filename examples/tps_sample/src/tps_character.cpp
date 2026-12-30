@@ -984,10 +984,6 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
           col != nullptr && col->is_trigger) {
         continue;
       }
-      if (const auto *rb = world.TryGet<mosaic::ecs::RigidbodyComponent>(h.entity);
-          rb != nullptr && rb->is_sensor) {
-        continue;
-      }
       first_hit = h;
       found_hit = true;
       break;

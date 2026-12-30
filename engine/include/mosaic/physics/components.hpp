@@ -43,6 +43,7 @@ struct ColliderComponent {
   f32 restitution = 0.0f;
   f32 friction = 0.5f;
   u8 layer = 0; // 0 = auto (World for Static, Default for Dynamic)
+  /// Reports TriggerEvents instead of colliding.
   bool is_trigger = false;
   /// Local placement of the shape (so a collider fits a model without re-centering the mesh).
   /// offset is scaled by Transform::scale at cook time; edits to either take effect when the body
@@ -78,7 +79,7 @@ struct RigidbodyComponent {
   MotionType motion_type = MotionType::Dynamic;
   f32 mass = 1.0f;
   f32 gravity_factor = 1.0f;
-  bool is_sensor = false;
+  [[deprecated("set ColliderComponent::is_trigger")]] bool is_sensor = false;
   bool ccd = false;
   bool enhanced_internal_edge_removal = true;
   /// Runtime: owned by the physics scene, ~0 while unregistered. Resetting it recreates the body.
@@ -87,14 +88,17 @@ struct RigidbodyComponent {
 
 } // namespace mosaic::ecs
 
+MOSAIC_ALLOW_DEPRECATED_BEGIN
 REFLECT_BEGIN(::mosaic::ecs::RigidbodyComponent)
 REFLECT_FIELD(motion_type)
 REFLECT_FIELD_META(mass, .unit = "kg", .min = 0.0)
 REFLECT_FIELD(gravity_factor)
-REFLECT_FIELD(is_sensor)
+REFLECT_FIELD_META(is_sensor, .label = "Is Sensor (deprecated)",
+                   .tooltip = "Use Is Trigger of the collider")
 REFLECT_FIELD(ccd)
 REFLECT_FIELD(enhanced_internal_edge_removal)
 REFLECT_END()
+MOSAIC_ALLOW_DEPRECATED_END
 
 namespace mosaic::ecs {
 
