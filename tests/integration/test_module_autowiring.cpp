@@ -11,8 +11,10 @@
 #include <vector>
 
 #include <mosaic/ai/module.hpp>
+#include <mosaic/anim_physics/module.hpp>
 #include <mosaic/animation/animation_system.hpp>
 #include <mosaic/animation/components.hpp>
+#include <mosaic/animation/foot_placement.hpp>
 #include <mosaic/animation/module.hpp>
 #include <mosaic/app/app.hpp>
 #include <mosaic/audio/audio_runtime.hpp>
@@ -427,6 +429,66 @@ TEST_CASE("Animation module auto-wires systems on EcsRuntime") {
   REQUIRE(app.Shutdown().has_value());
 }
 
+TEST_CASE("Animation physics module gives feet the ground of the scene and wires ragdolls") {
+  auto app_res = mosaic::App::Create(MakeTestAppConfig());
+  REQUIRE(app_res.has_value());
+  mosaic::App &app = *app_res;
+
+  mosaic::ecs::EcsRuntime ecs_rt;
+  REQUIRE(app.Provide(&ecs_rt).has_value());
+  REQUIRE(ecs_rt.AttachTo(app).has_value());
+
+  const std::array<mosaic::ModuleDesc, 3> catalog = {
+      mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
+      mosaic::animation::MakeAnimationModuleDesc(),
+      mosaic::physics::MakePhysicsModuleDesc(),
+  };
+  const std::array<std::string_view, 1> roots = {"mosaic.anim_physics"};
+  const auto plan = mosaic::ResolveModuleGraph(catalog, roots, mosaic::kHostApiVersion);
+  REQUIRE(plan.has_value());
+
+  mosaic::ModuleManager mgr;
+  REQUIRE(mgr.Activate(app, *plan).has_value());
+  CHECK(mgr.ActiveModules().size() == 3u);
+
+  const auto *query = ecs_rt.Resources().TryGet<const mosaic::animation::GroundQuery>();
+  REQUIRE(query != nullptr);
+  CHECK(query->cast != nullptr);
+  CHECK(query->context == app.Query<mosaic::physics::Scene>());
+
+  REQUIRE(ecs_rt.Rebuild().has_value());
+  CHECK(SchedulerHasSystem(ecs_rt.Scheduler(), mosaic::ecs::SystemPhase::PostUpdate,
+                           "mosaic.anim_physics.ragdoll"));
+  REQUIRE(app.StepFixed(1.0 / 60.0).has_value());
+
+  REQUIRE(mgr.DeactivateAll(app).has_value());
+  CHECK(app.Query<mosaic::animation::GroundQuery>() == nullptr);
+  app.Unprovide<mosaic::ecs::EcsRuntime>();
+  REQUIRE(app.Shutdown().has_value());
+}
+
+TEST_CASE("Animation physics module leaves the ground query of the game in place") {
+  auto app_res = mosaic::App::Create(MakeTestAppConfig());
+  REQUIRE(app_res.has_value());
+  mosaic::App &app = *app_res;
+  const auto own = app.EmplaceResource<mosaic::animation::GroundQuery>();
+  REQUIRE(own.has_value());
+
+  mosaic::ModuleManager mgr;
+  const std::array<mosaic::ModuleDesc, 3> modules = {
+      mosaic::physics::MakePhysicsModuleDesc(),
+      mosaic::animation::MakeAnimationModuleDesc(),
+      mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
+  };
+  REQUIRE(mgr.ActivateModules(app, modules).has_value());
+  CHECK(app.Query<mosaic::animation::GroundQuery>() == *own);
+  CHECK((*own)->cast == nullptr);
+
+  REQUIRE(mgr.DeactivateAll(app).has_value());
+  CHECK(app.Query<mosaic::animation::GroundQuery>() == *own);
+  REQUIRE(app.Shutdown().has_value());
+}
+
 TEST_CASE("AI module auto-wires systems on EcsRuntime") {
   auto app_res = mosaic::App::Create(MakeTestAppConfig());
   REQUIRE(app_res.has_value());
@@ -472,17 +534,15 @@ TEST_CASE("All subsystem modules auto-wire together and tick cleanly") {
   REQUIRE(app.Provide<mosaic::ecs::EcsRuntime>(&ecs_rt).has_value());
   REQUIRE(ecs_rt.AttachTo(app).has_value());
 
-  const std::array<mosaic::ModuleDesc, 4> catalog = {
+  const std::array<mosaic::ModuleDesc, 5> catalog = {
       mosaic::physics::MakePhysicsModuleDesc(),
       mosaic::audio::MakeAudioModuleDesc(),
       mosaic::animation::MakeAnimationModuleDesc(),
+      mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
       mosaic::ai::MakeAiModuleDesc(),
   };
-  const std::array<std::string_view, 4> roots = {
-      "mosaic.physics",
-      "mosaic.audio",
-      "mosaic.animation",
-      "mosaic.ai",
+  const std::array<std::string_view, 5> roots = {
+      "mosaic.physics", "mosaic.audio", "mosaic.animation", "mosaic.anim_physics", "mosaic.ai",
   };
 
   const auto plan = mosaic::ResolveModuleGraph(catalog, roots, mosaic::kHostApiVersion);
@@ -490,7 +550,7 @@ TEST_CASE("All subsystem modules auto-wire together and tick cleanly") {
 
   mosaic::ModuleManager mgr;
   REQUIRE(mgr.Activate(app, *plan).has_value());
-  CHECK(mgr.ActiveModules().size() == 4u);
+  CHECK(mgr.ActiveModules().size() == 5u);
 
   CHECK(ecs_rt.Resources().TryGet<mosaic::physics::Scene>() == app.Query<mosaic::physics::Scene>());
   CHECK(ecs_rt.Resources().TryGet<mosaic::audio::Runtime>() == app.Query<mosaic::audio::Runtime>());
@@ -523,10 +583,11 @@ TEST_CASE("Deactivated modules leave no systems behind and can activate again") 
   REQUIRE(app.Provide(&ecs_rt).has_value());
   REQUIRE(ecs_rt.AttachTo(app).has_value());
 
-  const std::array<mosaic::ModuleDesc, 4> catalog = {
+  const std::array<mosaic::ModuleDesc, 5> catalog = {
       mosaic::physics::MakePhysicsModuleDesc(),
       mosaic::audio::MakeAudioModuleDesc(),
       mosaic::animation::MakeAnimationModuleDesc(),
+      mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
       mosaic::ai::MakeAiModuleDesc(),
   };
   mosaic::ModuleManager mgr;
@@ -558,14 +619,16 @@ TEST_CASE("Modules register their components on activation and remove them on de
   const std::size_t core_types = types.Types().size();
 
   mosaic::ModuleManager manager;
-  const std::array<mosaic::ModuleDesc, 3> modules = {
+  const std::array<mosaic::ModuleDesc, 4> modules = {
       mosaic::physics::MakePhysicsModuleDesc(),
       mosaic::animation::MakeAnimationModuleDesc(),
+      mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
       mosaic::ai::MakeAiModuleDesc(),
   };
   REQUIRE(manager.ActivateModules(app, modules).has_value());
   CHECK(types.Find("collider") != nullptr);
   CHECK(types.Find("animator") != nullptr);
+  CHECK(types.Find("ragdoll") != nullptr);
   CHECK(types.Find("perception") != nullptr);
 
   REQUIRE(manager.DeactivateAll(app).has_value());

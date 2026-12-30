@@ -296,6 +296,17 @@ if(MOSAIC_ENABLE_ANIMATION)
   )
 endif()
 
+if(MOSAIC_ENABLE_ANIM_PHYSICS)
+  mosaic_add_test_sources(anim_physics
+    sim/test_ground_query.cpp
+    sim/test_ragdoll.cpp
+  )
+  target_link_libraries(mosaic_tests PRIVATE
+    mosaic::anim_physics
+  )
+  target_compile_definitions(mosaic_tests PRIVATE MOSAIC_ENABLE_ANIM_PHYSICS=1)
+endif()
+
 if(MOSAIC_ENABLE_AI AND MOSAIC_ENABLE_PHYSICS)
   mosaic_add_test_sources(fps_sample integration/test_fps_sample_content.cpp)
   target_sources(mosaic_tests PRIVATE ../examples/fps_sample/src/fps_sentinels.cpp)

@@ -140,6 +140,7 @@ namespace fs = std::filesystem;
       "  mosaic::physics\n"
       "  mosaic::audio\n"
       "  mosaic::animation\n"
+      "  mosaic::anim_physics\n"
       "  mosaic::ai\n"
       "  mosaic::input\n"
       "  mosaic::ui\n"
@@ -301,6 +302,7 @@ extern "C" MOSAIC_HOT_RELOAD_EXPORT mosaic::HotReloadEntry mosaic_hot_reload_que
 #include <vector>
 
 #include <mosaic/ai/module.hpp>
+#include <mosaic/anim_physics/module.hpp>
 #include <mosaic/animation/module.hpp>
 #include <mosaic/audio/module.hpp>
 #include <mosaic/input/module.hpp>
@@ -315,6 +317,7 @@ int main(int argc, char **argv) {{
   const std::array engine{{mosaic::animation::MakeAnimationModuleDesc(),
                           mosaic::ai::MakeAiModuleDesc(),
                           mosaic::physics::MakePhysicsModuleDesc(),
+                          mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
                           mosaic::audio::MakeAudioModuleDesc(),
                           mosaic::input::MakeInputModuleDesc(),
                           mosaic::ui::MakeUiModuleDesc()}};
