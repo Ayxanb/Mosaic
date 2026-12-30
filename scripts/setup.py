@@ -137,14 +137,23 @@ def dotted(version: tuple[int, ...]) -> str:
 # Downloads
 
 
+def request_for(url: str) -> urllib.request.Request:
+    """GitHub allows few anonymous API requests per address, and CI machines share addresses."""
+    request = urllib.request.Request(url, headers={"User-Agent": "mosaic-setup"})
+    token = os.environ.get("GITHUB_TOKEN")
+    if token and url.startswith("https://api.github.com/"):
+        # Not sent on to another host by a redirect.
+        request.add_unredirected_header("Authorization", f"Bearer {token}")
+    return request
+
+
 def fetch(url: str, target: Path, sha256: str | None = None, attempts: int = 4) -> None:
     """Download to target, which appears only when it is complete and has the checksum."""
     part = target.with_name(target.name + ".part")
     target.parent.mkdir(parents=True, exist_ok=True)
     for attempt in range(1, attempts + 1):
         try:
-            request = urllib.request.Request(url, headers={"User-Agent": "mosaic-setup"})
-            with urllib.request.urlopen(request, timeout=60) as source, part.open("wb") as output:
+            with urllib.request.urlopen(request_for(url), timeout=60) as source, part.open("wb") as output:
                 total = int(source.headers.get("Content-Length") or 0)
                 digest, done, shown = hashlib.sha256(), 0, time.monotonic()
                 while block := source.read(1 << 18):
