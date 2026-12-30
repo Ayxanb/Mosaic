@@ -755,7 +755,6 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     if (auto *tr = world.TryGet<ecs::TransformComponent>(e); tr && tr->use_local_matrix) {
       world::DecomposeTRS(tr->local_matrix, tr->position, tr->rotation, tr->scale);
       tr->use_local_matrix = false;
-      tr->dirty = true;
     }
 
     JPH::ShapeRefC shape = MakeShape(*impl_, world, e, *col);

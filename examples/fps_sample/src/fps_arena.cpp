@@ -58,7 +58,6 @@ mosaic::ecs::Entity SpawnStaticBox(mosaic::ecs::World &world, const glm::vec3 &p
   tr.position = pos;
   tr.rotation = rot;
   tr.scale = size;
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Box;
@@ -88,7 +87,6 @@ mosaic::ecs::Entity SpawnEnergyBarrier(mosaic::ecs::World &world, const glm::vec
   tr.position = pos;
   tr.rotation = rot;
   tr.scale = size;
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Box;
@@ -120,7 +118,6 @@ mosaic::ecs::Entity SpawnDynamicCrate(mosaic::ecs::World &world, const glm::vec3
   auto &tr = mosaic::ecs::AddTransform(world, e);
   tr.position = pos;
   tr.scale = {size, size, size};
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Box;
@@ -158,7 +155,6 @@ void RegisterArenaPrefabs(mosaic::serialize::TypeRegistry &type_registry,
     auto &tr = mosaic::ecs::AddTransform(author_world, root);
     tr.position = {0.0f, 0.0f, 0.0f};
     tr.scale = {1.0f, 1.0f, 1.0f};
-    tr.dirty = true;
   }
 
   const auto pedestal = author_world.Create();
@@ -167,7 +163,6 @@ void RegisterArenaPrefabs(mosaic::serialize::TypeRegistry &type_registry,
     auto &tr = mosaic::ecs::AddTransform(author_world, pedestal);
     tr.position = {0.0f, 0.50f, 0.0f};
     tr.scale = {1.1f, 1.0f, 1.1f};
-    tr.dirty = true;
 
     auto &col = author_world.Add<mosaic::ecs::ColliderComponent>(pedestal);
     col.shape = mosaic::ecs::ColliderShape::Box;
@@ -194,7 +189,6 @@ void RegisterArenaPrefabs(mosaic::serialize::TypeRegistry &type_registry,
     auto &tr = mosaic::ecs::AddTransform(author_world, target);
     tr.position = {0.0f, 1.38f, 0.0f};
     tr.scale = glm::vec3(look.core_radius * 2.0f);
-    tr.dirty = true;
 
     auto &col = author_world.Add<mosaic::ecs::ColliderComponent>(target);
     col.shape = mosaic::ecs::ColliderShape::Sphere;
@@ -237,7 +231,6 @@ BoostPadHandles SpawnBoostPad(mosaic::ecs::World &world, const glm::vec3 &pad_po
     auto &tr = mosaic::ecs::AddTransform(world, out.visual);
     tr.position = pad_pos;
     tr.scale = {2.4f, 0.10f, 2.4f};
-    tr.dirty = true;
 
     world.Add<RenderVisual>(out.visual, RenderVisual{
                                             .mesh = MeshKind::Box,
@@ -259,7 +252,6 @@ BoostPadHandles SpawnBoostPad(mosaic::ecs::World &world, const glm::vec3 &pad_po
     auto &tr = mosaic::ecs::AddTransform(world, out.trigger);
     tr.position = sensor_pos;
     tr.scale = {2.4f, 1.20f, 2.4f};
-    tr.dirty = true;
 
     auto &col = world.Add<mosaic::ecs::ColliderComponent>(out.trigger);
     col.shape = mosaic::ecs::ColliderShape::Box;
@@ -280,7 +272,6 @@ mosaic::ecs::Entity SpawnSentinelBot(mosaic::ecs::World &world,
   auto &tr = mosaic::ecs::AddTransform(world, e);
   tr.position = waypoints[0];
   tr.scale = {0.72f, 0.72f, 0.72f};
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Sphere;
@@ -345,7 +336,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world,
     auto &tr = mosaic::ecs::AddTransform(world, out.player);
     tr.position = kPlayerSpawnPos;
     tr.scale = {1.0f, 1.0f, 1.0f};
-    tr.dirty = true;
 
     auto &cc = world.Add<mosaic::ecs::CharacterControllerComponent>(out.player);
     cc.radius = 0.35f;
@@ -424,7 +414,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world,
     auto &ptr = mosaic::ecs::AddTransform(world, ped);
     ptr.position = {0.0f, 0.70f, -15.2f};
     ptr.scale = {1.5f, 1.4f, 1.5f};
-    ptr.dirty = true;
 
     auto &pcol = world.Add<mosaic::ecs::ColliderComponent>(ped);
     pcol.shape = mosaic::ecs::ColliderShape::Box;
@@ -445,7 +434,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world,
     auto &btr = mosaic::ecs::AddTransform(world, out.beacon);
     btr.position = {0.0f, 2.25f, -15.2f};
     btr.scale = {0.90f, 0.90f, 0.90f};
-    btr.dirty = true;
 
     world.Add<RenderVisual>(out.beacon, RenderVisual{
                                             .mesh = MeshKind::Sphere,

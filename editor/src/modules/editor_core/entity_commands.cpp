@@ -465,7 +465,6 @@ public:
     if (before_) {
       ecs::TransformComponent &transform = world.Get<ecs::TransformComponent>(entity);
       transform = *before_;
-      transform.dirty = true;
     }
     return {};
   }
@@ -547,7 +546,6 @@ private:
       transform.position = value.position;
       transform.rotation = value.rotation;
       transform.scale = value.scale;
-      transform.dirty = true;
     }
     return {};
   }

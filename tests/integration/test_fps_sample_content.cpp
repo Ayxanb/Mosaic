@@ -50,7 +50,6 @@ ecs::Entity AddStaticBox(ecs::World &world, const glm::vec3 &pos, const glm::vec
   auto &tr = ecs::AddTransform(world, e);
   tr.position = pos;
   tr.scale = size;
-  tr.dirty = true;
   world.Add<ecs::ColliderComponent>(e);
   world.Add<ecs::RigidbodyComponent>(e).motion_type = ecs::MotionType::Static;
   return e;

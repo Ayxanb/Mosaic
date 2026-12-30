@@ -78,14 +78,15 @@ REFLECT_END()
 
 namespace mosaic::ecs {
 
-/// Parent-local transform: the component to write when moving an entity, setting `dirty`
-/// afterwards. For an entity with a parent, read the final pose from WorldTransformComponent.
+/// Parent-local transform: the component to write when moving an entity. For an entity with a
+/// parent, read the final pose from WorldTransformComponent.
 struct TransformComponent {
   glm::quat rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
   glm::mat4 local_matrix = glm::mat4(1.0f);
   glm::vec3 position = {};
   glm::vec3 scale = glm::vec3(1.0f);
-  bool dirty = true;
+  /// Has no effect: world::UpdateTransforms finds every change by itself.
+  [[deprecated("not needed any more; remove the assignment")]] bool dirty = true;
   /// When set, local_matrix overrides position, rotation and scale.
   bool use_local_matrix = false;
 };
@@ -106,12 +107,15 @@ namespace mosaic::ecs {
 /// Computed world transform, for reading only: world::UpdateTransforms recomputes it from
 /// TransformComponent and overwrites direct writes.
 struct WorldTransformComponent {
+  /// last_update_frame of a transform to compute anew.
+  static constexpr u64 kNeverUpdated = ~u64{0};
+
   glm::mat4 local = glm::mat4(1.0f);
   glm::mat4 world = glm::mat4(1.0f);
   /// World matrix of the previous update, for motion vectors.
   glm::mat4 prev_world = glm::mat4(1.0f);
   /// Frame of the last recompute, used to propagate changes to children.
-  u64 last_update_frame = ~u64{0};
+  u64 last_update_frame = kNeverUpdated;
 };
 
 /// Adds a TransformComponent together with the WorldTransformComponent slot, so both can be read

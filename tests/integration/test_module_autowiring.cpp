@@ -108,7 +108,6 @@ TEST_CASE("AnimatorComponent root_motion_velocity and apply_to_transform") {
     auto &tr = mosaic::ecs::AddTransform(world, e);
     tr.position = glm::vec3(1.0f, 2.0f, 3.0f);
     tr.rotation = rot_y_90;
-    tr.dirty = false;
 
     auto &wt = world.Get<mosaic::ecs::WorldTransformComponent>(e);
     wt.world = glm::mat4_cast(rot_y_90);
@@ -143,7 +142,6 @@ TEST_CASE("AnimatorComponent root_motion_velocity and apply_to_transform") {
     CHECK(tr_after.position.x == doctest::Approx(expected_pos.x));
     CHECK(tr_after.position.y == doctest::Approx(expected_pos.y));
     CHECK(tr_after.position.z == doctest::Approx(expected_pos.z));
-    CHECK(tr_after.dirty == true);
 
     CHECK(anim_after.root_motion_velocity.x == doctest::Approx(expected_velocity.x));
     CHECK(anim_after.root_motion_velocity.y == doctest::Approx(expected_velocity.y));
@@ -156,7 +154,6 @@ TEST_CASE("AnimatorComponent root_motion_velocity and apply_to_transform") {
     auto &tr = mosaic::ecs::AddTransform(world, e);
     tr.position = glm::vec3(10.0f, 0.0f, -5.0f);
     tr.rotation = rot_y_90;
-    tr.dirty = false;
 
     auto &wt = world.Get<mosaic::ecs::WorldTransformComponent>(e);
     wt.world = glm::mat4_cast(rot_y_90);
@@ -190,7 +187,6 @@ TEST_CASE("AnimatorComponent root_motion_velocity and apply_to_transform") {
     CHECK(tr_after.position.x == doctest::Approx(10.0f));
     CHECK(tr_after.position.y == doctest::Approx(0.0f));
     CHECK(tr_after.position.z == doctest::Approx(-5.0f));
-    CHECK(tr_after.dirty == false);
 
     CHECK(anim_after.root_motion_velocity.x == doctest::Approx(expected_velocity.x));
     CHECK(anim_after.root_motion_velocity.y == doctest::Approx(expected_velocity.y));
@@ -201,7 +197,6 @@ TEST_CASE("AnimatorComponent root_motion_velocity and apply_to_transform") {
     const mosaic::ecs::Entity e = world.Create();
     auto &tr = mosaic::ecs::AddTransform(world, e);
     tr.position = glm::vec3(4.0f, 5.0f, 6.0f);
-    tr.dirty = false;
 
     auto &anim = world.Add<mosaic::ecs::AnimatorComponent>(e);
     anim.apply_root_motion = false;

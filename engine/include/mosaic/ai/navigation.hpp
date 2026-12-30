@@ -40,7 +40,6 @@ MOSAIC_INLINE bool StepAlongPath(ecs::TransformComponent &tr,
   } else {
     tr.position += (to / dist) * step;
   }
-  tr.dirty = true;
   return true;
 }
 

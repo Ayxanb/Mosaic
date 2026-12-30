@@ -92,7 +92,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, sensor);
       tr.position = glm::vec3(0.0f, 5.0f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(sensor);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(2.0f, 1.0f, 2.0f);
@@ -105,7 +104,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, mover);
       tr.position = glm::vec3(0.0f, 8.0f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(mover);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(0.4f, 0.4f, 0.4f);
@@ -152,7 +150,6 @@ TEST_SUITE("PhysicsGameplay") {
       const mosaic::ecs::Entity e = world.Create();
       auto &tr = mosaic::ecs::AddTransform(world, e);
       tr.position = glm::vec3(0.0f, y, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(1.0f, 0.5f, 1.0f);
@@ -190,7 +187,6 @@ TEST_SUITE("PhysicsGameplay") {
       const mosaic::ecs::Entity e = world.Create();
       auto &tr = mosaic::ecs::AddTransform(world, e);
       tr.position = pos;
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
       col.shape = mosaic::ecs::ColliderShape::Sphere;
       col.radius = 0.25f;
@@ -243,7 +239,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, dist_body);
       tr.position = glm::vec3(0.0f, 9.0f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(dist_body);
       col.shape = mosaic::ecs::ColliderShape::Sphere;
       col.radius = 0.3f;
@@ -265,7 +260,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, fixed_body);
       tr.position = glm::vec3(5.0f, 10.0f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(fixed_body);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(0.3f);
@@ -284,7 +278,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, hinge_body);
       tr.position = glm::vec3(10.0f, 10.0f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(hinge_body);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(0.5f, 0.1f, 0.1f);
@@ -338,7 +331,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, body);
       tr.position = glm::vec3(0.0f, 2.0f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(body);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(0.5f);
@@ -378,7 +370,6 @@ TEST_SUITE("PhysicsGameplay") {
       const mosaic::ecs::Entity e = world.Create();
       auto &tr = mosaic::ecs::AddTransform(world, e);
       tr.position = pos;
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(0.5f);
@@ -517,7 +508,6 @@ TEST_SUITE("PhysicsGameplay") {
       {
         auto &tr = mosaic::ecs::AddTransform(world, floor_ent);
         tr.position = glm::vec3(0.0f, -0.5f, 0.0f);
-        tr.dirty = true;
         auto &col = world.Add<mosaic::ecs::ColliderComponent>(floor_ent);
         col.shape = mosaic::ecs::ColliderShape::Box;
         col.half_extents = glm::vec3(20.0f, 0.5f, 20.0f);
@@ -533,7 +523,6 @@ TEST_SUITE("PhysicsGameplay") {
         tr.position = glm::vec3(static_cast<f32>(i % 2) * 0.35f, 1.0f + static_cast<f32>(i) * 1.15f,
                                 static_cast<f32>(i % 3) * 0.2f);
         tr.rotation = glm::angleAxis(0.15f * static_cast<f32>(i), glm::vec3(0.0f, 1.0f, 0.0f));
-        tr.dirty = true;
         auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
         col.shape =
             (i % 2 == 0) ? mosaic::ecs::ColliderShape::Box : mosaic::ecs::ColliderShape::Sphere;
@@ -586,7 +575,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, mesh_ent);
       tr.position = glm::vec3(0.0f, 0.0f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(mesh_ent);
       col.shape = mosaic::ecs::ColliderShape::Mesh;
       auto &rb = world.Add<mosaic::ecs::RigidbodyComponent>(mesh_ent);
@@ -673,7 +661,6 @@ TEST_SUITE("PhysicsGameplay") {
     {
       auto &tr = mosaic::ecs::AddTransform(world, floor);
       tr.position = glm::vec3(0.0f, -0.5f, 0.0f);
-      tr.dirty = true;
       auto &col = world.Add<mosaic::ecs::ColliderComponent>(floor);
       col.shape = mosaic::ecs::ColliderShape::Box;
       col.half_extents = glm::vec3(20.0f, 0.5f, 20.0f);
@@ -685,7 +672,6 @@ TEST_SUITE("PhysicsGameplay") {
       const mosaic::ecs::Entity e = world.Create();
       auto &tr = mosaic::ecs::AddTransform(world, e);
       tr.position = glm::vec3(x, 1.0f, 0.0f);
-      tr.dirty = true;
       auto &cc = world.Add<mosaic::ecs::CharacterControllerComponent>(e);
       cc.radius = 0.4f;
       cc.half_height = 0.6f;

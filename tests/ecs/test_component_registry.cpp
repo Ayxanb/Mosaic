@@ -412,7 +412,6 @@ TEST_CASE("Reading a transform replaces the one that is there") {
   auto &transform = ecs::AddTransform(world, e);
   transform.position = {1.0f, 2.0f, 3.0f};
   transform.scale = glm::vec3(2.0f);
-  transform.dirty = false;
 
   const auto entry = JsonValue::Parse(R"({"position": [4, 5, 6]})");
   REQUIRE(entry.has_value());
@@ -420,7 +419,6 @@ TEST_CASE("Reading a transform replaces the one that is there") {
   const auto &read = world.Get<ecs::TransformComponent>(e);
   CHECK(read.position == glm::vec3(4.0f, 5.0f, 6.0f));
   CHECK(read.scale == glm::vec3(1.0f));
-  CHECK(read.dirty);
 }
 
 TEST_CASE("Registry: type-erased ops add/get/has/remove work through Scene") {
@@ -698,10 +696,8 @@ TEST_CASE(
 
   auto &pt = src.Add<ecs::TransformComponent>(parent);
   pt.position = {10.0f, 2.0f, -3.0f};
-  pt.dirty = false;
   auto &ct = src.Add<ecs::TransformComponent>(child);
   ct.position = {1.0f, 0.5f, 0.0f};
-  ct.dirty = false;
   world::SetParent(src, child, parent);
 
   auto &p = src.Add<TestPlayerComponent>(parent);
@@ -765,16 +761,13 @@ TEST_CASE(
   CHECK(de.slots[0].offset == doctest::Approx(2.5f));
   CHECK_FALSE(de.slots[1].escort.IsValid());
 
-  /* TransformComponent automatically attaches WorldTransformComponent and sets
-     dirty = true even though source had dirty == false. */
+  /* TransformComponent automatically attaches WorldTransformComponent. */
   REQUIRE(dst.Has<ecs::TransformComponent>(dst_parent));
   REQUIRE(dst.Has<ecs::WorldTransformComponent>(dst_parent));
-  CHECK(dst.Get<ecs::TransformComponent>(dst_parent).dirty);
   CHECK(dst.Get<ecs::TransformComponent>(dst_parent).position.x == doctest::Approx(10.0f));
 
   REQUIRE(dst.Has<ecs::TransformComponent>(dst_child));
   REQUIRE(dst.Has<ecs::WorldTransformComponent>(dst_child));
-  CHECK(dst.Get<ecs::TransformComponent>(dst_child).dirty);
 
   /* Hierarchy links and ecs::ChildOf relation are restored. */
   REQUIRE(dst.Has<ecs::HierarchyComponent>(dst_child));
@@ -920,7 +913,7 @@ TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::ClearForModule")
   CHECK(world.Get<TestPlayerComponent>(lit).title == "c");
 }
 
-TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dirty orphans") {
+TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal move orphans") {
   ecs::World world;
   const Entity parent = world.Create();
   const Entity child = world.Create();
@@ -931,14 +924,16 @@ TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dir
   world::SetParent(world, child, parent);
 
   world::UpdateTransforms(world, 1u);
-  REQUIRE_FALSE(world.Get<ecs::TransformComponent>(child).dirty);
+  const auto world_x = [&](Entity e) {
+    return world.Get<ecs::WorldTransformComponent>(e).world[3].x;
+  };
+  REQUIRE(world_x(child) == doctest::Approx(6.0f));
 
-  /* Destroying parent must unlink child and mark child's TransformComponent dirty. */
+  /* Destroying parent must unlink child, whose local pose becomes its world pose. */
   world.Destroy(parent);
-  CHECK(world.Get<ecs::TransformComponent>(child).dirty);
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(child).parent.IsValid());
 
-  /* Removing HierarchyComponent directly must unlink all children and mark them dirty. */
+  /* So must removing HierarchyComponent directly, for all children. */
   const Entity p2 = world.Create();
   const Entity c1 = world.Create();
   const Entity c2 = world.Create();
@@ -952,12 +947,14 @@ TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dir
   world::SetParent(world, c2, p2);
 
   world::UpdateTransforms(world, 2u);
-  REQUIRE_FALSE(world.Get<ecs::TransformComponent>(c1).dirty);
-  REQUIRE_FALSE(world.Get<ecs::TransformComponent>(c2).dirty);
+  CHECK(world_x(child) == doctest::Approx(1.0f));
+  REQUIRE(world_x(c1) == doctest::Approx(3.0f));
+  REQUIRE(world_x(c2) == doctest::Approx(5.0f));
 
   world.Remove<ecs::HierarchyComponent>(p2);
-  CHECK(world.Get<ecs::TransformComponent>(c1).dirty);
-  CHECK(world.Get<ecs::TransformComponent>(c2).dirty);
+  world::UpdateTransforms(world, 3u);
+  CHECK(world_x(c1) == doctest::Approx(1.0f));
+  CHECK(world_x(c2) == doctest::Approx(3.0f));
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(c1).parent.IsValid());
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(c2).parent.IsValid());
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(c1).next_sibling.IsValid());

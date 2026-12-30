@@ -53,7 +53,6 @@ struct PlayerSystem final : ecs::System {
         transform.rotation =
             glm::normalize(glm::angleAxis(distance / radius, axis) * transform.rotation);
       }
-      transform.dirty = true;
     }
   }
 };

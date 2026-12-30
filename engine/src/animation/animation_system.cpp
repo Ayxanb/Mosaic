@@ -255,7 +255,6 @@ void RootMotionSystem::Execute(ecs::SystemContext &ctx) {
       const f32 yaw = 2.0f * std::atan2(dq.y, dq.w);
       tr.rotation = glm::normalize(glm::angleAxis(yaw, glm::vec3(0, 1, 0)) * tr.rotation);
     }
-    tr.dirty = true;
   }
 }
 

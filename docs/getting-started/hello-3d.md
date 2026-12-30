@@ -193,7 +193,7 @@ mosaic::world::UpdateTransforms(world, 0u, true);
 
 ## 6. Update each frame
 
-`OnUpdate` reads the keyboard, moves the cube, marks the transform dirty and updates the world matrices:
+`OnUpdate` reads the keyboard, moves the cube and updates the world matrices:
 
 <!-- excerpt: examples/hello_3d/src/main.cpp -->
 ```cpp
@@ -204,7 +204,6 @@ if (mosaic::input::IsKeyDown(mosaic::input::Keys::S)) {
   cube_tr.position.z += kMoveSpeed * dt;
 }
 cube_tr.rotation = glm::angleAxis(spin_angle, glm::normalize(glm::vec3(0.35f, 1.0f, 0.15f)));
-cube_tr.dirty = true;
 
 mosaic::world::UpdateTransforms(ecs.GetWorld(), frame.frame_index, true);
 ```
