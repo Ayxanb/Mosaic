@@ -368,10 +368,10 @@ TEST_CASE("ecs::World::Clear drops per-world type info") {
   mosaic::ecs::World world;
   world.Add<DestroyArchHandle>(world.Create());
   const mosaic::ecs::ComponentId id = mosaic::ecs::ComponentIdFor<DestroyArchHandle>();
-  REQUIRE(world.ArchetypeStorageMutable().HasTypeInfo(id));
+  REQUIRE(mosaic::ecs::detail::WorldAccess::Archetypes(world).HasTypeInfo(id));
 
   world.Clear();
-  CHECK_FALSE(world.ArchetypeStorageMutable().HasTypeInfo(id));
+  CHECK_FALSE(mosaic::ecs::detail::WorldAccess::Archetypes(world).HasTypeInfo(id));
 
   const auto e = world.Create();
   world.Add<DestroyArchHandle>(e, DestroyArchHandle{.handle = 3});

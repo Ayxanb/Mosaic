@@ -93,135 +93,56 @@ MOSAIC_PLATFORM_API void Update();
 
 /// Raw, capture-bypassing accessors. UI code that needs to peek "is the key actually down right
 /// now, regardless of capture?" can call IsKeyHeldRaw.
-MOSAIC_INLINE bool IsKeyHeldRaw(Keys key) {
-  const u32 idx = static_cast<u32>(key);
-  return idx < platform::KEY_COUNT && platform::g_platform_state.input.keys_cur[idx];
-}
-MOSAIC_INLINE bool IsKeyPressedRaw(Keys key) {
-  const u32 idx = static_cast<u32>(key);
-  return idx < platform::KEY_COUNT && platform::g_platform_state.input.keys_cur[idx] &&
-         !platform::g_platform_state.input.keys_prev[idx];
-}
-MOSAIC_INLINE bool IsKeyReleasedRaw(Keys key) {
-  const u32 idx = static_cast<u32>(key);
-  return idx < platform::KEY_COUNT && !platform::g_platform_state.input.keys_cur[idx] &&
-         platform::g_platform_state.input.keys_prev[idx];
-}
-MOSAIC_INLINE bool IsButtonHeldRaw(Buttons b) {
-  const u32 idx = static_cast<u32>(b);
-  return idx < platform::BUTTON_COUNT && platform::g_platform_state.input.btns_cur[idx];
-}
-MOSAIC_INLINE bool IsButtonPressedRaw(Buttons b) {
-  const u32 idx = static_cast<u32>(b);
-  return idx < platform::BUTTON_COUNT && platform::g_platform_state.input.btns_cur[idx] &&
-         !platform::g_platform_state.input.btns_prev[idx];
-}
-MOSAIC_INLINE bool IsButtonReleasedRaw(Buttons b) {
-  const u32 idx = static_cast<u32>(b);
-  return idx < platform::BUTTON_COUNT && !platform::g_platform_state.input.btns_cur[idx] &&
-         platform::g_platform_state.input.btns_prev[idx];
-}
-MOSAIC_INLINE i32 GetMouseWheelDeltaRaw() { return platform::g_platform_state.input.wheel_delta; }
-MOSAIC_INLINE i32 GetMouseHWheelDeltaRaw() { return platform::g_platform_state.input.hwheel_delta; }
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsKeyHeldRaw(Keys key);
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsKeyPressedRaw(Keys key);
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsKeyReleasedRaw(Keys key);
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsButtonHeldRaw(Buttons b);
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsButtonPressedRaw(Buttons b);
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsButtonReleasedRaw(Buttons b);
+[[nodiscard]] MOSAIC_PLATFORM_API i32 GetMouseWheelDeltaRaw();
+[[nodiscard]] MOSAIC_PLATFORM_API i32 GetMouseHWheelDeltaRaw();
 
-/// Capture-aware accessors. Return false when keyboard/mouse is captured.
-MOSAIC_INLINE bool IsKeyDown(Keys key) {
-  const u32 idx = static_cast<u32>(key);
-  return idx < platform::KEY_COUNT && !IsKeyboardCaptured() &&
-         platform::g_platform_state.input.keys_cur[idx];
-}
-MOSAIC_INLINE bool IsKeyUp(Keys key) {
-  const u32 idx = static_cast<u32>(key);
-  return idx >= platform::KEY_COUNT || IsKeyboardCaptured() ||
-         !platform::g_platform_state.input.keys_cur[idx];
-}
-MOSAIC_INLINE bool WasKeyDown(Keys key) {
-  const u32 idx = static_cast<u32>(key);
-  return idx < platform::KEY_COUNT && !IsKeyboardCaptured() &&
-         platform::g_platform_state.input.keys_prev[idx];
-}
-MOSAIC_INLINE bool WasKeyUp(Keys key) {
-  const u32 idx = static_cast<u32>(key);
-  return idx >= platform::KEY_COUNT || IsKeyboardCaptured() ||
-         !platform::g_platform_state.input.keys_prev[idx];
-}
-MOSAIC_INLINE bool IsKeyPressed(Keys key) { return IsKeyDown(key) && !WasKeyDown(key); }
-MOSAIC_INLINE bool IsKeyReleased(Keys key) { return !IsKeyDown(key) && WasKeyDown(key); }
+/// Capture-aware accessors: while the keyboard or mouse is captured, everything is up.
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsKeyDown(Keys key);
+[[nodiscard]] MOSAIC_PLATFORM_API bool WasKeyDown(Keys key);
+[[nodiscard]] inline bool IsKeyUp(Keys key) { return !IsKeyDown(key); }
+[[nodiscard]] inline bool WasKeyUp(Keys key) { return !WasKeyDown(key); }
+[[nodiscard]] inline bool IsKeyPressed(Keys key) { return IsKeyDown(key) && !WasKeyDown(key); }
+[[nodiscard]] inline bool IsKeyReleased(Keys key) { return !IsKeyDown(key) && WasKeyDown(key); }
 
-MOSAIC_INLINE bool IsButtonDown(Buttons b) {
-  const u32 idx = static_cast<u32>(b);
-  return idx < platform::BUTTON_COUNT && !IsMouseCaptured() &&
-         platform::g_platform_state.input.btns_cur[idx];
+[[nodiscard]] MOSAIC_PLATFORM_API bool IsButtonDown(Buttons b);
+[[nodiscard]] MOSAIC_PLATFORM_API bool WasButtonDown(Buttons b);
+[[nodiscard]] inline bool IsButtonUp(Buttons b) { return !IsButtonDown(b); }
+[[nodiscard]] inline bool WasButtonUp(Buttons b) { return !WasButtonDown(b); }
+[[nodiscard]] inline bool IsButtonPressed(Buttons b) {
+  return IsButtonDown(b) && !WasButtonDown(b);
 }
-MOSAIC_INLINE bool IsButtonUp(Buttons b) {
-  const u32 idx = static_cast<u32>(b);
-  return idx >= platform::BUTTON_COUNT || IsMouseCaptured() ||
-         !platform::g_platform_state.input.btns_cur[idx];
-}
-MOSAIC_INLINE bool WasButtonDown(Buttons b) {
-  const u32 idx = static_cast<u32>(b);
-  return idx < platform::BUTTON_COUNT && !IsMouseCaptured() &&
-         platform::g_platform_state.input.btns_prev[idx];
-}
-MOSAIC_INLINE bool WasButtonUp(Buttons b) {
-  const u32 idx = static_cast<u32>(b);
-  return idx >= platform::BUTTON_COUNT || IsMouseCaptured() ||
-         !platform::g_platform_state.input.btns_prev[idx];
-}
-MOSAIC_INLINE bool IsButtonPressed(Buttons b) { return IsButtonDown(b) && !WasButtonDown(b); }
-MOSAIC_INLINE bool IsButtonReleased(Buttons b) { return !IsButtonDown(b) && WasButtonDown(b); }
-
-MOSAIC_INLINE void GetMousePosition(i32 *x, i32 *y) {
-  if (!MOSAIC_VERIFY(x && y, "GetMousePosition: parameters must not be null."))
-    return;
-  *x = platform::g_platform_state.input.mouse_x;
-  *y = platform::g_platform_state.input.mouse_y;
+[[nodiscard]] inline bool IsButtonReleased(Buttons b) {
+  return !IsButtonDown(b) && WasButtonDown(b);
 }
 
-[[deprecated("keep the result of GetMousePosition from the frame before")]] MOSAIC_INLINE void
-GetPreviousMousePosition(i32 *x, i32 *y) {
-  if (!MOSAIC_VERIFY(x && y, "GetPreviousMousePosition: parameters must not be null."))
-    return;
-  *x = platform::g_platform_state.input.prev_mouse_x;
-  *y = platform::g_platform_state.input.prev_mouse_y;
-}
+/// Pointer position in window pixels, whether or not the mouse is captured.
+MOSAIC_PLATFORM_API void GetMousePosition(i32 *x, i32 *y);
 
-/// Movement delta since the previous frame (current - previous position). Capture-agnostic -
-/// callers checking capture should do so themselves.
-[[deprecated("use GetMouseDeltaF, which follows mouse capture")]] MOSAIC_INLINE void
-GetMouseDelta(i32 *dx, i32 *dy) {
-  if (!MOSAIC_VERIFY(dx && dy, "GetMouseDelta: parameters must not be null."))
-    return;
-  *dx = platform::g_platform_state.input.mouse_x - platform::g_platform_state.input.prev_mouse_x;
-  *dy = platform::g_platform_state.input.mouse_y - platform::g_platform_state.input.prev_mouse_y;
-}
+[[deprecated("keep the result of GetMousePosition from the frame before")]] MOSAIC_PLATFORM_API void
+GetPreviousMousePosition(i32 *x, i32 *y);
+
+/// Movement since the previous frame, whether or not the mouse is captured.
+[[deprecated("use GetMouseDeltaF, which follows mouse capture")]] MOSAIC_PLATFORM_API void
+GetMouseDelta(i32 *dx, i32 *dy);
 
 /// Sub-pixel relative mouse delta accumulated since the previous Update(). Returns (0, 0) when the
 /// mouse is captured by UI and the cursor is not locked; returns full float deltas when the cursor
 /// is locked or uncaptured.
-MOSAIC_INLINE void GetMouseDeltaF(f32 *dx, f32 *dy) {
-  if (!MOSAIC_VERIFY(dx && dy, "GetMouseDeltaF: parameters must not be null."))
-    return;
-  if (IsMouseCaptured() && !IsCursorLocked()) {
-    *dx = 0.0f;
-    *dy = 0.0f;
-    return;
-  }
-  *dx = platform::g_platform_state.input.mouse_dx;
-  *dy = platform::g_platform_state.input.mouse_dy;
-}
+MOSAIC_PLATFORM_API void GetMouseDeltaF(f32 *dx, f32 *dy);
 
 /// Scroll delta accumulated since last Update() - positive = up, negative = down. Returns 0 when
 /// the mouse is captured by the UI layer.
-MOSAIC_INLINE i32 GetMouseWheelDelta() {
-  return IsMouseCaptured() ? 0 : platform::g_platform_state.input.wheel_delta;
-}
+[[nodiscard]] MOSAIC_PLATFORM_API i32 GetMouseWheelDelta();
 
 /// Horizontal scroll delta (tilted wheel or touchpad side-scroll). Positive = right, negative =
 /// left. Returns 0 when mouse is captured.
-MOSAIC_INLINE i32 GetMouseHWheelDelta() {
-  return IsMouseCaptured() ? 0 : platform::g_platform_state.input.hwheel_delta;
-}
+[[nodiscard]] MOSAIC_PLATFORM_API i32 GetMouseHWheelDelta();
 
 /// How the window backend, RuntimeHost and tests feed input.
 namespace detail {
@@ -229,6 +150,7 @@ MOSAIC_PLATFORM_API void ProcessKey(Keys key, bool pressed);
 MOSAIC_PLATFORM_API void ProcessButton(Buttons btn, bool pressed);
 MOSAIC_PLATFORM_API void ProcessMouseMove(i32 x, i32 y);
 MOSAIC_PLATFORM_API void ProcessMouseDeltaF(f32 dx, f32 dy);
+MOSAIC_PLATFORM_API void SetMouseDeltaF(f32 dx, f32 dy);
 MOSAIC_PLATFORM_API void ProcessMouseWheel(i32 delta);
 MOSAIC_PLATFORM_API void ProcessMouseHWheel(i32 delta);
 MOSAIC_PLATFORM_API void ProcessTextInput(u32 codepoint);

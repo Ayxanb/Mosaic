@@ -27,7 +27,7 @@ void CountHook(ecs::World &, ecs::Entity, void *count) { ++*static_cast<int *>(c
 
 } /* namespace */
 
-TEST_CASE("World::RebindComponent keeps archetype and sparse values") {
+TEST_CASE("WorldAccess::Rebind keeps archetype and sparse values") {
   ecs::World world;
   const ecs::Entity entity = world.Create();
   world.Add<RebindArch>(entity).text = "a string long enough to live on the heap, archetype";
@@ -35,7 +35,7 @@ TEST_CASE("World::RebindComponent keeps archetype and sparse values") {
 
   bool arch_listed = false;
   bool sparse_listed = false;
-  for (const ecs::World::StorageOwner &owner : world.StorageOwners()) {
+  for (const ecs::detail::StorageOwner &owner : ecs::detail::WorldAccess::StorageOwners(world)) {
     REQUIRE(owner.code != nullptr);
     arch_listed |= owner.id == ecs::ComponentIdFor<RebindArch>() && owner.count == 1u;
     sparse_listed |= owner.id == ecs::ComponentIdFor<RebindSparse>() && owner.count == 1u;
@@ -43,22 +43,24 @@ TEST_CASE("World::RebindComponent keeps archetype and sparse values") {
   CHECK(arch_listed);
   CHECK(sparse_listed);
 
-  world.RebindComponent(ecs::World::DescribeDefaultComponent<RebindArch>());
-  world.RebindComponent(ecs::World::DescribeDefaultComponent<RebindSparse>());
+  ecs::detail::WorldAccess::Rebind(world, ecs::World::DescribeDefaultComponent<RebindArch>());
+  ecs::detail::WorldAccess::Rebind(world, ecs::World::DescribeDefaultComponent<RebindSparse>());
   CHECK(world.Get<RebindArch>(entity).text.ends_with("archetype"));
   CHECK(world.Get<RebindSparse>(entity).text.ends_with("sparse"));
   world.Destroy(entity);
   CHECK(world.ComponentCount<RebindSparse>() == 0u);
 }
 
-TEST_CASE("World::RemoveHooksIf removes only the selected hooks") {
+TEST_CASE("WorldAccess::RemoveHooksIf removes only the selected hooks") {
   ecs::World world;
   int added = 0;
   world.RegisterOnComponentAdded<RebindArch>(&CountHook, &added);
-  world.RemoveHooksIf([](const void *, void *) { return false; }, nullptr);
+  ecs::detail::WorldAccess::RemoveHooksIf(
+      world, [](const void *, void *) { return false; }, nullptr);
   world.Add<RebindArch>(world.Create());
   CHECK(added == 1);
-  world.RemoveHooksIf([](const void *, void *) { return true; }, nullptr);
+  ecs::detail::WorldAccess::RemoveHooksIf(
+      world, [](const void *, void *) { return true; }, nullptr);
   world.Add<RebindArch>(world.Create());
   CHECK(added == 1);
 }

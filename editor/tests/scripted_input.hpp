@@ -26,9 +26,7 @@ inline void ShieldInput() {
       if (queue[i].Type == ImGuiInputEventType_Focus)
         queue.erase(&queue[i]);
     }
-    platform::InputState &input = platform::g_platform_state.input;
-    input.mouse_dx = LockedMotion().x;
-    input.mouse_dy = LockedMotion().y;
+    input::detail::SetMouseDeltaF(LockedMotion().x, LockedMotion().y);
     LockedMotion() = {};
   };
   ImGui::AddContextHook(ImGui::GetCurrentContext(), &hook);
