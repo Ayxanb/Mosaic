@@ -38,7 +38,7 @@ VoidResult PlaySession::Start() {
     audio->SetAssets(nullptr);
     audio->SetAssets(&app_.Query<ProjectManager>()->Content());
     if (const VoidResult opened = audio->Initialize(); !opened) {
-      LOG_WARN(LogPlay, "{}; the scene plays without sound", opened.error().message);
+      MOSAIC_LOG_WARN(LogPlay, "{}; the scene plays without sound", opened.error().message);
     }
     audio->SetOutputEnabled(true);
   }

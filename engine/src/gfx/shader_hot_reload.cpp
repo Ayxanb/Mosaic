@@ -215,7 +215,7 @@ VoidResult ShaderHotReloader::WatchDirectory(PathArg shader_dir) {
               "Watching shader directory '" + std::string(shader_dir.Utf8()) + "' failed"});
   }
   shader_dir_utf8_ = std::string(shader_dir.Utf8());
-  LOG_INFO(logcat::LogRender, "Watching '{}' for shader changes", shader_dir_utf8_);
+  MOSAIC_LOG_INFO(logcat::LogRender, "Watching '{}' for shader changes", shader_dir_utf8_);
   return {};
 #else
   (void)shader_dir;
@@ -300,7 +300,8 @@ u32 ShaderHotReloader::PollAndReload(rhi::RhiDevice &device, f32 dt_seconds) {
   if (!pending_sources_.empty() && (source_delay_ -= clamped_dt) <= 0.0f) {
     for (const std::string &name : std::exchange(pending_sources_, {})) {
       if (auto cooked = Recompile(name); !cooked) {
-        LOG_ERROR(logcat::LogRender, "{}; keeping the previous shader", cooked.error().message);
+        MOSAIC_LOG_ERROR(logcat::LogRender, "{}; keeping the previous shader",
+                         cooked.error().message);
       }
     }
   }
@@ -344,13 +345,15 @@ u32 ShaderHotReloader::PollAndReload(rhi::RhiDevice &device, f32 dt_seconds) {
   for (const auto &filename : ready_files) {
     auto res = ReloadFileNow(device, filename);
     if (!res) {
-      LOG_ERROR(logcat::LogRender, "Reloading shader '{}' failed: {}; keeping the previous version",
-                filename, res.error().message);
+      MOSAIC_LOG_ERROR(logcat::LogRender,
+                       "Reloading shader '{}' failed: {}; keeping the previous version", filename,
+                       res.error().message);
     } else if (*res) {
-      LOG_INFO(logcat::LogRender, "Reloaded shader '{}'", filename);
+      MOSAIC_LOG_INFO(logcat::LogRender, "Reloaded shader '{}'", filename);
       ++reloaded;
     } else {
-      LOG_WARN(logcat::LogRender, "Shader '{}' reloaded but no subscriber accepted it", filename);
+      MOSAIC_LOG_WARN(logcat::LogRender, "Shader '{}' reloaded but no subscriber accepted it",
+                      filename);
     }
   }
   return reloaded;
@@ -397,8 +400,8 @@ Result<bool> ShaderHotReloader::ReloadFileNow(rhi::RhiDevice &device, const std:
                               .new_shader = *shader})) {
       accepted = true;
     } else if (auto destroyed = device.Destroy(*shader); !destroyed) {
-      LOG_WARN(logcat::LogRender, "Destroying declined shader module for '{}' failed: {}", name,
-               destroyed.error().message);
+      MOSAIC_LOG_WARN(logcat::LogRender, "Destroying declined shader module for '{}' failed: {}",
+                      name, destroyed.error().message);
     }
   }
   total_reloads_ += accepted ? 1u : 0u;

@@ -35,7 +35,7 @@ const auto lamp = world.Create();
 mosaic::ecs::AddTransform(world, lamp).position = {0.0f, 4.0f, 0.0f};
 ```
 
-- **Transform invariant:** Always **write** `TransformComponent` (and set `dirty = true`). Always **read** `WorldTransformComponent::world` after calling `mosaic::world::UpdateTransforms(world, frame_index, true)`.
+- **Transform invariant:** Always **write** `TransformComponent`. Always **read** `WorldTransformComponent::world` after calling `mosaic::world::UpdateTransforms(world, frame_index, true)`.
 - **Add vs Set:** `world.Add<T>` requires that the entity has no `T` yet and aborts otherwise; `world.Set<T>` adds or replaces. `CommandBuffer::Add` and `Set` both replace at `Flush()`, because parallel systems cannot see each other's records.
 - **Component names:** Types with the same name in the anonymous namespaces of two files are different components. Give a component declared inside a function a unique name: Clang cannot tell such types apart, and two of them with the same name and layout share storage (with different layouts, adding the second aborts).
 - **Change detection:** `Changed<T>` and `Added<T>` query filters compare against ticks. `EcsRuntime` advances the tick each fixed step and `SystemScheduler` after every system, so a system using `ctx.last_run_tick` sees each later write once, even one made in the same step; if you use a `World` on its own, call `world.AdvanceTick()` after each read pass. Stored ticks older than about 2^30 are clamped so they never wrap round to look new: `SystemScheduler::Run()` does it, and without a scheduler call `world.MaintainChangeTicks()` between steps.
@@ -150,7 +150,7 @@ void BuildTurret(mosaic::ecs::World &world, u64 frame_index) {
 Include `<mosaic/scene/scene.hpp>` and `<mosaic/scene/prefab.hpp>`:
 
 - **`mosaic::serialize::TypeRegistry`** is the one table of serializable types, used by scenes, prefabs, binary world state and migrations. Create one, `app.Provide(&types)` before activating modules, and each module registers its components (and removes them on deactivation). Core components and `ecs::ChildOf` are built in.
-- Register your own with `types.Register<T>("stable_name", "Display Name", "Group")`. A `REFLECT`'d type gets its JSON form automatically: `REFLECT_ENUM`'d enums are stored by name, and integers are range-checked. For a custom layout, call `DescribeComponent<T>(...)`, replace `read_json` / `write_json`, and pass the result to `types.Register(desc)`. Types with fields JSON cannot express, such as a list of `ecs::Entity` or a struct without `REFLECT`, are saved in binary world state only; `SerializeScene` logs a warning that names them.
+- Register your own with `types.Register<T>("stable_name", "Display Name", "Group")`. A `REFLECT`'d type gets its JSON form automatically: `MOSAIC_REFLECT_ENUM`'d enums are stored by name, and integers are range-checked. For a custom layout, call `DescribeComponent<T>(...)`, replace `read_json` / `write_json`, and pass the result to `types.Register(desc)`. Types with fields JSON cannot express, such as a list of `ecs::Entity` or a struct without `REFLECT`, are saved in binary world state only; `SerializeScene` logs a warning that names them.
 - `ecs::Entity` fields and registered relations are stored as indices into the document's `entities`, and resolved once all of them exist. A document may also use an entity's name. A reference to an entity that is not being saved is stored as none, with a warning.
 - Set `schema_version` on the descriptor and add forward migrations with `types.RegisterMigrator(name, from_ver, to_ver, fn)`, where `fn` edits the component payload as a `mosaic::JsonValue &` (`Take`, `Set`, `Erase`). Documents newer than the registered version are rejected.
 - Use `InstantiateSceneFromJsonText(world, json_text, registry)` for bounded, non-throwing parsing safe under `-fno-exceptions`. Failed loads roll back partially created entities automatically.
@@ -181,9 +181,9 @@ flowchart LR
 struct Health {
   u32 points = 100u;
 };
-REFLECT_BEGIN(Health)
-REFLECT_FIELD(points)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(Health)
+MOSAIC_REFLECT_FIELD(points)
+MOSAIC_REFLECT_END()
 
 mosaic::VoidResult SpawnAndSave(std::vector<u8> &save) {
   mosaic::serialize::TypeRegistry types;
@@ -271,7 +271,7 @@ Nothing moves on the screen. Transforms, the renderer's history, navigation and 
 
 ## 7. Binary Persistence (`MOSW`)
 
-`SaveWorldToBlob` / `LoadWorldFromBlob` in `<mosaic/serialize/world_serializer.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity. The blob also holds `World::Origin()`: an empty world takes it over, and in any other the loaded transforms are converted.
+`SaveWorldToBlob` / `LoadWorldFromBlob` in `<mosaic/serialize/world_serializer.hpp>` are the single binary persistence path. A `MOSW` blob is FNV-1a checksummed and stores all alive entities, reflected (`MOSAIC_REFLECT_BEGIN`) and tag components, and entity relations. Large opaque payloads (terrain, voxels) belong in reflected components as `Blob` / `Array` fields, which migrate with the component schema. Loading checks that `HierarchyComponent` links and `ChildOf` edges agree and contain no cycle. Failed loads roll back every created entity. The blob also holds `World::Origin()`: an empty world takes it over, and in any other the loaded transforms are converted.
 
 Only types in the `TypeRegistry` are saved. It starts with the core components and `ChildOf`, and the domain modules add theirs when they are activated; register the 2D, light, camera and mesh reference components yourself (`types.Register<T>(...)`) if a blob must hold them. Runtime state outside a `REFLECT` list comes back with its default value.
 
@@ -305,4 +305,4 @@ The blob is larger, so use JSON for content that is edited or shipped and the bl
 
 Public headers expose exactly two JSON layers; no public header includes `nlohmann/json.hpp`:
 - **`mosaic::JsonValue` / `mosaic::JsonView`** (`<mosaic/base/json.hpp>`) — Opaque PIMPL DOM (owning value plus non-owning read-only view) used by scene codecs, schema migrators, prefabs, and `ResolvePatchedJson`. Parsing is bounded and never aborts under `-fno-exceptions`.
-- **`mosaic::core::SaveJson` / `LoadJson`** (`<mosaic/core/json_reflect.hpp>`) — Reflection-driven struct serialization (`REFLECT_BEGIN` / `REFLECT_FIELD`); `ReadJsonObject` / `WriteJsonObject` apply the same contract to an in-memory `JsonValue`.
+- **`mosaic::core::SaveJson` / `LoadJson`** (`<mosaic/core/json_reflect.hpp>`) — Reflection-driven struct serialization (`MOSAIC_REFLECT_BEGIN` / `MOSAIC_REFLECT_FIELD`); `ReadJsonObject` / `WriteJsonObject` apply the same contract to an in-memory `JsonValue`.

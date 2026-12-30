@@ -62,10 +62,10 @@ JPH::ShapeRefC CookMeshShape(State &state, ecs::World &world, ecs::Entity e,
   const auto *cpu_mesh = world.TryGet<ecs::MeshColliderComponent>(e);
   if (!cpu_mesh || cpu_mesh->vertices.empty()) {
     if (state.pending_mesh_errors.insert(entity_key).second) {
-      LOG_WARN(logcat::LogPhysics,
-               "Entity {}v{}: {} collider has no MeshColliderComponent data; body creation "
-               "deferred until mesh data is attached",
-               e.index, e.version, kind_name);
+      MOSAIC_LOG_WARN(logcat::LogPhysics,
+                      "Entity {}v{}: {} collider has no MeshColliderComponent data; body creation "
+                      "deferred until mesh data is attached",
+                      e.index, e.version, kind_name);
     }
     return {};
   }
@@ -102,10 +102,10 @@ JPH::ShapeRefC CookMeshShape(State &state, ecs::World &world, ecs::Entity e,
 
   if (!shape) {
     if (state.pending_mesh_errors.insert(entity_key).second) {
-      LOG_WARN(logcat::LogPhysics,
-               "Entity {}v{}: cooking {} collider failed (invalid or degenerate geometry); "
-               "entity has no physics body",
-               e.index, e.version, kind_name);
+      MOSAIC_LOG_WARN(logcat::LogPhysics,
+                      "Entity {}v{}: cooking {} collider failed (invalid or degenerate geometry); "
+                      "entity has no physics body",
+                      e.index, e.version, kind_name);
     }
     return {};
   }
@@ -232,9 +232,9 @@ JPH::ShapeRefC MakeShape(State &state, ecs::World &world, ecs::Entity e,
     if (const auto *mesh = world.TryGet<ecs::MeshColliderComponent>(e))
       inner = CookColliderGeometry(*mesh, scl);
     if (!inner) {
-      LOG_WARN(logcat::LogPhysics,
-               "Entity {}v{}: in-memory collider has no usable geometry; using a 1 m box", e.index,
-               e.version);
+      MOSAIC_LOG_WARN(logcat::LogPhysics,
+                      "Entity {}v{}: in-memory collider has no usable geometry; using a 1 m box",
+                      e.index, e.version);
       inner = BoxShapeSettings(Vec3::sReplicate(0.5f)).Create().Get();
     }
     break;
@@ -249,8 +249,9 @@ JPH::ShapeRefC MakeShape(State &state, ecs::World &world, ecs::Entity e,
   if (!inner) {
     if (col.shape == ecs::ColliderShape::Mesh || col.shape == ecs::ColliderShape::ConvexHull)
       return {};
-    LOG_WARN(logcat::LogPhysics, "Entity {}v{}: collider shape creation failed; using a 1 m box",
-             e.index, e.version);
+    MOSAIC_LOG_WARN(logcat::LogPhysics,
+                    "Entity {}v{}: collider shape creation failed; using a 1 m box", e.index,
+                    e.version);
     inner = BoxShapeSettings(Vec3::sReplicate(0.5f)).Create().Get();
   }
 

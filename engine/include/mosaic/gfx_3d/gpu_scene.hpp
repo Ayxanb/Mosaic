@@ -373,12 +373,12 @@ private:
 
 } // namespace mosaic::gfx_3d
 
-REFLECT_BEGIN(::mosaic::gfx_3d::MeshHandle)
-REFLECT_FIELD(index)
-REFLECT_FIELD(version)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::gfx_3d::MeshHandle)
+MOSAIC_REFLECT_FIELD(index)
+MOSAIC_REFLECT_FIELD(version)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(::mosaic::gfx_3d::MaterialHandle)
-REFLECT_FIELD(index)
-REFLECT_FIELD(version)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::gfx_3d::MaterialHandle)
+MOSAIC_REFLECT_FIELD(index)
+MOSAIC_REFLECT_FIELD(version)
+MOSAIC_REFLECT_END()

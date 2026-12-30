@@ -498,7 +498,6 @@ InstantiatePrefabRecursive(InstantiationContext &ctx, std::string_view prefab_id
       tc.scale = options.scale;
     }
     tc.use_local_matrix = false;
-    tc.dirty = true;
   }
 
   return result;

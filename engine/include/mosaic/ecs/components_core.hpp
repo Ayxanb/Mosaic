@@ -34,9 +34,9 @@ struct NameComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::NameComponent)
-REFLECT_FIELD(name)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::NameComponent)
+MOSAIC_REFLECT_FIELD(name)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -53,11 +53,11 @@ struct HierarchyComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::HierarchyComponent)
-REFLECT_FIELD(parent)
-REFLECT_FIELD(first_child)
-REFLECT_FIELD(next_sibling)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::HierarchyComponent)
+MOSAIC_REFLECT_FIELD(parent)
+MOSAIC_REFLECT_FIELD(first_child)
+MOSAIC_REFLECT_FIELD(next_sibling)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -72,47 +72,54 @@ struct FolderComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::FolderComponent)
-REFLECT_FIELD_AS(label_color, Color)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::FolderComponent)
+MOSAIC_REFLECT_FIELD_AS(label_color, Color)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
-/// Parent-local transform: the component to write when moving an entity, setting `dirty`
-/// afterwards. For an entity with a parent, read the final pose from WorldTransformComponent.
+// Around the struct: GCC and older Clang warn in the constructors that it gets implicitly.
+MOSAIC_ALLOW_DEPRECATED_BEGIN
+/// Parent-local transform: the component to write when moving an entity. For an entity with a
+/// parent, read the final pose from WorldTransformComponent.
 struct TransformComponent {
   glm::quat rotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
   glm::mat4 local_matrix = glm::mat4(1.0f);
   glm::vec3 position = {};
   glm::vec3 scale = glm::vec3(1.0f);
-  bool dirty = true;
+  /// Has no effect: world::UpdateTransforms finds every change by itself.
+  [[deprecated("not needed any more; remove the assignment")]] bool dirty = true;
   /// When set, local_matrix overrides position, rotation and scale.
   bool use_local_matrix = false;
 };
+MOSAIC_ALLOW_DEPRECATED_END
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::TransformComponent)
-REFLECT_FIELD(position)
-REFLECT_FIELD(rotation)
-REFLECT_FIELD(scale)
-REFLECT_FIELD_META(use_local_matrix,
-                   .tooltip = "Use local_matrix instead of position, rotation and scale")
-REFLECT_FIELD(local_matrix)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::TransformComponent)
+MOSAIC_REFLECT_FIELD(position)
+MOSAIC_REFLECT_FIELD(rotation)
+MOSAIC_REFLECT_FIELD(scale)
+MOSAIC_REFLECT_FIELD_META(use_local_matrix,
+                          .tooltip = "Use local_matrix instead of position, rotation and scale")
+MOSAIC_REFLECT_FIELD(local_matrix)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
-/// Computed world transform, for reading only: world::UpdateTransforms recomputes it from
-/// TransformComponent and overwrites direct writes.
+/// Computed world transform, for reading only: world::UpdateTransforms recomputes it when a
+/// TransformComponent changes, and does not notice direct writes.
 struct WorldTransformComponent {
+  /// last_update_frame of a transform to compute anew.
+  static constexpr u64 kNeverUpdated = ~u64{0};
+
   glm::mat4 local = glm::mat4(1.0f);
   glm::mat4 world = glm::mat4(1.0f);
   /// World matrix of the previous update or, once that has been drawn, of the last drawn frame, for
   /// motion vectors.
   glm::mat4 prev_world = glm::mat4(1.0f);
   /// Frame of the last recompute, used to propagate changes to children.
-  u64 last_update_frame = ~u64{0};
+  u64 last_update_frame = kNeverUpdated;
 };
 
 /// Adds a TransformComponent together with the WorldTransformComponent slot, so both can be read
@@ -127,7 +134,7 @@ inline TransformComponent &AddTransform(World &world, Entity entity, Args &&...a
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::WorldTransformComponent)
-REFLECT_FIELD(local)
-REFLECT_FIELD(world)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::WorldTransformComponent)
+MOSAIC_REFLECT_FIELD(local)
+MOSAIC_REFLECT_FIELD(world)
+MOSAIC_REFLECT_END()

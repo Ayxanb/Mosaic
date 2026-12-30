@@ -8,7 +8,7 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
 
 - **C++23 Standard & Error Model (`mosaic::base`, `mosaic::math`):**
   - Strictly C++23 (`-fno-exceptions -fno-rtti` / `/EHs-c- /GR-`), `Result<T>` / `VoidResult` (`std::expected`), `MOSAIC_TRY` / `MOSAIC_TRY_ASSIGN`, `MOSAIC_ASSERT` / `MOSAIC_CHECK` / `MOSAIC_VERIFY`.
-  - Compile-time reflection (`REFLECT_BEGIN`, `REFLECT_FIELD`, `REFLECT_FIELD_AS`, `REFLECT_FIELD_META`, `REFLECT_COMPONENT`, `REFLECT_ENUM`).
+  - Compile-time reflection (`MOSAIC_REFLECT_BEGIN`, `MOSAIC_REFLECT_FIELD`, `MOSAIC_REFLECT_FIELD_AS`, `MOSAIC_REFLECT_FIELD_META`, `MOSAIC_REFLECT_COMPONENT`, `MOSAIC_REFLECT_ENUM`).
   - PIMPL-firewalled dynamic JSON (`mosaic::JsonValue`, `mosaic::JsonView`) and reflection-driven JSON (`mosaic::core::SaveJson` / `LoadJson`).
   - Generated version headers (`<mosaic/base/version.hpp>`), `MOSAIC_<MODULE>_API` export macros (`STATIC` and `SHARED` builds), `InplaceFunction<Sig, N>`, GLM math wrapper (`Reverse-Z`, radians, `wxyz` quaternions, `AABB`).
 - **Platform Layer (`mosaic::platform`):**
@@ -17,10 +17,10 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
 - **Memory, Threading & Diagnostics (`mosaic::core`, `mosaic::stats`):**
   - Allocators: `TaggedHeapAllocator` (per-`AllocTag` tracking + `ScopedNoAllocGuard`), double-buffered `FrameAllocator` (2×4 MiB), per-worker `WorkerFrameArena` (2×256 KiB, up to 64 workers), `FrameScratch<T>`, `core::VmLinearArena` (single-threaded `Alloc` and lock-free `AllocConcurrent`).
   - Work-stealing Chase-Lev `mosaic::jobsystem` (`High` / `Normal` / `Background` priorities, `ParallelFor`, `ParallelForRange`, `Counter`, `SubmitMainThread` / `DrainMainThread`, deterministic `--mosaic-serial` mode).
-  - Asynchronous categorized logging (`<mosaic/base/logging.hpp>`) with file rotation (`.1`–`.3`), custom sinks, `--log=<spec>` runtime filtering, `LOG_ONCE` / `LOG_EVERY_SEC`, and lock-free 64-line crash breadcrumb ring.
+  - Asynchronous categorized logging (`<mosaic/base/logging.hpp>`) with file rotation (`.1`–`.3`), custom sinks, `--log=<spec>` runtime filtering, `MOSAIC_LOG_ONCE` / `MOSAIC_LOG_EVERY_SEC`, and lock-free 64-line crash breadcrumb ring.
   - Crash reporting (`<mosaic/core/crash_reporter.hpp>`): Windows minidumps and POSIX async-signal-safe crash logs with backtraces (`InstallThreadStack`).
   - Typed thread-safe `CVarRegistry` (`<mosaic/core/cvar.hpp>`) with JSON save/load.
-  - Profiling & stats: opt-in Tracy (`-DMOSAIC_ENABLE_TRACY=ON`, `PROFILE_ZONE*`, `PROFILE_PLOT`, `PROFILE_MESSAGE`), `FrameTimeHistory` (`p50`/`p95`/`p99`), and opt-in ECS system/query profiling (`MOSAIC_PROFILE_SYSTEMS`).
+  - Profiling & stats: opt-in Tracy (`-DMOSAIC_ENABLE_TRACY=ON`, `MOSAIC_PROFILE_ZONE*`, `MOSAIC_PROFILE_PLOT`, `MOSAIC_PROFILE_MESSAGE`), `FrameTimeHistory` (`p50`/`p95`/`p99`), and opt-in ECS system/query profiling (`MOSAIC_PROFILE_SYSTEMS`).
 - **Application, Schedule & Modules (`mosaic::app`, `mosaic::modules`):**
   - Explicit single-process `App` and `RuntimeHost` with fixed-timestep accumulator (`FixedTimestepClock`), interpolation `alpha`, [command-line flags](../guides/runtime-and-modules.md#3-command-line-flags), and `minimized_fps`.
   - Acyclic `ModuleDesc` graph resolution (`ResolveModuleGraph`), atomic `ModuleManager` activation with reverse-order rollback, `SemVer` / `HostApiRange()`, `kToolchainAbiHash`, and development C++ hot-reload (`ShadowCopyModuleLoader`, `mosaic_hot_reload_query`, `BindEcsHotReload`).
@@ -88,7 +88,7 @@ Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.2
 ## 7. Examples, Starter Template, Presets & CI
 
 - **7 Runnable Samples (`examples/`):** `mosaic_headless`, `mosaic_dedicated_server`, `mosaic_hello_2d`, `mosaic_hello_3d`, `mosaic_vulkan_sandbox`, `mosaic_fps_sample` (with `--mod overdrive_patch`), and `mosaic_tps_sample`.
-- **Project Templates:** `templates/mosaic-game/` (window, input, 3D, mod-able content, and a pause menu with display, language and key settings) and `templates/mosaic-starter/` (headless), both over `find_package(Mosaic 0.2 CONFIG REQUIRED ...)`; `mosaic_add_game_content` packages a game with `cmake --install`.
+- **Project Templates:** `templates/mosaic-game/` (window, input, ECS systems, physics, 3D, mod-able content, and a pause menu with display, language and key settings) and `templates/mosaic-starter/` (headless), both over `find_package(Mosaic 0.2 CONFIG REQUIRED ...)`; `mosaic_add_game_content` packages a game with `cmake --install`.
 - **Build Presets & Automation:** 17 engine CMake presets (`win-mingw-*`, `win-msvc-debug`, `linux-gcc14-*`, `linux-vulkan-*`, `linux-clang-asan-ubsan`, `linux-clang-tsan`), 8 editor CMake presets (Windows, Linux, macOS), 20+ verification/packaging scripts (`scripts/verify.py`, `check_docs.py`, `check_layering.py`, `check_header_firewall.py`, `check_comments.py`, `check_code_hygiene.py`, `check_tree_hygiene.py`, `verify_sdk.py`, `install_sdk.py`, `package_sdk.py`, `package_release.py`, `golden_frames.py`, `smoke_run.py`, `setup.py`), and 4 GitHub Actions workflows (`ci.yml`, `editor-ci.yml`, `release.yml`, `setup.yml`).
 
 ## 8. Planned vs. Out of Scope by Design

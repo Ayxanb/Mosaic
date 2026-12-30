@@ -165,7 +165,8 @@ struct SceneLoader::Impl {
   void Bring(u32 index) {
     std::shared_ptr<LoadJob> job = std::move(slots[index].job);
     if (job->error) {
-      LOG_WARN(logcat::LogScene, "Scene '{}' failed to load: {}", job->path, job->error->message);
+      MOSAIC_LOG_WARN(logcat::LogScene, "Scene '{}' failed to load: {}", job->path,
+                      job->error->message);
       slots[index].status = SceneStatus::Failed;
       slots[index].error = std::move(job->error);
       return;

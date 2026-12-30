@@ -95,7 +95,7 @@ void KeepBroken(const std::string &file) {
   kept += ".bak";
   std::filesystem::copy_file(path, kept, std::filesystem::copy_options::overwrite_existing, ec);
   if (ec)
-    LOG_WARN(LogShell, "{} is not backed up: {}", file, ec.message());
+    MOSAIC_LOG_WARN(LogShell, "{} is not backed up: {}", file, ec.message());
 }
 
 /// How a workspace is before the user changes it.
@@ -510,7 +510,7 @@ void EditorShell::Impl::ApplyKeymaps() {
       defaults ? commands.ApplyKeymap(defaults->value.Dump(), KeymapLayer::Shipped)
                : std::unexpected(defaults.error());
   if (!applied)
-    LOG_WARN(LogShell, "keymaps/default.json is ignored: {}", applied.error().message);
+    MOSAIC_LOG_WARN(LogShell, "keymaps/default.json is ignored: {}", applied.error().message);
 
   if (user_directory.empty())
     return;
@@ -522,7 +522,7 @@ void EditorShell::Impl::ApplyKeymaps() {
   if (read)
     read = commands.ApplyKeymap(text);
   if (!read) {
-    LOG_WARN(LogShell, "{} is ignored: {}", file, read.error().message);
+    MOSAIC_LOG_WARN(LogShell, "{} is ignored: {}", file, read.error().message);
     notices.Post("keymap", NoticeLevel::Warning, "Your keyboard shortcuts are not used",
                  read.error().message);
     KeepBroken(file);
@@ -546,7 +546,7 @@ void EditorShell::Impl::LoadState() {
     if (auto read = LoadUserState(file))
       state = *std::move(read);
     else {
-      LOG_WARN(LogShell, "{} is ignored: {}", file, read.error().message);
+      MOSAIC_LOG_WARN(LogShell, "{} is ignored: {}", file, read.error().message);
       KeepBroken(file);
     }
   }
@@ -579,7 +579,7 @@ void EditorShell::Impl::LoadOwnWorkspaces() {
       return ParseWorkspace(id, document.View());
     }();
     if (!read) {
-      LOG_WARN(LogShell, "The workspace '{}' is left out: {}", id, read.error().message);
+      MOSAIC_LOG_WARN(LogShell, "The workspace '{}' is left out: {}", id, read.error().message);
     } else if (std::ranges::find(workspaces, id, &Workspace::id) == workspaces.end()) {
       workspaces.push_back(*read);
       workspaces.back().own = true;
@@ -646,7 +646,7 @@ void EditorShell::Impl::SaveState() {
   state.active = workspaces[active].id;
   const std::string file = user_directory + kStateFile;
   if (const VoidResult written = SaveUserState(file, state); !written)
-    LOG_WARN(LogShell, "{} is not saved: {}", file, written.error().message);
+    MOSAIC_LOG_WARN(LogShell, "{} is not saved: {}", file, written.error().message);
 }
 
 void EditorShell::Impl::CaptureLayout() {
@@ -753,7 +753,8 @@ VoidResult EditorShell::Impl::Init() {
 
   if (window.IsValid() &&
       !window::SetHitTestCallback(window, [this](i32 x, i32 y) { return HitTest(x, y); }))
-    LOG_WARN(LogShell, "The system has no hit testing; the window cannot be dragged or resized");
+    MOSAIC_LOG_WARN(LogShell,
+                    "The system has no hit testing; the window cannot be dragged or resized");
   return {};
 }
 
@@ -932,8 +933,9 @@ void EditorShell::Impl::DrawDock(const ShellContext &shell, UiFrame &ui, f32 lef
   if (std::exchange(check_layout, false) &&
       (ImGui::DockBuilderGetNode(dockspace) == nullptr ||
        StateOf(shown_index).layout_key != LayoutKey(workspaces[shown_index], panels, scale))) {
-    LOG_INFO(LogShell, "The saved layout of workspace '{}' is outdated; it starts from its file",
-             workspaces[shown_index].id);
+    MOSAIC_LOG_INFO(LogShell,
+                    "The saved layout of workspace '{}' is outdated; it starts from its file",
+                    workspaces[shown_index].id);
     ImGui::DockBuilderRemoveNode(dockspace);
   }
   if (ImGui::DockBuilderGetNode(dockspace) == nullptr)

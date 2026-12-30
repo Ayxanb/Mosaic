@@ -77,7 +77,7 @@ public:
     MOSAIC_TRY_ASSIGN(const std::vector<std::string> skipped,
                       MountEditorContent(content_.assets, user_dir + "/theme_mods"));
     for (const std::string &reason : skipped)
-      LOG_WARN(LogEditor, "Theme mod skipped: {}", reason);
+      MOSAIC_LOG_WARN(LogEditor, "Theme mod skipped: {}", reason);
 
     MOSAIC_TRY_ASSIGN(device_, rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
                                                        .validation = options_.gpu_validation,
@@ -91,7 +91,7 @@ public:
     if (auto watched =
             reloader_.WatchDirectory(PathNextToExecutable("content/editor_base/shaders"));
         !watched) {
-      LOG_WARN(LogEditor, "Editor shaders do not hot reload: {}", watched.error().message);
+      MOSAIC_LOG_WARN(LogEditor, "Editor shaders do not hot reload: {}", watched.error().message);
     }
 
     MOSAIC_TRY_ASSIGN(scene_view_shared_,
@@ -118,7 +118,7 @@ public:
     if (auto *code = app.Query<CodeEditorService>(); code && !paths_.state.empty()) {
       if (const VoidResult loaded = code->SetSettingsFile(paths_.state + "/code_editor.json");
           !loaded) {
-        LOG_WARN(LogEditor, "Code editor settings ignored: {}", loaded.error().message);
+        MOSAIC_LOG_WARN(LogEditor, "Code editor settings ignored: {}", loaded.error().message);
       }
     }
     MOSAIC_TRY_ASSIGN(shell_, EditorShell::Create({.app = app,
@@ -152,7 +152,8 @@ public:
     if (!render_.IsReady() || window::IsMinimized(host.GetWindow()))
       return;
     if (auto resized = render_.Resize(*device_, width, height); !resized)
-      LOG_ERROR(LogEditor, "Resizing to {}x{} failed: {}", width, height, resized.error().message);
+      MOSAIC_LOG_ERROR(LogEditor, "Resizing to {}x{} failed: {}", width, height,
+                       resized.error().message);
   }
 
   void Render(RuntimeHost &host, const RuntimeFrameState &state) {
@@ -165,8 +166,9 @@ public:
     }
     if (auto drawn = DrawFrame(host, state); !drawn) {
       ++consecutive_draw_failures_;
-      LOG_ERROR(LogEditor, "Drawing the frame failed ({}/{}): {}", consecutive_draw_failures_,
-                kMaxConsecutiveDrawFailures, drawn.error().message);
+      MOSAIC_LOG_ERROR(LogEditor, "Drawing the frame failed ({}/{}): {}",
+                       consecutive_draw_failures_, kMaxConsecutiveDrawFailures,
+                       drawn.error().message);
       if (auto *notices = host.GetApp().Query<Notifications>()) {
         notices->Post("host.render", NoticeLevel::Error, "Drawing the frame failed",
                       drawn.error().message);
@@ -190,9 +192,9 @@ public:
     if (auto *recovery = host.GetApp().Query<Recovery>(); recovery && !gave_up_)
       recovery->Finish();
     if (auto stopped = module_manager_.DeactivateAll(host.GetApp()); !stopped)
-      LOG_ERROR(LogEditor, "Module shutdown failed: {}", stopped.error().message);
+      MOSAIC_LOG_ERROR(LogEditor, "Module shutdown failed: {}", stopped.error().message);
     if (auto written = screenshot.Finish(); !written) {
-      LOG_ERROR(LogEditor, "Screenshot failed: {}", written.error().message);
+      MOSAIC_LOG_ERROR(LogEditor, "Screenshot failed: {}", written.error().message);
       host.RequestExit(1);
     }
     App &app = host.GetApp();
@@ -229,7 +231,7 @@ private:
     MOSAIC_TRY(CreateTheme());
     if (auto watched = theme_->WatchDirectory(PathNextToExecutable("content/editor_base/themes"));
         !watched) {
-      LOG_WARN(LogEditor, "Themes do not hot reload: {}", watched.error().message);
+      MOSAIC_LOG_WARN(LogEditor, "Themes do not hot reload: {}", watched.error().message);
     }
     MOSAIC_TRY_ASSIGN(fonts_, LoadEditorFonts(content_.assets, theme_->Current().typography));
     UpdateScale(host.GetWindow());
@@ -253,7 +255,8 @@ private:
         theme_ = std::move(*created);
         return {};
       } else {
-        LOG_WARN(LogEditor, "The theme '{}' does not load: {}", chosen, created.error().message);
+        MOSAIC_LOG_WARN(LogEditor, "The theme '{}' does not load: {}", chosen,
+                        created.error().message);
       }
     }
     MOSAIC_TRY_ASSIGN(theme_, ThemeService::Create(content_.assets, options_.theme.empty()
@@ -288,7 +291,7 @@ private:
     see_through_ = set && effect != window::BackdropEffect::None && window::IsTransparent(window) &&
                    alpha != rhi::CompositeAlpha::Opaque;
     if (!set)
-      LOG_INFO(LogEditor, "The system has no window backdrop; the gradient is drawn opaque");
+      MOSAIC_LOG_INFO(LogEditor, "The system has no window backdrop; the gradient is drawn opaque");
     system_backdrop_ = applied;
     return {};
   }

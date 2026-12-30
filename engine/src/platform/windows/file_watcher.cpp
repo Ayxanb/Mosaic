@@ -28,9 +28,9 @@ public:
                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
                     FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OVERLAPPED, nullptr);
     if (directory_ == INVALID_HANDLE_VALUE) {
-      LOG_WARN(logcat::LogPlatform,
-               "Watching directory '{}' failed: {}; changes will not be detected",
-               PathArg(directory).Utf8(), Win32ErrorText(GetLastError()));
+      MOSAIC_LOG_WARN(logcat::LogPlatform,
+                      "Watching directory '{}' failed: {}; changes will not be detected",
+                      PathArg(directory).Utf8(), Win32ErrorText(GetLastError()));
       return false;
     }
     overlapped_.hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
@@ -116,9 +116,9 @@ private:
                                      FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME,
                                      nullptr, &overlapped_, nullptr) != FALSE;
     if (!pending_)
-      LOG_WARN(logcat::LogPlatform,
-               "Arming directory change notifications failed: {}; watching stops",
-               Win32ErrorText(GetLastError()));
+      MOSAIC_LOG_WARN(logcat::LogPlatform,
+                      "Arming directory change notifications failed: {}; watching stops",
+                      Win32ErrorText(GetLastError()));
     return pending_;
   }
 
@@ -166,15 +166,16 @@ private:
           stopped_.load(std::memory_order_acquire))
         return;
       if (wait != WAIT_OBJECT_0 + 1) {
-        LOG_WARN(logcat::LogPlatform, "Waiting for directory changes failed: {}; watching stops",
-                 Win32ErrorText(GetLastError()));
+        MOSAIC_LOG_WARN(logcat::LogPlatform,
+                        "Waiting for directory changes failed: {}; watching stops",
+                        Win32ErrorText(GetLastError()));
         return;
       }
       DWORD bytes = 0;
       if (!GetOverlappedResult(directory_, &overlapped_, &bytes, FALSE)) {
         pending_ = false;
-        LOG_WARN(logcat::LogPlatform, "Reading directory changes failed: {}; watching stops",
-                 Win32ErrorText(GetLastError()));
+        MOSAIC_LOG_WARN(logcat::LogPlatform, "Reading directory changes failed: {}; watching stops",
+                        Win32ErrorText(GetLastError()));
         return;
       }
       pending_ = false;

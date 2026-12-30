@@ -13,10 +13,10 @@ struct Player {
   f32 half_size = 4.5f;
 };
 
-REFLECT_BEGIN(Player)
-REFLECT_FIELD(speed)
-REFLECT_FIELD(half_size)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(Player)
+MOSAIC_REFLECT_FIELD(speed)
+MOSAIC_REFLECT_FIELD(half_size)
+MOSAIC_REFLECT_END()
 
 using namespace mosaic;
 
@@ -53,7 +53,6 @@ struct PlayerSystem final : ecs::System {
         transform.rotation =
             glm::normalize(glm::angleAxis(distance / radius, axis) * transform.rotation);
       }
-      transform.dirty = true;
     }
   }
 };

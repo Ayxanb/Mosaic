@@ -79,7 +79,6 @@ public:
     for (auto [entity, transform, velocity] :
          ctx.world->View<mosaic::ecs::TransformComponent, const Velocity>()) {
       transform.position.x += velocity.vx * ctx.dt;
-      transform.dirty = true;
     }
   }
 };
@@ -114,7 +113,7 @@ Link it against `mosaic::app` and `mosaic::ecs`. [Install & Build](install-and-b
 
 - In headless mode every frame advances exactly `fixed_dt` (default `1/60` s) without waiting for the wall clock, so `max_frames = 120` simulates two seconds as fast as the machine allows. Set `cfg.target_fps = 60.0` for a real-time server, and `max_frames = 0` to run until something calls `host.RequestExit()`.
 - `reads` and `writes` tell the scheduler which systems may run at the same time.
-- Writing `TransformComponent` needs `dirty = true`; see [ECS & Scene](../guides/ecs-and-scene.md).
+- Writing `TransformComponent` is enough to move an entity; see [ECS & Scene](../guides/ecs-and-scene.md).
 - No worker threads start unless you ask for them with `cfg.app_config.worker_threads`; see [Memory & Threading](../guides/memory-and-threading.md).
 - `RuntimeHost` reads flags such as `--max-frames`, `--fixed-dt`, `--target-fps` and `--log-level` from `argv`.
 

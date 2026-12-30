@@ -293,7 +293,7 @@ struct MeshAssets::Impl {
   }
 
   void Fail(FileState &state, std::string_view path, Error error) {
-    LOG_ERROR(logcat::LogRender3D, "'{}' did not load: {}", path, error.message);
+    MOSAIC_LOG_ERROR(logcat::LogRender3D, "'{}' did not load: {}", path, error.message);
     state.error = std::move(error);
   }
 
@@ -473,7 +473,7 @@ struct MeshAssets::Impl {
         continue;
       }
       if (const char *error = GeometryError(*source)) {
-        LOG_ERROR(logcat::LogRender3D, "A runtime mesh is not drawn: {}", error);
+        MOSAIC_LOG_ERROR(logcat::LogRender3D, "A runtime mesh is not drawn: {}", error);
         continue;
       }
       uploaded_bytes += source->vertices.size() * sizeof(assets::MeshVertex) +
@@ -488,7 +488,8 @@ struct MeshAssets::Impl {
       for (RuntimeEntry *entry : fresh) {
         auto mesh = scene.UploadMeshDeviceLocal(device, uploader, encoder, *entry->source);
         if (!mesh) {
-          LOG_ERROR(logcat::LogRender3D, "A runtime mesh is not drawn: {}", mesh.error().message);
+          MOSAIC_LOG_ERROR(logcat::LogRender3D, "A runtime mesh is not drawn: {}",
+                           mesh.error().message);
           continue;
         }
         entry->mesh = *mesh;
@@ -675,8 +676,8 @@ struct MeshAssets::Impl {
     }
     if (component.submesh >= model->parts.size()) {
       if (reported.insert(path + '#' + std::to_string(component.submesh)).second) {
-        LOG_ERROR(logcat::LogRender3D, "'{}' has no submesh {}, it has {}", path, component.submesh,
-                  model->parts.size());
+        MOSAIC_LOG_ERROR(logcat::LogRender3D, "'{}' has no submesh {}, it has {}", path,
+                         component.submesh, model->parts.size());
       }
       return std::nullopt;
     }

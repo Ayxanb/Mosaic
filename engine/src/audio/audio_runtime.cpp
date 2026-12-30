@@ -528,7 +528,7 @@ static void DecodeThreadMain(Runtime::Impl &impl) {
         decoded_ptr = std::make_shared<const DecodedAudio>(std::move(*decoded));
     }
     if (!decoded_ptr)
-      LOG_WARN(logcat::LogAudio, "Cannot load sound '{}'; it will not play", job.key);
+      MOSAIC_LOG_WARN(logcat::LogAudio, "Cannot load sound '{}'; it will not play", job.key);
 
     /* Step 3: Briefly lock sources only to insert into the LRU cache and
        collect any pending PlaySoundAsync requests waiting on this key. */
@@ -674,8 +674,9 @@ static bool StartSound(Runtime::Impl &impl, SoundEntry &entry, f32 occlusion) {
     }
   }
   if (r != MA_SUCCESS) {
-    LOG_WARN(logcat::LogAudio, "Loading sound '{}' failed: {} (ma_result {}); it will not play",
-             entry.path, ma_result_description(r), static_cast<int>(r));
+    MOSAIC_LOG_WARN(logcat::LogAudio,
+                    "Loading sound '{}' failed: {} (ma_result {}); it will not play", entry.path,
+                    ma_result_description(r), static_cast<int>(r));
     return false;
   }
   entry.initialized = true;
@@ -811,7 +812,7 @@ static void ProcessOneShots(Runtime::Impl &impl, const std::vector<QueuedOneShot
     }
     if (!done && impl.output != AudioOutput::Offline &&
         now - entry.last_progress_at >= kOneShotStallTimeout) {
-      LOG_WARN(logcat::LogAudio, "Stopping stalled one-shot sound '{}'", entry.path);
+      MOSAIC_LOG_WARN(logcat::LogAudio, "Stopping stalled one-shot sound '{}'", entry.path);
       done = true;
     }
     if (done) {
@@ -926,29 +927,29 @@ static void OnDeviceNotification(const ma_device_notification *notification) {
      thread; only emit lock-free diagnostic logs. */
   switch (notification->type) {
   case ma_device_notification_type_started:
-    LOG_INFO(logcat::LogAudio, "Audio device started");
+    MOSAIC_LOG_INFO(logcat::LogAudio, "Audio device started");
     break;
   case ma_device_notification_type_stopped: {
     const auto *engine = static_cast<const ma_engine *>(notification->pDevice->pUserData);
     const auto *impl = static_cast<const Runtime::Impl *>(engine->pProcessUserData);
     if (impl->stopping.load(std::memory_order_acquire)) {
-      LOG_INFO(logcat::LogAudio, "Audio device stopped");
+      MOSAIC_LOG_INFO(logcat::LogAudio, "Audio device stopped");
     } else {
-      LOG_WARN(logcat::LogAudio, "Audio device lost");
+      MOSAIC_LOG_WARN(logcat::LogAudio, "Audio device lost");
     }
     break;
   }
   case ma_device_notification_type_rerouted:
-    LOG_INFO(logcat::LogAudio, "Audio output rerouted to a new device");
+    MOSAIC_LOG_INFO(logcat::LogAudio, "Audio output rerouted to a new device");
     break;
   case ma_device_notification_type_interruption_began:
-    LOG_WARN(logcat::LogAudio, "Audio device interrupted by the system");
+    MOSAIC_LOG_WARN(logcat::LogAudio, "Audio device interrupted by the system");
     break;
   case ma_device_notification_type_interruption_ended:
-    LOG_INFO(logcat::LogAudio, "Audio device interruption ended");
+    MOSAIC_LOG_INFO(logcat::LogAudio, "Audio device interruption ended");
     break;
   case ma_device_notification_type_unlocked:
-    LOG_DEBUG(logcat::LogAudio, "Audio device unlocked");
+    MOSAIC_LOG_DEBUG(logcat::LogAudio, "Audio device unlocked");
     break;
   default:
     break;
@@ -1048,7 +1049,7 @@ VoidResult Runtime::Initialize(const RuntimeConfig &config) {
   impl_->audio_thread = std::thread([impl = impl_.get()] { AudioThreadMain(*impl); });
 
   ApplyMasterVolume(*impl_);
-  LOG_INFO(logcat::LogAudio, "Audio mixer started with {} buses", impl_->initialized_groups);
+  MOSAIC_LOG_INFO(logcat::LogAudio, "Audio mixer started with {} buses", impl_->initialized_groups);
   return {};
 }
 

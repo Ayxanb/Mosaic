@@ -92,7 +92,6 @@ namespace {
   const nlohmann::json &data = JsonAccess::Raw(view);
   if (const auto it = data.find("local_matrix"); it != data.end())
     MOSAIC_TRY(ParseMat4(*it, "transform.local_matrix", parsed.local_matrix));
-  parsed.dirty = true;
 
   auto *existing = world.TryGet<mosaic::ecs::TransformComponent>(entity);
   (existing ? *existing : mosaic::ecs::AddTransform(world, entity)) = parsed;

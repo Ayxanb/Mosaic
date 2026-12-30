@@ -65,10 +65,10 @@ constexpr std::string_view kRoom = R"({"schema_version": 1, "entities": [
 
 } /* namespace */
 
-REFLECT_BEGIN(LoaderTarget)
-REFLECT_FIELD(entity)
-REFLECT_FIELD(value)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(LoaderTarget)
+MOSAIC_REFLECT_FIELD(entity)
+MOSAIC_REFLECT_FIELD(value)
+MOSAIC_REFLECT_END()
 
 TEST_CASE("SceneLoader brings a scene in as InstantiateScene does, and takes it out again") {
   const serialize::TypeRegistry registry = MakeRegistry();

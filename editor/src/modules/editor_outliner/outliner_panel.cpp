@@ -114,7 +114,7 @@ void OutlinerPanel::Run(const char *command) { Report(commands_.Run(*app_, comma
 void OutlinerPanel::Report(const VoidResult &result) {
   if (result)
     return;
-  LOG_WARN(LogOutliner, "{}", result.error().message);
+  MOSAIC_LOG_WARN(LogOutliner, "{}", result.error().message);
   if (auto *notices = app_->Query<Notifications>())
     notices->Post("outliner", NoticeLevel::Error, "The scene was not changed",
                   result.error().message);

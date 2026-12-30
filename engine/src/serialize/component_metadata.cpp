@@ -413,8 +413,8 @@ u32 LoadComponentsFromBlob(ecs::World &world, const ComponentTypeDesc &desc,
   for (const BlobField &bf : fields) {
     const auto it = lookup_map->find(bf.name_hash);
     if (it != lookup_map->end() && static_cast<u8>(desc.fields[it->second].type) != bf.type)
-      LOG_WARN(LogSerialize, "Field '{}.{}' changed its type; its saved values are dropped",
-               desc.stable_name, desc.fields[it->second].name);
+      MOSAIC_LOG_WARN(LogSerialize, "Field '{}.{}' changed its type; its saved values are dropped",
+                      desc.stable_name, desc.fields[it->second].name);
   }
 
   u32 applied = 0;

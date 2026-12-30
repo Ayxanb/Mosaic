@@ -48,7 +48,7 @@ struct Scene2DAssets::Impl {
   }
 
   template <typename T> void Fail(Entry<T> &entry, std::string_view path, Error error) {
-    LOG_ERROR(LogScene2D, "'{}' did not load: {}", path, error.message);
+    MOSAIC_LOG_ERROR(LogScene2D, "'{}' did not load: {}", path, error.message);
     entry.error = std::move(error);
   }
 

@@ -83,7 +83,7 @@ struct EntityListComponent {
 };
 
 /* A field named "warpath" would misclassify as Path under the old
-   name-substring heuristic; REFLECT_FIELD_AS makes the intent explicit instead
+   name-substring heuristic; MOSAIC_REFLECT_FIELD_AS makes the intent explicit instead
    of guessed. */
 struct PathFieldComponent {
   std::string sound_path;
@@ -115,68 +115,69 @@ struct DescribedFieldsComponent {
 
 } /* namespace */
 
-REFLECT_ENUM(TestAiStateV1, Idle, Patrol, Chase)
-REFLECT_ENUM(TestAiStateV2, Chase, Idle, Patrol)
+MOSAIC_REFLECT_ENUM(TestAiStateV1, Idle, Patrol, Chase)
+MOSAIC_REFLECT_ENUM(TestAiStateV2, Chase, Idle, Patrol)
 
-REFLECT_BEGIN(TestPlayerComponent)
-REFLECT_FIELD(speed)
-REFLECT_FIELD(health)
-REFLECT_FIELD(alive)
-REFLECT_FIELD(home)
-REFLECT_FIELD(mount)
-REFLECT_FIELD(title)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestPlayerComponent)
+MOSAIC_REFLECT_FIELD(speed)
+MOSAIC_REFLECT_FIELD(health)
+MOSAIC_REFLECT_FIELD(alive)
+MOSAIC_REFLECT_FIELD(home)
+MOSAIC_REFLECT_FIELD(mount)
+MOSAIC_REFLECT_FIELD(title)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(TestPlayerComponentV2)
-REFLECT_FIELD(speed)
-REFLECT_FIELD(armor)
-REFLECT_FIELD(home)
-REFLECT_FIELD(title)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestPlayerComponentV2)
+MOSAIC_REFLECT_FIELD(speed)
+MOSAIC_REFLECT_FIELD(armor)
+MOSAIC_REFLECT_FIELD(home)
+MOSAIC_REFLECT_FIELD(title)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(Waypoint)
-REFLECT_FIELD(pos)
-REFLECT_FIELD(wait)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(Waypoint)
+MOSAIC_REFLECT_FIELD(pos)
+MOSAIC_REFLECT_FIELD(wait)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(PatrolComponent)
-REFLECT_FIELD(name)
-REFLECT_FIELD(route)
-REFLECT_FIELD(laps)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(PatrolComponent)
+MOSAIC_REFLECT_FIELD(name)
+MOSAIC_REFLECT_FIELD(route)
+MOSAIC_REFLECT_FIELD(laps)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(ListsComponent)
-REFLECT_FIELD(states)
-REFLECT_FIELD(tables)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(ListsComponent)
+MOSAIC_REFLECT_FIELD(states)
+MOSAIC_REFLECT_FIELD(tables)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(AssetHolderComponent)
-REFLECT_FIELD(icon)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(AssetHolderComponent)
+MOSAIC_REFLECT_FIELD(icon)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(EntityListComponent)
-REFLECT_FIELD(members)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(EntityListComponent)
+MOSAIC_REFLECT_FIELD(members)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(PathFieldComponent)
-REFLECT_FIELD_AS(sound_path, Path)
-REFLECT_FIELD(warpath)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(PathFieldComponent)
+MOSAIC_REFLECT_FIELD_AS(sound_path, Path)
+MOSAIC_REFLECT_FIELD(warpath)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(TestAiComponentV1)
-REFLECT_FIELD(state)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestAiComponentV1)
+MOSAIC_REFLECT_FIELD(state)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(TestAiComponentV2)
-REFLECT_FIELD(state)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestAiComponentV2)
+MOSAIC_REFLECT_FIELD(state)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(DescribedFieldsComponent)
-REFLECT_FIELD_META(aim, .hint = FieldHint::Angle, .label = "Aim", .tooltip = "Turret heading",
-                   .unit = "rad", .asset = "word", .min = -1.5, .max = 1.5, .step = 0.25)
-REFLECT_FIELD_AS(tint, Color)
-REFLECT_FIELD(plain)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(DescribedFieldsComponent)
+MOSAIC_REFLECT_FIELD_META(aim, .hint = FieldHint::Angle, .label = "Aim",
+                          .tooltip = "Turret heading", .unit = "rad", .asset = "word", .min = -1.5,
+                          .max = 1.5, .step = 0.25)
+MOSAIC_REFLECT_FIELD_AS(tint, Color)
+MOSAIC_REFLECT_FIELD(plain)
+MOSAIC_REFLECT_END()
 
 TEST_CASE("Registry: describe builds a field table from the REFLECT list") {
   const auto d = serialize::DescribeComponent<TestPlayerComponent>(
@@ -202,20 +203,20 @@ TEST_CASE("Registry: a bare AssetGuid field reports AssetRef, not Blob") {
   CHECK(d.fields[0].type == serialize::ComponentFieldType::AssetRef);
 }
 
-TEST_CASE("Registry: only REFLECT_FIELD_AS(field, Path) fields report Path") {
+TEST_CASE("Registry: only MOSAIC_REFLECT_FIELD_AS(field, Path) fields report Path") {
   const auto d = serialize::DescribeComponent<PathFieldComponent>(
       "test.path_field", "Path Field", "Tests", serialize::kCompSnapshot);
   REQUIRE(d.fields.size() == 2);
   CHECK(d.fields[0].name == "sound_path");
   CHECK(d.fields[0].type == serialize::ComponentFieldType::Path);
-  /* "warpath" contains "path" as a substring but has no REFLECT_FIELD_AS
+  /* "warpath" contains "path" as a substring but has no MOSAIC_REFLECT_FIELD_AS
      override - stays String, proving classification is explicit, not
      name-guessed. */
   CHECK(d.fields[1].name == "warpath");
   CHECK(d.fields[1].type == serialize::ComponentFieldType::String);
 }
 
-TEST_CASE("Registry: field descriptors carry the metadata given to REFLECT_FIELD_META") {
+TEST_CASE("Registry: field descriptors carry the metadata given to MOSAIC_REFLECT_FIELD_META") {
   const auto d = serialize::DescribeComponent<DescribedFieldsComponent>(
       "test.described_fields", "Described Fields", "Tests", serialize::kCompSnapshot);
   REQUIRE(d.fields.size() == 3);
@@ -412,7 +413,6 @@ TEST_CASE("Reading a transform replaces the one that is there") {
   auto &transform = ecs::AddTransform(world, e);
   transform.position = {1.0f, 2.0f, 3.0f};
   transform.scale = glm::vec3(2.0f);
-  transform.dirty = false;
 
   const auto entry = JsonValue::Parse(R"({"position": [4, 5, 6]})");
   REQUIRE(entry.has_value());
@@ -420,7 +420,6 @@ TEST_CASE("Reading a transform replaces the one that is there") {
   const auto &read = world.Get<ecs::TransformComponent>(e);
   CHECK(read.position == glm::vec3(4.0f, 5.0f, 6.0f));
   CHECK(read.scale == glm::vec3(1.0f));
-  CHECK(read.dirty);
 }
 
 TEST_CASE("Registry: type-erased ops add/get/has/remove work through Scene") {
@@ -653,24 +652,24 @@ struct TestMigratedV2 {
 
 } /* namespace */
 
-REFLECT_BEGIN(TestEscortSlot)
-REFLECT_FIELD(escort)
-REFLECT_FIELD(offset)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestEscortSlot)
+MOSAIC_REFLECT_FIELD(escort)
+MOSAIC_REFLECT_FIELD(offset)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(TestEscortListComponent)
-REFLECT_FIELD(slots)
-REFLECT_FIELD(formation_id)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestEscortListComponent)
+MOSAIC_REFLECT_FIELD(slots)
+MOSAIC_REFLECT_FIELD(formation_id)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(TestMigratedV1)
-REFLECT_FIELD(power)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestMigratedV1)
+MOSAIC_REFLECT_FIELD(power)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(TestMigratedV2)
-REFLECT_FIELD(power)
-REFLECT_FIELD(bonus)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(TestMigratedV2)
+MOSAIC_REFLECT_FIELD(power)
+MOSAIC_REFLECT_FIELD(bonus)
+MOSAIC_REFLECT_END()
 
 TEST_CASE(
     "WorldSerializer: round-trip remaps EntityRef, nested vectors, Transform, and Hierarchy") {
@@ -698,10 +697,8 @@ TEST_CASE(
 
   auto &pt = src.Add<ecs::TransformComponent>(parent);
   pt.position = {10.0f, 2.0f, -3.0f};
-  pt.dirty = false;
   auto &ct = src.Add<ecs::TransformComponent>(child);
   ct.position = {1.0f, 0.5f, 0.0f};
-  ct.dirty = false;
   world::SetParent(src, child, parent);
 
   auto &p = src.Add<TestPlayerComponent>(parent);
@@ -765,16 +762,13 @@ TEST_CASE(
   CHECK(de.slots[0].offset == doctest::Approx(2.5f));
   CHECK_FALSE(de.slots[1].escort.IsValid());
 
-  /* TransformComponent automatically attaches WorldTransformComponent and sets
-     dirty = true even though source had dirty == false. */
+  /* TransformComponent automatically attaches WorldTransformComponent. */
   REQUIRE(dst.Has<ecs::TransformComponent>(dst_parent));
   REQUIRE(dst.Has<ecs::WorldTransformComponent>(dst_parent));
-  CHECK(dst.Get<ecs::TransformComponent>(dst_parent).dirty);
   CHECK(dst.Get<ecs::TransformComponent>(dst_parent).position.x == doctest::Approx(10.0f));
 
   REQUIRE(dst.Has<ecs::TransformComponent>(dst_child));
   REQUIRE(dst.Has<ecs::WorldTransformComponent>(dst_child));
-  CHECK(dst.Get<ecs::TransformComponent>(dst_child).dirty);
 
   /* Hierarchy links and ecs::ChildOf relation are restored. */
   REQUIRE(dst.Has<ecs::HierarchyComponent>(dst_child));
@@ -920,7 +914,7 @@ TEST_CASE("ECS Ergonomics: World::Set upsert and CommandBuffer::ClearForModule")
   CHECK(world.Get<TestPlayerComponent>(lit).title == "c");
 }
 
-TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dirty orphans") {
+TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal move orphans") {
   ecs::World world;
   const Entity parent = world.Create();
   const Entity child = world.Create();
@@ -931,14 +925,16 @@ TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dir
   world::SetParent(world, child, parent);
 
   world::UpdateTransforms(world, 1u);
-  REQUIRE_FALSE(world.Get<ecs::TransformComponent>(child).dirty);
+  const auto world_x = [&](Entity e) {
+    return world.Get<ecs::WorldTransformComponent>(e).world[3].x;
+  };
+  REQUIRE(world_x(child) == doctest::Approx(6.0f));
 
-  /* Destroying parent must unlink child and mark child's TransformComponent dirty. */
+  /* Destroying parent must unlink child, whose local pose becomes its world pose. */
   world.Destroy(parent);
-  CHECK(world.Get<ecs::TransformComponent>(child).dirty);
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(child).parent.IsValid());
 
-  /* Removing HierarchyComponent directly must unlink all children and mark them dirty. */
+  /* So must removing HierarchyComponent directly, for all children. */
   const Entity p2 = world.Create();
   const Entity c1 = world.Create();
   const Entity c2 = world.Create();
@@ -952,12 +948,14 @@ TEST_CASE("WorldHierarchy: parent destruction and HierarchyComponent removal dir
   world::SetParent(world, c2, p2);
 
   world::UpdateTransforms(world, 2u);
-  REQUIRE_FALSE(world.Get<ecs::TransformComponent>(c1).dirty);
-  REQUIRE_FALSE(world.Get<ecs::TransformComponent>(c2).dirty);
+  CHECK(world_x(child) == doctest::Approx(1.0f));
+  REQUIRE(world_x(c1) == doctest::Approx(3.0f));
+  REQUIRE(world_x(c2) == doctest::Approx(5.0f));
 
   world.Remove<ecs::HierarchyComponent>(p2);
-  CHECK(world.Get<ecs::TransformComponent>(c1).dirty);
-  CHECK(world.Get<ecs::TransformComponent>(c2).dirty);
+  world::UpdateTransforms(world, 3u);
+  CHECK(world_x(c1) == doctest::Approx(1.0f));
+  CHECK(world_x(c2) == doctest::Approx(3.0f));
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(c1).parent.IsValid());
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(c2).parent.IsValid());
   CHECK_FALSE(world.Get<ecs::HierarchyComponent>(c1).next_sibling.IsValid());
@@ -1050,10 +1048,10 @@ struct EnvelopeLikeComponent {
 };
 } // namespace
 
-REFLECT_BEGIN(EnvelopeLikeComponent)
-REFLECT_FIELD(data)
-REFLECT_FIELD(version)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(EnvelopeLikeComponent)
+MOSAIC_REFLECT_FIELD(data)
+MOSAIC_REFLECT_FIELD(version)
+MOSAIC_REFLECT_END()
 
 TEST_CASE("TypeRegistry: unwrapped components with data and version fields decode cleanly") {
   serialize::TypeRegistry types;

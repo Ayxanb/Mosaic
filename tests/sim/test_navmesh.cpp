@@ -113,7 +113,6 @@ TEST_CASE("Pathing routes around a wall through its gap") {
 TEST_CASE("StepAlongPath interpolates full 3D waypoints including elevation") {
   mosaic::ecs::TransformComponent tr;
   tr.position = {0.0f, 0.0f, 0.0f};
-  tr.dirty = false;
 
   const std::vector<glm::vec3> waypoints = {{0.0f, 4.0f, 3.0f}, {10.0f, 4.0f, 3.0f}};
   u32 next = 0u;
@@ -121,7 +120,6 @@ TEST_CASE("StepAlongPath interpolates full 3D waypoints including elevation") {
   /* Distance to first waypoint is 5 units; 2.5 units moves halfway in X/Y/Z. */
   CHECK(StepAlongPath(tr, waypoints, next, 5.0f, 0.1f, 0.5f));
   CHECK(next == 0u);
-  CHECK(tr.dirty);
   CHECK(tr.position.y == doctest::Approx(2.0f));
   CHECK(tr.position.z == doctest::Approx(1.5f));
 

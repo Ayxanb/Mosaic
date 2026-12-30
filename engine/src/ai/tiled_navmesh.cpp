@@ -1018,9 +1018,9 @@ u32 TiledNavMesh::CommitCompletedTiles(u32 max_commits) {
           rec.has_tile = true;
           ++impl_->active_tile_count;
         } else {
-          LOG_WARN(logcat::LogAI,
-                   "Adding navmesh tile ({}, {}) failed; agents cannot path through it", built.tx,
-                   built.ty);
+          MOSAIC_LOG_WARN(logcat::LogAI,
+                          "Adding navmesh tile ({}, {}) failed; agents cannot path through it",
+                          built.tx, built.ty);
         }
       }
 

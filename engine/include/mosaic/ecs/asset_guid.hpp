@@ -102,7 +102,7 @@ template <> struct mosaic::TextCodec<mosaic::assets::AssetGuid> {
 };
 
 // Makes a component field of this type serializable.
-REFLECT_BEGIN(::mosaic::assets::AssetRef)
-REFLECT_FIELD(guid)
-REFLECT_FIELD(path)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::assets::AssetRef)
+MOSAIC_REFLECT_FIELD(guid)
+MOSAIC_REFLECT_FIELD(path)
+MOSAIC_REFLECT_END()

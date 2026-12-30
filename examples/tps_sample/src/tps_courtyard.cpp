@@ -271,7 +271,6 @@ mosaic::ecs::Entity SpawnStaticBox(mosaic::ecs::World &world, const glm::vec3 &p
   tr.position = pos;
   tr.rotation = rot;
   tr.scale = size;
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Box;
@@ -304,7 +303,6 @@ mosaic::ecs::Entity SpawnStaticCylinder(mosaic::ecs::World &world, const glm::ve
   auto &tr = mosaic::ecs::AddTransform(world, e);
   tr.position = pos;
   tr.scale = size;
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Box;
@@ -335,7 +333,6 @@ mosaic::ecs::Entity SpawnEnergyBarrier(mosaic::ecs::World &world, const glm::vec
   tr.position = pos;
   tr.rotation = rot;
   tr.scale = size;
-  tr.dirty = true;
 
   if (solid_collider) {
     auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
@@ -371,7 +368,6 @@ mosaic::ecs::Entity SpawnDynamicCrate(mosaic::ecs::World &world, const glm::vec3
   auto &tr = mosaic::ecs::AddTransform(world, e);
   tr.position = pos;
   tr.scale = {size, size, size};
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Box;
@@ -407,7 +403,6 @@ BoostPadHandles SpawnBoostPad(mosaic::ecs::World &world, const glm::vec3 &pad_po
     auto &tr = mosaic::ecs::AddTransform(world, out.visual);
     tr.position = pad_pos;
     tr.scale = {2.6f, 0.10f, 2.6f};
-    tr.dirty = true;
 
     world.Add<RenderVisual>(out.visual, RenderVisual{
                                             .mesh = MeshKind::Box,
@@ -428,7 +423,6 @@ BoostPadHandles SpawnBoostPad(mosaic::ecs::World &world, const glm::vec3 &pad_po
     auto &tr = mosaic::ecs::AddTransform(world, out.trigger);
     tr.position = sensor_pos;
     tr.scale = {2.6f, 1.20f, 2.6f};
-    tr.dirty = true;
 
     auto &col = world.Add<mosaic::ecs::ColliderComponent>(out.trigger);
     col.shape = mosaic::ecs::ColliderShape::Box;
@@ -452,7 +446,6 @@ void SpawnTargetPedestal(mosaic::ecs::World &world, const glm::vec3 &base_pos) {
     auto &tr = mosaic::ecs::AddTransform(world, target);
     tr.position = {base_pos.x, base_pos.y + 1.38f, base_pos.z};
     tr.scale = {0.62f, 0.62f, 0.62f};
-    tr.dirty = true;
 
     auto &col = world.Add<mosaic::ecs::ColliderComponent>(target);
     col.shape = mosaic::ecs::ColliderShape::Sphere;
@@ -492,7 +485,6 @@ mosaic::ecs::Entity SpawnLightingBall(mosaic::ecs::World &world,
   auto &tr = mosaic::ecs::AddTransform(world, proj_e);
   tr.position = pos;
   tr.scale = {0.42f, 0.42f, 0.42f};
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(proj_e);
   col.shape = mosaic::ecs::ColliderShape::Sphere;
@@ -536,7 +528,6 @@ mosaic::ecs::Entity SpawnSentinelBot(mosaic::ecs::World &world,
   auto &tr = mosaic::ecs::AddTransform(world, e);
   tr.position = waypoints[0];
   tr.scale = {0.72f, 0.72f, 0.72f};
-  tr.dirty = true;
 
   auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
   col.shape = mosaic::ecs::ColliderShape::Sphere;
@@ -610,7 +601,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &tr = mosaic::ecs::AddTransform(world, out.player);
     tr.position = kPlayerSpawnPos;
     tr.scale = {1.0f, 1.0f, 1.0f};
-    tr.dirty = true;
 
     auto &cc = world.Add<mosaic::ecs::CharacterControllerComponent>(out.player);
     cc.radius = 0.35f;
@@ -633,7 +623,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &ftr = mosaic::ecs::AddTransform(world, phys_floor);
     ftr.position = {0.0f, -0.50f, 0.0f};
     ftr.scale = {96.0f, 1.0f, 96.0f};
-    ftr.dirty = true;
     auto &fcol = world.Add<mosaic::ecs::ColliderComponent>(phys_floor);
     fcol.shape = mosaic::ecs::ColliderShape::Box;
     fcol.half_extents = {0.5f, 0.5f, 0.5f};
@@ -646,7 +635,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &ttr = mosaic::ecs::AddTransform(world, tess_floor);
     ttr.position = {0.0f, 0.0f, 0.0f};
     ttr.scale = {1.0f, 1.0f, 1.0f};
-    ttr.dirty = true;
     world.Add<RenderVisual>(tess_floor, RenderVisual{
                                             .mesh = MeshKind::TessFloor,
                                             .surface = SurfaceMaterialKind::Grid,
@@ -864,7 +852,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &tr = mosaic::ecs::AddTransform(world, out.reactor_core);
     tr.position = {0.0f, 7.50f, -24.0f};
     tr.scale = {1.55f, 1.55f, 1.55f};
-    tr.dirty = true;
     world.Add<RenderVisual>(out.reactor_core, RenderVisual{
                                                   .mesh = MeshKind::Sphere,
                                                   .surface = SurfaceMaterialKind::BrushedMetal,
@@ -885,7 +872,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &tr = mosaic::ecs::AddTransform(world, out.spire_beacon);
     tr.position = {0.0f, 15.20f, -24.0f};
     tr.scale = {1.10f, 1.10f, 1.10f};
-    tr.dirty = true;
     world.Add<RenderVisual>(out.spire_beacon, RenderVisual{
                                                   .mesh = MeshKind::Sphere,
                                                   .surface = SurfaceMaterialKind::BrushedMetal,
@@ -906,7 +892,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     const auto spire_root = world.Create();
     auto &rtr = mosaic::ecs::AddTransform(world, spire_root);
     rtr.position = {0.0f, 7.50f, -24.0f};
-    rtr.dirty = true;
 
     out.spire_ring_outer = world.Create();
     (void)mosaic::ecs::AddTransform(world, out.spire_ring_outer);
@@ -928,7 +913,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
       str.position = {std::cos(ang) * 3.80f, 0.0f, std::sin(ang) * 3.80f};
       str.rotation = glm::angleAxis(-ang, glm::vec3(0.0f, 1.0f, 0.0f));
       str.scale = {0.32f, 0.32f, 1.35f};
-      str.dirty = true;
       mosaic::world::SetParent(world, seg, out.spire_ring_outer);
       world.Add<RenderVisual>(seg, RenderVisual{
                                        .mesh = MeshKind::Box,
@@ -947,7 +931,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
       str.position = {std::cos(ang) * 2.60f, 0.0f, std::sin(ang) * 2.60f};
       str.rotation = glm::angleAxis(-ang, glm::vec3(0.0f, 1.0f, 0.0f));
       str.scale = {0.24f, 0.24f, 1.10f};
-      str.dirty = true;
       mosaic::world::SetParent(world, seg, out.spire_ring_mid);
       world.Add<RenderVisual>(seg, RenderVisual{
                                        .mesh = MeshKind::Box,
@@ -967,7 +950,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
       str.position = {0.0f, std::cos(ang) * 1.65f, std::sin(ang) * 1.65f};
       str.rotation = glm::angleAxis(ang, glm::vec3(1.0f, 0.0f, 0.0f));
       str.scale = {0.22f, 0.22f, 0.90f};
-      str.dirty = true;
       mosaic::world::SetParent(world, seg, out.spire_ring_inner);
       world.Add<RenderVisual>(seg, RenderVisual{
                                        .mesh = MeshKind::Box,
@@ -1000,7 +982,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &tr = mosaic::ecs::AddTransform(world, pe);
     tr.position = pendulum_init_pos[p];
     tr.scale = {1.10f, 1.10f, 1.10f};
-    tr.dirty = true;
 
     auto &col = world.Add<mosaic::ecs::ColliderComponent>(pe);
     col.shape = mosaic::ecs::ColliderShape::Sphere;
@@ -1133,7 +1114,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &str = mosaic::ecs::AddTransform(world, sphere_e);
     str.position = {-31.0f, 1.90f, spec.z};
     str.scale = {1.10f, 1.10f, 1.10f};
-    str.dirty = true;
     auto &scol = world.Add<mosaic::ecs::ColliderComponent>(sphere_e);
     scol.shape = mosaic::ecs::ColliderShape::Sphere;
     scol.radius = 0.5f;
@@ -1196,7 +1176,6 @@ ArenaHandles SpawnArenaAndPlayer(mosaic::ecs::World &world, mosaic::gfx_3d::Mesh
     auto &ltr = mosaic::ecs::AddTransform(world, le);
     ltr.position = {39.5f, 1.28f, lz};
     ltr.scale = {4.30f, 0.08f, 0.08f};
-    ltr.dirty = true;
     world.Add<RenderVisual>(le, RenderVisual{
                                     .mesh = MeshKind::Box,
                                     .surface = SurfaceMaterialKind::None,

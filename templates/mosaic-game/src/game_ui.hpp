@@ -36,7 +36,6 @@ class GameUi {
 public:
   mosaic::VoidResult Create(mosaic::rhi::RhiDevice &device, const mosaic::Assets &assets,
                             mosaic::rhi::Format target_format);
-  void Destroy();
 
   void SetScore(std::string text);
 

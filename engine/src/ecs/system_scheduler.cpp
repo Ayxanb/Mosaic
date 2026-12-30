@@ -416,7 +416,7 @@ VoidResult SystemScheduler::Run(SystemDomain domain, std::string_view stage_name
 
 VoidResult SystemScheduler::Run(SystemDomain domain, SystemPhase phase, SystemContext &context,
                                 const ExecutionFilter &filter) {
-  PROFILE_ZONE_N("ECS phase");
+  MOSAIC_PROFILE_ZONE_N("ECS phase");
   context.domain = domain;
   MOSAIC_CHECK(static_cast<u32>(domain) < kSystemDomainCount,
                "SystemScheduler::Run: SystemDomain out of range");
@@ -633,15 +633,16 @@ void SystemScheduler::AdvanceProfileWindow(SystemDomain domain, u64 frame) {
   std::sort(ranked.begin(), ranked.end(),
             [](const Node *a, const Node *b) { return a->accum_ms > b->accum_ms; });
 
-  LOG_INFO(logcat::LogECS, "Per-system average over {} frames (domain {}):", kWindowFrames,
-           domain_index);
+  MOSAIC_LOG_INFO(logcat::LogECS, "Per-system average over {} frames (domain {}):", kWindowFrames,
+                  domain_index);
 
   for (const Node *n : ranked) {
     const f64 avg = n->accum_ms / kWindowFrames;
     const f64 par = n->accum_parallel_ms / kWindowFrames;
     if (avg < 0.01)
       break;
-    LOG_INFO(logcat::LogECS, "  {:<28} {:>7.2f} ms   parallel {:>7.2f} ms", n->desc.name, avg, par);
+    MOSAIC_LOG_INFO(logcat::LogECS, "  {:<28} {:>7.2f} ms   parallel {:>7.2f} ms", n->desc.name,
+                    avg, par);
   }
 
   for (Node &n : nodes_) {

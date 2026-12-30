@@ -41,8 +41,8 @@ mosaic::VoidResult DeactivateAudio(mosaic::App &app) {
   if (auto *runtime = app.Query<mosaic::audio::Runtime>(); runtime && !app.AppRoot().empty()) {
     const auto settings = mosaic::audio::CurrentAudioSettings(*runtime);
     if (auto saved = mosaic::audio::SaveAudioSettings(settings, AudioSettingsPath(app)); !saved)
-      LOG_ERROR(mosaic::logcat::LogAudio, "Saving audio settings failed: {}",
-                saved.error().message);
+      MOSAIC_LOG_ERROR(mosaic::logcat::LogAudio, "Saving audio settings failed: {}",
+                       saved.error().message);
   }
   app.RemoveResource<mosaic::audio::Runtime>();
   return {};
@@ -68,15 +68,15 @@ template <bool OpenDevice> mosaic::VoidResult ActivateAudio(mosaic::App &app) {
 
   if constexpr (OpenDevice) {
     if (auto opened = runtime.Initialize(); !opened)
-      LOG_WARN(mosaic::logcat::LogAudio, "{}; audio is silent", opened.error().message);
+      MOSAIC_LOG_WARN(mosaic::logcat::LogAudio, "{}; audio is silent", opened.error().message);
   }
 
   if (!app.AppRoot().empty()) {
     mosaic::audio::AudioSettings settings;
     if (auto loaded = mosaic::audio::LoadAudioSettings(settings, AudioSettingsPath(app));
         !loaded && loaded.error().category != mosaic::ErrorCategory::FileNotFound)
-      LOG_WARN(mosaic::logcat::LogAudio, "Ignoring audio settings: {}; using defaults",
-               loaded.error().message);
+      MOSAIC_LOG_WARN(mosaic::logcat::LogAudio, "Ignoring audio settings: {}; using defaults",
+                      loaded.error().message);
     mosaic::audio::ApplyAudioSettings(runtime, settings);
   }
 

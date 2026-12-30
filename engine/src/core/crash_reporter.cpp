@@ -240,7 +240,7 @@ LONG WINAPI UnhandledFilter(EXCEPTION_POINTERS *info) {
 }
 
 /* Strictly lock-free and allocation-free terminate handler: avoids std::string,
-   LOG_FATAL, and logging::Flush() mutexes that could deadlock or corrupt state
+   MOSAIC_LOG_FATAL, and logging::Flush() mutexes that could deadlock or corrupt state
    during abnormal termination. */
 [[noreturn]] void TerminateHandler() {
   if (!g_fatal_hook_fired.exchange(true, std::memory_order_acq_rel)) {
@@ -251,7 +251,7 @@ LONG WINAPI UnhandledFilter(EXCEPTION_POINTERS *info) {
   std::abort();
 }
 
-/* LOG_FATAL hook. The logger has already flushed; write a dump named after the
+/* MOSAIC_LOG_FATAL hook. The logger has already flushed; write a dump named after the
    fatal message on this thread, then return so the caller aborts. */
 void FatalLogHook(const char *message) noexcept {
   if (!g_fatal_hook_fired.exchange(true, std::memory_order_acq_rel)) {
@@ -423,7 +423,7 @@ void PosixSignalHandler(int sig, siginfo_t *info, void *) {
 }
 
 /* Strictly lock-free and allocation-free terminate handler: avoids std::string,
-   LOG_FATAL, and logging::Flush() mutexes. Subsequent std::abort() triggers
+   MOSAIC_LOG_FATAL, and logging::Flush() mutexes. Subsequent std::abort() triggers
    PosixSignalHandler(SIGABRT) to emit the full crash report safely. */
 [[noreturn]] void TerminateHandler() {
   if (!g_fatal_hook_fired.exchange(true, std::memory_order_acq_rel)) {
@@ -482,7 +482,7 @@ void Install(const char *app_name) {
   g_prev_terminate = std::set_terminate(TerminateHandler);
   logging::SetFatalHook(&FatalLogHook);
   g_installed.store(true, std::memory_order_release);
-  LOG_INFO(logcat::LogCrash, "Crash handler installed; dumps go to '{}'", g_dump_dir);
+  MOSAIC_LOG_INFO(logcat::LogCrash, "Crash handler installed; dumps go to '{}'", g_dump_dir);
 #else
 
   const std::filesystem::path dir =
@@ -534,7 +534,7 @@ void Install(const char *app_name) {
 
   g_prev_terminate = std::set_terminate(TerminateHandler);
   g_installed.store(true, std::memory_order_release);
-  LOG_INFO(logcat::LogCrash, "Crash handler installed; reports go to '{}'", g_dump_dir);
+  MOSAIC_LOG_INFO(logcat::LogCrash, "Crash handler installed; reports go to '{}'", g_dump_dir);
 #endif
 }
 

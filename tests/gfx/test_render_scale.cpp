@@ -231,9 +231,7 @@ TEST_SUITE("RenderScale") {
     world.Add<ecs::RenderMeshRefComponent>(entity, kDrawn);
     u64 updates = 0u;
     const auto move_to = [&](f32 x, bool capture_previous) {
-      auto &transform = world.Get<ecs::TransformComponent>(entity);
-      transform.position.x = x;
-      transform.dirty = true;
+      world.Get<ecs::TransformComponent>(entity).position.x = x;
       world::UpdateTransforms(world, ++updates, capture_previous);
     };
     const auto draw = [&] {

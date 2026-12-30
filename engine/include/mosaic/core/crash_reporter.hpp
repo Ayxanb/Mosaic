@@ -4,8 +4,8 @@
 // handler, and a SIGABRT hook that write a minidump to
 // platform::fs::UserDataDir(<AppName>)/crashes/ before the process terminates.
 // Dumps embed the most recent log lines (logging::ReadCrashBreadcrumbs). While
-// installed it also serves as the LOG_FATAL hook (logging::SetFatalHook), so
-// MOSAIC_CHECK failures and LOG_FATAL leave a dump.
+// installed it also serves as the MOSAIC_LOG_FATAL hook (logging::SetFatalHook), so
+// MOSAIC_CHECK failures and MOSAIC_LOG_FATAL leave a dump.
 //
 // Must be called early in main/WinMain, before any other engine initialization.
 // CrashDumpDir() returns the directory for the current run so other subsystems

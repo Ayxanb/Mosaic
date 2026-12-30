@@ -79,7 +79,7 @@ struct SwitchState {
   bool on = false;
 };
 
-/* The same enum before and after it was given a REFLECT_ENUM. */
+/* The same enum before and after it was given a MOSAIC_REFLECT_ENUM. */
 enum class LampKindV1 : u8 { Street, Desk, Signal, Retired };
 enum class LampKindV2 : u8 { Street, Desk, Signal };
 
@@ -122,46 +122,46 @@ struct LogCounter final : mosaic::logging::Sink {
 
 } /* namespace */
 
-REFLECT_BEGIN(SwitchState)
-REFLECT_FIELD(on)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(SwitchState)
+MOSAIC_REFLECT_FIELD(on)
+MOSAIC_REFLECT_END()
 
-REFLECT_ENUM(LampKindV2, Street, Desk, Signal)
-REFLECT_ENUM(LampKindV3, Street, Desk)
+MOSAIC_REFLECT_ENUM(LampKindV2, Street, Desk, Signal)
+MOSAIC_REFLECT_ENUM(LampKindV3, Street, Desk)
 
-REFLECT_BEGIN(LampV1)
-REFLECT_FIELD(kind)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(LampV1)
+MOSAIC_REFLECT_FIELD(kind)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(LampV2)
-REFLECT_FIELD(kind)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(LampV2)
+MOSAIC_REFLECT_FIELD(kind)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(LampV3)
-REFLECT_FIELD(kind)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(LampV3)
+MOSAIC_REFLECT_FIELD(kind)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(SquadMemberEntry)
-REFLECT_FIELD(member)
-REFLECT_FIELD(priority)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(SquadMemberEntry)
+MOSAIC_REFLECT_FIELD(member)
+MOSAIC_REFLECT_FIELD(priority)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(RichSchemaV1)
-REFLECT_FIELD(legacy_score)
-REFLECT_FIELD(mesh_guid)
-REFLECT_FIELD(stats)
-REFLECT_FIELD(squad)
-REFLECT_FIELD(label)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(RichSchemaV1)
+MOSAIC_REFLECT_FIELD(legacy_score)
+MOSAIC_REFLECT_FIELD(mesh_guid)
+MOSAIC_REFLECT_FIELD(stats)
+MOSAIC_REFLECT_FIELD(squad)
+MOSAIC_REFLECT_FIELD(label)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(RichSchemaV2)
-REFLECT_FIELD(migrated_rank)
-REFLECT_FIELD(squad)
-REFLECT_FIELD(default_bonus)
-REFLECT_FIELD(stats)
-REFLECT_FIELD(label)
-REFLECT_FIELD(mesh_guid)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(RichSchemaV2)
+MOSAIC_REFLECT_FIELD(migrated_rank)
+MOSAIC_REFLECT_FIELD(squad)
+MOSAIC_REFLECT_FIELD(default_bonus)
+MOSAIC_REFLECT_FIELD(stats)
+MOSAIC_REFLECT_FIELD(label)
+MOSAIC_REFLECT_FIELD(mesh_guid)
+MOSAIC_REFLECT_END()
 
 TEST_SUITE("WorldSerializer") {
 
@@ -466,7 +466,8 @@ TEST_CASE("Blobs with a bool byte above 1 are rejected") {
   CHECK_FALSE(ecs::codec::ReadValue(&corrupt, 1u, cursor, decoded));
 }
 
-TEST_CASE("Enum values saved before REFLECT_ENUM load, or fail by name, but never turn default") {
+TEST_CASE(
+    "Enum values saved before MOSAIC_REFLECT_ENUM load, or fail by name, but never turn default") {
   using namespace mosaic;
   serialize::TypeRegistry before;
   serialize::TypeRegistry after;

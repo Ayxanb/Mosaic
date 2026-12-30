@@ -89,7 +89,7 @@ void Remove(const fs::path &directory) {
   std::error_code ec;
   fs::remove_all(directory, ec);
   if (ec) {
-    LOG_WARN(LogRecovery, "'{}' is not deleted: {}", Utf8(directory), ec.message());
+    MOSAIC_LOG_WARN(LogRecovery, "'{}' is not deleted: {}", Utf8(directory), ec.message());
   }
 }
 
@@ -170,8 +170,8 @@ void Recovery::WriteNow() {
         written = document.copy.write(Utf8(file));
       }
       if (!written) {
-        LOG_WARN(LogRecovery, "'{}' has no recovery copy: {}", copied.title,
-                 written.error().message);
+        MOSAIC_LOG_WARN(LogRecovery, "'{}' has no recovery copy: {}", copied.title,
+                        written.error().message);
         continue;
       }
     }
@@ -186,7 +186,8 @@ void Recovery::WriteNow() {
   if (changed || own_.documents.size() != before.size()) {
     own_.project = app_.Query<ProjectManager>()->Root();
     if (const VoidResult written = WriteSession(own_); !written) {
-      LOG_WARN(LogRecovery, "The recovery copies are not listed: {}", written.error().message);
+      MOSAIC_LOG_WARN(LogRecovery, "The recovery copies are not listed: {}",
+                      written.error().message);
     }
   }
 }

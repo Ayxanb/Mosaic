@@ -357,9 +357,9 @@ void ShaderService::Finish(const std::string &path, Shader &shader, Notification
       state.errors.push_back({.message = loaded.error().message});
     }
   }
-  LOG_INFO(LogAssets, "Compiled {} in {:.0f} ms{}", path,
-           std::chrono::duration<f64, std::milli>(Clock::now() - shader.started).count(),
-           state.errors.empty() ? "" : " with errors");
+  MOSAIC_LOG_INFO(LogAssets, "Compiled {} in {:.0f} ms{}", path,
+                  std::chrono::duration<f64, std::milli>(Clock::now() - shader.started).count(),
+                  state.errors.empty() ? "" : " with errors");
   if (notices == nullptr) {
     return;
   }

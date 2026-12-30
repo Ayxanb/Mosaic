@@ -66,32 +66,32 @@ struct Showcase {
 
 } // namespace check
 
-REFLECT_ENUM(::check::Surface, Wood, Metal, Water)
-REFLECT_BEGIN(::check::Stop)
-REFLECT_FIELD(at)
-REFLECT_FIELD(tag)
-REFLECT_END()
-REFLECT_BEGIN(::check::Showcase)
-REFLECT_FIELD(follows)
-REFLECT_FIELD(material)
-REFLECT_FIELD_AS(heightmap, Path)
-REFLECT_FIELD(note)
-REFLECT_FIELD(surface)
-REFLECT_FIELD_AS(tint, Color)
-REFLECT_FIELD_META(quality, .tooltip = "Levels of detail", .min = 0.0, .max = 5.0)
-REFLECT_FIELD(casts_shadow)
-REFLECT_FIELD_META(tiling, .unit = "m")
-REFLECT_FIELD(weights)
-REFLECT_FIELD(stops)
-REFLECT_END()
+MOSAIC_REFLECT_ENUM(::check::Surface, Wood, Metal, Water)
+MOSAIC_REFLECT_BEGIN(::check::Stop)
+MOSAIC_REFLECT_FIELD(at)
+MOSAIC_REFLECT_FIELD(tag)
+MOSAIC_REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::check::Showcase)
+MOSAIC_REFLECT_FIELD(follows)
+MOSAIC_REFLECT_FIELD(material)
+MOSAIC_REFLECT_FIELD_AS(heightmap, Path)
+MOSAIC_REFLECT_FIELD(note)
+MOSAIC_REFLECT_FIELD(surface)
+MOSAIC_REFLECT_FIELD_AS(tint, Color)
+MOSAIC_REFLECT_FIELD_META(quality, .tooltip = "Levels of detail", .min = 0.0, .max = 5.0)
+MOSAIC_REFLECT_FIELD(casts_shadow)
+MOSAIC_REFLECT_FIELD_META(tiling, .unit = "m")
+MOSAIC_REFLECT_FIELD(weights)
+MOSAIC_REFLECT_FIELD(stops)
+MOSAIC_REFLECT_END()
 
 // A component without a JSON form: an array of matrices has none.
 struct Skin {
   std::vector<glm::mat4> poses{};
 };
-REFLECT_BEGIN(::Skin)
-REFLECT_FIELD(poses)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::Skin)
+MOSAIC_REFLECT_FIELD(poses)
+MOSAIC_REFLECT_END()
 
 namespace {
 

@@ -83,10 +83,10 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const ComputePipelineDesc
       vkCreateComputePipelines(device, pipeline_cache, 1, &pipeline, nullptr, &object.pipeline);
   if ((res != VK_SUCCESS || object.pipeline == VK_NULL_HANDLE) &&
       pipeline_cache != VK_NULL_HANDLE) {
-    LOG_WARN(logcat::LogRhi,
-             "Creating compute pipeline '{}' from the pipeline cache returned {} with a {} "
-             "handle; retrying without the cache",
-             entry, VkResultName(res), object.pipeline == VK_NULL_HANDLE ? "null" : "valid");
+    MOSAIC_LOG_WARN(logcat::LogRhi,
+                    "Creating compute pipeline '{}' from the pipeline cache returned {} with a {} "
+                    "handle; retrying without the cache",
+                    entry, VkResultName(res), object.pipeline == VK_NULL_HANDLE ? "null" : "valid");
     object.pipeline = VK_NULL_HANDLE;
     res = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &object.pipeline);
   }
@@ -295,11 +295,11 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const GraphicsPipelineDes
       vkCreateGraphicsPipelines(device, pipeline_cache, 1, &pipeline, nullptr, &object.pipeline);
   if ((res != VK_SUCCESS || object.pipeline == VK_NULL_HANDLE) &&
       pipeline_cache != VK_NULL_HANDLE) {
-    LOG_WARN(logcat::LogRhi,
-             "Creating graphics pipeline '{}' from the pipeline cache returned {} with a {} "
-             "handle; retrying without the cache",
-             desc.debug_name, VkResultName(res),
-             object.pipeline == VK_NULL_HANDLE ? "null" : "valid");
+    MOSAIC_LOG_WARN(logcat::LogRhi,
+                    "Creating graphics pipeline '{}' from the pipeline cache returned {} with a {} "
+                    "handle; retrying without the cache",
+                    desc.debug_name, VkResultName(res),
+                    object.pipeline == VK_NULL_HANDLE ? "null" : "valid");
     object.pipeline = VK_NULL_HANDLE;
     res =
         vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &object.pipeline);

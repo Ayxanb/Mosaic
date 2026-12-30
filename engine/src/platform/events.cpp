@@ -50,7 +50,7 @@ bool Initialize() {
   Bus &b = GetBus();
   std::scoped_lock lock(b.mutex);
   b.initialized = true;
-  LOG_DEBUG(logcat::LogEvents, "Event bus started");
+  MOSAIC_LOG_DEBUG(logcat::LogEvents, "Event bus started");
   return true;
 }
 
@@ -60,7 +60,7 @@ void Shutdown() {
   for (auto &slot : b.per_type)
     slot.clear();
   b.initialized = false;
-  LOG_DEBUG(logcat::LogEvents, "Event bus stopped");
+  MOSAIC_LOG_DEBUG(logcat::LogEvents, "Event bus stopped");
 }
 
 bool detail::RegisterRaw(u32 type_id, void *listener, ErasedHandler handler) {
@@ -74,9 +74,9 @@ bool detail::RegisterRaw(u32 type_id, void *listener, ErasedHandler handler) {
   auto &slot = b.per_type[type_id];
   if (std::any_of(slot.begin(), slot.end(),
                   [listener](const Listener &l) { return l.owner == listener; })) {
-    LOG_WARN(logcat::LogEvents,
-             "Listener already subscribed to event type {}; ignoring duplicate registration",
-             type_id);
+    MOSAIC_LOG_WARN(logcat::LogEvents,
+                    "Listener already subscribed to event type {}; ignoring duplicate registration",
+                    type_id);
     return false;
   }
   const u64 generation = b.next_generation++;

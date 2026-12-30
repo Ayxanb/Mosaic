@@ -34,18 +34,18 @@ struct Tally {
 
 } /* namespace hot_module */
 
-REFLECT_BEGIN(hot_module::Health)
-REFLECT_FIELD(hp)
+MOSAIC_REFLECT_BEGIN(hot_module::Health)
+MOSAIC_REFLECT_FIELD(hp)
 #if MOSAIC_TEST_MODULE_VERSION == 1
-REFLECT_FIELD(armor)
+MOSAIC_REFLECT_FIELD(armor)
 #else
-REFLECT_FIELD(shield)
+MOSAIC_REFLECT_FIELD(shield)
 #endif
-REFLECT_END()
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(hot_module::Poisoned)
-REFLECT_FIELD(seconds)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(hot_module::Poisoned)
+MOSAIC_REFLECT_FIELD(seconds)
+MOSAIC_REFLECT_END()
 
 namespace {
 

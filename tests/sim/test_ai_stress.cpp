@@ -209,7 +209,6 @@ TEST_SUITE("AiStress") {
               const f32 dist = glm::length(to_target);
               if (dist > 0.5f) {
                 tr.position += (to_target / dist) * (2.5f * ctx.dt);
-                tr.dirty = true;
               }
               const i32 chases = ctx.blackboard->Get<i32>("chase_ticks", 0);
               ctx.blackboard->Set<i32>("chase_ticks", chases + 1);
@@ -225,7 +224,6 @@ TEST_SUITE("AiStress") {
               const f32 dist = glm::length(to_patrol);
               if (dist > 0.25f) {
                 tr.position += (to_patrol / dist) * (1.0f * ctx.dt);
-                tr.dirty = true;
               }
               const i32 patrols = ctx.blackboard->Get<i32>("patrol_ticks", 0);
               ctx.blackboard->Set<i32>("patrol_ticks", patrols + 1);

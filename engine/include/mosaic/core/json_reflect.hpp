@@ -22,7 +22,8 @@ namespace mosaic::core {
 /// Integer kinds are read and written by width through memcpy, so an enum field maps to the kind of
 /// its underlying type without aliasing through it. Vec2/3/4 are JSON number arrays; Quat is [w, x,
 /// y, z]. Object = a nested REFLECT'd struct field, emitted as a named JSON object. Text = a type
-/// with a TextCodec, such as a REFLECT_ENUM'd enum. Unsupported fields fail the read or write.
+/// with a TextCodec, such as a MOSAIC_REFLECT_ENUM'd enum. Unsupported fields fail the read or
+/// write.
 enum class JsonFieldType : u8 {
   F32,
   F64,

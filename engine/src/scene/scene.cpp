@@ -156,8 +156,8 @@ Result<SceneLoadResult> InstantiateScene(mosaic::ecs::World &world, JsonView sce
     return std::unexpected(std::move(linked.error()));
   }
 
-  LOG_DEBUG(logcat::LogScene, "Instantiated scene: {} entities, {} migrations applied",
-            result.entities.size(), result.migrations_applied);
+  MOSAIC_LOG_DEBUG(logcat::LogScene, "Instantiated scene: {} entities, {} migrations applied",
+                   result.entities.size(), result.migrations_applied);
   return std::move(result);
 }
 
@@ -276,14 +276,15 @@ Result<JsonValue> SerializeScene(const mosaic::ecs::World &world,
       return type->get_const(world, entity) != nullptr;
     });
     if (count > 0) {
-      LOG_WARN(logcat::LogScene,
-               "Component '{}' has no JSON form and was not saved, on {} entities",
-               type->stable_name, count);
+      MOSAIC_LOG_WARN(logcat::LogScene,
+                      "Component '{}' has no JSON form and was not saved, on {} entities",
+                      type->stable_name, count);
     }
   }
   if (outside_references > 0u) {
-    LOG_WARN(logcat::LogScene, "{} references to entities that are not being saved were left empty",
-             outside_references);
+    MOSAIC_LOG_WARN(logcat::LogScene,
+                    "{} references to entities that are not being saved were left empty",
+                    outside_references);
   }
 
   return JsonAccess::Adopt(nlohmann::json{

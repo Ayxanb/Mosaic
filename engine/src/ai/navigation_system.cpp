@@ -152,7 +152,6 @@ void NavigationSystem::Execute(ecs::SystemContext &ctx) {
           glm::vec3 clamped = tr.position;
           if (mesh->MoveAlongSurface(prev_pos, tr.position, clamped)) {
             tr.position = clamped;
-            tr.dirty = true;
           }
         }
       });

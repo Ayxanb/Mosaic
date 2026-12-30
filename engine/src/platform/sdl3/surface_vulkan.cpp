@@ -19,8 +19,8 @@ bool CreateVulkanSurface(WindowHandle window, void *instance, void *out_surface)
   if (!SDL_Vulkan_CreateSurface(static_cast<SDL_Window *>(GetNativeHandle(window)),
                                 static_cast<VkInstance>(instance), nullptr,
                                 static_cast<VkSurfaceKHR *>(out_surface))) {
-    LOG_ERROR(::mosaic::logcat::LogWindow, "Creating Vulkan surface for window failed: {}",
-              SDL_GetError());
+    MOSAIC_LOG_ERROR(::mosaic::logcat::LogWindow, "Creating Vulkan surface for window failed: {}",
+                     SDL_GetError());
     return false;
   }
   return true;

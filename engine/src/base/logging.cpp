@@ -1072,7 +1072,7 @@ bool Initialize() {
     s.worker_running.store(true, std::memory_order_release);
     s.worker_thread = std::thread(FlushThreadMain);
   }
-  LOG_DEBUG(g_log_category, "Logger started");
+  MOSAIC_LOG_DEBUG(g_log_category, "Logger started");
   return true;
 }
 
@@ -1083,11 +1083,12 @@ void Shutdown() {
   if (was_running) {
     const Stats st = GetStats();
     if (st.blocked_enqueues > 0u || st.truncated > 0u) {
-      LOG_INFO(g_log_category,
-               "Logger stats: {} lines, {} producer waits on a full queue, {} truncated messages",
-               st.lines, st.blocked_enqueues, st.truncated);
+      MOSAIC_LOG_INFO(
+          g_log_category,
+          "Logger stats: {} lines, {} producer waits on a full queue, {} truncated messages",
+          st.lines, st.blocked_enqueues, st.truncated);
     }
-    LOG_DEBUG(g_log_category, "Logger stopping");
+    MOSAIC_LOG_DEBUG(g_log_category, "Logger stopping");
     Flush();
     {
       std::unique_lock producers(s.producers);

@@ -38,6 +38,12 @@ inline void SpliceFromParent(ecs::World &world, ecs::Entity child,
     *cur = child_hi.next_sibling;
 }
 
+/// Has the next UpdateTransforms compute the entity anew: its parent changed, not its transform.
+inline void InvalidateWorldTransform(ecs::World &world, ecs::Entity e) {
+  if (auto *transform = world.TryGet<ecs::WorldTransformComponent>(e))
+    transform->last_update_frame = ecs::WorldTransformComponent::kNeverUpdated;
+}
+
 /// Detaches `e` from its parent and orphans its children. Idempotent.
 inline void UnlinkEntityHierarchy(ecs::World &world, ecs::Entity e) {
   auto *hi = world.TryGet<ecs::HierarchyComponent>(e);
@@ -48,9 +54,7 @@ inline void UnlinkEntityHierarchy(ecs::World &world, ecs::Entity e) {
     world.RemoveRelation<ecs::ChildOf>(e, hi->parent);
     SpliceFromParent(world, e, *hi);
   }
-  if (auto *self_tr = world.TryGet<ecs::TransformComponent>(e)) {
-    self_tr->dirty = true;
-  }
+  InvalidateWorldTransform(world, e);
 
   u64 remaining = world.EntityCount();
   for (ecs::Entity child = hi->first_child; child.IsValid() && remaining-- > 0;) {
@@ -61,9 +65,7 @@ inline void UnlinkEntityHierarchy(ecs::World &world, ecs::Entity e) {
       chi->next_sibling = ecs::InvalidEntity;
     }
     world.RemoveRelation<ecs::ChildOf>(child, e);
-    if (auto *child_tr = world.TryGet<ecs::TransformComponent>(child)) {
-      child_tr->dirty = true;
-    }
+    InvalidateWorldTransform(world, child);
     child = next;
   }
   hi->parent = ecs::InvalidEntity;

@@ -51,7 +51,6 @@ TEST_SUITE("PhysicsAndAudioModules") {
 
     auto &tr = mosaic::ecs::AddTransform(world, box);
     tr.position = glm::vec3(0.0f, 10.0f, 0.0f);
-    tr.dirty = true;
     mosaic::world::UpdateTransforms(world, 1u);
 
     auto &col = world.Add<mosaic::ecs::ColliderComponent>(box);

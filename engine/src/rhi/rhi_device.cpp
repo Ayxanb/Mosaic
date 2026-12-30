@@ -83,7 +83,7 @@ void ReportLeaks(SlotTable &slots) {
     if (counts[kind] != 0u)
       text += std::format("{}{} x {}", text.empty() ? "" : ", ", counts[kind], kNames[kind]);
   if (!text.empty())
-    LOG_WARN(logcat::LogRhi, "The device is destroyed with resources still alive: {}", text);
+    MOSAIC_LOG_WARN(logcat::LogRhi, "The device is destroyed with resources still alive: {}", text);
 }
 
 DeviceState::~DeviceState() {

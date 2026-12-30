@@ -185,7 +185,7 @@ Scenes, prefabs and binary worlds go through one `serialize::TypeRegistry` that 
 
 A property inspector can be generated from `TypeRegistry`. Each `ComponentFieldDesc` has the field's type and offset, and:
 
-- `meta`: the `FieldMeta` given to `REFLECT_FIELD_META`, with a hint (path, color or angle), label, tooltip, unit, range and step, and for a field that names a file the kind of `asset`, such as `"mesh"` or `"texture"`. The engine does not enforce any of it. The range is in the stored unit, so that of an angle is in radians.
+- `meta`: the `FieldMeta` given to `MOSAIC_REFLECT_FIELD_META`, with a hint (path, color or angle), label, tooltip, unit, range and step, and for a field that names a file the kind of `asset`, such as `"mesh"` or `"texture"`. The engine does not enforce any of it. The range is in the stored unit, so that of an angle is in radians.
 - `enumerators`: the names of an enum field, for a dropdown. Write one with `enum_from_hash(field, serialize::ComponentNameHash(name))`.
 
 ```cpp
@@ -195,11 +195,11 @@ struct Turret {
   glm::vec3 tint{1.0f};
 };
 
-REFLECT_BEGIN(Turret)
-REFLECT_FIELD_META(heading, .hint = FieldHint::Angle, .tooltip = "Zero looks along -Z")
-REFLECT_FIELD_META(range, .unit = "m", .min = 0.0, .max = 100.0)
-REFLECT_FIELD_AS(tint, Color)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(Turret)
+MOSAIC_REFLECT_FIELD_META(heading, .hint = FieldHint::Angle, .tooltip = "Zero looks along -Z")
+MOSAIC_REFLECT_FIELD_META(range, .unit = "m", .min = 0.0, .max = 100.0)
+MOSAIC_REFLECT_FIELD_AS(tint, Color)
+MOSAIC_REFLECT_END()
 ```
 
 ## 8. Starting programs

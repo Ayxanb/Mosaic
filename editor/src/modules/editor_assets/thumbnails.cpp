@@ -70,7 +70,7 @@ std::optional<Thumbnails::Image> Thumbnails::Want(const AssetSnapshot &snapshot,
         if (result) {
           loaded_.push_back(std::move(**result));
         } else {
-          LOG_WARN(LogAssets, "No thumbnail of '{}': {}", path, result.error().message);
+          MOSAIC_LOG_WARN(LogAssets, "No thumbnail of '{}': {}", path, result.error().message);
           Fail(std::string(path));
         }
       });
@@ -112,7 +112,7 @@ void Thumbnails::Update(gfx::FrameBuilder &frame, const glm::vec3 &background) {
       }
       if (const VoidResult rendered = RenderMesh(frame, next.path, *next.mesh, background);
           !rendered) {
-        LOG_WARN(LogAssets, "No thumbnail of '{}': {}", next.path, rendered.error().message);
+        MOSAIC_LOG_WARN(LogAssets, "No thumbnail of '{}': {}", next.path, rendered.error().message);
         Fail(next.path);
       }
     } else if (const auto texture = uploads_.Add(next.picture.format, next.picture.mips)) {
@@ -123,13 +123,13 @@ void Thumbnails::Update(gfx::FrameBuilder &frame, const glm::vec3 &background) {
           {.texture = texture->handle, .image = {texture->sampled_slot, level.width, level.height}},
           Bytes(next.picture));
     } else {
-      LOG_WARN(LogAssets, "No thumbnail of '{}': {}", next.path, texture.error().message);
+      MOSAIC_LOG_WARN(LogAssets, "No thumbnail of '{}': {}", next.path, texture.error().message);
       Fail(next.path);
     }
     loaded_.pop_front();
   }
   if (const VoidResult flushed = uploads_.Flush(); !flushed) {
-    LOG_ERROR(LogAssets, "Asset uploads failed: {}", flushed.error().message);
+    MOSAIC_LOG_ERROR(LogAssets, "Asset uploads failed: {}", flushed.error().message);
   }
   retire_next_.insert(retire_next_.end(), deferred_destroy_.begin(), deferred_destroy_.end());
   deferred_destroy_.clear();

@@ -1,3 +1,5 @@
+#include <vector>
+
 #include <doctest.h>
 #include <mosaic/ecs/components_core.hpp>
 
@@ -19,14 +21,74 @@ TEST_CASE("World transforms: late propagation preserves previous-frame poses") {
   REQUIRE(world.Get<ecs::WorldTransformComponent>(child).world[3].x == doctest::Approx(3.0f));
   auto &pose = world.Get<ecs::TransformComponent>(parent);
   pose.position.x = 4.0f;
-  pose.dirty = true;
   world::UpdateTransforms(world, 8);
   pose.position.x = 7.0f;
-  pose.dirty = true;
   world::UpdateTransforms(world, 8, false);
   const auto &result = world.Get<ecs::WorldTransformComponent>(child);
   CHECK(result.world[3].x == doctest::Approx(9.0f));
   CHECK(result.prev_world[3].x == doctest::Approx(3.0f));
+}
+
+TEST_CASE("World transforms: a plain write moves the entity and its children") {
+  ecs::World world;
+  const auto parent = world.Create();
+  const auto child = world.Create();
+  const auto other = world.Create();
+  for (const auto e : {parent, child, other})
+    ecs::AddTransform(world, e);
+  world::SetParent(world, child, parent);
+  const auto world_x = [&](ecs::Entity e) {
+    return world.Get<ecs::WorldTransformComponent>(e).world[3].x;
+  };
+  world::UpdateTransforms(world, 1);
+
+  /* A pointer kept from before the update leaves no change tick. */
+  auto *kept = world.TryGetUnmarked<ecs::TransformComponent>(parent);
+  REQUIRE(kept != nullptr);
+  kept->position.x = 2.0f;
+  world::UpdateTransforms(world, 2);
+  CHECK(world_x(parent) == doctest::Approx(2.0f));
+  CHECK(world_x(child) == doctest::Approx(2.0f));
+  CHECK(world_x(other) == doctest::Approx(0.0f));
+
+  kept->local_matrix[3].x = 7.0f;
+  world::UpdateTransforms(world, 3);
+  CHECK(world_x(parent) == doctest::Approx(2.0f));
+  kept->use_local_matrix = true;
+  world::UpdateTransforms(world, 4);
+  CHECK(world_x(child) == doctest::Approx(7.0f));
+
+  world.Get<ecs::TransformComponent>(other).position.x = 1.0f;
+  world::UpdateTransforms(world, 5);
+  world::SetParent(world, child, other);
+  world::UpdateTransforms(world, 6);
+  CHECK(world_x(child) == doctest::Approx(1.0f));
+  world::SetParent(world, child, ecs::InvalidEntity);
+  world::UpdateTransforms(world, 7);
+  CHECK(world_x(child) == doctest::Approx(0.0f));
+}
+
+TEST_CASE("World transforms: only the entities that moved are recomputed") {
+  ecs::World world;
+  std::vector<ecs::Entity> entities;
+  for (u32 i = 0u; i < 1000u; ++i) {
+    entities.push_back(world.Create());
+    ecs::AddTransform(world, entities.back()).position.x = static_cast<f32>(i);
+  }
+  world::UpdateTransforms(world, 1);
+  const auto moved = {entities[0], entities[63], entities[64], entities[700], entities[999]};
+  for (const auto e : moved)
+    world.Get<ecs::TransformComponent>(e).position.y = 5.0f;
+  world::UpdateTransforms(world, 2);
+
+  u32 recomputed = 0u;
+  for (auto [e, computed] : world.View<const ecs::WorldTransformComponent>()) {
+    CHECK(computed.world[3].x == doctest::Approx(static_cast<f32>(e.index - entities[0].index)));
+    recomputed += computed.last_update_frame == 2u ? 1u : 0u;
+  }
+  CHECK(recomputed == moved.size());
+  for (const auto e : moved)
+    CHECK(world.Get<ecs::WorldTransformComponent>(e).world[3].y == doctest::Approx(5.0f));
 }
 
 TEST_CASE("World hierarchy: adding a parent cannot invalidate the child's "

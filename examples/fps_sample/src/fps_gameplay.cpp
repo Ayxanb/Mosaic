@@ -85,7 +85,7 @@ glm::vec3 FpsSampleState::FreeSpawnPoint(const SentinelBotComponent &bot,
 
 void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
   EnsureProfilerFrameStarted();
-  PROFILE_SCOPE("FpsSample::OnFixedUpdate");
+  MOSAIC_PROFILE_SCOPE("FpsSample::OnFixedUpdate");
 
   auto &world = ecs_runtime.GetWorld();
   const f32 step_dt = static_cast<f32>(fixed_dt);
@@ -171,7 +171,7 @@ void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
 
 void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFrameState &frame) {
   EnsureProfilerFrameStarted();
-  PROFILE_SCOPE("FpsSample::OnUpdate");
+  MOSAIC_PROFILE_SCOPE("FpsSample::OnUpdate");
 
   frame_time_history.PushFrameMs(static_cast<f32>(frame.frame_dt * 1000.0));
   const f32 dt = std::min(static_cast<f32>(frame.frame_dt), 0.05f);
@@ -363,7 +363,6 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
     auto &btr = world.Get<mosaic::ecs::TransformComponent>(beacon_entity);
     btr.position.y = 2.25f + std::sin(t * 2.2f) * 0.22f;
     btr.rotation = glm::angleAxis(t * 0.85f, glm::vec3(0.0f, 1.0f, 0.0f));
-    btr.dirty = true;
   }
 
   /* Fire: Multi-hit RayCastAll + AddImpulse + visible tracer */
@@ -408,7 +407,6 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
           const f32 away_len = glm::length(away);
           bot.scatter_dir = (away_len > 1e-4f) ? (away / away_len) : glm::vec3(1.0f, 0.0f, 0.0f);
           btr.position = FreeSpawnPoint(bot, hit.entity);
-          btr.dirty = true;
         }
         bot.scatter_timer = 1.0f;
         bot.ground_y = 0.0f; /* every spawn is on the floor */
@@ -469,7 +467,6 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
     auto &tr = mosaic::ecs::AddTransform(world, proj_e);
     tr.position = muzzle_pos + cam_fwd * 0.25f;
     tr.scale = {0.42f, 0.42f, 0.42f};
-    tr.dirty = true;
 
     auto &col = world.Add<mosaic::ecs::ColliderComponent>(proj_e);
     col.shape = mosaic::ecs::ColliderShape::Sphere;
@@ -541,7 +538,6 @@ void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
   auto &listener_tr = world.Get<mosaic::ecs::TransformComponent>(listener_entity);
   listener_tr.position = cam_pos;
   listener_tr.rotation = glm::quatLookAt(cam_fwd, cam_up);
-  listener_tr.dirty = true;
   /* Physics bodies hold this frame's interpolated pose now. */
   mosaic::world::UpdateTransforms(world, frame.frame_index, true);
 }

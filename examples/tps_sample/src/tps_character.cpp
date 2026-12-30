@@ -428,7 +428,6 @@ public:
         const f32 yaw = std::atan2(-look_dir.x, -look_dir.z);
         tr.rotation = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
       }
-      tr.dirty = true;
     }
   }
 };
@@ -490,7 +489,7 @@ void ApplyPlayerAnimation(TpsSampleState &state) {
 }
 
 void RunOnFixedUpdate(TpsSampleState &state, mosaic::RuntimeHost &host, f64 fixed_dt) {
-  PROFILE_SCOPE("TpsSample::FixedUpdate");
+  MOSAIC_PROFILE_SCOPE("TpsSample::FixedUpdate");
   auto &world = state.ecs_runtime.GetWorld();
   const f32 fdt = static_cast<f32>(fixed_dt);
   /* The host has already run this step's modules: locomotion, physics,
@@ -616,7 +615,7 @@ void RunOnFixedUpdate(TpsSampleState &state, mosaic::RuntimeHost &host, f64 fixe
 void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
                  const mosaic::RuntimeFrameState &frame) {
   state.cpu_profile_frame_open = true;
-  PROFILE_SCOPE("TpsSample::Update");
+  MOSAIC_PROFILE_SCOPE("TpsSample::Update");
 
   const f32 dt = std::min(static_cast<f32>(frame.frame_dt), 0.05f);
   state.frame_time_history.PushFrameMs(static_cast<f32>(frame.frame_dt * 1000.0));
@@ -933,34 +932,29 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
       const f32 s = 1.50f + 0.10f * std::sin(t * 3.1f);
       ctr.scale = {s, s, s};
       ctr.rotation = glm::angleAxis(t * 0.70f, glm::vec3(0.0f, 1.0f, 0.0f));
-      ctr.dirty = true;
     }
     if (world.IsValid(state.spire_beacon_entity) &&
         world.Has<mosaic::ecs::TransformComponent>(state.spire_beacon_entity)) {
       auto &btr = world.Get<mosaic::ecs::TransformComponent>(state.spire_beacon_entity);
       btr.position.y = 15.20f + std::sin(t * 2.1f) * 0.26f;
       btr.rotation = glm::angleAxis(-t * 0.90f, glm::vec3(0.0f, 1.0f, 0.0f));
-      btr.dirty = true;
     }
     if (world.IsValid(state.spire_ring_outer) &&
         world.Has<mosaic::ecs::TransformComponent>(state.spire_ring_outer)) {
       auto &tr = world.Get<mosaic::ecs::TransformComponent>(state.spire_ring_outer);
       tr.rotation = glm::angleAxis(glm::radians(12.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
                     glm::angleAxis(t * 0.45f, glm::vec3(0.0f, 1.0f, 0.0f));
-      tr.dirty = true;
     }
     if (world.IsValid(state.spire_ring_mid) &&
         world.Has<mosaic::ecs::TransformComponent>(state.spire_ring_mid)) {
       auto &tr = world.Get<mosaic::ecs::TransformComponent>(state.spire_ring_mid);
       tr.rotation = glm::angleAxis(glm::radians(-22.0f), glm::vec3(0.0f, 0.0f, 1.0f)) *
                     glm::angleAxis(-t * 0.85f, glm::vec3(0.0f, 1.0f, 0.0f));
-      tr.dirty = true;
     }
     if (world.IsValid(state.spire_ring_inner) &&
         world.Has<mosaic::ecs::TransformComponent>(state.spire_ring_inner)) {
       auto &tr = world.Get<mosaic::ecs::TransformComponent>(state.spire_ring_inner);
       tr.rotation = glm::angleAxis(t * 1.40f, glm::vec3(1.0f, 0.0f, 0.0f));
-      tr.dirty = true;
     }
   }
 
@@ -1017,7 +1011,6 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
           const f32 away_len = glm::length(away);
           bot.scatter_dir = (away_len > 1e-4f) ? (away / away_len) : glm::vec3(1.0f, 0.0f, 0.0f);
           btr.position += bot.scatter_dir * 0.65f;
-          btr.dirty = true;
         }
         bot.scatter_timer = 1.0f;
         bot.alerted = false;
@@ -1085,7 +1078,6 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
   auto &listener_tr = world.Get<mosaic::ecs::TransformComponent>(state.listener_entity);
   listener_tr.position = state.cam_pos;
   listener_tr.rotation = glm::quatLookAt(cam_fwd, cam_up);
-  listener_tr.dirty = true;
   mosaic::world::UpdateTransforms(world, frame.frame_index, true);
 
   state.fps_accum_time += dt;

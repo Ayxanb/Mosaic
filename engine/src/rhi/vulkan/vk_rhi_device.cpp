@@ -24,13 +24,13 @@ VKAPI_ATTR VkBool32 VKAPI_CALL ValidationMessage(VkDebugUtilsMessageSeverityFlag
   const char *id = data != nullptr && data->pMessageIdName != nullptr ? data->pMessageIdName : "-";
   const char *msg = data != nullptr && data->pMessage != nullptr ? data->pMessage : "";
   if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-    LOG_ERROR(logcat::LogRhi, "Vulkan validation [{}]: {}", id, msg);
+    MOSAIC_LOG_ERROR(logcat::LogRhi, "Vulkan validation [{}]: {}", id, msg);
   else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
-    LOG_WARN(logcat::LogRhi, "Vulkan validation [{}]: {}", id, msg);
+    MOSAIC_LOG_WARN(logcat::LogRhi, "Vulkan validation [{}]: {}", id, msg);
   else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT)
-    LOG_DEBUG(logcat::LogRhi, "Vulkan [{}]: {}", id, msg);
+    MOSAIC_LOG_DEBUG(logcat::LogRhi, "Vulkan [{}]: {}", id, msg);
   else
-    LOG_TRACE(logcat::LogRhi, "Vulkan [{}]: {}", id, msg);
+    MOSAIC_LOG_TRACE(logcat::LogRhi, "Vulkan [{}]: {}", id, msg);
   return VK_FALSE;
 }
 
@@ -203,24 +203,26 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
           *available_layers, [&](const auto &l) { return std::strcmp(l.layerName, layer) == 0; });
     }
     if (!enable_validation_layer) {
-      LOG_WARN(logcat::LogRhi,
-               "Vulkan validation layer '{}' unavailable; continuing without validation", layer);
+      MOSAIC_LOG_WARN(logcat::LogRhi,
+                      "Vulkan validation layer '{}' unavailable; continuing without validation",
+                      layer);
     }
     if (!enable_debug_utils) {
-      LOG_WARN(logcat::LogRhi,
-               "Vulkan instance extension '{}' unavailable; continuing without debug names and "
-               "validation messages",
-               VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
+      MOSAIC_LOG_WARN(
+          logcat::LogRhi,
+          "Vulkan instance extension '{}' unavailable; continuing without debug names and "
+          "validation messages",
+          VK_EXT_DEBUG_UTILS_EXTENSION_NAME);
     }
     if (enable_validation_layer) {
       if (has_instance_ext(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME)) {
         enable_validation_features = true;
         extensions.push_back(VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
       } else {
-        LOG_WARN(logcat::LogRhi,
-                 "Vulkan instance extension '{}' unavailable; continuing without extended "
-                 "validation features",
-                 VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
+        MOSAIC_LOG_WARN(logcat::LogRhi,
+                        "Vulkan instance extension '{}' unavailable; continuing without extended "
+                        "validation features",
+                        VK_EXT_VALIDATION_FEATURES_EXTENSION_NAME);
       }
     }
   }
@@ -262,7 +264,7 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   if (enable_validation_layer) {
     instance_info.enabledLayerCount = 1;
     instance_info.ppEnabledLayerNames = &layer;
-    LOG_INFO(logcat::LogRhi, "Vulkan validation layer enabled");
+    MOSAIC_LOG_INFO(logcat::LogRhi, "Vulkan validation layer enabled");
   }
   if (const auto result = vkCreateInstance(&instance_info, nullptr, &instance);
       result != VK_SUCCESS)
@@ -419,14 +421,14 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
     default:
       break;
     }
-    LOG_INFO(logcat::LogRhi,
-             "GPU '{}' ({}, vendor 0x{:04X}, device 0x{:04X}, driver 0x{:08X}, Vulkan {}.{}.{}, "
-             "{} MiB device-local)",
-             static_cast<const char *>(properties.deviceName), type_name, properties.vendorID,
-             properties.deviceID, properties.driverVersion,
-             VK_API_VERSION_MAJOR(properties.apiVersion),
-             VK_API_VERSION_MINOR(properties.apiVersion),
-             VK_API_VERSION_PATCH(properties.apiVersion), device_local_bytes >> 20u);
+    MOSAIC_LOG_INFO(
+        logcat::LogRhi,
+        "GPU '{}' ({}, vendor 0x{:04X}, device 0x{:04X}, driver 0x{:08X}, Vulkan {}.{}.{}, "
+        "{} MiB device-local)",
+        static_cast<const char *>(properties.deviceName), type_name, properties.vendorID,
+        properties.deviceID, properties.driverVersion, VK_API_VERSION_MAJOR(properties.apiVersion),
+        VK_API_VERSION_MINOR(properties.apiVersion), VK_API_VERSION_PATCH(properties.apiVersion),
+        device_local_bytes >> 20u);
   }
   const bool has_v14 = properties.apiVersion >= VK_API_VERSION_1_4;
   Features supported;
@@ -588,9 +590,9 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
     for (u32 i = 0; i < kTimestampRingSize; ++i) {
       if (const auto result = vkCreateQueryPool(device, &qpci, nullptr, &timestamp_ring_[i].pool);
           result != VK_SUCCESS) {
-        LOG_WARN(logcat::LogRhi,
-                 "Creating GPU timestamp query pool failed ({}); GPU pass timings disabled",
-                 VkResultName(result));
+        MOSAIC_LOG_WARN(logcat::LogRhi,
+                        "Creating GPU timestamp query pool failed ({}); GPU pass timings disabled",
+                        VkResultName(result));
         for (u32 j = 0; j < i; ++j) {
           vkDestroyQueryPool(device, timestamp_ring_[j].pool, nullptr);
           timestamp_ring_[j].pool = VK_NULL_HANDLE;
@@ -645,10 +647,10 @@ VoidResult VulkanBackend::InitializeDescriptors(const VkPhysicalDeviceVulkan12Pr
   }
   caps.descriptor_capacity = desired;
   if (caps.descriptor_capacity[static_cast<size_t>(DescriptorTable::UniformBuffer)] <= 32u) {
-    LOG_WARN(logcat::LogRhi,
-             "Uniform buffer bindless table capped at {} slots by device limits; "
-             "prefer storage buffers for bulk uniform data",
-             caps.descriptor_capacity[static_cast<size_t>(DescriptorTable::UniformBuffer)]);
+    MOSAIC_LOG_WARN(logcat::LogRhi,
+                    "Uniform buffer bindless table capped at {} slots by device limits; "
+                    "prefer storage buffers for bulk uniform data",
+                    caps.descriptor_capacity[static_cast<size_t>(DescriptorTable::UniformBuffer)]);
   }
   VkShaderStageFlags stages =
       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
@@ -780,12 +782,13 @@ MemoryBudget VulkanBackend::QueryMemoryBudget() const {
 
 void VulkanBackend::OnDeviceLost() {
   if (!get_fault_info) {
-    LOG_ERROR(logcat::LogRhi, "Vulkan device lost; VK_EXT_device_fault is unavailable");
+    MOSAIC_LOG_ERROR(logcat::LogRhi, "Vulkan device lost; VK_EXT_device_fault is unavailable");
     return;
   }
   VkDeviceFaultCountsEXT counts{VK_STRUCTURE_TYPE_DEVICE_FAULT_COUNTS_EXT};
   if (const auto result = get_fault_info(device, &counts, nullptr); result != VK_SUCCESS) {
-    LOG_ERROR(logcat::LogRhi, "Vulkan device lost; fault query failed ({})", VkResultName(result));
+    MOSAIC_LOG_ERROR(logcat::LogRhi, "Vulkan device lost; fault query failed ({})",
+                     VkResultName(result));
     return;
   }
   /* The vendor binary crash dump is not collected. */
@@ -797,20 +800,22 @@ void VulkanBackend::OnDeviceLost() {
   info.pVendorInfos = vendor.data();
   if (const auto result = get_fault_info(device, &counts, &info);
       result != VK_SUCCESS && result != VK_INCOMPLETE) {
-    LOG_ERROR(logcat::LogRhi, "Vulkan device lost; fault query failed ({})", VkResultName(result));
+    MOSAIC_LOG_ERROR(logcat::LogRhi, "Vulkan device lost; fault query failed ({})",
+                     VkResultName(result));
     return;
   }
-  LOG_ERROR(logcat::LogRhi, "Vulkan device lost: {}", static_cast<const char *>(info.description));
+  MOSAIC_LOG_ERROR(logcat::LogRhi, "Vulkan device lost: {}",
+                   static_cast<const char *>(info.description));
   for (u32 i = 0; i < counts.addressInfoCount; ++i)
-    LOG_ERROR(logcat::LogRhi, "  fault address 0x{:016X} (type {}, precision 0x{:X})",
-              static_cast<u64>(addresses[i].reportedAddress),
-              static_cast<i32>(addresses[i].addressType),
-              static_cast<u64>(addresses[i].addressPrecision));
+    MOSAIC_LOG_ERROR(logcat::LogRhi, "  fault address 0x{:016X} (type {}, precision 0x{:X})",
+                     static_cast<u64>(addresses[i].reportedAddress),
+                     static_cast<i32>(addresses[i].addressType),
+                     static_cast<u64>(addresses[i].addressPrecision));
   for (u32 i = 0; i < counts.vendorInfoCount; ++i)
-    LOG_ERROR(logcat::LogRhi, "  vendor fault '{}' (code 0x{:X}, data 0x{:X})",
-              static_cast<const char *>(vendor[i].description),
-              static_cast<u64>(vendor[i].vendorFaultCode),
-              static_cast<u64>(vendor[i].vendorFaultData));
+    MOSAIC_LOG_ERROR(logcat::LogRhi, "  vendor fault '{}' (code 0x{:X}, data 0x{:X})",
+                     static_cast<const char *>(vendor[i].description),
+                     static_cast<u64>(vendor[i].vendorFaultCode),
+                     static_cast<u64>(vendor[i].vendorFaultData));
 }
 
 void VulkanBackend::SetDebugObjectName(VkObjectType type, u64 handle,
@@ -866,8 +871,8 @@ void VulkanBackend::LoadPipelineCache(std::string_view app_name) {
       }
     }
     if (cache_invalid) {
-      LOG_INFO(logcat::LogRhi, "Pipeline cache '{}' is stale or corrupt; rebuilding it",
-               PathArg(pipeline_cache_path).Utf8());
+      MOSAIC_LOG_INFO(logcat::LogRhi, "Pipeline cache '{}' is stale or corrupt; rebuilding it",
+                      PathArg(pipeline_cache_path).Utf8());
       data.clear();
       std::error_code rm_ec;
       std::filesystem::remove(pipeline_cache_path, rm_ec);
@@ -880,9 +885,10 @@ void VulkanBackend::LoadPipelineCache(std::string_view app_name) {
 
   VkResult r = vkCreatePipelineCache(device, &ci, nullptr, &pipeline_cache);
   if (r != VK_SUCCESS && !data.empty()) {
-    LOG_WARN(logcat::LogRhi,
-             "Driver rejected cached pipeline data ({}); deleting the cache and starting empty",
-             VkResultName(r));
+    MOSAIC_LOG_WARN(
+        logcat::LogRhi,
+        "Driver rejected cached pipeline data ({}); deleting the cache and starting empty",
+        VkResultName(r));
     std::error_code rm_ec;
     std::filesystem::remove(pipeline_cache_path, rm_ec);
     ci.initialDataSize = 0;
@@ -890,8 +896,8 @@ void VulkanBackend::LoadPipelineCache(std::string_view app_name) {
     r = vkCreatePipelineCache(device, &ci, nullptr, &pipeline_cache);
   }
   if (r != VK_SUCCESS) {
-    LOG_WARN(logcat::LogRhi, "Creating pipeline cache failed ({}); continuing without one",
-             VkResultName(r));
+    MOSAIC_LOG_WARN(logcat::LogRhi, "Creating pipeline cache failed ({}); continuing without one",
+                    VkResultName(r));
     pipeline_cache = VK_NULL_HANDLE;
   }
 }
@@ -915,9 +921,9 @@ VoidResult VulkanBackend::SavePipelineCacheImpl() const {
 
 void VulkanBackend::SavePipelineCache() const {
   if (auto r = SavePipelineCacheImpl(); !r) {
-    LOG_WARN(logcat::LogRhi,
-             "Saving pipeline cache to '{}' failed: {}; pipelines recompile next launch",
-             PathArg(pipeline_cache_path).Utf8(), r.error().message);
+    MOSAIC_LOG_WARN(logcat::LogRhi,
+                    "Saving pipeline cache to '{}' failed: {}; pipelines recompile next launch",
+                    PathArg(pipeline_cache_path).Utf8(), r.error().message);
   }
 }
 

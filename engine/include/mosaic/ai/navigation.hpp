@@ -41,7 +41,6 @@ MOSAIC_INLINE bool StepAlongPath(ecs::TransformComponent &tr,
   } else {
     tr.position += (to / dist) * step;
   }
-  tr.dirty = true;
   return true;
 }
 
@@ -102,10 +101,10 @@ struct NavMeshAgentComponent {
 } // namespace mosaic::ai
 
 // Tuning only: a path belongs to the live navmesh, so set the target again after loading.
-REFLECT_BEGIN(::mosaic::ai::NavMeshAgentComponent)
-REFLECT_FIELD(speed)
-REFLECT_FIELD(arrive_radius)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ai::NavMeshAgentComponent)
+MOSAIC_REFLECT_FIELD(speed)
+MOSAIC_REFLECT_FIELD(arrive_radius)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ai {
 

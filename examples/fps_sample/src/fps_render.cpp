@@ -27,7 +27,7 @@ void FpsSampleState::OnRender(mosaic::RuntimeHost &host, const mosaic::RuntimeFr
   }
 
   {
-    PROFILE_SCOPE("FpsSample::OnRender");
+    MOSAIC_PROFILE_SCOPE("FpsSample::OnRender");
 
     /* Count live crates and projectiles for HUD & window title */
     u32 crate_count = 0u;

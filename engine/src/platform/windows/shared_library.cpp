@@ -13,8 +13,8 @@ LibHandle LoadSharedLibrary(PathArg path) {
   const auto native = PathFromUtf8<std::filesystem::path>(path.Utf8());
   HMODULE mod = ::LoadLibraryW(native.c_str());
   if (!mod)
-    LOG_ERROR(logcat::LogPlatform, "Loading shared library '{}' failed: {}", path.Utf8(),
-              Win32ErrorText(::GetLastError()));
+    MOSAIC_LOG_ERROR(logcat::LogPlatform, "Loading shared library '{}' failed: {}", path.Utf8(),
+                     Win32ErrorText(::GetLastError()));
   return reinterpret_cast<LibHandle>(mod);
 }
 

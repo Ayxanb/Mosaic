@@ -144,7 +144,8 @@ ShadowCopyModuleLoader::OpenImage(std::string_view source_library_path) {
   if (const fs::path pdb = PdbBeside(src); fs::is_regular_file(pdb, ec)) {
     fs::copy_file(pdb, PdbBeside(dst), fs::copy_options::none, ec);
     if (ec)
-      LOG_WARN(logcat::LogModules, "Could not shadow-copy '{}': {}", Utf8(pdb), ec.message());
+      MOSAIC_LOG_WARN(logcat::LogModules, "Could not shadow-copy '{}': {}", Utf8(pdb),
+                      ec.message());
   }
 
   Image image{.handle = platform::LoadSharedLibrary(dst), .shadow_path = Utf8(dst)};
@@ -195,8 +196,9 @@ VoidResult ShadowCopyModuleLoader::Start(Image &image, App *app, std::string_vie
   if (hooks_.before_unload)
     hooks_.before_unload(*app, image.handle);
   if (!released) {
-    LOG_WARN(logcat::LogModules, "Module on_unload failed after a failed load; it stays mapped: {}",
-             released.error().message);
+    MOSAIC_LOG_WARN(logcat::LogModules,
+                    "Module on_unload failed after a failed load; it stays mapped: {}",
+                    released.error().message);
     image.handle = nullptr;
   }
   return result;
@@ -270,14 +272,14 @@ VoidResult ShadowCopyModuleLoader::LoadOrReload(std::string_view source_library_
     Close(next);
     if (old.handle && app) {
       if (auto restored = Start(old, app, state); !restored) {
-        LOG_ERROR(logcat::LogModules,
-                  "Rollback to the previous build failed: {}; no module is loaded",
-                  restored.error().message);
+        MOSAIC_LOG_ERROR(logcat::LogModules,
+                         "Rollback to the previous build failed: {}; no module is loaded",
+                         restored.error().message);
         Close(old);
         Adopt({});
         host_tag_ = 0;
       } else {
-        LOG_WARN(logcat::LogModules, "Reload failed; the previous build is running again");
+        MOSAIC_LOG_WARN(logcat::LogModules, "Reload failed; the previous build is running again");
       }
     }
     return finish(std::move(started));
@@ -287,10 +289,10 @@ VoidResult ShadowCopyModuleLoader::LoadOrReload(std::string_view source_library_
   host_tag_ = tag;
   Adopt(std::move(next));
   Close(old);
-  LOG_INFO(logcat::LogModules, "{} '{}' (revision {}, load #{})",
-           reload_count_ == 1u ? "Loaded" : "Hot-reloaded",
-           Utf8(PathFromUtf8<fs::path>(source_library_path).filename()), current_revision_,
-           reload_count_);
+  MOSAIC_LOG_INFO(logcat::LogModules, "{} '{}' (revision {}, load #{})",
+                  reload_count_ == 1u ? "Loaded" : "Hot-reloaded",
+                  Utf8(PathFromUtf8<fs::path>(source_library_path).filename()), current_revision_,
+                  reload_count_);
   return finish({});
 }
 
@@ -300,8 +302,9 @@ void ShadowCopyModuleLoader::Unload(App *app) noexcept {
   Image old{.handle = handle_, .shadow_path = shadow_path_, .entry = current_entry_};
   const bool host_given = app && reinterpret_cast<std::uintptr_t>(app) == host_tag_;
   if (host_tag_ != 0 && !host_given) {
-    LOG_WARN(logcat::LogModules, "Module '{}' released without its App; the library stays mapped",
-             old.shadow_path);
+    MOSAIC_LOG_WARN(logcat::LogModules,
+                    "Module '{}' released without its App; the library stays mapped",
+                    old.shadow_path);
   } else {
     DrainJobs();
     if (host_given) {
@@ -311,8 +314,8 @@ void ShadowCopyModuleLoader::Unload(App *app) noexcept {
       if (hooks_.before_unload)
         hooks_.before_unload(*app, old.handle);
       if (!released) {
-        LOG_WARN(logcat::LogModules, "Module on_unload failed; it stays mapped: {}",
-                 released.error().message);
+        MOSAIC_LOG_WARN(logcat::LogModules, "Module on_unload failed; it stays mapped: {}",
+                        released.error().message);
         old.handle = nullptr;
       }
       if (hooks_.end)

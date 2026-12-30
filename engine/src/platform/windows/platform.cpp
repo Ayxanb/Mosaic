@@ -16,7 +16,7 @@ static bool s_timer_period_set = false;
 
 bool Initialize() {
   if (detail::State().perf_frequency != 0) {
-    LOG_DEBUG(logcat::LogPlatform, "Platform already initialized; ignoring repeat call");
+    MOSAIC_LOG_DEBUG(logcat::LogPlatform, "Platform already initialized; ignoring repeat call");
     return true;
   }
 
@@ -43,7 +43,7 @@ bool Initialize() {
     return false;
   }
 
-  LOG_DEBUG(logcat::LogPlatform, "Platform initialized");
+  MOSAIC_LOG_DEBUG(logcat::LogPlatform, "Platform initialized");
   return true;
 }
 
@@ -54,7 +54,7 @@ void Shutdown() {
   }
   console::Close();
   detail::State() = {};
-  LOG_DEBUG(logcat::LogPlatform, "Platform shut down");
+  MOSAIC_LOG_DEBUG(logcat::LogPlatform, "Platform shut down");
 }
 
 u64 GetTimeNS() {

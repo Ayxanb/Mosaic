@@ -82,7 +82,6 @@ public:
         const f32 yaw = std::atan2(-look_dir.x, -look_dir.z);
         tr.rotation = glm::angleAxis(yaw, glm::vec3(0.0f, 1.0f, 0.0f));
       }
-      tr.dirty = true;
     }
   }
 };

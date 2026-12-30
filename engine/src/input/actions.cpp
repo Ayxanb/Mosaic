@@ -19,22 +19,24 @@
 #include <vector>
 
 /* The names used in binding files. */
-REFLECT_ENUM(::mosaic::input::Keys, A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U,
-             V, W, X, Y, Z, Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9, F1, F2, F3,
-             F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18, F19, F20, F21,
-             F22, F23, F24, Escape, Tab, CapsLock, Shift, Control, Alt, Enter, Space, Backspace,
-             LShift, RShift, LControl, RControl, LAlt, RAlt, LWin, RWin, Insert, Delete, Home, End,
-             PageUp, PageDown, Left, Up, Right, Down, NumLock, ScrollLock, Numpad0, Numpad1,
-             Numpad2, Numpad3, Numpad4, Numpad5, Numpad6, Numpad7, Numpad8, Numpad9, NumpadMultiply,
-             NumpadAdd, NumpadSeparator, NumpadSubtract, NumpadDecimal, NumpadDivide, PrintScreen,
-             Pause, Apps, Sleep, Semicolon, Equals, Comma, Minus, Period, Slash, Grave, LBracket,
-             Backslash, RBracket, Apostrophe)
-REFLECT_ENUM(::mosaic::input::KeyModifiers, Shift, Control, Alt)
-REFLECT_ENUM(::mosaic::input::Buttons, Left, Right, Middle, X1, X2)
-REFLECT_ENUM(::mosaic::input::GamepadButton, A, B, X, Y, DpadUp, DpadDown, DpadLeft, DpadRight,
-             LeftShoulder, RightShoulder, LeftThumb, RightThumb, Start, Back)
-REFLECT_ENUM(::mosaic::input::GamepadAxis, LeftX, LeftY, RightX, RightY, LeftTrigger, RightTrigger)
-REFLECT_ENUM(::mosaic::input::MouseAxis, MouseDeltaX, MouseDeltaY, MouseWheelX, MouseWheelY)
+MOSAIC_REFLECT_ENUM(::mosaic::input::Keys, A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S,
+                    T, U, V, W, X, Y, Z, Num0, Num1, Num2, Num3, Num4, Num5, Num6, Num7, Num8, Num9,
+                    F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12, F13, F14, F15, F16, F17, F18,
+                    F19, F20, F21, F22, F23, F24, Escape, Tab, CapsLock, Shift, Control, Alt, Enter,
+                    Space, Backspace, LShift, RShift, LControl, RControl, LAlt, RAlt, LWin, RWin,
+                    Insert, Delete, Home, End, PageUp, PageDown, Left, Up, Right, Down, NumLock,
+                    ScrollLock, Numpad0, Numpad1, Numpad2, Numpad3, Numpad4, Numpad5, Numpad6,
+                    Numpad7, Numpad8, Numpad9, NumpadMultiply, NumpadAdd, NumpadSeparator,
+                    NumpadSubtract, NumpadDecimal, NumpadDivide, PrintScreen, Pause, Apps, Sleep,
+                    Semicolon, Equals, Comma, Minus, Period, Slash, Grave, LBracket, Backslash,
+                    RBracket, Apostrophe)
+MOSAIC_REFLECT_ENUM(::mosaic::input::KeyModifiers, Shift, Control, Alt)
+MOSAIC_REFLECT_ENUM(::mosaic::input::Buttons, Left, Right, Middle, X1, X2)
+MOSAIC_REFLECT_ENUM(::mosaic::input::GamepadButton, A, B, X, Y, DpadUp, DpadDown, DpadLeft,
+                    DpadRight, LeftShoulder, RightShoulder, LeftThumb, RightThumb, Start, Back)
+MOSAIC_REFLECT_ENUM(::mosaic::input::GamepadAxis, LeftX, LeftY, RightX, RightY, LeftTrigger,
+                    RightTrigger)
+MOSAIC_REFLECT_ENUM(::mosaic::input::MouseAxis, MouseDeltaX, MouseDeltaY, MouseWheelX, MouseWheelY)
 
 namespace mosaic::input {
 

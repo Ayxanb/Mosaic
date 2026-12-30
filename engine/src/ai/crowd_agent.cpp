@@ -182,7 +182,6 @@ void CrowdAvoidanceSystem::Execute(ecs::SystemContext &ctx) {
         }
         a.pos = next_pos;
         a.tr->position = next_pos;
-        a.tr->dirty = true;
       }
     }
   }
@@ -282,7 +281,6 @@ void CrowdAvoidanceSystem::Execute(ecs::SystemContext &ctx) {
         next_pos = ClampToNavMesh(mesh, entries[i].pos, next_pos);
         entries[i].pos = next_pos;
         entries[i].tr->position = next_pos;
-        entries[i].tr->dirty = true;
       }
     }
   }

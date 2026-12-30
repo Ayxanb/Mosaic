@@ -67,7 +67,6 @@ TEST_CASE("ShiftOrigin keeps absolute positions, poses and history of every kind
   /* The child hangs on its parent, not on the origin. */
   CHECK(world.GetConst<ecs::TransformComponent>(child).position == glm::vec3(1.0f, 2.0f, 3.0f));
   world.Get<ecs::TransformComponent>(root).position.x += 1.0f;
-  world.Get<ecs::TransformComponent>(root).dirty = true;
   world::UpdateTransforms(world, 4u);
   CHECK(absolute(child).x == doctest::Approx(child_before.x + 1.0));
 }
