@@ -985,14 +985,12 @@ TEST_CASE("modular game project: scaffolded modules compile and hot-reload in th
              {"name": "Crate", "components": {"game.core_stats.state": {}}}]})");
   Require(SetStartupScene(editor.project, "assets/scenes/start.scene.json"));
   const std::string output = (dir / "build" / "dev" / "standalone").generic_string();
-  const auto run = [&](const char *scene) {
-    return std::vector<std::string>{"-E",         "chdir",          output, output + "/standalone",
-                                    "--headless", "--max-frames=5", scene};
+  const auto run = [](const std::string &in, const char *argument) {
+    return std::vector<std::string>{"-E",         "chdir",          in,      in + "/standalone",
+                                    "--headless", "--max-frames=5", argument};
   };
-  const auto build_and_run = [&](const char *scene) {
-    Write(dir / "game.json",
-          "{\"library\": \"build/dev/game\", \"build\": " +
-              Commands({{"--build", "build/dev", "--target", "standalone"}, run(scene)}) + "}");
+  const auto build_with = [&](const std::string &commands) {
+    Write(dir / "game.json", "{\"library\": \"build/dev/game\", \"build\": " + commands + "}");
     frame();
     editor.Command("game.build");
     if (game.NeedsAnswer()) {
@@ -1001,13 +999,22 @@ TEST_CASE("modular game project: scaffolded modules compile and hot-reload in th
     }
     finish();
   };
-  build_and_run("--target-fps=0");
+  const std::vector<std::string> make{"--build", "build/dev", "--target", "standalone"};
+  build_with(Commands({make, run(output, "--target-fps=0")}));
   INFO(build.Output().Text());
   CHECK_FALSE(build.TakeFailure());
   CHECK(fs::is_regular_file(dir / "build/dev/standalone/content/engine/pack.json"));
   CHECK(fs::is_regular_file(dir /
                             "build/dev/standalone/content/project/assets/scenes/start.scene.json"));
+  // The folder to give to others.
+  const std::string dist = (dir / "dist").generic_string();
+  build_with(Commands({{"--install", "build/dev", "--prefix", dist}, run(dist, "--target-fps=0")}));
+  INFO(build.Output().Text());
+  CHECK_FALSE(build.TakeFailure());
+  CHECK(fs::is_regular_file(dir / "dist/content/project/assets/scenes/start.scene.json"));
+  CHECK_FALSE(fs::exists(dir / "dist/content/project/game.json"));
+  CHECK(fs::is_regular_file(dir / "dist/licenses/mosaic/LICENSE"));
   // The exit code of the program is the check above, so it has to be able to fail.
-  build_and_run("--scene=assets/scenes/none.scene.json");
+  build_with(Commands({make, run(output, "--scene=assets/scenes/none.scene.json")}));
   CHECK(build.TakeFailure());
 }
