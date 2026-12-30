@@ -16,6 +16,7 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 | Player settings, translated text, gamepad menus | #16 |
 | Editor stability and interface | #17, with a test follow-up in #19 |
 | One-command setup on Windows and Linux | #18 |
+| Geometry and UI made at run time, programs that run without the editor, an optimized shared preset | #24 |
 
 ## API decisions
 
@@ -23,6 +24,7 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 - `engine/modules.json` is the only list of modules. Turning one off also turns off those that need it (#15).
 - `ActionMap::LoadBindings` keeps the bindings that a file does not name (#16).
 - `ecs::CommandBuffer::CreateDeferred` stays removed; pass the components to `Create` (#14, #20).
+- `mosaic_deploy_app()` overlaps `mosaic_add_game_content()`. A later pull request is to make them one function (#24).
 
 Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. See the [roadmap](docs/ROADMAP.md#planned-future-capabilities).
 
@@ -38,6 +40,7 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 | `templates/mosaic-game` built against the installed SDK | Runs from the build directory, with the SDK's `bin` on `PATH`, and from the installed folder | Local log, 2026-12-30 |
 | Setup workflow, all four jobs | Passed for #22 | GitHub Actions, 2026-12-30 |
 | Editor on Windows, Debug, shared SDK | 19 of 19 tests, also in the local run of 2026-12-30; render checks looked at | #17 |
+| Run time content on Windows: debug, shared debug and shared profile; headless; editor, Debug and RelWithDebInfo | 39 of 39 tests each; 32 of 32; 19 of 19 each | #24 |
 | Menu of `templates/mosaic-game`, with simulated keys | Passed | #16 |
 | Four samples, 3,000 frames each | No memory growth | #16 |
 
@@ -51,6 +54,7 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 - A game that uses a shared SDK on Windows ends at once, without a message, when the SDK's `bin` is not on `PATH`. The setup script and the template READMEs say so; `mosaic_add_game_content` could copy the libraries next to the program instead.
 - No CI machine has a hardware GPU. Local runs used one GPU (#17), and fullscreen was checked by hand on one Intel GPU (#15).
 - Not tested: macOS, a physical gamepad, runs of several hours, Debian (#16, #17, #18).
+- The UI of a playing world in the editor was not clicked through by hand (#24).
 - The published 0.2.0 Windows SDK does not link with Clang 22. `setup.py --release` installs the matching compiler (#18).
 - Two function-local types with the same name and layout share a type id under Clang (#12).
 - More limits of the editor are in [its own list](editor/docs/KNOWN_LIMITS.md).
