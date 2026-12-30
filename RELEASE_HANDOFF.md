@@ -32,6 +32,8 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 |---|---|---|
 | CI and Editor CI on `main` | Passed at b5fa350 | GitHub Actions, 2026-12-29 |
 | Setup from source on Windows and Linux, with the editor tests on Linux | Passed at def3cc7 | Setup workflow, 2026-12-29 |
+| Weekly jobs: Linux shipping, shared Vulkan, Tracy with deterministic FP, benchmarks | Passed at 861848d. On `main` at b5fa350 the shipping check failed, as CI kept the Vulkan SDK inside the checkout and its path got into the program | CI runs started by hand, 2026-12-30 |
+| One-command setup on Windows 11, with the SDK, the editor and `templates/mosaic-starter` | Passed with the engine and editor of b5fa350, in two runs, as the first was stopped for lack of memory | Local log, 2026-12-30 |
 | Editor on Windows, Debug, shared SDK | 19 of 19 tests; render checks looked at | #17 |
 | Menu of `templates/mosaic-game`, with simulated keys | Passed | #16 |
 | Four samples, 3,000 frames each | No memory growth | #16 |
@@ -40,7 +42,7 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 
 - 0.3.0 breaks the source API of 0.2.0. The changelog lists what was removed.
 - Packs with `host_api` `^0.2.0` and projects with `find_package(Mosaic 0.2)` need the new version.
-- The last weekly CI run, on 2026-12-28 at 156dd40, failed because the world fuzzer did not compile. #12 fixed that. The weekly jobs (libFuzzer, Linux shipping, shared Vulkan, Tracy, benchmarks) have no passing run since.
+- The libFuzzer job has no passing run yet. On 2026-12-28 the world fuzzer did not compile, which #12 fixed.
 - No CI machine has a hardware GPU. Local runs used one GPU (#17), and fullscreen was checked by hand on one Intel GPU (#15).
 - Not tested: macOS, a physical gamepad, runs of several hours, Debian (#16, #17, #18).
 - No engine preset builds an optimized shared SDK, so an optimized editor cannot load game code (#17).
