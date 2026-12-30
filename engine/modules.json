@@ -12,7 +12,7 @@
   {"name": "ecs", "option": "ECS", "summary": "ECS and world serialization", "requires": ["app"]},
   {"name": "serialize", "option": "ECS", "summary": "ECS and world serialization", "requires": ["ecs", "modules"]},
   {"name": "scene", "option": "SCENE", "summary": "Scene files and prefabs", "requires": ["serialize"]},
-  {"name": "ui", "option": "UI", "summary": "Headless-safe UI layout, styling and widgets", "requires": ["ecs"]},
+  {"name": "ui", "option": "UI", "summary": "Headless-safe UI layout, styling and widgets", "requires": ["serialize"]},
   {"name": "physics", "option": "PHYSICS", "summary": "Rigid bodies and queries (Jolt)", "requires": ["serialize", "assets"]},
   {"name": "audio", "option": "AUDIO", "summary": "Spatial audio and buses (miniaudio)", "requires": ["serialize", "assets"]},
   {"name": "animation", "option": "ANIMATION", "summary": "Headless-safe skeletal animation", "requires": ["serialize", "assets"]},

@@ -155,6 +155,7 @@ endif()
 
 if(MOSAIC_ENABLE_UI AND TARGET mosaic::ui)
   mosaic_add_test_sources(ui
+    ui/test_app_view.cpp
     ui/test_ui_system.cpp
   )
   target_link_libraries(mosaic_tests PRIVATE mosaic::ui)

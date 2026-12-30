@@ -23,6 +23,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Editor: a panel rail on the left, play buttons in the title bar, and a layout of its own for every workspace.
 - Editor: shortcuts can be changed, build errors open at their line with a click, and node graphs zoom.
 - Editor: five more themes, slow drifting lights behind the panels, and Reduce Motion, which stills every animation.
+- Module `mosaic.ui` (`ui::MakeUiModuleDesc`), which registers the widget components, and `ui::AppView` with `ui::StepAppView`: where the world is shown, the pointer in it, and what its UI took.
 - `encode_srgb` in `gfx::HudDesc` and `gfx_2d::Renderer2DPassDesc`, for targets that hold sRGB-encoded color without an `_SRGB` format.
 - Preset `win-mingw-shared-profile`: optimized engine DLLs, for an optimized editor that loads game code.
 

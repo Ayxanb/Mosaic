@@ -46,7 +46,7 @@ flowchart TD
     animation --> serialize & assets
     audio --> serialize & assets
     physics --> serialize & assets
-    ui --> ecs
+    ui --> serialize
     scene --> serialize
     serialize --> ecs & modules
     ecs --> app
