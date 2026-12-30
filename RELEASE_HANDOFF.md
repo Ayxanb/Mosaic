@@ -17,6 +17,7 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 | Editor stability and interface | #17, with a test follow-up in #19 |
 | One-command setup on Windows and Linux | #18 |
 | Geometry and UI made at run time, programs that run without the editor, an optimized shared preset | #24 |
+| Public API audit, first part | #23. More parts follow |
 
 ## API decisions
 
@@ -24,6 +25,9 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 - `engine/modules.json` is the only list of modules. Turning one off also turns off those that need it (#15).
 - `ActionMap::LoadBindings` keeps the bindings that a file does not name (#16).
 - `ecs::CommandBuffer::CreateDeferred` stays removed; pass the components to `Create` (#14, #20).
+- The render passes are labelled as advanced API, which may change in a minor release (#23).
+- `find_package(Mosaic)` refuses a debug project with an optimized SDK, and the reverse (#23).
+- Functions that return `VoidResult` are `[[nodiscard]]`, and some of the input API is deprecated or no longer public (#23).
 - `mosaic_deploy_app()` overlaps `mosaic_add_game_content()`. A later pull request is to make them one function (#24).
 
 Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. See the [roadmap](docs/ROADMAP.md#planned-future-capabilities).
@@ -49,7 +53,7 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 - 0.3.0 breaks the source API of 0.2.0. The changelog lists what was removed.
 - Packs with `host_api` `^0.2.0` and projects with `find_package(Mosaic 0.2)` need the new version.
 - The weekly libFuzzer job fails. Since #12 every harness compiles, and 9 ran for 300 seconds without a finding; the audio and the Assimp harness fail.
-  - Audio: update the vendored miniaudio from 0.11.25 to 0.11.26, which has fixes for malformed WAV files.
+  - Audio: the vendored miniaudio 0.11.25 is to be updated to 0.11.26, which has decoder fixes.
   - Assimp: a small leak on a malformed text FBX file. Importers are off in the shipping presets.
 - A game that uses a shared SDK on Windows ends at once, without a message, when the SDK's `bin` is not on `PATH`. The setup script and the template READMEs say so; `mosaic_add_game_content` could copy the libraries next to the program instead.
 - No CI machine has a hardware GPU. Local runs used one GPU (#17), and fullscreen was checked by hand on one Intel GPU (#15).
