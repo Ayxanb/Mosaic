@@ -277,6 +277,7 @@ struct Runtime::Impl {
   AudioOutput output = AudioOutput::Device;
   ma_engine engine = {};
   std::atomic<bool> initialized{false};
+  std::atomic<bool> stopping{false}; /* Shutdown stops the device; it was not lost */
 
   /* Lock ordering hierarchy (never invert):
      1. lifecycle
@@ -916,9 +917,16 @@ static void OnDeviceNotification(const ma_device_notification *notification) {
   case ma_device_notification_type_started:
     LOG_INFO(logcat::LogAudio, "Audio device started");
     break;
-  case ma_device_notification_type_stopped:
-    LOG_WARN(logcat::LogAudio, "Audio device stopped or lost");
+  case ma_device_notification_type_stopped: {
+    const auto *engine = static_cast<const ma_engine *>(notification->pDevice->pUserData);
+    const auto *impl = static_cast<const Runtime::Impl *>(engine->pProcessUserData);
+    if (impl->stopping.load(std::memory_order_acquire)) {
+      LOG_INFO(logcat::LogAudio, "Audio device stopped");
+    } else {
+      LOG_WARN(logcat::LogAudio, "Audio device lost");
+    }
     break;
+  }
   case ma_device_notification_type_rerouted:
     LOG_INFO(logcat::LogAudio, "Audio output rerouted to a new device");
     break;
@@ -969,6 +977,7 @@ VoidResult Runtime::Initialize(const RuntimeConfig &config) {
   impl_->vfs.owner = impl_.get();
   impl_->vfs.asset_stream_opens.store(0u, std::memory_order_relaxed);
   impl_->output = config.output;
+  impl_->stopping.store(false, std::memory_order_release);
 
   ma_engine_config engine_cfg = ma_engine_config_init();
   engine_cfg.pResourceManagerVFS = &impl_->vfs;
@@ -1064,6 +1073,7 @@ void Runtime::Shutdown() {
   if (impl_->audio_thread.joinable())
     impl_->audio_thread.join();
 
+  impl_->stopping.store(true, std::memory_order_release);
   (void)ma_engine_stop(&impl_->engine);
   std::scoped_lock guard(impl_->settings_mutex, impl_->sources);
   impl_->retired_sounds.clear();

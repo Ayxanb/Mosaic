@@ -204,6 +204,7 @@ target_link_libraries(play_render_check PRIVATE
 target_compile_definitions(play_render_check PRIVATE
   "EDITOR_CHECK_PROJECT=\"${CMAKE_CURRENT_BINARY_DIR}/play_render_check/harbor\""
   "EDITOR_CHECK_GAME=\"$<TARGET_FILE:play_game_1>\""
+  "EDITOR_CHECK_PREFIX_PATH=\"${_editor_test_prefix_path}\""
   "EDITOR_CHECK_CMAKE=\"${CMAKE_COMMAND}\""
 )
 add_dependencies(play_render_check editor_shaders editor_engine_content editor_base_content

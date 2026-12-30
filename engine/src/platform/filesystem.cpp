@@ -128,8 +128,7 @@ VoidResult WriteNative(const std::filesystem::path &path, std::span<const std::b
 #if defined(MOSAIC_PLATFORM_WINDOWS)
 /* Renames the open file `tmp` over `path`. MoveFileEx refuses to replace a file that is open or
    that another rename is replacing; the POSIX rename does neither, but only NTFS has it. */
-bool ReplaceWithOpenFile(HANDLE file, const std::filesystem::path &tmp,
-                         const std::filesystem::path &path) {
+DWORD TryReplace(HANDLE file, const std::filesystem::path &tmp, const std::filesystem::path &path) {
   const std::wstring &name = path.native();
   const size_t name_bytes = name.size() * sizeof(wchar_t);
   std::vector<std::byte> storage(sizeof(FILE_RENAME_INFO) + name_bytes);
@@ -142,12 +141,28 @@ bool ReplaceWithOpenFile(HANDLE file, const std::filesystem::path &tmp,
   std::lock_guard lock(rename_mutex);
   if (::SetFileInformationByHandle(file, FileRenameInfoEx, info,
                                    static_cast<DWORD>(storage.size())))
-    return true;
+    return ERROR_SUCCESS;
   const DWORD error = ::GetLastError();
   if (error != ERROR_INVALID_PARAMETER && error != ERROR_NOT_SUPPORTED &&
       error != ERROR_INVALID_FUNCTION)
-    return false;
-  return ::MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+    return error;
+  return ::MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING) ? ERROR_SUCCESS
+                                                                             : ::GetLastError();
+}
+
+/* A virus scanner or an indexer may have the older file open for a moment without sharing its
+   deletion, so a refusal is final only after half a second. */
+DWORD ReplaceWithOpenFile(HANDLE file, const std::filesystem::path &tmp,
+                          const std::filesystem::path &path) {
+  constexpr DWORD kLongestWaitMs = 256u;
+  DWORD error = TryReplace(file, tmp, path);
+  for (DWORD wait_ms = 1u; wait_ms <= kLongestWaitMs &&
+                           (error == ERROR_ACCESS_DENIED || error == ERROR_SHARING_VIOLATION);
+       wait_ms *= 2u) {
+    ::Sleep(wait_ms);
+    error = TryReplace(file, tmp, path);
+  }
+  return error;
 }
 #endif
 
@@ -224,8 +239,7 @@ VoidResult WriteFileAtomic(PathArg path_arg, std::span<const std::byte> data) {
   if (!::FlushFileBuffers(handle)) {
     return fail_win("FlushFileBuffers failed for '" + Utf8(tmp) + "'");
   }
-  if (!ReplaceWithOpenFile(handle, tmp, path)) {
-    const DWORD error = ::GetLastError();
+  if (const DWORD error = ReplaceWithOpenFile(handle, tmp, path); error != ERROR_SUCCESS) {
     return fail_win("rename '" + Utf8(tmp) + "' -> '" + Utf8(path) + "' failed with error " +
                     std::to_string(error));
   }
