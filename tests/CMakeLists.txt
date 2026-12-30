@@ -44,6 +44,7 @@ mosaic_add_test_sources(assets
   assets/test_loaders_and_cook.cpp
   assets/test_mesh_clip_import.cpp
   assets/test_mesh_gltf.cpp
+  assets/test_mesh_simplify.cpp
   assets/test_text_table.cpp
 )
 
