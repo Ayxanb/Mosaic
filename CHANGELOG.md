@@ -27,6 +27,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Module `mosaic.ui` (`ui::MakeUiModuleDesc`), which registers the widget components, and `ui::AppView` with `ui::StepAppView`: where the world is shown, the pointer in it, and what its UI took.
 - `gfx_2d::Scene2DAssets` and `Renderer2DInput::assets`: the textures and TrueType fonts that 2D and UI components name, loaded in the background.
 - `encode_srgb` in `gfx::HudDesc` and `gfx_2d::Renderer2DPassDesc`, for targets that hold sRGB-encoded color without an `_SRGB` format.
+- `mosaic::standalone`: `standalone::Run` shows one project in a window of its own, and `mosaic_deploy_app()` of the CMake package gathers what such a program needs beside it.
 - `gfx_3d::RegisterSceneComponents`, the names that scenes use for lights, cameras and meshes.
 - Preset `win-mingw-shared-profile`: optimized engine DLLs, for an optimized editor that loads game code.
 

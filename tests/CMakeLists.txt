@@ -189,6 +189,13 @@ if(MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   endif()
 endif()
 
+if(MOSAIC_ENABLE_STANDALONE)
+  mosaic_add_test_sources(standalone
+    standalone/test_standalone.cpp
+  )
+  target_link_libraries(mosaic_tests PRIVATE mosaic::standalone)
+endif()
+
 if(MOSAIC_ENABLE_ANIM_GFX)
   mosaic_add_test_sources(anim_gfx
     gfx/test_anim_gfx.cpp

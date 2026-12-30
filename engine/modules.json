@@ -21,5 +21,6 @@
   {"name": "gfx", "option": "GFX", "graphics": true, "summary": "Frame graph, render context and windowing", "requires": ["rhi", "assets"]},
   {"name": "gfx_2d", "option": "GFX_2D", "graphics": true, "summary": "Sprites, tilemaps and UI drawing", "requires": ["gfx", "ui"]},
   {"name": "gfx_3d", "option": "GFX_3D", "graphics": true, "summary": "PBR meshes, lighting and post-processing", "requires": ["gfx", "serialize", "spatial"]},
-  {"name": "anim_gfx", "option": "ANIM_GFX", "graphics": true, "summary": "GPU skinning", "requires": ["gfx_3d", "animation"]}
+  {"name": "anim_gfx", "option": "ANIM_GFX", "graphics": true, "summary": "GPU skinning", "requires": ["gfx_3d", "animation"]},
+  {"name": "standalone", "option": "STANDALONE", "graphics": true, "summary": "Runs one project in its own window", "requires": ["gfx_2d", "gfx_3d", "scene"]}
 ]

@@ -57,6 +57,7 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
   - Focus moves with the mouse, Tab, the arrow keys or a gamepad (`UIFrameInput::navigate`).
   - ECS layout and widgets advanced by `StepUI`: `UIRectComponent`, `PanelComponent`, `ButtonComponent`, `TextComponent`, `UICanvasComponent`, box, grid and scroll containers, `UICheckboxComponent`, `UISliderComponent`, `UITextInputComponent`, focus, and `UIStyleSheet` (JSON, patched by packs).
   - Module `mosaic.ui` registers the widget components; `ui::AppView` says where the world is shown and what its UI took.
+- **Standalone Programs (`mosaic::standalone`):** `standalone::Run` opens a window, mounts a project's packs and mods, activates its modules and runs its startup scene, also `--headless`; `mosaic_deploy_app()` gathers the content and DLLs beside the executable.
 
 ## 4. Gameplay Subsystems
 

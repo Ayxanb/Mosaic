@@ -165,6 +165,7 @@ Turning a module off also turns off every module that needs it, and CMake prints
 | `MOSAIC_ENABLE_AUDIO` | `ON` | `mosaic::audio` (miniaudio; requires `ECS`) |
 | `MOSAIC_ENABLE_ANIMATION` | `ON` | `mosaic::animation` (headless-safe; requires `ECS`) |
 | `MOSAIC_ENABLE_ANIM_GFX` | `ON` | `mosaic::anim_gfx` (GPU compute skinning bridge) |
+| `MOSAIC_ENABLE_STANDALONE` | `ON` | `mosaic::standalone` (runs one project in its own window; requires `GFX_2D`, `GFX_3D` and `SCENE`) |
 | `MOSAIC_ENABLE_AI` | `ON` | `mosaic::ai` (Recast/Detour, crowd, BT, nav grids; requires `ECS`) |
 | `MOSAIC_ENABLE_INPUT` | `ON` | `mosaic::input` (`ActionMap` and bindings) |
 | `MOSAIC_ENABLE_STATS` | `ON` | `mosaic::stats` (frame-time percentiles) |

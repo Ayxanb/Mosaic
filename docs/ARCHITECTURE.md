@@ -33,10 +33,11 @@ mosaic/
 
 ### Acyclic Dependency DAG
 
-[`engine/modules.json`](../engine/modules.json) lists every module with the modules it requires. A module may use what it requires, and what those require in turn, and nothing else. CMake takes the `MOSAIC_ENABLE_*` options, the build order and the SDK's package dependencies from this table and refuses to link anything it does not allow. `scripts/check_layering.py` holds every include, and the diagram below, to it. Only the modules marked as graphics (`rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `anim_gfx`) may require graphics.
+[`engine/modules.json`](../engine/modules.json) lists every module with the modules it requires. A module may use what it requires, and what those require in turn, and nothing else. CMake takes the `MOSAIC_ENABLE_*` options, the build order and the SDK's package dependencies from this table and refuses to link anything it does not allow. `scripts/check_layering.py` holds every include, and the diagram below, to it. Only the modules marked as graphics (`rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `anim_gfx`, `standalone`) may require graphics.
 
 ```mermaid
 flowchart TD
+    standalone --> gfx_2d & gfx_3d & scene
     anim_gfx --> gfx_3d & animation
     gfx_3d --> gfx & serialize & spatial
     gfx_2d --> gfx & ui
@@ -61,7 +62,7 @@ flowchart TD
     math --> base
 ```
 
-- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
+- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `STANDALONE`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
 - **Graphics Targets vs Namespaces:** namespaces and include directories match CMake targets. `mosaic::gfx` (`mosaic/gfx/`) holds FrameGraph scheduling and shared context/HUD/font-atlas/text/upload primitives, `mosaic::gfx_3d` (`mosaic/gfx_3d/`) holds the 3D PBR/shadow/cull/world/post-process passes and `Forward3DPipeline`, `mosaic::gfx_2d` (`mosaic/gfx_2d/`) holds the 2D runtime, and `mosaic::ui` (`mosaic/ui/`) holds headless-safe unstyled 2-pass layout, Pack #0 + RFC 7396 `UIStyleSheet`, focus, and retained controls; core ECS components stay in `mosaic::ecs`.
 - **Linkage:** `MOSAIC_LINK_MODE` is `STATIC` (default) or `SHARED`, one DLL or shared object per compiled module. A public declaration carries the `MOSAIC_<MODULE>_API` of the library that implements it (`mosaic/base/export.hpp`), not of the directory its header is in, and inline definitions carry none. `SHARED` builds with hidden visibility, so anything used across libraries must be marked, and process-wide state (ids, registries, counters) is defined in one `.cpp`. `mosaic::base` is the compiled bottom library (logging, checks, `platform::console`) that `platform` and `core` both link.
 - **Bridge Isolation:** `mosaic::animation` remains purely mathematical and headless-safe; GPU compute skinning lives exclusively in `mosaic::anim_gfx`.

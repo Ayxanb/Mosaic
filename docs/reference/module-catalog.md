@@ -37,6 +37,7 @@ Authoritative map of every Mosaic module: CMake target, C++ namespace, feature t
 | `mosaic::animation` | `mosaic::animation::` | `ANIMATION` | Yes | **Production** | `animation/anim_graph.hpp`, `animation/locomotion.hpp`, `animation/ik.hpp`, `animation/montage.hpp`, `animation/skinning.hpp` |
 | `mosaic::ai` | `mosaic::ai::` | `AI` | Yes | **Production** | `ai/crowd_agent.hpp`, `ai/tiled_navmesh.hpp`, `ai/behavior_tree.hpp` |
 | `mosaic::anim_gfx` | `mosaic::anim_gfx::` | `ANIM_GFX` | Null RHI | **Production** | `anim_gfx/gpu_skinning_runtime.hpp` |
+| `mosaic::standalone` | `mosaic::standalone::` | `STANDALONE` | Null RHI | **Production** | `standalone/standalone.hpp` |
 
 The [dependency diagram](../ARCHITECTURE.md#acyclic-dependency-dag) shows what each module needs. Link a module by its CMake target, for example `target_link_libraries(game PRIVATE mosaic::app mosaic::ecs)`.
 

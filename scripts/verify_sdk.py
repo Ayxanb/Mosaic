@@ -28,6 +28,7 @@ CONSUMERS: dict[str, tuple[str, ...]] = {
     "gfx_3d": ("GFX", "GFX_3D", "SLANG_SHADERS"),
     "physics": ("PHYSICS",),
     "audio": ("AUDIO",),
+    "standalone": ("STANDALONE", "SLANG_SHADERS"),
     "mosaic-starter": (),
     "mosaic-game": ("GFX", "GFX_2D", "GFX_3D", "INPUT", "SLANG_SHADERS", "UI"),
 }
