@@ -37,14 +37,15 @@ struct SceneLoadResult {
 /// of components and the targets in "relations" ({"stable name": [targets]}) are each an index into
 /// "entities" or an entity name (first match wins). A document "schema_version" other than 1 is
 /// rejected; without one, 1 is assumed.
-/// On any error the entities created so far are destroyed.
+/// On any error the entities created so far are destroyed. It all happens before the call returns;
+/// SceneLoader does the same in the background.
 [[nodiscard]] MOSAIC_SCENE_API Result<SceneLoadResult>
 InstantiateScene(mosaic::ecs::World &world, JsonView scene_json, const TypeRegistry &registry);
 
 /// InstantiateScene() from text, with size and depth limits so malformed or deeply nested input
 /// returns an error.
-InstantiateSceneFromJsonText(mosaic::ecs::World &world, std::string_view json_text,
 [[nodiscard]] MOSAIC_SCENE_API Result<SceneLoadResult>
+InstantiateSceneFromJsonText(mosaic::ecs::World &world, std::string_view json_text,
                              const TypeRegistry &registry);
 
 /// Serializes `entities` into a deterministic scene document with per-component schema version and

@@ -111,6 +111,7 @@ if(MOSAIC_ENABLE_SCENE)
     ecs/test_prefab.cpp
     ecs/test_hot_reload_binding.cpp
   )
+    ecs/test_scene_loader.cpp
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::scene
   )

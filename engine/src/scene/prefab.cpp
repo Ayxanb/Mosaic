@@ -468,8 +468,9 @@ InstantiatePrefabRecursive(InstantiationContext &ctx, std::string_view prefab_id
   }
 
   /* Pass 3: Link the entities of this prefab. */
-  MOSAIC_TRY(LinkEntities(ctx.world, ctx.registry, entities_json, {slot_entities, name_to_slot},
-                          references));
+  MOSAIC_TRY_ASSIGN(const DocumentLinks links,
+                    ResolveLinks(ctx.registry, entities_json, name_to_slot, references));
+  MOSAIC_TRY(ApplyLinks(ctx.world, links, slot_entities));
 
   result.root = slot_entities[0];
 
