@@ -29,12 +29,12 @@ struct Owns {};
 
 } // namespace test
 
-REFLECT_BEGIN(::test::Link)
-REFLECT_FIELD(target)
-REFLECT_FIELD(others)
-REFLECT_FIELD(note)
-REFLECT_FIELD(count)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::test::Link)
+MOSAIC_REFLECT_FIELD(target)
+MOSAIC_REFLECT_FIELD(others)
+MOSAIC_REFLECT_FIELD(note)
+MOSAIC_REFLECT_FIELD(count)
+MOSAIC_REFLECT_END()
 
 namespace test {
 

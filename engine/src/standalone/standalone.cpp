@@ -191,7 +191,7 @@ struct Graphics {
         static_cast<f32>(frame.Width()) / static_cast<f32>(std::max(frame.Height(), 1u));
     const bool has_camera = gfx_3d::EcsRenderSync::ExtractActiveCamera(world, aspect, input.camera);
     if (!has_camera && !std::exchange(reported_camera, true)) {
-      LOG_WARN(LogStandalone, "The scene has no camera; it is seen from the origin");
+      MOSAIC_LOG_WARN(LogStandalone, "The scene has no camera; it is seen from the origin");
     }
     input.ibl = gfx_3d::IblInput::From(sky);
     input.post.vignette_strength = 0.0f;
@@ -340,7 +340,7 @@ struct Program {
   }
 
   static void Report(const Error &error) {
-    LOG_ERROR(LogStandalone, "{}", error.message);
+    MOSAIC_LOG_ERROR(LogStandalone, "{}", error.message);
     std::fprintf(stderr, "%s\n", error.message.c_str());
   }
 };

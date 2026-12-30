@@ -116,23 +116,24 @@ struct WClipEvents {
 
 } /* namespace */
 
-REFLECT_COMPONENT(WVar, name, type, value)
-REFLECT_COMPONENT(WSample1D, clip, threshold)
-REFLECT_COMPONENT(WSample2D, clip, x, y)
-REFLECT_COMPONENT(WLayer, mask, weight_var, additive)
-REFLECT_COMPONENT(WState, name, sub_graph)
-REFLECT_COMPONENT(WCondition, var, op, value)
-REFLECT_COMPONENT(WTransition, from, to, duration, exit_time, mode, conditions)
-REFLECT_COMPONENT(WNode, kind, name, inputs, clip, loop, speed, x_var, y_var, weight_var, rate_var,
-                  sync_group, root_motion, samples_1d, samples_2d, layers, states, transitions,
-                  default_state, mask, joint_a, joint_b, joint_c, joint_a2, joint_b2, joint_c2,
-                  chain_joints, target_var, target_var2, pole_var, look_axis, look_max_angle_rad,
-                  fabrik_iterations, fabrik_tolerance, foot_lock_distance, foot_unlock_speed)
-REFLECT_COMPONENT(WMaskEntry, joint, weight, include_descendants)
-REFLECT_COMPONENT(WMask, name, default_weight, entries)
-REFLECT_COMPONENT(WGraph, version, result_node, variables, nodes, masks, sub_graphs)
-REFLECT_COMPONENT(WEvent, time, name, payload)
-REFLECT_COMPONENT(WClipEvents, clip, events)
+MOSAIC_REFLECT_COMPONENT(WVar, name, type, value)
+MOSAIC_REFLECT_COMPONENT(WSample1D, clip, threshold)
+MOSAIC_REFLECT_COMPONENT(WSample2D, clip, x, y)
+MOSAIC_REFLECT_COMPONENT(WLayer, mask, weight_var, additive)
+MOSAIC_REFLECT_COMPONENT(WState, name, sub_graph)
+MOSAIC_REFLECT_COMPONENT(WCondition, var, op, value)
+MOSAIC_REFLECT_COMPONENT(WTransition, from, to, duration, exit_time, mode, conditions)
+MOSAIC_REFLECT_COMPONENT(WNode, kind, name, inputs, clip, loop, speed, x_var, y_var, weight_var,
+                         rate_var, sync_group, root_motion, samples_1d, samples_2d, layers, states,
+                         transitions, default_state, mask, joint_a, joint_b, joint_c, joint_a2,
+                         joint_b2, joint_c2, chain_joints, target_var, target_var2, pole_var,
+                         look_axis, look_max_angle_rad, fabrik_iterations, fabrik_tolerance,
+                         foot_lock_distance, foot_unlock_speed)
+MOSAIC_REFLECT_COMPONENT(WMaskEntry, joint, weight, include_descendants)
+MOSAIC_REFLECT_COMPONENT(WMask, name, default_weight, entries)
+MOSAIC_REFLECT_COMPONENT(WGraph, version, result_node, variables, nodes, masks, sub_graphs)
+MOSAIC_REFLECT_COMPONENT(WEvent, time, name, payload)
+MOSAIC_REFLECT_COMPONENT(WClipEvents, clip, events)
 
 namespace mosaic::animation {
 

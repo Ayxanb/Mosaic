@@ -36,10 +36,10 @@ struct Controls {
 
 } /* namespace hot_test */
 
-REFLECT_BEGIN(hot_test::Score)
-REFLECT_FIELD(total)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(hot_test::Score)
+MOSAIC_REFLECT_FIELD(total)
+MOSAIC_REFLECT_END()
 
-REFLECT_BEGIN(hot_test::Marker)
-REFLECT_FIELD(value)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(hot_test::Marker)
+MOSAIC_REFLECT_FIELD(value)
+MOSAIC_REFLECT_END()

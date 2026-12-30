@@ -36,13 +36,13 @@ MOSAIC_AUDIO_API AudioSettings CurrentAudioSettings(const Runtime &runtime);
 
 } // namespace mosaic::audio
 
-REFLECT_BEGIN(mosaic::audio::AudioSettings)
-REFLECT_FIELD(master_volume)
-REFLECT_FIELD(master_muted)
-REFLECT_FIELD(music_volume)
-REFLECT_FIELD(music_muted)
-REFLECT_FIELD(sfx_volume)
-REFLECT_FIELD(sfx_muted)
-REFLECT_FIELD(ui_volume)
-REFLECT_FIELD(ui_muted)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(mosaic::audio::AudioSettings)
+MOSAIC_REFLECT_FIELD(master_volume)
+MOSAIC_REFLECT_FIELD(master_muted)
+MOSAIC_REFLECT_FIELD(music_volume)
+MOSAIC_REFLECT_FIELD(music_muted)
+MOSAIC_REFLECT_FIELD(sfx_volume)
+MOSAIC_REFLECT_FIELD(sfx_muted)
+MOSAIC_REFLECT_FIELD(ui_volume)
+MOSAIC_REFLECT_FIELD(ui_muted)
+MOSAIC_REFLECT_END()

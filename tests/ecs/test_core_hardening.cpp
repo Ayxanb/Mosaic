@@ -26,7 +26,7 @@
 
 using namespace mosaic;
 
-/* REFLECT_BEGIN and REFLECT_ENUM on custom types inside a user namespace
+/* MOSAIC_REFLECT_BEGIN and MOSAIC_REFLECT_ENUM on custom types inside a user namespace
    must compile cleanly under GCC 12.2 -Werror. */
 namespace core_hardening_ns {
 
@@ -40,13 +40,13 @@ struct Payload {
 
 } /* namespace core_hardening_ns */
 
-REFLECT_ENUM(::core_hardening_ns::Mode, Idle, Active, Fault)
+MOSAIC_REFLECT_ENUM(::core_hardening_ns::Mode, Idle, Active, Fault)
 
-REFLECT_BEGIN(::core_hardening_ns::Payload)
-REFLECT_FIELD(id)
-REFLECT_FIELD(scale)
-REFLECT_FIELD(mode)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::core_hardening_ns::Payload)
+MOSAIC_REFLECT_FIELD(id)
+MOSAIC_REFLECT_FIELD(scale)
+MOSAIC_REFLECT_FIELD(mode)
+MOSAIC_REFLECT_END()
 
 namespace {
 
@@ -150,7 +150,7 @@ TEST_CASE("Core hardening: VmLinearArena overflow on Init/Alloc "
 }
 
 /* User-namespace reflection macros */
-TEST_CASE("Core hardening: REFLECT_BEGIN and REFLECT_ENUM work in "
+TEST_CASE("Core hardening: MOSAIC_REFLECT_BEGIN and MOSAIC_REFLECT_ENUM work in "
           "user namespace") {
   using core_hardening_ns::Mode;
   using core_hardening_ns::Payload;

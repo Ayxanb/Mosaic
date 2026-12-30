@@ -28,13 +28,13 @@ struct RenderMeshRefComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::RenderMeshRefComponent)
-REFLECT_FIELD(mesh)
-REFLECT_FIELD(material)
-REFLECT_FIELD(visible)
-REFLECT_FIELD(casts_shadow)
-REFLECT_FIELD(layer_mask)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::RenderMeshRefComponent)
+MOSAIC_REFLECT_FIELD(mesh)
+MOSAIC_REFLECT_FIELD(material)
+MOSAIC_REFLECT_FIELD(visible)
+MOSAIC_REFLECT_FIELD(casts_shadow)
+MOSAIC_REFLECT_FIELD(layer_mask)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::gfx_3d {
 

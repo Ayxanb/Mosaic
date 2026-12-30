@@ -89,9 +89,9 @@ struct Binding {
         continue;
       }
       if (owner.count != 0u) {
-        LOG_WARN(logcat::LogSerialize,
-                 "Dropping {} instances of unregistered component id {} with the module",
-                 owner.count, owner.id);
+        MOSAIC_LOG_WARN(logcat::LogSerialize,
+                        "Dropping {} instances of unregistered component id {} with the module",
+                        owner.count, owner.id);
       }
       world.ResetComponent(owner.id);
     }
@@ -109,9 +109,9 @@ struct Binding {
       for (const SavedComponent &component : *saved) {
         const serialize::ComponentTypeDesc *type = types->Find(component.name);
         if (!type || !type->add) {
-          LOG_WARN(logcat::LogSerialize,
-                   "Component '{}' is gone from the reloaded module; {} instances dropped",
-                   component.name, component.owners.size());
+          MOSAIC_LOG_WARN(logcat::LogSerialize,
+                          "Component '{}' is gone from the reloaded module; {} instances dropped",
+                          component.name, component.owners.size());
           continue;
         }
         if (!component.blob.empty()) {
@@ -127,9 +127,9 @@ struct Binding {
           continue;
         }
         if (!type->is_tag) {
-          LOG_WARN(logcat::LogSerialize,
-                   "Component '{}' has no reflected fields; restored with default values",
-                   component.name);
+          MOSAIC_LOG_WARN(logcat::LogSerialize,
+                          "Component '{}' has no reflected fields; restored with default values",
+                          component.name);
         }
         for (const ecs::Entity entity : component.owners)
           if (world.IsValid(entity))

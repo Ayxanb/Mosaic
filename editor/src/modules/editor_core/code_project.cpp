@@ -378,10 +378,10 @@ int main(int argc, char **argv) {{
                      "}} // namespace game::{}\n",
                      pascal, req.name);
   if (req.include_component) {
-    out += std::format("\nREFLECT_BEGIN(game::{}::{}State)\n"
-                       "  REFLECT_FIELD(active)\n"
-                       "  REFLECT_FIELD(rate)\n"
-                       "REFLECT_END()\n",
+    out += std::format("\nMOSAIC_REFLECT_BEGIN(game::{}::{}State)\n"
+                       "  MOSAIC_REFLECT_FIELD(active)\n"
+                       "  MOSAIC_REFLECT_FIELD(rate)\n"
+                       "MOSAIC_REFLECT_END()\n",
                        req.name, pascal);
   }
   return out;
@@ -771,9 +771,9 @@ Result<CreatedFilesResult> CreateCppFile(ProjectManager &project, const CreateCp
                          "}};\n",
                          type_name);
       hpp += CloseNamespace(ns);
-      hpp += std::format("\nREFLECT_BEGIN({})\n"
-                         "  REFLECT_FIELD(value)\n"
-                         "REFLECT_END()\n",
+      hpp += std::format("\nMOSAIC_REFLECT_BEGIN({})\n"
+                         "  MOSAIC_REFLECT_FIELD(value)\n"
+                         "MOSAIC_REFLECT_END()\n",
                          qualified_type);
     } else if (req.tmpl == CppFileTemplate::SystemPair) {
       hpp += "#include <mosaic/ecs/system.hpp>\n\n";

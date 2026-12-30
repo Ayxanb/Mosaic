@@ -18,8 +18,8 @@ LibHandle LoadSharedLibrary(PathArg path) {
   void *handle = dlopen(native.c_str(), RTLD_NOW | RTLD_LOCAL);
   if (!handle) {
     const char *err = dlerror();
-    LOG_ERROR(logcat::LogPlatform, "Loading shared library '{}' failed: {}", path.Utf8(),
-              err ? err : "unknown dlopen error");
+    MOSAIC_LOG_ERROR(logcat::LogPlatform, "Loading shared library '{}' failed: {}", path.Utf8(),
+                     err ? err : "unknown dlopen error");
   }
   return handle;
 }

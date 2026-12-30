@@ -175,14 +175,15 @@ void RebuildHierarchyDepthLevels(ecs::World &world) {
   if (!truncated && h.depth_entity_storage.size() < hierarchy_count)
     corrupt = true;
   if (corrupt)
-    LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Error, 10u,
-                  "Transform hierarchy has cyclic or shared sibling links; some entities keep "
-                  "stale world transforms");
+    MOSAIC_LOG_EVERY_SEC(
+        logcat::LogECS, ::mosaic::logging::Priority::Error, 10u,
+        "Transform hierarchy has cyclic or shared sibling links; some entities keep "
+        "stale world transforms");
   if (truncated)
-    LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Warning, 10u,
-                  "Transform hierarchy deeper than {} levels; deeper descendants keep stale "
-                  "world transforms",
-                  ecs::HierarchyCache::MAX_DEPTH);
+    MOSAIC_LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Warning, 10u,
+                         "Transform hierarchy deeper than {} levels; deeper descendants keep stale "
+                         "world transforms",
+                         ecs::HierarchyCache::MAX_DEPTH);
 
   h.rebuilt_version = rebuilding_version;
 }
@@ -248,10 +249,10 @@ void UpdateLocalTransforms(ecs::World &world, u64 frame_index) {
 
   world.View<const Local, ecs::Without<Computed>>().ForEachTable(
       [&](std::span<const ecs::Entity> entities, std::span<const Local>) {
-        LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Warning, 10u,
-                      "Entity {}v{} has TransformComponent but no WorldTransformComponent; "
-                      "it will not render",
-                      entities[0].index, entities[0].version);
+        MOSAIC_LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Warning, 10u,
+                             "Entity {}v{} has TransformComponent but no WorldTransformComponent; "
+                             "it will not render",
+                             entities[0].index, entities[0].version);
       });
 }
 

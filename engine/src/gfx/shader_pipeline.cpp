@@ -226,7 +226,7 @@ Result<rhi::ShaderHandle> LoadShaderModule(rhi::RhiDevice &device, const Assets 
   const std::string path = std::string(name).append(caps.shader_extension);
   if (assets != nullptr && push_constant_bytes != 0u) {
     if (auto size_ok = CheckStagePushBlock(*assets, path, push_constant_bytes); !size_ok) {
-      LOG_ERROR(logcat::LogRender, "{}", size_ok.error().message);
+      MOSAIC_LOG_ERROR(logcat::LogRender, "{}", size_ok.error().message);
       return std::unexpected(size_ok.error());
     }
   }
@@ -495,8 +495,8 @@ void ShaderPipeline::AttachHotReload(ShaderHotReloader &reloader, rhi::RhiDevice
                   : (pipe->kind_ == Kind::Fullscreen ? pipe->fullscreen_desc_.block_sizes
                                                      : pipe->compute_desc_.block_sizes);
           if (auto ok = ValidateReloadSidecar(ev.full_path, sizes); !ok) {
-            LOG_ERROR(logcat::LogRender, "Rejecting hot-reloaded shader '{}': {}", ev.name,
-                      ok.error().message);
+            MOSAIC_LOG_ERROR(logcat::LogRender, "Rejecting hot-reloaded shader '{}': {}", ev.name,
+                             ok.error().message);
             return false;
           }
           return static_cast<bool>(pipe->ReloadShader(device, ev.stage, ev.new_shader));

@@ -289,8 +289,8 @@ void ScreenshotOption::Submitted(rhi::TimelinePoint point) noexcept {
 VoidResult ScreenshotOption::Write(const CapturedImage &image) {
   MOSAIC_TRY(WritePng(path_, image));
   written_ = true;
-  LOG_INFO(logcat::LogRender, "Screenshot written to '{}' ({}x{})", path_, image.width,
-           image.height);
+  MOSAIC_LOG_INFO(logcat::LogRender, "Screenshot written to '{}' ({}x{})", path_, image.width,
+                  image.height);
   return {};
 }
 

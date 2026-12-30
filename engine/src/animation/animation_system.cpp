@@ -111,23 +111,24 @@ void EnsureGraphLoaded(ecs::AnimationGraphComponent &gc, const Assets *assets) {
     return;
   if (assets == nullptr) {
     gc.load_error = "no Assets service available to read the graph";
-    LOG_WARN(logcat::LogAnim, "Loading animation graph '{}' failed: {}; entity stays in bind pose",
-             gc.graph_path.Path(), gc.load_error);
+    MOSAIC_LOG_WARN(logcat::LogAnim,
+                    "Loading animation graph '{}' failed: {}; entity stays in bind pose",
+                    gc.graph_path.Path(), gc.load_error);
     return;
   }
   auto loaded = LoadGraph(*assets, gc.graph_path.Path());
   if (!loaded) {
     gc.load_error = loaded.error().message;
-    LOG_WARN(logcat::LogAnim, "Loading animation graph failed: {}; entity stays in bind pose",
-             gc.load_error);
+    MOSAIC_LOG_WARN(logcat::LogAnim,
+                    "Loading animation graph failed: {}; entity stays in bind pose", gc.load_error);
     return;
   }
   auto compiled = Compile(*loaded);
   if (!compiled) {
     gc.load_error = compiled.error().message;
-    LOG_WARN(logcat::LogAnim,
-             "Compiling animation graph '{}' failed: {}; entity stays in bind pose",
-             gc.graph_path.Path(), gc.load_error);
+    MOSAIC_LOG_WARN(logcat::LogAnim,
+                    "Compiling animation graph '{}' failed: {}; entity stays in bind pose",
+                    gc.graph_path.Path(), gc.load_error);
     return;
   }
   gc.def = std::make_shared<const AnimGraphDef>(std::move(*compiled));

@@ -211,9 +211,9 @@ struct Health {
   i32 value = 100;
 };
 
-REFLECT_BEGIN(Health)
-REFLECT_FIELD(value)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(Health)
+MOSAIC_REFLECT_FIELD(value)
+MOSAIC_REFLECT_END()
 
 namespace {
 

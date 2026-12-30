@@ -47,18 +47,18 @@ fs::path TempPath(const char *stem) {
 
 } /* namespace */
 
-REFLECT_COMPONENT(JsonViewTestChild, tag, count, values)
-REFLECT_COMPONENT(JsonViewTestNested, mode, weights, children)
+MOSAIC_REFLECT_COMPONENT(JsonViewTestChild, tag, count, values)
+MOSAIC_REFLECT_COMPONENT(JsonViewTestNested, mode, weights, children)
 
-REFLECT_BEGIN(JsonViewTestSettings)
-REFLECT_FIELD(volume)
-REFLECT_FIELD(muted)
-REFLECT_FIELD(retries)
-REFLECT_FIELD(seed)
-REFLECT_FIELD(label)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(JsonViewTestSettings)
+MOSAIC_REFLECT_FIELD(volume)
+MOSAIC_REFLECT_FIELD(muted)
+MOSAIC_REFLECT_FIELD(retries)
+MOSAIC_REFLECT_FIELD(seed)
+MOSAIC_REFLECT_FIELD(label)
+MOSAIC_REFLECT_END()
 
-TEST_CASE("JsonView: REFLECT_BEGIN registered the struct under its own name") {
+TEST_CASE("JsonView: MOSAIC_REFLECT_BEGIN registered the struct under its own name") {
   CHECK(std::string_view(Reflect<JsonViewTestSettings>::name) == "JsonViewTestSettings");
 }
 
@@ -296,10 +296,10 @@ struct JsonNamedModeHolder {
 };
 } /* namespace */
 
-REFLECT_ENUM(JsonNamedMode, Idle, Active)
-REFLECT_COMPONENT(JsonNamedModeHolder, mode)
+MOSAIC_REFLECT_ENUM(JsonNamedMode, Idle, Active)
+MOSAIC_REFLECT_COMPONENT(JsonNamedModeHolder, mode)
 
-TEST_CASE("Json reflection stores REFLECT_ENUM'd enums by name and rejects anything else") {
+TEST_CASE("Json reflection stores MOSAIC_REFLECT_ENUM'd enums by name and rejects anything else") {
   JsonNamedModeHolder holder{.mode = JsonNamedMode::Active};
   std::vector<core::JsonFieldView> fields;
   core::ForEachJsonField(holder, [&](core::JsonFieldView v) { fields.push_back(v); });

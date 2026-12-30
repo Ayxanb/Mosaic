@@ -143,7 +143,7 @@ struct ImGuiRenderer::Impl {
     const auto built = CreatePipeline(is_vertex ? event.new_shader : vertex_shader,
                                       is_vertex ? fragment_shader : event.new_shader);
     if (!built) {
-      LOG_WARN(LogImGui, "Reloading {} failed: {}", event.name, built.error().message);
+      MOSAIC_LOG_WARN(LogImGui, "Reloading {} failed: {}", event.name, built.error().message);
       return false;
     }
     rhi::ShaderHandle &shader = is_vertex ? vertex_shader : fragment_shader;

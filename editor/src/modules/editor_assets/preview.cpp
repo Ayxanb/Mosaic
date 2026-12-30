@@ -779,7 +779,7 @@ void Preview::DrawMesh(UiFrame &frame, const ThemeTokens &theme) {
     return {};
   }();
   if (!rendered) {
-    LOG_ERROR(LogAssets, "Cannot show '{}': {}", path_, rendered.error().message);
+    MOSAIC_LOG_ERROR(LogAssets, "Cannot show '{}': {}", path_, rendered.error().message);
     failure_ = rendered.error().message;
     return;
   }

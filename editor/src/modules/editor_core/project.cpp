@@ -213,8 +213,8 @@ VoidResult ProjectManager::Open(std::string_view directory) {
     config_ = std::move(*loaded);
     config_error_.clear();
   } else {
-    LOG_WARN(LogProject, "Cannot read .editor/project.json in '{}': {}", root_,
-             loaded.error().message);
+    MOSAIC_LOG_WARN(LogProject, "Cannot read .editor/project.json in '{}': {}", root_,
+                    loaded.error().message);
     config_ = {};
     config_error_ = std::move(loaded.error().message);
   }
@@ -399,8 +399,8 @@ void ProjectManager::ReloadConfig() {
       ++config_revision_;
     }
   } else {
-    LOG_WARN(LogProject, "Cannot reload .editor/project.json in '{}': {}", root_,
-             loaded.error().message);
+    MOSAIC_LOG_WARN(LogProject, "Cannot reload .editor/project.json in '{}': {}", root_,
+                    loaded.error().message);
     config_error_ = std::move(loaded.error().message);
   }
 }

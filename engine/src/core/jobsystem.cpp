@@ -770,7 +770,7 @@ bool Initialize(u32 worker_count) {
     g_state.workers.emplace_back(WorkerLoop, i);
   }
 
-  LOG_INFO(logcat::LogJobs, "Job system started: {} worker threads, 3 priority lanes", n);
+  MOSAIC_LOG_INFO(logcat::LogJobs, "Job system started: {} worker threads, 3 priority lanes", n);
   return true;
 }
 
@@ -920,7 +920,7 @@ JobSystemStats GetStats() noexcept {
 
 void DumpStats() {
   const JobSystemStats s = GetStats();
-  LOG_INFO(
+  MOSAIC_LOG_INFO(
       logcat::LogJobs, "Job stats: pop_own={} steal_ok={} steal_abort={} steal_try={} overflow={}",
       s.pop_own_successes, s.steal_successes, s.steal_aborts, s.steal_attempts, s.overflow_pushes);
 }

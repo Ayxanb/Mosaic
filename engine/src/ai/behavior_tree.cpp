@@ -303,8 +303,9 @@ BehaviorTreeBuilder &BehaviorTreeBuilder::End() {
 
 BehaviorTree BehaviorTreeBuilder::Build() {
   if (!open_.empty()) {
-    LOG_WARN(logcat::LogAI, "Behavior tree built with {} unclosed Push() block(s); closing them",
-             open_.size());
+    MOSAIC_LOG_WARN(logcat::LogAI,
+                    "Behavior tree built with {} unclosed Push() block(s); closing them",
+                    open_.size());
     open_.clear();
   }
   BehaviorTree t;

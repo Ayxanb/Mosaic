@@ -54,22 +54,22 @@ struct ColliderComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_ENUM(::mosaic::ecs::ColliderShape, Box, Sphere, Capsule, Cylinder, ConvexHull, Mesh,
-             InMemory)
-REFLECT_ENUM(::mosaic::ecs::MotionType, Static, Kinematic, Dynamic)
+MOSAIC_REFLECT_ENUM(::mosaic::ecs::ColliderShape, Box, Sphere, Capsule, Cylinder, ConvexHull, Mesh,
+                    InMemory)
+MOSAIC_REFLECT_ENUM(::mosaic::ecs::MotionType, Static, Kinematic, Dynamic)
 
-REFLECT_BEGIN(::mosaic::ecs::ColliderComponent)
-REFLECT_FIELD(shape)
-REFLECT_FIELD_META(half_extents, .unit = "m", .min = 0.0)
-REFLECT_FIELD_META(radius, .unit = "m", .min = 0.0)
-REFLECT_FIELD_META(half_height, .unit = "m", .min = 0.0)
-REFLECT_FIELD_META(restitution, .min = 0.0, .max = 1.0)
-REFLECT_FIELD_META(friction, .min = 0.0)
-REFLECT_FIELD(layer)
-REFLECT_FIELD(is_trigger)
-REFLECT_FIELD_META(offset, .unit = "m")
-REFLECT_FIELD_AS(rotation_euler, Angle)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::ColliderComponent)
+MOSAIC_REFLECT_FIELD(shape)
+MOSAIC_REFLECT_FIELD_META(half_extents, .unit = "m", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(radius, .unit = "m", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(half_height, .unit = "m", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(restitution, .min = 0.0, .max = 1.0)
+MOSAIC_REFLECT_FIELD_META(friction, .min = 0.0)
+MOSAIC_REFLECT_FIELD(layer)
+MOSAIC_REFLECT_FIELD(is_trigger)
+MOSAIC_REFLECT_FIELD_META(offset, .unit = "m")
+MOSAIC_REFLECT_FIELD_AS(rotation_euler, Angle)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -90,15 +90,15 @@ struct RigidbodyComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::RigidbodyComponent)
-REFLECT_FIELD(motion_type)
-REFLECT_FIELD_META(mass, .unit = "kg", .min = 0.0)
-REFLECT_FIELD(gravity_factor)
-REFLECT_FIELD_META(is_sensor, .label = "Is Sensor (deprecated)",
-                   .tooltip = "Use Is Trigger of the collider")
-REFLECT_FIELD(ccd)
-REFLECT_FIELD(enhanced_internal_edge_removal)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::RigidbodyComponent)
+MOSAIC_REFLECT_FIELD(motion_type)
+MOSAIC_REFLECT_FIELD_META(mass, .unit = "kg", .min = 0.0)
+MOSAIC_REFLECT_FIELD(gravity_factor)
+MOSAIC_REFLECT_FIELD_META(is_sensor, .label = "Is Sensor (deprecated)",
+                          .tooltip = "Use Is Trigger of the collider")
+MOSAIC_REFLECT_FIELD(ccd)
+MOSAIC_REFLECT_FIELD(enhanced_internal_edge_removal)
+MOSAIC_REFLECT_END()
 MOSAIC_ALLOW_DEPRECATED_END
 
 namespace mosaic::ecs {
@@ -127,19 +127,19 @@ struct JointComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_ENUM(::mosaic::ecs::JointType, Fixed, Hinge, Distance, Point)
+MOSAIC_REFLECT_ENUM(::mosaic::ecs::JointType, Fixed, Hinge, Distance, Point)
 
-REFLECT_BEGIN(::mosaic::ecs::JointComponent)
-REFLECT_FIELD(type)
-REFLECT_FIELD(connected_entity)
-REFLECT_FIELD(anchor_a)
-REFLECT_FIELD(anchor_b)
-REFLECT_FIELD(hinge_axis)
-REFLECT_FIELD(enable_limits)
-REFLECT_FIELD(min_limit)
-REFLECT_FIELD(max_limit)
-REFLECT_FIELD(enabled)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::JointComponent)
+MOSAIC_REFLECT_FIELD(type)
+MOSAIC_REFLECT_FIELD(connected_entity)
+MOSAIC_REFLECT_FIELD(anchor_a)
+MOSAIC_REFLECT_FIELD(anchor_b)
+MOSAIC_REFLECT_FIELD(hinge_axis)
+MOSAIC_REFLECT_FIELD(enable_limits)
+MOSAIC_REFLECT_FIELD(min_limit)
+MOSAIC_REFLECT_FIELD(max_limit)
+MOSAIC_REFLECT_FIELD(enabled)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -163,13 +163,13 @@ struct MeshColliderComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::MeshColliderComponent)
-REFLECT_FIELD_META(box_centers, .unit = "m")
-REFLECT_FIELD_META(box_half_extents, .unit = "m")
-REFLECT_FIELD_META(vertices, .unit = "m")
-REFLECT_FIELD(indices)
-REFLECT_FIELD(convex)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::MeshColliderComponent)
+MOSAIC_REFLECT_FIELD_META(box_centers, .unit = "m")
+MOSAIC_REFLECT_FIELD_META(box_half_extents, .unit = "m")
+MOSAIC_REFLECT_FIELD_META(vertices, .unit = "m")
+MOSAIC_REFLECT_FIELD(indices)
+MOSAIC_REFLECT_FIELD(convex)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -213,15 +213,16 @@ struct CharacterControllerComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::CharacterControllerComponent)
-REFLECT_FIELD_META(radius, .unit = "m", .min = 0.0)
-REFLECT_FIELD_META(half_height, .unit = "m", .min = 0.0)
-REFLECT_FIELD_META(max_slope, .hint = FieldHint::Angle, .min = 0.0, .max = glm::radians(90.0))
-REFLECT_FIELD_META(step_height, .unit = "m", .min = 0.0)
-REFLECT_FIELD(gravity_factor)
-REFLECT_FIELD(layer)
-REFLECT_FIELD_META(offset, .unit = "m")
-REFLECT_FIELD_META(crouch_half_height, .unit = "m", .min = 0.0)
-REFLECT_FIELD_META(coyote_time, .unit = "s", .min = 0.0)
-REFLECT_FIELD(enhanced_internal_edge_removal)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::CharacterControllerComponent)
+MOSAIC_REFLECT_FIELD_META(radius, .unit = "m", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(half_height, .unit = "m", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(max_slope, .hint = FieldHint::Angle, .min = 0.0,
+                          .max = glm::radians(90.0))
+MOSAIC_REFLECT_FIELD_META(step_height, .unit = "m", .min = 0.0)
+MOSAIC_REFLECT_FIELD(gravity_factor)
+MOSAIC_REFLECT_FIELD(layer)
+MOSAIC_REFLECT_FIELD_META(offset, .unit = "m")
+MOSAIC_REFLECT_FIELD_META(crouch_half_height, .unit = "m", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(coyote_time, .unit = "s", .min = 0.0)
+MOSAIC_REFLECT_FIELD(enhanced_internal_edge_removal)
+MOSAIC_REFLECT_END()

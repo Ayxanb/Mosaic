@@ -123,7 +123,7 @@ void AssetsPanel::Run(const char *command) {
   if (ran) {
     return;
   }
-  LOG_WARN(LogAssets, "{}", ran.error().message);
+  MOSAIC_LOG_WARN(LogAssets, "{}", ran.error().message);
   if (auto *notices = app_->Query<Notifications>()) {
     notices->Post("assets", NoticeLevel::Error, "That did not work", ran.error().message);
   }

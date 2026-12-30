@@ -2,6 +2,8 @@
 
 #include <mosaic/base/check.hpp>
 #include <mosaic/base/logging.hpp>
+#include <mosaic/base/reflect.hpp>
+#include <mosaic/core/profiler.hpp>
 
 #include <atomic>
 #include <chrono>
@@ -90,7 +92,7 @@ TEST_CASE("logging: lines written before Initialize reach sinks synchronously") 
   REQUIRE_FALSE(IsInitialized());
   {
     CapturingSink sink;
-    LOG_INFO(LogTest, "sync_fallback_entry {}", 7);
+    MOSAIC_LOG_INFO(LogTest, "sync_fallback_entry {}", 7);
     /* No flush needed: the fallback path writes on the calling thread. */
     std::scoped_lock lk(sink.mutex);
     bool found = false;
@@ -107,7 +109,7 @@ TEST_CASE("logging: Flush drains the queue in submission order") {
   CapturingSink sink;
   constexpr int kCount = 128;
   for (int i = 0; i < kCount; ++i)
-    LOG_INFO(LogTest, "order_seq_{}_end", i);
+    MOSAIC_LOG_INFO(LogTest, "order_seq_{}_end", i);
 
   const std::vector<std::string> matched = sink.Matching("order_seq_");
   REQUIRE(matched.size() == static_cast<size_t>(kCount));
@@ -125,7 +127,7 @@ TEST_CASE("logging: concurrent producers lose no messages") {
   for (int t = 0; t < kThreads; ++t) {
     workers.emplace_back([t]() {
       for (int i = 0; i < kPerThread; ++i)
-        LOG_INFO(LogTest, "mt_stress_t{}_i{}", t, i);
+        MOSAIC_LOG_INFO(LogTest, "mt_stress_t{}_i{}", t, i);
     });
   }
   for (auto &w : workers)
@@ -137,8 +139,8 @@ TEST_CASE("logging: line format carries level, thread, category and error locati
   PriorityGuard pg(Priority::Info);
   CapturingSink sink;
   SetCurrentThreadName("tester");
-  LOG_INFO(LogTest, "format_info_line");
-  LOG_ERROR(LogTest, "format_error_line");
+  MOSAIC_LOG_INFO(LogTest, "format_info_line");
+  MOSAIC_LOG_ERROR(LogTest, "format_error_line");
 
   const auto info = sink.Matching("format_info_line");
   const auto error = sink.Matching("format_error_line");
@@ -162,9 +164,9 @@ TEST_CASE("logging: category levels filter without evaluating arguments") {
 
   int evaluations = 0;
   auto side_effect = [&]() { return ++evaluations; };
-  LOG_INFO(cat_quiet, "quiet_filtered_{}", side_effect());
-  LOG_WARN(cat_quiet, "quiet_warn_visible {}", 42);
-  LOG_INFO(cat_loud, "loud_info_visible {}", 99);
+  MOSAIC_LOG_INFO(cat_quiet, "quiet_filtered_{}", side_effect());
+  MOSAIC_LOG_WARN(cat_quiet, "quiet_warn_visible {}", 42);
+  MOSAIC_LOG_INFO(cat_loud, "loud_info_visible {}", 99);
 
   CHECK(evaluations == 0);
   CHECK(sink.Matching("quiet_filtered_").empty());
@@ -217,14 +219,14 @@ TEST_CASE("logging: categories unregister on destruction") {
   CHECK(FindCategory("TestScoped") == nullptr);
 }
 
-TEST_CASE("logging: LOG_ONCE fires once across threads") {
+TEST_CASE("logging: MOSAIC_LOG_ONCE fires once across threads") {
   PriorityGuard pg(Priority::Info);
   CapturingSink sink;
   std::vector<std::thread> workers;
   for (int t = 0; t < 8; ++t) {
     workers.emplace_back([]() {
       for (int i = 0; i < 50; ++i)
-        LOG_ONCE(LogTest, Priority::Warning, "once_marker");
+        MOSAIC_LOG_ONCE(LogTest, Priority::Warning, "once_marker");
     });
   }
   for (auto &w : workers)
@@ -232,11 +234,11 @@ TEST_CASE("logging: LOG_ONCE fires once across threads") {
   CHECK(sink.Matching("once_marker").size() == 1u);
 }
 
-TEST_CASE("logging: LOG_EVERY_SEC rate-limits a call site") {
+TEST_CASE("logging: MOSAIC_LOG_EVERY_SEC rate-limits a call site") {
   PriorityGuard pg(Priority::Info);
   CapturingSink sink;
   for (int i = 0; i < 100; ++i)
-    LOG_EVERY_SEC(LogTest, Priority::Warning, 60u, "every_sec_marker {}", i);
+    MOSAIC_LOG_EVERY_SEC(LogTest, Priority::Warning, 60u, "every_sec_marker {}", i);
   const auto hits = sink.Matching("every_sec_marker");
   REQUIRE(hits.size() == 1u);
   CHECK(hits[0].find("every_sec_marker 0") != std::string::npos);
@@ -247,7 +249,7 @@ TEST_CASE("logging: oversized messages are cut with a byte-count marker") {
   CapturingSink sink;
   const Stats before = GetStats();
   const std::string payload(2000u, 'x');
-  LOG_INFO(LogTest, "truncation_marker {}", payload);
+  MOSAIC_LOG_INFO(LogTest, "truncation_marker {}", payload);
 
   const auto hits = sink.Matching("truncation_marker");
   REQUIRE(hits.size() == 1u);
@@ -257,10 +259,10 @@ TEST_CASE("logging: oversized messages are cut with a byte-count marker") {
   CHECK(GetStats().truncated > before.truncated);
 }
 
-TEST_CASE("logging: LOG_TEXT passes text through without formatting") {
+TEST_CASE("logging: MOSAIC_LOG_TEXT passes text through without formatting") {
   PriorityGuard pg(Priority::Info);
   CapturingSink sink;
-  LOG_TEXT(LogTest, Priority::Warning, "verbatim {braces} marker");
+  MOSAIC_LOG_TEXT(LogTest, Priority::Warning, "verbatim {braces} marker");
   CHECK(sink.Matching("verbatim {braces} marker").size() == 1u);
 }
 
@@ -271,10 +273,10 @@ TEST_CASE("logging: SetLogFile starts a session and rotates the previous one") {
 
   REQUIRE(SetLogFile(log_path).has_value());
   CHECK(std::filesystem::path(LogFilePath()) == log_path);
-  LOG_INFO(LogTest, "first_session_line");
+  MOSAIC_LOG_INFO(LogTest, "first_session_line");
   Flush();
   REQUIRE(SetLogFile(log_path).has_value());
-  LOG_INFO(LogTest, "second_session_line");
+  MOSAIC_LOG_INFO(LogTest, "second_session_line");
   Flush();
   REQUIRE(SetLogFile("").has_value());
   CHECK(LogFilePath().empty());
@@ -298,7 +300,7 @@ TEST_CASE("logging: size rotation caps backup files") {
   SetLogFileRotation(256u, 3u);
   REQUIRE(SetLogFile(log_path).has_value());
   for (int i = 0; i < 40; ++i)
-    LOG_INFO(LogTest, "rotation_payload_line_{:03}_abcdefghijklmnopqrstuvwxyz", i);
+    MOSAIC_LOG_INFO(LogTest, "rotation_payload_line_{:03}_abcdefghijklmnopqrstuvwxyz", i);
   Flush();
   REQUIRE(SetLogFile("").has_value());
   SetLogFileRotation(16u * 1024u * 1024u, 3u);
@@ -334,9 +336,9 @@ TEST_CASE("logging: ParsePriority accepts names case-insensitively") {
 
 TEST_CASE("logging: crash breadcrumbs hold recent lines oldest first") {
   PriorityGuard pg(Priority::Info);
-  LOG_INFO(LogTest, "crumb_marker_alpha");
-  LOG_INFO(LogTest, "crumb_marker_beta");
-  LOG_ERROR(LogTest, "crumb_marker_gamma");
+  MOSAIC_LOG_INFO(LogTest, "crumb_marker_alpha");
+  MOSAIC_LOG_INFO(LogTest, "crumb_marker_beta");
+  MOSAIC_LOG_ERROR(LogTest, "crumb_marker_gamma");
 
   const std::string text = ReadBreadcrumbs();
   const size_t a = text.find("crumb_marker_alpha");
@@ -478,3 +480,34 @@ TEST_CASE(
   CHECK(first.GetMinPriority() == Priority::Warning);
   CHECK(second.GetMinPriority() == Priority::Warning);
 }
+
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-pragma"
+#endif
+namespace old_macro_names {
+struct Sample {
+  i32 first = 1;
+  i32 second = 2;
+};
+} // namespace old_macro_names
+
+REFLECT_BEGIN(::old_macro_names::Sample)
+REFLECT_FIELD(first)
+REFLECT_FIELD(second)
+REFLECT_END()
+
+TEST_CASE("The macro names without the prefix still work") {
+  PROFILE_ZONE();
+  CapturingSink sink;
+  LOG_INFO(LogTest, "{}", "old name");
+  CHECK(sink.Matching("old name").size() == 1u);
+  i32 sum = 0;
+  const old_macro_names::Sample sample;
+  mosaic::Reflect<old_macro_names::Sample>::ForEachField(
+      sample, [&](const char *, const i32 &value, mosaic::FieldMeta) { sum += value; });
+  CHECK(sum == 3);
+}
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif

@@ -19,10 +19,10 @@ struct FuzzInventoryComponent {
   std::vector<u32> counts;
 };
 
-REFLECT_BEGIN(FuzzInventoryComponent)
-REFLECT_FIELD(label)
-REFLECT_FIELD(counts)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(FuzzInventoryComponent)
+MOSAIC_REFLECT_FIELD(label)
+MOSAIC_REFLECT_FIELD(counts)
+MOSAIC_REFLECT_END()
 
 namespace {
 

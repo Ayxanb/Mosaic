@@ -1,8 +1,8 @@
 #pragma once
 
 // Header-only reflection for components and enums. A component lists its fields
-// ONCE with REFLECT_COMPONENT (misspelled fields fail to compile); ForEachField
-// then visits each by name and reference. REFLECT_ENUM registers value<->name
+// ONCE with MOSAIC_REFLECT_COMPONENT (misspelled fields fail to compile); ForEachField
+// then visits each by name and reference. MOSAIC_REFLECT_ENUM registers value<->name
 // pairs for inspector dropdowns and name-based serialization. Zero cost unless
 // used. Lives in base (its only dependency) so every layer - core included -
 // can reflect its own types.
@@ -19,10 +19,10 @@
 
 namespace mosaic {
 
-template <typename T> struct Reflect; // Specialised per type via REFLECT_BEGIN/END below.
+template <typename T> struct Reflect; // Specialised per type via MOSAIC_REFLECT_BEGIN/END below.
 
-/// What a field holds where its type does not say, set with REFLECT_FIELD_AS or
-/// REFLECT_FIELD_META so that nothing guesses from the field's name.
+/// What a field holds where its type does not say, set with MOSAIC_REFLECT_FIELD_AS or
+/// MOSAIC_REFLECT_FIELD_META so that nothing guesses from the field's name.
 enum class FieldHint : u8 {
   None,
   Path,  ///< A string holding a file path. Serializers store it as a plain string.
@@ -64,7 +64,7 @@ template <typename T> inline constexpr bool kHasReflect = requires { Reflect<T>:
 
 } // namespace mosaic
 
-#define REFLECT_BEGIN(T)                                                                           \
+#define MOSAIC_REFLECT_BEGIN(T)                                                                    \
   namespace mosaic {                                                                               \
   template <> struct Reflect<T> {                                                                  \
     using Type = T;                                                                                \
@@ -74,14 +74,14 @@ template <typename T> inline constexpr bool kHasReflect = requires { Reflect<T>:
     template <typename Self, typename Fn>                                                          \
       requires std::same_as<std::remove_cvref_t<Self>, T>                                          \
     static void ForEachField(Self &&v, Fn &&fn) {
-#define REFLECT_FIELD(field) fn(#field, v.field, ::mosaic::FieldMeta{});
-#define REFLECT_FIELD_AS(field, field_hint)                                                        \
+#define MOSAIC_REFLECT_FIELD(field) fn(#field, v.field, ::mosaic::FieldMeta{});
+#define MOSAIC_REFLECT_FIELD_AS(field, field_hint)                                                 \
   fn(#field, v.field, ::mosaic::FieldMeta{.hint = ::mosaic::FieldHint::field_hint});
-/// REFLECT_FIELD_META(fov, .hint = FieldHint::Angle, .min = 0.1, .max = 3.0) with any members of
-/// FieldMeta, in their order.
-#define REFLECT_FIELD_META(field, ...) fn(#field, v.field, ::mosaic::FieldMeta{__VA_ARGS__});
+/// MOSAIC_REFLECT_FIELD_META(fov, .hint = FieldHint::Angle, .min = 0.1, .max = 3.0) with any
+/// members of FieldMeta, in their order.
+#define MOSAIC_REFLECT_FIELD_META(field, ...) fn(#field, v.field, ::mosaic::FieldMeta{__VA_ARGS__});
 
-#define REFLECT_END()                                                                              \
+#define MOSAIC_REFLECT_END()                                                                       \
   }                                                                                                \
   }                                                                                                \
   ;                                                                                                \
@@ -108,14 +108,14 @@ template <typename T> inline constexpr bool kHasReflect = requires { Reflect<T>:
   macro(a1) __VA_OPT__(MOSAIC_FOR_EACH_AGAIN MOSAIC_PE_PARENS(macro, __VA_ARGS__))
 #define MOSAIC_FOR_EACH_AGAIN() MOSAIC_FOR_EACH_HELPER
 
-/// Emit one REFLECT_FIELD per listed field name.
-#define MOSAIC_COMPONENT_REFLECT_FIELD(field) REFLECT_FIELD(field)
+/// Emit one MOSAIC_REFLECT_FIELD per listed field name.
+#define MOSAIC_COMPONENT_REFLECT_FIELD(field) MOSAIC_REFLECT_FIELD(field)
 
-/// REFLECT_COMPONENT(QualifiedType, field1, field2, ...) -> full Reflect<T> specialisation.
-#define REFLECT_COMPONENT(QualifiedType, ...)                                                      \
-  REFLECT_BEGIN(QualifiedType)                                                                     \
+/// MOSAIC_REFLECT_COMPONENT(QualifiedType, field1, field2, ...) -> full Reflect<T> specialisation.
+#define MOSAIC_REFLECT_COMPONENT(QualifiedType, ...)                                               \
+  MOSAIC_REFLECT_BEGIN(QualifiedType)                                                              \
   MOSAIC_FOR_EACH(MOSAIC_COMPONENT_REFLECT_FIELD, __VA_ARGS__)                                     \
-  REFLECT_END()
+  MOSAIC_REFLECT_END()
 
 // Enum reflection. Lookups are by value/name, so they don't care about
 // declaration order.
@@ -127,7 +127,7 @@ template <typename E> struct EnumEntry {
   E value;
 };
 
-/// Primary template: an enum with no REFLECT_ENUM is simply "not reflected".
+/// Primary template: an enum with no MOSAIC_REFLECT_ENUM is simply "not reflected".
 template <typename E> struct EnumReflect {
   static constexpr bool reflected = false;
 };
@@ -152,9 +152,9 @@ template <typename E> [[nodiscard]] inline bool EnumValue(std::string_view name,
   return false;
 }
 
-/// Values that JSON stores as one string. Every REFLECT_ENUM'd enum qualifies and is stored by
-/// enumerator name; specialise for other types. Write returns false for a value with no text form,
-/// Read for text it does not recognise.
+/// Values that JSON stores as one string. Every MOSAIC_REFLECT_ENUM'd enum qualifies and is stored
+/// by enumerator name; specialise for other types. Write returns false for a value with no text
+/// form, Read for text it does not recognise.
 template <typename T> struct TextCodec {
   static constexpr bool enabled = EnumReflect<T>::reflected;
   [[nodiscard]] static bool Write(const T &value, std::string &out) {
@@ -168,8 +168,8 @@ template <typename T> struct TextCodec {
 
 #define MOSAIC_ENUM_ENTRY(x) ::mosaic::EnumEntry<EnumReflectType>{#x, EnumReflectType::x},
 
-/// REFLECT_ENUM(Type, Val1, Val2, ...) at global scope - needs at least one value.
-#define REFLECT_ENUM(E, ...)                                                                       \
+/// MOSAIC_REFLECT_ENUM(Type, Val1, Val2, ...) at global scope - needs at least one value.
+#define MOSAIC_REFLECT_ENUM(E, ...)                                                                \
   namespace mosaic {                                                                               \
   template <> struct EnumReflect<E> {                                                              \
     using EnumReflectType = E;                                                                     \
@@ -181,3 +181,24 @@ template <typename T> struct TextCodec {
     }                                                                                              \
   };                                                                                               \
   }
+
+/// The names without the prefix, for one more release. Define MOSAIC_NO_UNPREFIXED_MACROS to leave
+/// them out, for example when another library has macros of the same name.
+#ifndef MOSAIC_NO_UNPREFIXED_MACROS
+#define REFLECT_BEGIN MOSAIC_REFLECT_BEGIN
+#define REFLECT_FIELD MOSAIC_REFLECT_FIELD
+#define REFLECT_FIELD_AS MOSAIC_REFLECT_FIELD_AS
+#define REFLECT_FIELD_META MOSAIC_REFLECT_FIELD_META
+#define REFLECT_END MOSAIC_REFLECT_END
+#define REFLECT_COMPONENT MOSAIC_REFLECT_COMPONENT
+#define REFLECT_ENUM MOSAIC_REFLECT_ENUM
+#ifdef __clang__
+#pragma clang deprecated(REFLECT_BEGIN, "use MOSAIC_REFLECT_BEGIN")
+#pragma clang deprecated(REFLECT_FIELD, "use MOSAIC_REFLECT_FIELD")
+#pragma clang deprecated(REFLECT_FIELD_AS, "use MOSAIC_REFLECT_FIELD_AS")
+#pragma clang deprecated(REFLECT_FIELD_META, "use MOSAIC_REFLECT_FIELD_META")
+#pragma clang deprecated(REFLECT_END, "use MOSAIC_REFLECT_END")
+#pragma clang deprecated(REFLECT_COMPONENT, "use MOSAIC_REFLECT_COMPONENT")
+#pragma clang deprecated(REFLECT_ENUM, "use MOSAIC_REFLECT_ENUM")
+#endif
+#endif

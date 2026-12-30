@@ -55,10 +55,10 @@ struct Sign {
 
 } // namespace check
 
-REFLECT_BEGIN(::check::Sign)
-REFLECT_FIELD(texture_path)
-REFLECT_FIELD(model_path)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::check::Sign)
+MOSAIC_REFLECT_FIELD(texture_path)
+MOSAIC_REFLECT_FIELD(model_path)
+MOSAIC_REFLECT_END()
 
 namespace {
 

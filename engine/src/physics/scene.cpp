@@ -529,8 +529,8 @@ VoidResult Scene::Initialize(const PhysicsConfig &config) {
   impl_->physics->SetContactListener(impl_->contacts.get());
 
   impl_->initialized = true;
-  LOG_INFO(logcat::LogPhysics, "Physics started: Jolt, {} bodies max, {} workers ({})", max_bodies,
-           nw, caller_cfg);
+  MOSAIC_LOG_INFO(logcat::LogPhysics, "Physics started: Jolt, {} bodies max, {} workers ({})",
+                  max_bodies, nw, caller_cfg);
   return {};
 }
 
@@ -698,8 +698,8 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     }
     if (!pending->shape || (pending->shape->MustBeStatic() &&
                             bi.GetMotionType(pending->body) != JPH::EMotionType::Static)) {
-      LOG_WARN(logcat::LogPhysics,
-               "Invalid collider update rejected; keeping the previous collider");
+      MOSAIC_LOG_WARN(logcat::LogPhysics,
+                      "Invalid collider update rejected; keeping the previous collider");
       return true;
     }
     const bool dynamic = bi.GetMotionType(pending->body) == JPH::EMotionType::Dynamic;
@@ -718,10 +718,11 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     /* A character controller owns its capsule - don't double-register. */
     if (world.Has<ecs::CharacterControllerComponent>(e)) {
       if (!impl_->warned_character_rigidbody) {
-        LOG_WARN(logcat::LogPhysics,
-                 "Entity {}v{}: Rigidbody/Collider ignored because its CharacterController owns "
-                 "the collision shape (reported once)",
-                 e.index, e.version);
+        MOSAIC_LOG_WARN(
+            logcat::LogPhysics,
+            "Entity {}v{}: Rigidbody/Collider ignored because its CharacterController owns "
+            "the collision shape (reported once)",
+            e.index, e.version);
         impl_->warned_character_rigidbody = true;
       }
       continue;
@@ -735,8 +736,9 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
 
     /* Enforce Jolt constraints */
     if (col->shape == ecs::ColliderShape::Mesh && motion != ecs::MotionType::Static) {
-      LOG_WARN(logcat::LogPhysics, "Entity {}v{}: mesh colliders must be Static; forcing Static",
-               e.index, e.version);
+      MOSAIC_LOG_WARN(logcat::LogPhysics,
+                      "Entity {}v{}: mesh colliders must be Static; forcing Static", e.index,
+                      e.version);
       motion = ecs::MotionType::Static;
     }
     if (col->shape == ecs::ColliderShape::InMemory && motion != ecs::MotionType::Static) {
@@ -744,9 +746,10 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
       const bool tri_mesh =
           mcc && mcc->box_centers.empty() && !mcc->vertices.empty() && !mcc->convex;
       if (tri_mesh) {
-        LOG_WARN(logcat::LogPhysics,
-                 "Entity {}v{}: in-memory triangle-mesh colliders must be Static; forcing Static",
-                 e.index, e.version);
+        MOSAIC_LOG_WARN(
+            logcat::LogPhysics,
+            "Entity {}v{}: in-memory triangle-mesh colliders must be Static; forcing Static",
+            e.index, e.version);
         motion = ecs::MotionType::Static;
       }
     }
@@ -793,10 +796,11 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     /* Create now, add to the broad-phase in one batch below. */
     JPH::Body *body = bi.CreateBody(bcs);
     if (!body) {
-      LOG_WARN(logcat::LogPhysics,
-               "Entity {}v{}: creating physics body failed (body limit reached); entity has no "
-               "physics body",
-               e.index, e.version);
+      MOSAIC_LOG_WARN(
+          logcat::LogPhysics,
+          "Entity {}v{}: creating physics body failed (body limit reached); entity has no "
+          "physics body",
+          e.index, e.version);
       continue;
     }
 
