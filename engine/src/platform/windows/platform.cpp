@@ -5,26 +5,24 @@
 #if MOSAIC_WINDOWS_TU
 
 #include "platform_log.hpp"
+#include "platform_state.hpp"
 #include <mosaic/platform/filesystem.hpp>
-#include <mosaic/platform/platform.hpp>
 
 namespace mosaic::platform {
-
-PlatformState g_platform_state = {};
 
 /* QPC epoch - set once in Initialize, used only by GetTimeNS. */
 static u64 s_start_ticks = 0;
 static bool s_timer_period_set = false;
 
 bool Initialize() {
-  if (g_platform_state.perf_frequency != 0) {
+  if (detail::State().perf_frequency != 0) {
     LOG_DEBUG(logcat::LogPlatform, "Platform already initialized; ignoring repeat call");
     return true;
   }
 
   LARGE_INTEGER freq;
   QueryPerformanceFrequency(&freq);
-  g_platform_state.perf_frequency = static_cast<u64>(freq.QuadPart);
+  detail::State().perf_frequency = static_cast<u64>(freq.QuadPart);
 
   LARGE_INTEGER now;
   QueryPerformanceCounter(&now);
@@ -40,7 +38,7 @@ bool Initialize() {
       timeEndPeriod(1);
       s_timer_period_set = false;
     }
-    g_platform_state = {};
+    detail::State() = {};
     s_start_ticks = 0;
     return false;
   }
@@ -55,17 +53,17 @@ void Shutdown() {
     s_timer_period_set = false;
   }
   console::Close();
-  g_platform_state = {};
+  detail::State() = {};
   LOG_DEBUG(logcat::LogPlatform, "Platform shut down");
 }
 
 u64 GetTimeNS() {
-  if (g_platform_state.perf_frequency == 0)
+  if (detail::State().perf_frequency == 0)
     return 0;
   LARGE_INTEGER now;
   QueryPerformanceCounter(&now);
   const u64 elapsed = static_cast<u64>(now.QuadPart) - s_start_ticks;
-  const auto frequency = g_platform_state.perf_frequency;
+  const auto frequency = detail::State().perf_frequency;
   return (elapsed / frequency) * 1'000'000'000ull +
          ((elapsed % frequency) * 1'000'000'000ull) / frequency;
 }

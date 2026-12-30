@@ -163,7 +163,7 @@ mosaic::Result<mosaic::ai::TiledNavMesh> BuildArenaNavMesh(const mosaic::ecs::Wo
        world.View<const mosaic::ecs::ColliderComponent, const mosaic::ecs::RigidbodyComponent,
                   const mosaic::ecs::WorldTransformComponent>()) {
     (void)e;
-    if (col.shape != mosaic::ecs::ColliderShape::Box || col.is_trigger || rb.is_sensor ||
+    if (col.shape != mosaic::ecs::ColliderShape::Box || col.is_trigger ||
         rb.motion_type != mosaic::ecs::MotionType::Static) {
       continue;
     }

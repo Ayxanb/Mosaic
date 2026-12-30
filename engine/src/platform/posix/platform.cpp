@@ -1,22 +1,20 @@
 #include <mosaic/base/defines.hpp>
 #if !defined(MOSAIC_PLATFORM_WINDOWS)
 
-#include <mosaic/platform/platform.hpp>
-
 #include <chrono>
 #include <cstdio>
 #include <thread>
 
+#include "platform_state.hpp"
+
 namespace mosaic::platform {
 
-PlatformState g_platform_state{};
-
 bool Initialize() {
-  g_platform_state.perf_frequency = 1'000'000'000ull;
+  detail::State().perf_frequency = 1'000'000'000ull;
   return true;
 }
 
-void Shutdown() { g_platform_state = {}; }
+void Shutdown() { detail::State() = {}; }
 
 u64 GetTimeNS() {
   using Clock = std::chrono::steady_clock;

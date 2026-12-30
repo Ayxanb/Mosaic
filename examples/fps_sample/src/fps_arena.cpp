@@ -268,7 +268,6 @@ BoostPadHandles SpawnBoostPad(mosaic::ecs::World &world, const glm::vec3 &pad_po
 
     auto &rb = world.Add<mosaic::ecs::RigidbodyComponent>(out.trigger);
     rb.motion_type = mosaic::ecs::MotionType::Static;
-    rb.is_sensor = true;
   }
 
   return out;

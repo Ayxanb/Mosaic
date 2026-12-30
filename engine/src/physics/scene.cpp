@@ -774,7 +774,9 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
 
     /* Build creation settings */
     JPH::BodyCreationSettings bcs(shape, pos, rot, ToJph(motion), EffectiveLayer(*col, motion));
-    bcs.mIsSensor = rb.is_sensor || col->is_trigger;
+    MOSAIC_ALLOW_DEPRECATED_BEGIN
+    bcs.mIsSensor = col->is_trigger || rb.is_sensor;
+    MOSAIC_ALLOW_DEPRECATED_END
     bcs.mGravityFactor = rb.gravity_factor;
     bcs.mFriction = col->friction;
     bcs.mRestitution = col->restitution;
@@ -930,13 +932,6 @@ std::span<const TriggerEvent> Scene::TriggerEvents() const {
 /* Ray casting & overlap queries */
 
 bool Scene::RayCast(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance,
-                    RayHit &out_hit, u32 layer_mask) const {
-  QueryFilter filter{};
-  filter.layer_mask = layer_mask;
-  return RayCast(origin, direction, max_distance, out_hit, filter);
-}
-
-bool Scene::RayCast(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance,
                     RayHit &out_hit, const QueryFilter &filter) const {
   if (!impl_ || !impl_->initialized || max_distance <= 0.0f)
     return false;
@@ -971,13 +966,6 @@ bool Scene::RayCast(const glm::vec3 &origin, const glm::vec3 &direction, f32 max
     out_hit.normal = ToGlm(lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, p));
   }
   return true;
-}
-
-u32 Scene::RayCastAll(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance,
-                      std::span<RayHit> out_hits, u32 layer_mask) const {
-  QueryFilter filter{};
-  filter.layer_mask = layer_mask;
-  return RayCastAll(origin, direction, max_distance, out_hits, filter);
 }
 
 u32 Scene::RayCastAll(const glm::vec3 &origin, const glm::vec3 &direction, f32 max_distance,
@@ -1031,13 +1019,6 @@ u32 Scene::RayCastAll(const glm::vec3 &origin, const glm::vec3 &direction, f32 m
 }
 
 bool Scene::SweepSphere(const glm::vec3 &origin, f32 radius, const glm::vec3 &direction,
-                        f32 max_distance, RayHit &out_hit, u32 layer_mask) const {
-  QueryFilter filter{};
-  filter.layer_mask = layer_mask;
-  return SweepSphere(origin, radius, direction, max_distance, out_hit, filter);
-}
-
-bool Scene::SweepSphere(const glm::vec3 &origin, f32 radius, const glm::vec3 &direction,
                         f32 max_distance, RayHit &out_hit, const QueryFilter &filter) const {
   if (!IsInitialized() || radius <= 0.0f || max_distance <= 0.0f)
     return false;
@@ -1080,13 +1061,6 @@ bool Scene::SweepSphere(const glm::vec3 &origin, f32 radius, const glm::vec3 &di
 }
 
 u32 Scene::OverlapSphere(const glm::vec3 &center, f32 radius, std::span<ecs::Entity> out,
-                         u32 layer_mask) const {
-  QueryFilter filter{};
-  filter.layer_mask = layer_mask;
-  return OverlapSphere(center, radius, out, filter);
-}
-
-u32 Scene::OverlapSphere(const glm::vec3 &center, f32 radius, std::span<ecs::Entity> out,
                          const QueryFilter &filter) const {
   if (!impl_ || !impl_->initialized || out.empty())
     return 0;
@@ -1126,13 +1100,6 @@ u32 Scene::OverlapSphere(const glm::vec3 &center, f32 radius, std::span<ecs::Ent
       out[n++] = e;
   }
   return n;
-}
-
-u32 Scene::OverlapBox(const glm::vec3 &center, const glm::vec3 &half_extents,
-                      const glm::quat &rotation, std::span<ecs::Entity> out, u32 layer_mask) const {
-  QueryFilter filter{};
-  filter.layer_mask = layer_mask;
-  return OverlapBox(center, half_extents, rotation, out, filter);
 }
 
 u32 Scene::OverlapBox(const glm::vec3 &center, const glm::vec3 &half_extents,

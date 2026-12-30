@@ -376,7 +376,8 @@ TEST_CASE("on_unload cleans up after a load that failed") {
   ReloadHooks hooks{};
   hooks.module_id = module_id;
   hooks.before_unload = [&](App &, void *image) {
-    host.runtime.GetWorld().RemoveHooksIf(
+    mosaic::ecs::detail::WorldAccess::RemoveHooksIf(
+        host.runtime.GetWorld(),
         [](const void *code, void *lib) { return platform::AddressInLibrary(lib, code); }, image);
     host.runtime.UnregisterModule(module_id);
     host.types.UnregisterModule(module_id);

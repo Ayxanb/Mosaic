@@ -74,15 +74,10 @@ using DecodedCompressedTexture = DecodedTexture;
 [[nodiscard]] MOSAIC_ASSETS_API std::expected<DecodedImage, mosaic::Error>
 DecodeImageFromMemory(std::span<const u8> encoded_bytes, bool flip_vertical = false);
 
-/// Decodes a KTX2 container (supercompressionScheme == None) from memory into
-/// GPU-ready mip levels supporting VkFormat RGBA8/BGRA8 and BC1/BC3/BC4/BC5/BC7
-/// block-compressed formats. The file must be spec-conforming: a basic Data
-/// Format Descriptor matching vkFormat, and tightly sized, aligned,
-/// non-overlapping levels stored smallest first.
-[[nodiscard]] MOSAIC_ASSETS_API std::expected<DecodedTexture, mosaic::Error>
 /// Decodes a KTX2 file without supercompression, in RGBA8/BGRA8 or BC1/3/4/5/7. The file must be
 /// conforming: a basic Data Format Descriptor matching vkFormat, and tightly sized, aligned,
 /// non-overlapping levels stored smallest first.
+[[nodiscard]] MOSAIC_ASSETS_API std::expected<DecodedTexture, mosaic::Error>
 DecodeKtx2FromMemory(std::span<const u8> ktx2_bytes);
 
 /// Decodes a DDS container (standard 124-byte DDS_HEADER + optional 20-byte

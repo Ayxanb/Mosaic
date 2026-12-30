@@ -66,3 +66,38 @@ TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture")
   input::SetCaptureMouse(false);
   input::detail::ResetState();
 }
+
+TEST_CASE("Mouse accessors follow the state that the backend feeds") {
+  input::detail::ResetState();
+  input::Update();
+  input::detail::ProcessMouseMove(12, 34);
+  input::detail::ProcessMouseDeltaF(1.5f, -2.0f);
+  input::detail::ProcessMouseDeltaF(0.5f, 0.0f);
+  i32 x = 0;
+  i32 y = 0;
+  input::GetMousePosition(&x, &y);
+  CHECK(x == 12);
+  CHECK(y == 34);
+  f32 dx = 0.0f;
+  f32 dy = 0.0f;
+  input::GetMouseDeltaF(&dx, &dy);
+  CHECK(dx == doctest::Approx(2.0f));
+  CHECK(dy == doctest::Approx(-2.0f));
+
+  /* Captured, the mouse reports no movement and its buttons are up. */
+  input::detail::ProcessButton(input::Buttons::Left, true);
+  input::SetCaptureMouse(true);
+  input::GetMouseDeltaF(&dx, &dy);
+  CHECK(dx == 0.0f);
+  CHECK(input::IsButtonUp(input::Buttons::Left));
+  CHECK(input::IsButtonHeldRaw(input::Buttons::Left));
+  input::SetCaptureMouse(false);
+  CHECK(input::IsButtonPressed(input::Buttons::Left));
+
+  MOSAIC_ALLOW_DEPRECATED_BEGIN
+  CHECK(platform::g_platform_state.input.mouse_x == 12);
+  MOSAIC_ALLOW_DEPRECATED_END
+  input::detail::ResetState();
+  input::Update();
+  CHECK_FALSE(input::IsButtonHeldRaw(input::Buttons::Left));
+}

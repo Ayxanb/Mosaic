@@ -1,6 +1,7 @@
 set(MOSAIC_PLATFORM_SRCS
   events.cpp
   filesystem.cpp
+  input.cpp
 )
 
 set(MOSAIC_PLATFORM_PRIV_DEPS "")

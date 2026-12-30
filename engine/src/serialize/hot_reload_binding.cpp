@@ -43,7 +43,7 @@ struct Binding {
       return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                    "Cannot reload a module while a query is iterating"});
     }
-    for (const ecs::World::StorageOwner &owner : world.StorageOwners()) {
+    for (const ecs::detail::StorageOwner &owner : ecs::detail::WorldAccess::StorageOwners(world)) {
       if (owner.count != 0u && platform::AddressInLibrary(image, owner.code) &&
           !types->FindById(owner.id)) {
         return std::unexpected(
@@ -80,12 +80,12 @@ struct Binding {
     for (const auto &type : types->Types())
       if (type->owner_module == module_id)
         world.ResetComponent(type->type_id);
-    for (const ecs::World::StorageOwner &owner : world.StorageOwners()) {
+    for (const ecs::detail::StorageOwner &owner : ecs::detail::WorldAccess::StorageOwners(world)) {
       if (!platform::AddressInLibrary(image, owner.code))
         continue;
       const serialize::ComponentTypeDesc *type = types->FindById(owner.id);
       if (type && type->batch_default) {
-        world.RebindComponent(type->batch_default());
+        ecs::detail::WorldAccess::Rebind(world, type->batch_default());
         continue;
       }
       if (owner.count != 0u) {
@@ -95,7 +95,8 @@ struct Binding {
       }
       world.ResetComponent(owner.id);
     }
-    world.RemoveHooksIf(
+    ecs::detail::WorldAccess::RemoveHooksIf(
+        world,
         [](const void *code, void *library) { return platform::AddressInLibrary(library, code); },
         image);
     runtime->UnregisterModule(module_id);

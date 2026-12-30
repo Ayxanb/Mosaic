@@ -35,7 +35,7 @@ TEST_CASE("World hierarchy: adding a parent cannot invalidate the child's "
   const auto child = world.Create();
   const auto parent = world.Create();
   world.Add<ecs::HierarchyComponent>(child);
-  world.SparseStorage<ecs::HierarchyComponent>().dense.shrink_to_fit();
+  ecs::detail::WorldAccess::Sparse<ecs::HierarchyComponent>(world).dense.shrink_to_fit();
   REQUIRE(world::TrySetParent(world, child, parent));
   CHECK(world.Get<ecs::HierarchyComponent>(child).parent == parent);
   CHECK(world.Get<ecs::HierarchyComponent>(parent).first_child == child);
