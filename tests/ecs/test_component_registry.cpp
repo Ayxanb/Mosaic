@@ -1075,7 +1075,7 @@ TEST_CASE("TypeRegistry: unwrapped components with data and version fields decod
 TEST_CASE("ECS: private types with the same name in two files are different components") {
   CHECK(ecs::ComponentIdFor<SameNameState>() != core_hardening_ns::OtherStateId());
   CHECK(TypeIdOf<SameNameState>() != core_hardening_ns::OtherStateType());
-  CHECK(events::EventTypeID<SameNameState>() != core_hardening_ns::OtherStateEvent());
+  CHECK(events::detail::EventTypeID<SameNameState>() != core_hardening_ns::OtherStateEvent());
 
   ecs::World world;
   std::vector<Entity> mine;

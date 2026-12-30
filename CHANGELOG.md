@@ -34,18 +34,36 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Changed
 
+- **Breaking:** `find_package(Mosaic)` refuses a debug project with an optimized SDK and the reverse. Set `CMAKE_BUILD_TYPE` to match the SDK, or install an SDK from a preset of the other kind.
+- **Breaking:** functions that return `VoidResult` are `[[nodiscard]]`, among them `App::Provide`, `App::StepFixed`, `App::Shutdown` and all of `Schedule`. Check the result, or pass it on with `MOSAIC_TRY`.
+- **Breaking:** `Forward3DConfig::enable_water`, `enable_decals`, `enable_outlines` and `enable_particles_3d` are now `water`, `decals`, `outlines` and `particles_3d`, like the other features.
+- **Breaking:** the render pass classes, `rhi_pass_utils.hpp` and the buffers of `GpuScene` are [advanced API](docs/reference/versioning-and-abi.md#advanced-api), which may change in a minor release without a deprecation period.
+- The SDK no longer defines `JSON_NOEXCEPTION`, `JSON_HAS_FILESYSTEM` and `JSON_HAS_EXPERIMENTAL_FILESYSTEM` in projects that use it. A project that relied on them for its own nlohmann/json defines them itself.
+- `mosaic::u8`, `mosaic::f32` and the other number types are declared in `<mosaic/base/defines.hpp>`, not only in `<mosaic/app/schedule.hpp>`.
 - `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.
 - `DecalPass`, `OutlinePass` and `Particle3DPass` are created from a descriptor, like the other passes.
 - `--dump-graphs` logs the frame graph only when it changes, and every sample with a `RenderContext` honors it. `gfx::FrameGraph::Execute` is no longer `const`.
 - SDL3, zlib, volk and Assimp are downloaded as release archives and checked against a SHA-256. An installed volk is no longer used. Sanitizer builds compile their own zlib, and AddressSanitizer covers the third-party libraries that the build compiles.
-- `mosaic::TypeIdOf` is the only source of type identity. `base::TypeNameHash` is gone, `ecs::ComponentKeyFor`, `ResourceKeyFor` and `RelationKeyFor` are no longer `constexpr`, and `events::RegisterEventTypeID` takes a `TypeId`.
+- `mosaic::TypeIdOf` is the only source of type identity. `base::TypeNameHash` is gone and `ecs::ComponentKeyFor`, `ResourceKeyFor` and `RelationKeyFor` are no longer `constexpr`.
 - `gfx_3d::GpuScene::SubmitInstanced` and `InstancedBatch` have no `custom_data` any more: no shader read it as such. The fields of `GpuInstanceData` are named as in the shaders.
 - Shaders are named without the file extension: `"shaders/fade.fragment"` instead of `"shaders/fade.fragment.spv"`. This applies to `gfx::LoadShaderModule`, the `ShaderPipeline` descriptors, whose `*_spv` fields are now `*_shader`, the `shader_path` fields of the compute passes, and `ShaderHotReloader`, whose event has `name` instead of `filename`. `rhi::DeviceCaps` has the `shader_format` and `shader_extension` of the device, and `gfx::ValidateShaderBlockSizes` takes the caps.
 - An example is built only when every module it uses is enabled.
 - `engine/modules.json` lists every module with the modules it requires, and the CMake options, build order, SDK dependencies and layering check follow it. Turning a module off also turns off the modules that need it instead of failing. An RHI backend is a directory with a `backend.cmake`.
 
+### Deprecated
+
+These still work, and will be removed in the next minor release after this one.
+
+- `input::DrainTextInput` and `DrainRawKeyEvents`, which never emptied anything; call `GetTextInput` and `GetRawKeyEvents`.
+- `input::GetMouseDelta`; call `GetMouseDeltaF`, which returns nothing while the UI has the mouse.
+- `input::GetPreviousMousePosition`; keep the result of `GetMousePosition` from the frame before.
+- `input::ActionSet`, `InputMap`, `ActionRef` and `AxisRef`; call `ActionMap` and keep the ids that it returns.
+
 ### Removed
 
+- **Breaking:** `events::RegisterRaw`, `UnregisterRaw`, `DispatchRaw`, `EventTypeID`, `RegisterEventTypeID` and `ErasedHandler`, now in `events::detail`; call `Register`, `Unregister` and `Dispatch`.
+- **Breaking:** the namespace `input::internal`, now `input::detail`. To ignore the user's input, call `SetCaptureKeyboard` and `SetCaptureMouse`.
+- **Breaking:** the test hooks `ActionMap::InjectSynthetic*ForTest`, `ActionMap::ClearSyntheticGamepadsForTest` and `AsyncAssetLoader::NotifyFileChangedForTest`. They have no public replacement.
 - `setup.bat` and `scripts/setup.ps1`; use `install.ps1`.
 - `ui::UpdateUILayoutAndButtons`; call `ui::StepUI`.
 - `ecs::CommandBuffer::CreateDeferred` and `DeferredEntity`; pass the components to `Create`. Cached queries and the epochs behind them.

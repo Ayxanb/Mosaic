@@ -60,7 +60,7 @@ f32 NormAxis(Sint16 v) noexcept {
 
 } /* namespace */
 
-namespace internal {
+namespace detail {
 
 void OnSdlGamepadAdded(u32 instance_id) {
   EnsureGamepadInit();
@@ -101,7 +101,7 @@ void OnSdlGamepadRemoved(u32 instance_id) {
   }
 }
 
-} /* namespace internal */
+} /* namespace detail */
 
 void UpdateGamepads() {
   EnsureGamepadInit();

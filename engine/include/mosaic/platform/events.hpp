@@ -78,6 +78,8 @@ struct TextEditing {
   i32 length = 0;
 };
 
+/// The untyped bus behind Register, Unregister and Dispatch.
+namespace detail {
 /// Dense process-wide id for an event type; the same type yields the same id.
 MOSAIC_PLATFORM_API u32 RegisterEventTypeID(TypeId type);
 
@@ -96,6 +98,8 @@ MOSAIC_PLATFORM_API bool UnregisterRaw(u32 type_id, void *listener);
 /// until one returns true. Listeners unregistered (or cleared by Shutdown) before their turn are
 /// skipped. Handler order is unspecified after any removal.
 MOSAIC_PLATFORM_API void DispatchRaw(u32 type_id, const void *event);
+} // namespace detail
+
 /// Removes a listener from every event type.
 MOSAIC_PLATFORM_API void UnregisterAll(void *listener);
 
@@ -109,17 +113,17 @@ template <typename E, typename F> bool Register(void *listener, F &&fn) {
   static_assert(std::is_class_v<E>, "events::Register<E>: E must be a class type");
   static_assert(std::is_copy_constructible_v<std::decay_t<F>>,
                 "events::Register<E>: handler must be copy-constructible");
-  return RegisterRaw(EventTypeID<E>(), listener, [f = std::forward<F>(fn)](const void *p) -> bool {
-    return f(*static_cast<const E *>(p));
-  });
+  return detail::RegisterRaw(
+      detail::EventTypeID<E>(), listener,
+      [f = std::forward<F>(fn)](const void *p) -> bool { return f(*static_cast<const E *>(p)); });
 }
 
 template <typename E> bool Unregister(void *listener) {
-  return UnregisterRaw(EventTypeID<E>(), listener);
+  return detail::UnregisterRaw(detail::EventTypeID<E>(), listener);
 }
 
 template <typename E> MOSAIC_INLINE void Dispatch(const E &event) {
-  DispatchRaw(EventTypeID<E>(), &event);
+  detail::DispatchRaw(detail::EventTypeID<E>(), &event);
 }
 
 } // namespace mosaic::events

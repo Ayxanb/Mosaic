@@ -2,6 +2,7 @@
 
 #include <mosaic/base/json.hpp>
 #include <mosaic/input/actions.hpp>
+#include <mosaic/input/detail/synthetic_input.hpp>
 #include <mosaic/platform/input.hpp>
 
 #include <algorithm>
@@ -10,6 +11,7 @@
 
 using namespace mosaic;
 using input::Keys;
+using input::detail::SyntheticInput;
 
 namespace {
 
@@ -17,7 +19,7 @@ namespace {
 void Frame(input::ActionMap &actions, std::initializer_list<std::pair<Keys, bool>> events = {}) {
   input::Update();
   for (const auto &[key, pressed] : events)
-    input::internal::ProcessKey(key, pressed);
+    input::detail::ProcessKey(key, pressed);
   actions.UpdateActions();
 }
 
@@ -40,7 +42,7 @@ TEST_CASE("InputActions: register is idempotent, ids are stable") {
 
 TEST_CASE("InputActions: Down/Pressed/Released edges") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
 
   const u32 fire = actions.RegisterAction("test_fire");
   actions.BindKey(fire, Keys::F);
@@ -71,7 +73,7 @@ TEST_CASE("InputActions: Down/Pressed/Released edges") {
 
 TEST_CASE("InputActions: axis key pair gives -1/0/+1") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
 
   const u32 move = actions.RegisterAxis("test_move");
   actions.BindAxisKeys(move, Keys::D, Keys::A);
@@ -91,13 +93,13 @@ TEST_CASE("InputActions: axis key pair gives -1/0/+1") {
   Frame(actions, {{Keys::A, false}});
   CHECK(actions.AxisValue(move) == doctest::Approx(0.0f));
 
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.UpdateActions();
 }
 
 TEST_CASE("InputActions: contexts gate which actions sample") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
 
   const u32 gameplay = actions.RegisterContext("test_gameplay");
   const u32 menu = actions.RegisterContext("test_menu");
@@ -122,13 +124,13 @@ TEST_CASE("InputActions: contexts gate which actions sample") {
   CHECK_FALSE(actions.ActionPressed(accept));
 
   actions.SetActiveContext(input::kGlobalContext);
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.UpdateActions();
 }
 
 TEST_CASE("InputActions: bindings round-trip through .gbindings") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
 
   const u32 ctx = actions.RegisterContext("rt_ctx");
   const u32 act = actions.RegisterAction("rt_dash", ctx);
@@ -154,14 +156,14 @@ TEST_CASE("InputActions: bindings round-trip through .gbindings") {
   std::error_code ec;
   std::filesystem::remove(path, ec);
   actions.SetActiveContext(input::kGlobalContext);
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.UpdateActions();
 }
 
 TEST_CASE("InputActions: gamepad button rebind API - list/set/display, "
           "round-trips through .gbindings") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
 
   const u32 act = actions.RegisterAction("test_pad_action");
   CHECK(actions.ListActions().back().primary_pad_button == input::kNoGamepadButton);
@@ -206,7 +208,7 @@ TEST_CASE("InputActions: gamepad button rebind API - list/set/display, "
   }
   std::error_code ec;
   std::filesystem::remove(path, ec);
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.UpdateActions();
 }
 
@@ -236,7 +238,7 @@ TEST_CASE("InputActions: an action added after the file was saved keeps its defa
   CHECK_FALSE(actions.ActionDown(actions.FindAction("Jump")));
   Frame(actions, {{input::Keys::Space, false}, {input::Keys::J, true}});
   CHECK(actions.ActionDown(actions.FindAction("Jump")));
-  input::internal::ResetState();
+  input::detail::ResetState();
 }
 
 TEST_CASE("InputActions: an axis takes new keys and keeps its gamepad binding") {
@@ -256,18 +258,18 @@ TEST_CASE("InputActions: an axis takes new keys and keeps its gamepad binding") 
   CHECK(info.front().positive_key == input::Keys::L);
   CHECK(info.front().negative_key == input::Keys::J);
 
-  input::internal::ResetState();
-  input::internal::ProcessKey(input::Keys::D, true);
+  input::detail::ResetState();
+  input::detail::ProcessKey(input::Keys::D, true);
   actions.UpdateActions();
   CHECK(actions.AxisValue(axis) == 0.0f);
-  input::internal::ProcessKey(input::Keys::L, true);
+  input::detail::ProcessKey(input::Keys::L, true);
   actions.UpdateActions();
   CHECK(actions.AxisValue(axis) == 1.0f);
-  input::internal::ResetState();
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, -1.0f);
+  input::detail::ResetState();
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, -1.0f);
   actions.UpdateActions();
   CHECK(actions.AxisValue(axis) == -1.0f);
-  actions.ClearSyntheticGamepadsForTest();
+  SyntheticInput::ClearGamepads(actions);
 }
 
 TEST_CASE("InputActions: rebinding the same key twice does not accumulate (A7)") {
@@ -308,7 +310,7 @@ TEST_CASE("InputActions: rebinding the same key twice does not accumulate (A7)")
 
 TEST_CASE("InputActions: context stack push/pop/depth/reset and gating") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.ResetContextStack();
 
   CHECK(actions.ContextStackDepth() == 1u);
@@ -321,9 +323,9 @@ TEST_CASE("InputActions: context stack push/pop/depth/reset and gating") {
   const u32 jump_act = actions.RegisterAction("stack_jump_act", gameplay);
   const u32 resume_act = actions.RegisterAction("stack_resume_act", pause);
 
-  actions.InjectSyntheticActionPressForTest(global_act, true);
-  actions.InjectSyntheticActionPressForTest(jump_act, true);
-  actions.InjectSyntheticActionPressForTest(resume_act, true);
+  SyntheticInput::PressAction(actions, global_act, true);
+  SyntheticInput::PressAction(actions, jump_act, true);
+  SyntheticInput::PressAction(actions, resume_act, true);
 
   /* Push gameplay onto base global context. */
   actions.PushContext(gameplay);
@@ -371,30 +373,27 @@ TEST_CASE("InputActions: context stack push/pop/depth/reset and gating") {
   CHECK(actions.ContextStackDepth() == 1u);
   CHECK(actions.ActiveContext() == input::kGlobalContext);
 
-  actions.InjectSyntheticActionPressForTest(global_act, false);
-  actions.InjectSyntheticActionPressForTest(jump_act, false);
-  actions.InjectSyntheticActionPressForTest(resume_act, false);
+  SyntheticInput::PressAction(actions, global_act, false);
+  SyntheticInput::PressAction(actions, jump_act, false);
+  SyntheticInput::PressAction(actions, resume_act, false);
   actions.UpdateActions(0.016f);
 }
 
 TEST_CASE("InputActions: ActionHeldDuration accumulates and resets on release") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.ResetContextStack();
 
   const u32 charge = actions.RegisterAction("test_charge_hold");
-  input::ActionRef charge_ref(actions, "test_charge_hold");
 
-  actions.InjectSyntheticActionPressForTest(charge, false);
+  SyntheticInput::PressAction(actions, charge, false);
   actions.UpdateActions(0.05f);
   CHECK(actions.ActionHeldDuration(charge) == doctest::Approx(0.0f));
-  CHECK(charge_ref.HeldDuration() == doctest::Approx(0.0f));
 
-  actions.InjectSyntheticActionPressForTest(charge, true);
+  SyntheticInput::PressAction(actions, charge, true);
   actions.UpdateActions(0.10f);
   CHECK(actions.ActionDown(charge));
   CHECK(actions.ActionHeldDuration(charge) == doctest::Approx(0.10f));
-  CHECK(charge_ref.HeldDuration() == doctest::Approx(0.10f));
 
   actions.UpdateActions(0.25f);
   CHECK(actions.ActionHeldDuration(charge) == doctest::Approx(0.35f));
@@ -403,42 +402,40 @@ TEST_CASE("InputActions: ActionHeldDuration accumulates and resets on release") 
   CHECK(actions.ActionHeldDuration(charge) == doctest::Approx(0.50f));
 
   /* Releasing resets held duration back to zero. */
-  actions.InjectSyntheticActionPressForTest(charge, false);
+  SyntheticInput::PressAction(actions, charge, false);
   actions.UpdateActions(0.05f);
   CHECK_FALSE(actions.ActionDown(charge));
   CHECK(actions.ActionHeldDuration(charge) == doctest::Approx(0.0f));
-  CHECK(charge_ref.HeldDuration() == doctest::Approx(0.0f));
 }
 
 TEST_CASE("InputActions: ConsumeBufferedAction window, single-use, and expiry") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.ResetContextStack();
 
   const u32 dodge = actions.RegisterAction("test_dodge_buffer");
-  input::ActionRef dodge_ref(actions, "test_dodge_buffer");
 
-  actions.InjectSyntheticActionPressForTest(dodge, false);
+  SyntheticInput::PressAction(actions, dodge, false);
   actions.UpdateActions(0.05f);
   CHECK_FALSE(actions.ConsumeBufferedAction(dodge, 0.20f));
 
   /* Press on frame 1, release on frame 2, consume within window on frame 3. */
-  actions.InjectSyntheticActionPressForTest(dodge, true);
+  SyntheticInput::PressAction(actions, dodge, true);
   actions.UpdateActions(0.05f);
   CHECK(actions.ActionPressed(dodge));
 
-  actions.InjectSyntheticActionPressForTest(dodge, false);
+  SyntheticInput::PressAction(actions, dodge, false);
   actions.UpdateActions(0.05f); /* age = 0.05s */
   actions.UpdateActions(0.05f); /* age = 0.10s */
 
-  CHECK(dodge_ref.ConsumeBuffered(0.15f));
+  CHECK(actions.ConsumeBufferedAction(dodge, 0.15f));
   /* Second consumption must fail because the buffer is single-use. */
   CHECK_FALSE(actions.ConsumeBufferedAction(dodge, 0.15f));
 
   /* Press again and let the buffer window expire. */
-  actions.InjectSyntheticActionPressForTest(dodge, true);
+  SyntheticInput::PressAction(actions, dodge, true);
   actions.UpdateActions(0.05f); /* age = 0.0s */
-  actions.InjectSyntheticActionPressForTest(dodge, false);
+  SyntheticInput::PressAction(actions, dodge, false);
   actions.UpdateActions(0.10f); /* age = 0.10s */
   actions.UpdateActions(0.10f); /* age = 0.20s > 0.15s */
 
@@ -514,7 +511,7 @@ TEST_CASE("Input actions and context stacks are independent") {
 
 TEST_CASE("InputActions: scaled radial deadzone through ActionMap stick bindings") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.SetGamepadDeadzone(input::GamepadDeadzoneConfig{0.20f, 0.90f, 1.0f});
 
   const u32 move_x = actions.RegisterAxis("radial_move_x");
@@ -523,8 +520,8 @@ TEST_CASE("InputActions: scaled radial deadzone through ActionMap stick bindings
   actions.BindGamepadAxis(move_y, input::GamepadAxis::LeftY);
 
   /* Inside inner deadzone -> (0, 0). */
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, 0.10f);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftY, -0.10f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, 0.10f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftY, -0.10f);
   actions.UpdateActions();
   CHECK(actions.ReadStick(input::GamepadStick::Left).x == doctest::Approx(0.0f));
   CHECK(actions.ReadStick(input::GamepadStick::Left).y == doctest::Approx(0.0f));
@@ -533,8 +530,8 @@ TEST_CASE("InputActions: scaled radial deadzone through ActionMap stick bindings
 
   /* Pure diagonal just outside radial deadzone (each component < 0.20 so an
      axial deadzone would zero both, while radial produces a smooth diagonal). */
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, 0.18f);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftY, 0.18f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, 0.18f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftY, 0.18f);
   actions.UpdateActions();
   const f32 diag_mag = std::sqrt(0.18f * 0.18f + 0.18f * 0.18f);
   const f32 expected_scaled = (diag_mag - 0.20f) / (0.90f - 0.20f);
@@ -548,15 +545,15 @@ TEST_CASE("InputActions: scaled radial deadzone through ActionMap stick bindings
   CHECK(actions.MoveAxis2(move_x, move_y).y == doctest::Approx(expected_comp));
 
   /* Off-cardinal diagonal with small Y (< inner_deadzone) must NOT snap Y to 0. */
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, 0.55f);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftY, 0.12f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, 0.55f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftY, 0.12f);
   actions.UpdateActions();
   CHECK(actions.AxisValue(move_y) > 0.0f);
   CHECK(actions.AxisValue(move_x) > actions.AxisValue(move_y));
 
   /* Full deflection saturates cleanly to unit magnitude 1.0. */
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, 0.90f);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftY, 0.90f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, 0.90f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftY, 0.90f);
   actions.UpdateActions();
   const glm::vec2 full_stick = actions.ReadStick(input::GamepadStick::Left);
   CHECK(glm::length(full_stick) == doctest::Approx(1.0f));
@@ -572,13 +569,13 @@ TEST_CASE("InputActions: scaled radial deadzone through ActionMap stick bindings
   CHECK(d_out.x == doctest::Approx(0.60f));
   CHECK(d_out.y == doctest::Approx(0.80f));
 
-  actions.ClearSyntheticGamepadsForTest();
+  SyntheticInput::ClearGamepads(actions);
   actions.UpdateActions();
 }
 
 TEST_CASE("InputActions: MouseDeltaX/MouseDeltaY/MouseWheelY axis bindings with scale and invert") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
 
   const u32 look_x = actions.RegisterAxis("mouse_look_x");
   const u32 look_y = actions.RegisterAxis("mouse_look_y");
@@ -591,9 +588,9 @@ TEST_CASE("InputActions: MouseDeltaX/MouseDeltaY/MouseWheelY axis bindings with 
   actions.BindMouseAxis(hscroll, input::MouseAxis::MouseWheelX, 1.5f, true);
 
   input::Update();
-  input::internal::ProcessMouseDeltaF(12.0f, -8.0f);
-  input::internal::ProcessMouseWheel(3);
-  input::internal::ProcessMouseHWheel(-2);
+  input::detail::ProcessMouseDeltaF(12.0f, -8.0f);
+  input::detail::ProcessMouseWheel(3);
+  input::detail::ProcessMouseHWheel(-2);
   actions.UpdateActions();
 
   /* Unbounded scaled mouse delta: 12 * 0.25 = 3.0; inverted Y: -8 * 0.50 * -1 = +4.0. */
@@ -618,8 +615,8 @@ TEST_CASE("InputActions: MouseDeltaX/MouseDeltaY/MouseWheelY axis bindings with 
   REQUIRE(actions.LoadBindings(path));
 
   input::Update();
-  input::internal::ProcessMouseDeltaF(10.0f, 4.0f);
-  input::internal::ProcessMouseWheel(-1);
+  input::detail::ProcessMouseDeltaF(10.0f, 4.0f);
+  input::detail::ProcessMouseWheel(-1);
   actions.UpdateActions();
   CHECK(actions.AxisValue(look_x) == doctest::Approx(2.5f));
   CHECK(actions.AxisValue(look_y) == doctest::Approx(-2.0f));
@@ -627,14 +624,14 @@ TEST_CASE("InputActions: MouseDeltaX/MouseDeltaY/MouseWheelY axis bindings with 
 
   std::error_code ec;
   std::filesystem::remove(path, ec);
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.UpdateActions();
 }
 
 TEST_CASE(
     "InputActions: chorded Ctrl+S suppresses bare S while unbound Shift+W still triggers bare W") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
 
   const u32 save = actions.RegisterAction("Save");
   const u32 move_back = actions.RegisterAction("MoveBack");
@@ -646,8 +643,8 @@ TEST_CASE(
 
   /* Frame 1: press Ctrl+S -> Save triggers, bare MoveBack does NOT leak. */
   input::Update();
-  input::internal::ProcessKey(Keys::LControl, true);
-  input::internal::ProcessKey(Keys::S, true);
+  input::detail::ProcessKey(Keys::LControl, true);
+  input::detail::ProcessKey(Keys::S, true);
   actions.UpdateActions();
   CHECK(actions.ActionDown(save));
   CHECK(actions.ActionPressed(save));
@@ -656,21 +653,21 @@ TEST_CASE(
 
   /* Release Ctrl+S. */
   input::Update();
-  input::internal::ProcessKey(Keys::S, false);
-  input::internal::ProcessKey(Keys::LControl, false);
+  input::detail::ProcessKey(Keys::S, false);
+  input::detail::ProcessKey(Keys::LControl, false);
   actions.UpdateActions();
   CHECK_FALSE(actions.ActionDown(save));
   CHECK_FALSE(actions.ActionDown(move_back));
 
   /* Frame 3: press Shift+W with no Shift+W chord bound -> bare MoveForward fires. */
   input::Update();
-  input::internal::ProcessKey(Keys::LShift, true);
-  input::internal::ProcessKey(Keys::W, true);
+  input::detail::ProcessKey(Keys::LShift, true);
+  input::detail::ProcessKey(Keys::W, true);
   actions.UpdateActions();
   CHECK(actions.ActionDown(move_forward));
   CHECK(actions.ActionPressed(move_forward));
 
-  input::internal::ResetState();
+  input::detail::ResetState();
   actions.UpdateActions();
 }
 
@@ -784,7 +781,7 @@ TEST_CASE("InputActions: unknown and out-of-range binding values are rejected wi
 
 TEST_CASE("InputActions: every connected gamepad is read unless one is selected") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
   const u32 jump = actions.RegisterAction("pad_jump");
   const u32 move = actions.RegisterAxis("pad_move");
   const u32 aim = actions.RegisterAxis("pad_aim");
@@ -793,10 +790,10 @@ TEST_CASE("InputActions: every connected gamepad is read unless one is selected"
   actions.BindGamepadAxis(aim, input::GamepadAxis::RightTrigger);
   actions.SetGamepadDeadzone(input::GamepadDeadzoneConfig{0.0f, 1.0f, 1.0f});
 
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, 0.25f, 0u);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, -0.75f, 2u);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::RightTrigger, 0.5f, 0u);
-  actions.InjectSyntheticGamepadButtonForTest(input::GamepadButton::A, true, 2u);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, 0.25f, 0u);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, -0.75f, 2u);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::RightTrigger, 0.5f, 0u);
+  SyntheticInput::SetGamepadButton(actions, input::GamepadButton::A, true, 2u);
   actions.UpdateActions();
   CHECK(actions.ActionDown(jump));
   CHECK(actions.AxisValue(move) == doctest::Approx(-0.75f));
@@ -818,14 +815,14 @@ TEST_CASE("InputActions: every connected gamepad is read unless one is selected"
 
 TEST_CASE("InputActions: UI gamepad capture silences pad buttons, sticks and triggers") {
   input::ActionMap actions;
-  input::internal::ResetState();
+  input::detail::ResetState();
   const u32 jump = actions.RegisterAction("capture_jump");
   const u32 move = actions.RegisterAxis("capture_move");
   actions.BindGamepadButton(jump, input::GamepadButton::A);
   actions.BindGamepadAxis(move, input::GamepadAxis::LeftX);
-  actions.InjectSyntheticGamepadButtonForTest(input::GamepadButton::A, true);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftX, 1.0f);
-  actions.InjectSyntheticGamepadAxisForTest(input::GamepadAxis::LeftTrigger, 1.0f);
+  SyntheticInput::SetGamepadButton(actions, input::GamepadButton::A, true);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftX, 1.0f);
+  SyntheticInput::SetGamepadAxis(actions, input::GamepadAxis::LeftTrigger, 1.0f);
   actions.UpdateActions();
   CHECK(actions.ActionDown(jump));
   CHECK(actions.AxisValue(move) == doctest::Approx(1.0f));
@@ -861,14 +858,14 @@ TEST_CASE("InputActions: higher-specificity chord suppresses shorter chord and k
   actions.BindKey(save_as, Keys::S, input::KeyModifiers::Control | input::KeyModifiers::Shift);
   actions.BindAxisKeys(move, Keys::W, Keys::S);
 
-  input::internal::ProcessKey(Keys::LControl, true);
-  input::internal::ProcessKey(Keys::LShift, true);
-  input::internal::ProcessKey(Keys::S, true);
+  input::detail::ProcessKey(Keys::LControl, true);
+  input::detail::ProcessKey(Keys::LShift, true);
+  input::detail::ProcessKey(Keys::S, true);
   actions.UpdateActions();
   CHECK(actions.ActionDown(save_as));
   CHECK_FALSE(actions.ActionDown(save));
   CHECK(actions.AxisValue(move) == doctest::Approx(0.0f));
-  input::internal::ProcessKey(Keys::S, false);
-  input::internal::ProcessKey(Keys::LShift, false);
-  input::internal::ProcessKey(Keys::LControl, false);
+  input::detail::ProcessKey(Keys::S, false);
+  input::detail::ProcessKey(Keys::LShift, false);
+  input::detail::ProcessKey(Keys::LControl, false);
 }

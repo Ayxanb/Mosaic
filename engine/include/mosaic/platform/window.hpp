@@ -127,7 +127,7 @@ using HitTestFn = std::function<HitTest(i32 x, i32 y)>;
 MOSAIC_PLATFORM_API bool SetHitTestCallback(WindowHandle, HitTestFn fn);
 
 /// Turns text input on or off, and the system's input method or on-screen keyboard with it. It is
-/// on when a window opens; without it input::DrainTextInput gets no characters. Returns false for a
+/// on when a window opens; without it input::GetTextInput gets no characters. Returns false for a
 /// dead handle or without graphics.
 MOSAIC_PLATFORM_API bool SetTextInput(WindowHandle, bool on);
 /// Tells the input method where text is being typed, in pixels from the window's top left corner,

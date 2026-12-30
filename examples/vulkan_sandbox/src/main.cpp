@@ -345,35 +345,39 @@ int main(int argc, char **argv) {
   u32 rng_seed = 0xC0FFEEu;
   SpawnScene(world, rng_seed);
 
-  (void)app.MainSchedule().AddStage("sim");
-  (void)app.MainSchedule().AddSystem(
-      "sim", "bounce_physics", [&world](mosaic::App &a) -> mosaic::VoidResult {
-        const f32 dt = static_cast<f32>(a.LastDeltaSeconds());
-        for (auto [e, tr, body] : world.View<mosaic::ecs::TransformComponent, BodyVisual>()) {
-          (void)e;
-          if (body.is_floor)
-            continue;
-          body.velocity.y -= 9.81f * dt;
-          tr.position += body.velocity * dt;
-          const f32 min_y = tr.scale.y * 0.5f;
-          if (tr.position.y < min_y) {
-            tr.position.y = min_y;
-            body.velocity.y = std::abs(body.velocity.y) * 0.82f;
-            if (body.velocity.y < 1.8f)
-              body.velocity.y = 4.2f;
-          }
-          if (std::abs(tr.position.x) > 8.0f)
-            body.velocity.x = -body.velocity.x;
-          if (std::abs(tr.position.z) > 8.0f)
-            body.velocity.z = -body.velocity.z;
-          const glm::quat dq =
-              glm::angleAxis(glm::length(body.spin) * dt, glm::normalize(body.spin));
-          tr.rotation = glm::normalize(dq * tr.rotation);
-        }
-        mosaic::world::UpdateTransforms(world, a.StepCount(), true);
-        return {};
-      });
-  (void)app.MainSchedule().Compile();
+  const auto bounce = [&world](mosaic::App &a) -> mosaic::VoidResult {
+    const f32 dt = static_cast<f32>(a.LastDeltaSeconds());
+    for (auto [e, tr, body] : world.View<mosaic::ecs::TransformComponent, BodyVisual>()) {
+      (void)e;
+      if (body.is_floor)
+        continue;
+      body.velocity.y -= 9.81f * dt;
+      tr.position += body.velocity * dt;
+      const f32 min_y = tr.scale.y * 0.5f;
+      if (tr.position.y < min_y) {
+        tr.position.y = min_y;
+        body.velocity.y = std::abs(body.velocity.y) * 0.82f;
+        if (body.velocity.y < 1.8f)
+          body.velocity.y = 4.2f;
+      }
+      if (std::abs(tr.position.x) > 8.0f)
+        body.velocity.x = -body.velocity.x;
+      if (std::abs(tr.position.z) > 8.0f)
+        body.velocity.z = -body.velocity.z;
+      const glm::quat dq = glm::angleAxis(glm::length(body.spin) * dt, glm::normalize(body.spin));
+      tr.rotation = glm::normalize(dq * tr.rotation);
+    }
+    mosaic::world::UpdateTransforms(world, a.StepCount(), true);
+    return {};
+  };
+  mosaic::Schedule &schedule = app.MainSchedule();
+  if (auto r = schedule.AddStage("sim")
+                   .and_then([&] { return schedule.AddSystem("sim", "bounce_physics", bounce); })
+                   .and_then([&] { return schedule.Compile(); });
+      !r) {
+    std::fprintf(stderr, "Schedule setup failed: %s\n", r.error().message.c_str());
+    return 1;
+  }
 
   f32 cam_yaw = 0.6f, cam_dist = 14.0f, cam_height = 5.5f;
   u64 frame_idx = 0;
@@ -381,12 +385,13 @@ int main(int argc, char **argv) {
   auto prev_time = std::chrono::steady_clock::now();
   auto fps_time = prev_time;
 
+  bool stepped = true;
+  /* Frame n of a screenshot run must not depend on who is typing. */
+  mosaic::input::SetCaptureKeyboard(screenshot.Requested());
+
   while (mosaic::window::IsAlive(ctx.win)) {
     mosaic::input::Update();
     mosaic::window::PollEvents();
-    if (screenshot.Requested()) {
-      mosaic::input::internal::ResetState(); /* frame n must not depend on who is typing */
-    }
     if (mosaic::input::IsKeyDown(mosaic::input::Keys::Escape))
       break;
 
@@ -445,7 +450,11 @@ int main(int argc, char **argv) {
       ctx.depth_tex = *resized_depth;
     }
 
-    (void)app.StepFixed(static_cast<f64>(dt));
+    if (auto r = app.StepFixed(static_cast<f64>(dt)); !r) {
+      std::fprintf(stderr, "StepFixed failed: %s\n", r.error().message.c_str());
+      stepped = false;
+      break;
+    }
 
     auto acq_res = mosaic::rhi::AcquiredImage::Acquire(rhi, ctx.swapchain);
     if (!acq_res) {
@@ -632,5 +641,5 @@ int main(int argc, char **argv) {
     std::fprintf(stderr, "Screenshot failed: %s\n", shot.error().message.c_str());
   }
   ctx.Shutdown();
-  return shot ? 0 : 1;
+  return shot && stepped ? 0 : 1;
 }

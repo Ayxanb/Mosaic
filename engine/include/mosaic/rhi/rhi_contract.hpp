@@ -57,7 +57,7 @@ struct PassAttachmentDesc {
 class IRhiCommandSink {
 public:
   virtual ~IRhiCommandSink() = default;
-  virtual VoidResult FinishFrame() { return {}; }
+  [[nodiscard]] virtual VoidResult FinishFrame() { return {}; }
   virtual void AbortFrame() {}
 
   virtual void EmitTextureBarrier(const TextureBarrierDesc &desc) = 0;

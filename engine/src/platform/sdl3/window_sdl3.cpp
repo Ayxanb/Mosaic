@@ -16,13 +16,13 @@
 #include <mosaic/platform/input.hpp>
 #include <mosaic/platform/platform.hpp>
 
-namespace mosaic::input::internal {
+namespace mosaic::input::detail {
 void ShutdownGamepads();
 void ShutdownCursors();
 void OnSdlGamepadAdded(u32 instance_id);
 void OnSdlGamepadRemoved(u32 instance_id);
 void ApplyRelativeMouseLock(void *sdl_window, bool locked);
-} /* namespace mosaic::input::internal */
+} /* namespace mosaic::input::detail */
 
 namespace mosaic::window {
 
@@ -111,9 +111,9 @@ void ShutdownVideo() {
   s_locked_mouse_frac_x = 0.0f;
   s_locked_mouse_frac_y = 0.0f;
   MirrorPrimaryToPlatformState();
-  input::internal::ShutdownGamepads();
+  input::detail::ShutdownGamepads();
   if (s_video_inited) {
-    input::internal::ShutdownCursors();
+    input::detail::ShutdownCursors();
     SDL_QuitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS);
     s_video_inited = false;
   }
@@ -271,15 +271,15 @@ void UpdateCompositeModifier(input::Keys specific, bool pressed) {
   if (specific == input::Keys::LShift || specific == input::Keys::RShift) {
     const bool any = pressed || input::IsKeyHeldRaw(input::Keys::LShift) ||
                      input::IsKeyHeldRaw(input::Keys::RShift);
-    input::internal::ProcessKey(input::Keys::Shift, any);
+    input::detail::ProcessKey(input::Keys::Shift, any);
   } else if (specific == input::Keys::LControl || specific == input::Keys::RControl) {
     const bool any = pressed || input::IsKeyHeldRaw(input::Keys::LControl) ||
                      input::IsKeyHeldRaw(input::Keys::RControl);
-    input::internal::ProcessKey(input::Keys::Control, any);
+    input::detail::ProcessKey(input::Keys::Control, any);
   } else if (specific == input::Keys::LAlt || specific == input::Keys::RAlt) {
     const bool any =
         pressed || input::IsKeyHeldRaw(input::Keys::LAlt) || input::IsKeyHeldRaw(input::Keys::RAlt);
-    input::internal::ProcessKey(input::Keys::Alt, any);
+    input::detail::ProcessKey(input::Keys::Alt, any);
   }
 }
 
@@ -326,7 +326,7 @@ void DecodeUtf8ToTextInput(const char *utf8) {
       ++p;
       continue;
     }
-    input::internal::ProcessTextInput(cp);
+    input::detail::ProcessTextInput(cp);
   }
 }
 
@@ -660,7 +660,7 @@ void PollEvents() {
         if (id == s_primary_id)
           MirrorPrimaryToPlatformState();
         if (input::IsCursorLocked())
-          input::internal::ApplyRelativeMouseLock(s->sdl, true);
+          input::detail::ApplyRelativeMouseLock(s->sdl, true);
         events::Dispatch(events::WindowFocusGained{id});
       }
       break;
@@ -676,8 +676,8 @@ void PollEvents() {
           MirrorPrimaryToPlatformState();
         s_locked_mouse_frac_x = 0.0f;
         s_locked_mouse_frac_y = 0.0f;
-        input::internal::ApplyRelativeMouseLock(s->sdl, false);
-        input::internal::ResetState();
+        input::detail::ApplyRelativeMouseLock(s->sdl, false);
+        input::detail::ResetState();
         input::ClearTextComposition();
         events::Dispatch(events::WindowFocusLost{id});
       }
@@ -690,8 +690,8 @@ void PollEvents() {
       const bool repeat = pressed && ev.key.repeat;
       const input::Keys key = TranslateScancode(ev.key.scancode);
       if (key != input::Keys::MAX_KEYS) {
-        input::internal::ProcessKey(key, pressed);
-        input::internal::ProcessRawKeyEvent(key, pressed, repeat);
+        input::detail::ProcessKey(key, pressed);
+        input::detail::ProcessRawKeyEvent(key, pressed, repeat);
         UpdateCompositeModifier(key, pressed);
         if (pressed)
           events::Dispatch(events::KeyPressed{key, repeat});
@@ -704,7 +704,7 @@ void PollEvents() {
     case SDL_EVENT_TEXT_EDITING: {
       const std::string_view text =
           ev.edit.text ? std::string_view(ev.edit.text) : std::string_view{};
-      input::internal::ProcessTextEditing(text, ev.edit.start, ev.edit.length);
+      input::detail::ProcessTextEditing(text, ev.edit.start, ev.edit.length);
       events::Dispatch(events::TextEditing{std::string(text), ev.edit.start, ev.edit.length});
       break;
     }
@@ -723,7 +723,7 @@ void PollEvents() {
       input::Buttons btn{};
       if (TranslateMouseButton(ev.button.button, btn)) {
         const bool pressed = (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN);
-        input::internal::ProcessButton(btn, pressed);
+        input::detail::ProcessButton(btn, pressed);
         if (pressed)
           events::Dispatch(events::MouseButtonPressed{btn});
         else
@@ -733,7 +733,7 @@ void PollEvents() {
     }
 
     case SDL_EVENT_MOUSE_MOTION: {
-      input::internal::ProcessMouseDeltaF(ev.motion.xrel, ev.motion.yrel);
+      input::detail::ProcessMouseDeltaF(ev.motion.xrel, ev.motion.yrel);
       if (input::IsCursorLocked()) {
         s_locked_mouse_frac_x += ev.motion.xrel;
         s_locked_mouse_frac_y += ev.motion.yrel;
@@ -744,7 +744,7 @@ void PollEvents() {
         if (dx != 0 || dy != 0) {
           const i32 nx = platform::g_platform_state.input.mouse_x + dx;
           const i32 ny = platform::g_platform_state.input.mouse_y + dy;
-          input::internal::ProcessMouseMove(nx, ny);
+          input::detail::ProcessMouseMove(nx, ny);
           events::Dispatch(events::MouseMoved{nx, ny});
         }
       } else {
@@ -758,7 +758,7 @@ void PollEvents() {
         }
         const i32 nx = static_cast<i32>(std::lround(ev.motion.x * density));
         const i32 ny = static_cast<i32>(std::lround(ev.motion.y * density));
-        input::internal::ProcessMouseMove(nx, ny);
+        input::detail::ProcessMouseMove(nx, ny);
         events::Dispatch(events::MouseMoved{nx, ny});
       }
       break;
@@ -772,22 +772,22 @@ void PollEvents() {
       const i32 dy = static_cast<i32>(ev.wheel.y * 120.0f);
       const i32 dx = static_cast<i32>(ev.wheel.x * 120.0f);
       if (dy != 0) {
-        input::internal::ProcessMouseWheel(dy);
+        input::detail::ProcessMouseWheel(dy);
         events::Dispatch(events::MouseScrolled{dy});
       }
       if (dx != 0) {
-        input::internal::ProcessMouseHWheel(dx);
+        input::detail::ProcessMouseHWheel(dx);
         events::Dispatch(events::MouseHScrolled{dx});
       }
       break;
     }
 
     case SDL_EVENT_GAMEPAD_ADDED:
-      input::internal::OnSdlGamepadAdded(ev.gdevice.which);
+      input::detail::OnSdlGamepadAdded(ev.gdevice.which);
       break;
 
     case SDL_EVENT_GAMEPAD_REMOVED:
-      input::internal::OnSdlGamepadRemoved(ev.gdevice.which);
+      input::detail::OnSdlGamepadRemoved(ev.gdevice.which);
       break;
 
     default:

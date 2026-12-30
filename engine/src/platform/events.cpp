@@ -10,7 +10,7 @@ namespace mosaic::events {
 
 struct Listener {
   void *owner = nullptr;
-  ErasedHandler handler;
+  detail::ErasedHandler handler;
   u64 generation = 0u;
 };
 
@@ -32,7 +32,7 @@ Bus &GetBus() {
   return b;
 }
 
-u32 RegisterEventTypeID(TypeId type) {
+u32 detail::RegisterEventTypeID(TypeId type) {
   Bus &b = GetBus();
   std::scoped_lock lock(b.mutex);
 
@@ -63,7 +63,7 @@ void Shutdown() {
   LOG_DEBUG(logcat::LogEvents, "Event bus stopped");
 }
 
-bool RegisterRaw(u32 type_id, void *listener, ErasedHandler handler) {
+bool detail::RegisterRaw(u32 type_id, void *listener, ErasedHandler handler) {
   if (!listener)
     return false;
   Bus &b = GetBus();
@@ -84,7 +84,7 @@ bool RegisterRaw(u32 type_id, void *listener, ErasedHandler handler) {
   return true;
 }
 
-bool UnregisterRaw(u32 type_id, void *listener) {
+bool detail::UnregisterRaw(u32 type_id, void *listener) {
   Bus &b = GetBus();
   std::scoped_lock lock(b.mutex);
   if (type_id >= b.per_type.size())
@@ -112,7 +112,7 @@ void UnregisterAll(void *listener) {
   }
 }
 
-void DispatchRaw(u32 type_id, const void *event) {
+void detail::DispatchRaw(u32 type_id, const void *event) {
   Bus &b = GetBus();
 
   constexpr u64 kInlineCapacity = 32;

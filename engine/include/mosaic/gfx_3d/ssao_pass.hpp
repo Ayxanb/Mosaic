@@ -1,5 +1,7 @@
 #pragma once
 
+// Advanced API: may change in a minor release. See docs/reference/versioning-and-abi.md.
+
 #include <cstddef>
 #include <string_view>
 

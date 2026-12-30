@@ -532,8 +532,8 @@ VoidResult RuntimeHost::Run(const RuntimeHostConfig &cfg, RuntimeHostCallbacks c
       input::Update();
       window::PollEvents();
       if (config_.fixed_frame_time) {
-        input::internal::ResetState();
-        input::internal::ProcessMouseMove(-1, -1); /* over no widget */
+        input::detail::ResetState();
+        input::detail::ProcessMouseMove(-1, -1); /* over no widget */
       }
       if (!window::IsAlive(window_handle_)) {
         exit_requested_ = true;
