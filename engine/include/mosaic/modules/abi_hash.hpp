@@ -248,7 +248,7 @@ constexpr u64 ComputeToolchainAbiHash() noexcept {
 inline constexpr u64 kToolchainAbiHash = ComputeToolchainAbiHash();
 
 /// Fails with InvalidArgument when `module_abi_hash` differs from this binary's kToolchainAbiHash.
-inline VoidResult VerifyToolchainAbi(u64 module_abi_hash) {
+[[nodiscard]] inline VoidResult VerifyToolchainAbi(u64 module_abi_hash) {
   if (module_abi_hash == kToolchainAbiHash)
     return {};
   return std::unexpected(Error{ErrorCategory::InvalidArgument,

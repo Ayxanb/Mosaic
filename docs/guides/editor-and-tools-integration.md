@@ -175,7 +175,7 @@ A tool that brings its own UI library writes its own backend on the public RHI: 
 
 ## 6. Input
 
-`RuntimeHostCallbacks::on_event` delivers window, key, mouse button, mouse move, mouse leave and scroll events. `RuntimeEvent` has no text input event; read `input::DrainTextInput`, and tell the input method where the caret is with `window::SetTextInputArea`. `window::AddMessageHook` passes the backend's raw SDL event to a hook, which needs the SDL headers in the tool.
+`RuntimeHostCallbacks::on_event` delivers window, key, mouse button, mouse move, mouse leave and scroll events. `RuntimeEvent` has no text input event; read `input::GetTextInput`, and tell the input method where the caret is with `window::SetTextInputArea`. `window::AddMessageHook` passes the backend's raw SDL event to a hook, which needs the SDL headers in the tool.
 
 For picking, `gfx_3d::EntityPicker` returns the rendered entity at a position in the viewport, given as (0, 0) top left to (1, 1) bottom right, with the `RenderCameraDesc` the viewport was drawn with. Call `Rebuild` after the world has changed, for example on the click itself. It tests the bounding boxes of the meshes, not their triangles. To pick other things, such as handles, fill a `spatial::DynamicBvh` and use `ScreenPointToRay` with `PickNearest`. All are in `<mosaic/gfx_3d/entity_picking.hpp>`.
 

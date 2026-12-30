@@ -37,7 +37,7 @@ struct Ui {
   ~Ui() {
     platform.Destroy();
     ImGui::DestroyContext();
-    input::internal::ResetState();
+    input::detail::ResetState();
     input::Update();
     input::ClearTextInput();
     events::Shutdown();
@@ -56,9 +56,9 @@ struct Ui {
   }
 
   static void Key(input::Keys key, bool down) {
-    input::internal::ProcessKey(key, down);
+    input::detail::ProcessKey(key, down);
     if (key == input::Keys::LControl)
-      input::internal::ProcessKey(input::Keys::Control, down);
+      input::detail::ProcessKey(input::Keys::Control, down);
     if (down)
       events::Dispatch(events::KeyPressed{key});
     else
@@ -66,7 +66,7 @@ struct Ui {
   }
 
   static void Button(input::Buttons button, bool down) {
-    input::internal::ProcessButton(button, down);
+    input::detail::ProcessButton(button, down);
     if (down)
       events::Dispatch(events::MouseButtonPressed{button});
     else
@@ -74,7 +74,7 @@ struct Ui {
   }
 
   static void Move(i32 x, i32 y) {
-    input::internal::ProcessMouseMove(x, y);
+    input::detail::ProcessMouseMove(x, y);
     events::Dispatch(events::MouseMoved{x, y});
   }
 
@@ -136,7 +136,7 @@ TEST_CASE("a click shorter than a frame is not lost") {
 TEST_CASE("a position set without an event replaces the one of the last event") {
   Ui ui;
   ui.Move(40, 50);
-  input::internal::ProcessMouseMove(-1, -1); // what a host with fixed frame time does
+  input::detail::ProcessMouseMove(-1, -1); // what a host with fixed frame time does
   ui.Frame([] {
     CHECK(ImGui::GetIO().MousePos.x == -1.0f);
     CHECK(ImGui::GetIO().MousePos.y == -1.0f);
@@ -191,7 +191,7 @@ TEST_CASE("losing the focus releases held keys and buttons") {
   events::Dispatch(events::WindowFocusLost{kWindow.index + 1u});
   ui.Frame([] { CHECK(ImGui::IsKeyDown(ImGuiKey_W)); });
 
-  input::internal::ResetState(); // as the window backend does before the event
+  input::detail::ResetState(); // as the window backend does before the event
   events::Dispatch(events::WindowFocusLost{kWindow.index});
   ui.Frame();
   ui.Frame([] {
@@ -202,8 +202,8 @@ TEST_CASE("losing the focus releases held keys and buttons") {
 
 TEST_CASE("the wheel scrolls in both axes by notches") {
   Ui ui;
-  input::internal::ProcessMouseWheel(240);
-  input::internal::ProcessMouseHWheel(120); // to the right, which ImGui counts as negative
+  input::detail::ProcessMouseWheel(240);
+  input::detail::ProcessMouseHWheel(120); // to the right, which ImGui counts as negative
   ui.Frame([] {
     CHECK(ImGui::GetIO().MouseWheel == 2.0f);
     CHECK(ImGui::GetIO().MouseWheelH == -1.0f);
@@ -213,13 +213,13 @@ TEST_CASE("the wheel scrolls in both axes by notches") {
 
 TEST_CASE("text beyond the basic plane arrives whole and is consumed") {
   Ui ui;
-  input::internal::ProcessTextInput(0x1F600u);
+  input::detail::ProcessTextInput(0x1F600u);
   ui.Frame([] {
     const ImVector<ImWchar> &characters = ImGui::GetIO().InputQueueCharacters;
     REQUIRE(characters.Size == 1);
     CHECK(characters[0] == 0x1F600u);
   });
-  CHECK(input::DrainTextInput().empty());
+  CHECK(input::GetTextInput().empty());
 }
 
 TEST_CASE("text typed before Enter reaches the field before it is submitted") {
@@ -239,8 +239,8 @@ TEST_CASE("text typed before Enter reaches the field before it is submitted") {
   ui.Frame(draw);
 
   // One poll holds both: the characters queue apart from the key events.
-  input::internal::ProcessTextInput('o');
-  input::internal::ProcessTextInput('k');
+  input::detail::ProcessTextInput('o');
+  input::detail::ProcessTextInput('k');
   ui.Key(input::Keys::Enter, true);
   ui.Key(input::Keys::Enter, false);
   for (int i = 0; i < 4 && submitted.empty(); ++i)

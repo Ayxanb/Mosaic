@@ -45,7 +45,7 @@ SDL_SystemCursor ToSdlCursor(CursorShape s) noexcept {
 }
 } /* namespace */
 
-namespace internal {
+namespace detail {
 void ShutdownCursors() {
   SDL_SetCursor(SDL_GetDefaultCursor());
   for (auto &cursor : g_cursors) {
@@ -112,7 +112,7 @@ void ResetState() {
   in.hwheel_delta = 0;
 }
 
-} /* namespace internal */
+} /* namespace detail */
 
 void SetCaptureKeyboard(bool capture) { g_capture_keyboard = capture; }
 void SetCaptureMouse(bool capture) { g_capture_mouse = capture; }
@@ -121,11 +121,11 @@ bool IsMouseCaptured() { return g_capture_mouse; }
 void SetCaptureGamepad(bool capture) { g_capture_gamepad = capture; }
 bool IsGamepadCaptured() { return g_capture_gamepad; }
 
-std::span<const u32> DrainTextInput() { return g_text_queue; }
+std::span<const u32> GetTextInput() { return g_text_queue; }
 void ClearTextInput() { g_text_queue.clear(); }
 const TextComposition &GetTextComposition() { return g_text_composition; }
 void ClearTextComposition() { g_text_composition = {}; }
-std::span<const RawKeyEvent> DrainRawKeyEvents() { return g_raw_key_events; }
+std::span<const RawKeyEvent> GetRawKeyEvents() { return g_raw_key_events; }
 void ClearRawKeyEvents() { g_raw_key_events.clear(); }
 
 void SetCursorVisible(bool visible) {
@@ -153,7 +153,7 @@ void SetCursorLocked(bool locked) {
     return;
   g_cursor_locked = locked;
   if (auto *win = static_cast<SDL_Window *>(platform::g_platform_state.window.native_handle)) {
-    internal::ApplyRelativeMouseLock(win, locked && platform::g_platform_state.window.focused);
+    detail::ApplyRelativeMouseLock(win, locked && platform::g_platform_state.window.focused);
   }
   SetCursorVisible(!locked);
 }

@@ -104,6 +104,10 @@ MOSAIC_INPUT_API f32 ApplyAxisDeadzone(f32 raw_value, const GamepadDeadzoneConfi
 MOSAIC_INPUT_API glm::vec2 ApplyRadialDeadzone(const glm::vec2 &raw_stick,
                                                const GamepadDeadzoneConfig &cfg);
 
+namespace detail {
+struct SyntheticInput;
+}
+
 /// Named actions and axes bound to keys, mouse and gamepads, grouped into a stack of contexts: only
 /// the global context and the one on top are active. Main thread only. Values change only in
 /// UpdateActions, which the input module calls each frame. Ids are indices into this map; unknown
@@ -162,13 +166,6 @@ public:
   /// True once for a press no older than `buffer_window_seconds`, even if already released;
   /// consuming it clears it. False while the action's context is inactive.
   MOSAIC_INPUT_API bool ConsumeBufferedAction(u32 action, f32 buffer_window_seconds);
-  MOSAIC_INPUT_API void InjectSyntheticActionPressForTest(u32 action, bool down);
-  /// A pad with injected input counts as connected until cleared.
-  MOSAIC_INPUT_API void InjectSyntheticGamepadAxisForTest(GamepadAxis axis, f32 raw_value,
-                                                          u32 pad = 0u);
-  MOSAIC_INPUT_API void InjectSyntheticGamepadButtonForTest(GamepadButton button, bool down,
-                                                            u32 pad = 0u);
-  MOSAIC_INPUT_API void ClearSyntheticGamepadsForTest();
   /// Key and pad contributions are clamped to [-1, 1]; mouse contributions are then added
   /// unclamped, so bound mouse axes return per-frame deltas times their scale.
   MOSAIC_INPUT_API f32 AxisValue(u32 axis);
@@ -217,19 +214,20 @@ public:
   }
 
 private:
+  friend struct detail::SyntheticInput;
   struct State;
   std::unique_ptr<State> state_;
   bool ContextActive(u32 ctx);
 };
 
-struct ActionSet {
+struct [[deprecated("call ActionMap::RegisterAction and RegisterAxis")]] ActionSet {
   ActionMap &map;
   MOSAIC_INLINE u32 Action(const char *name) { return map.RegisterAction(name); }
   MOSAIC_INLINE u32 Axis(const char *name) { return map.RegisterAxis(name); }
 };
 
 /// Chaining helper that registers in the global context and binds.
-struct InputMap {
+struct [[deprecated("call the Register and Bind functions of ActionMap")]] InputMap {
   ActionMap &map;
   MOSAIC_INLINE InputMap &Action(const char *name, Keys key) {
     map.BindKey(map.RegisterAction(name), key);
@@ -259,7 +257,7 @@ struct InputMap {
 };
 
 /// Action looked up by name on first use and cached. `name` and the map must outlive the reference.
-struct ActionRef {
+struct [[deprecated("keep the id that ActionMap::RegisterAction returns")]] ActionRef {
   ActionMap &map;
   const char *name;
   u32 id = kInvalidId;
@@ -281,7 +279,7 @@ struct ActionRef {
 };
 
 /// ActionRef for axes.
-struct AxisRef {
+struct [[deprecated("keep the id that ActionMap::RegisterAxis returns")]] AxisRef {
   ActionMap &map;
   const char *name;
   u32 id = kInvalidId;

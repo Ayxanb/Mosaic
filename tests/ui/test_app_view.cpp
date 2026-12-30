@@ -16,7 +16,7 @@ namespace {
 void Frame(bool left) {
   input::Update();
   if (input::IsButtonHeldRaw(input::Buttons::Left) != left) {
-    input::internal::ProcessButton(input::Buttons::Left, left);
+    input::detail::ProcessButton(input::Buttons::Left, left);
   }
 }
 
@@ -27,7 +27,7 @@ struct Rig {
   ecs::Entity slider = world.Create();
 
   Rig() {
-    input::internal::ResetState();
+    input::detail::ResetState();
     world.Add<ecs::ButtonComponent>(
         button, ecs::ButtonComponent{.position = {10.0f, 10.0f}, .size_px = {40.0f, 20.0f}});
     world.Add<ecs::UISliderComponent>(
@@ -35,7 +35,7 @@ struct Rig {
   }
   Rig(const Rig &) = delete;
   Rig &operator=(const Rig &) = delete;
-  ~Rig() { input::internal::ResetState(); }
+  ~Rig() { input::detail::ResetState(); }
 
   void Step(glm::vec2 mouse, bool left, bool reaches = true) {
     Frame(left);

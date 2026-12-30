@@ -61,6 +61,19 @@ using u64 = uint64_t;
 using f32 = float;
 using f64 = double;
 
+namespace mosaic {
+using ::f32;
+using ::f64;
+using ::i16;
+using ::i32;
+using ::i64;
+using ::i8;
+using ::u16;
+using ::u32;
+using ::u64;
+using ::u8;
+} // namespace mosaic
+
 constexpr inline i32 I32_MAX = std::numeric_limits<i32>::max();
 constexpr inline i64 I64_MAX = std::numeric_limits<i64>::max();
 constexpr inline u32 U32_MAX = std::numeric_limits<u32>::max();

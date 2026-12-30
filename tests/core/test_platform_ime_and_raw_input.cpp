@@ -6,7 +6,7 @@
 using namespace mosaic;
 
 TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture") {
-  input::internal::ResetState();
+  input::detail::ResetState();
   input::ClearTextInput();
   input::ClearTextComposition();
   input::ClearRawKeyEvents();
@@ -15,7 +15,7 @@ TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture")
 
   /* IME composition updates active state and clears cleanly. */
   CHECK_FALSE(input::GetTextComposition().active);
-  input::internal::ProcessTextEditing("nihon", 0, 5);
+  input::detail::ProcessTextEditing("nihon", 0, 5);
   CHECK(input::GetTextComposition().active);
   CHECK(input::GetTextComposition().text == "nihon");
   CHECK(input::GetTextComposition().start == 0);
@@ -29,14 +29,14 @@ TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture")
   input::SetCaptureKeyboard(true);
   input::SetCaptureMouse(true);
 
-  input::internal::ProcessKey(input::Keys::A, true);
-  input::internal::ProcessRawKeyEvent(input::Keys::A, true, false);
-  input::internal::ProcessRawKeyEvent(input::Keys::A, true, true);
-  input::internal::ProcessButton(input::Buttons::Left, true);
-  input::internal::ProcessMouseWheel(120);
-  input::internal::ProcessMouseHWheel(-120);
-  input::internal::ProcessTextInput(U'a');
-  CHECK(input::DrainTextInput().size() == 1u);
+  input::detail::ProcessKey(input::Keys::A, true);
+  input::detail::ProcessRawKeyEvent(input::Keys::A, true, false);
+  input::detail::ProcessRawKeyEvent(input::Keys::A, true, true);
+  input::detail::ProcessButton(input::Buttons::Left, true);
+  input::detail::ProcessMouseWheel(120);
+  input::detail::ProcessMouseHWheel(-120);
+  input::detail::ProcessTextInput(U'a');
+  CHECK(input::GetTextInput().size() == 1u);
 
   CHECK_FALSE(input::IsKeyDown(input::Keys::A));
   CHECK(input::IsKeyHeldRaw(input::Keys::A));
@@ -48,7 +48,7 @@ TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture")
   CHECK(input::GetMouseHWheelDelta() == 0);
   CHECK(input::GetMouseHWheelDeltaRaw() == -120);
 
-  const auto raw_events = input::DrainRawKeyEvents();
+  const auto raw_events = input::GetRawKeyEvents();
   REQUIRE(raw_events.size() == 2u);
   CHECK(raw_events[0].key == input::Keys::A);
   CHECK(raw_events[0].pressed);
@@ -57,12 +57,12 @@ TEST_CASE("Platform IME composition and raw key/wheel accessors bypass capture")
 
   /* Next frame Update rolls key state and clears raw key events, text + wheel deltas. */
   input::Update();
-  CHECK(input::DrainTextInput().empty());
-  CHECK(input::DrainRawKeyEvents().empty());
+  CHECK(input::GetTextInput().empty());
+  CHECK(input::GetRawKeyEvents().empty());
   CHECK(input::GetMouseWheelDeltaRaw() == 0);
   CHECK(input::GetMouseHWheelDeltaRaw() == 0);
 
   input::SetCaptureKeyboard(false);
   input::SetCaptureMouse(false);
-  input::internal::ResetState();
+  input::detail::ResetState();
 }

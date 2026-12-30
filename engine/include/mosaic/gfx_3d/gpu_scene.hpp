@@ -158,6 +158,9 @@ struct InstancedBatch {
   bool casts_shadow = true;
 };
 
+/// Advanced API: GpuMesh, the Mega functions and the external mesh functions may change in a minor
+/// release. See docs/reference/versioning-and-abi.md.
+///
 /// Mesh and material registry plus the draw queue. Move-only and not thread-safe. The destructor
 /// releases GPU buffers, so destroy it (or call DestroyAll) before the device.
 class MOSAIC_GFX_3D_API GpuScene {

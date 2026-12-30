@@ -92,7 +92,7 @@ MOSAIC_BASE_API void RemoveSink(Sink *);
 /// line. The parent directory is created if missing. Callable before or after Initialize(). Returns
 /// an error if the file cannot be opened; the file sink is then disabled and console output
 /// continues.
-MOSAIC_BASE_API VoidResult SetLogFile(PathArg path);
+[[nodiscard]] MOSAIC_BASE_API VoidResult SetLogFile(PathArg path);
 
 /// Path of the active file sink, empty when file logging is off.
 [[nodiscard]] MOSAIC_BASE_API std::string LogFilePath();
@@ -118,7 +118,7 @@ MOSAIC_BASE_API void SetCurrentThreadName(std::string_view name) noexcept;
 /// `Category:level` (or `Category=level`) sets one category, e.g. "info,Rhi:debug,Audio:warn".
 /// Category names are case-insensitive. The whole spec is validated before anything changes; an
 /// unknown category or level returns an error naming the valid choices.
-MOSAIC_BASE_API VoidResult ApplyLevelSpec(std::string_view spec);
+[[nodiscard]] MOSAIC_BASE_API VoidResult ApplyLevelSpec(std::string_view spec);
 
 /// Restores every registered category to its default level.
 MOSAIC_BASE_API void ResetCategoryLevels() noexcept;

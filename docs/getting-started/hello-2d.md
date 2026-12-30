@@ -137,7 +137,7 @@ const mosaic::ui::UIFrameResult ui = mosaic::ui::StepUI(
             .mouse_px = {static_cast<f32>(mx), static_cast<f32>(my)},
             .mouse_down = mosaic::input::IsButtonDown(mosaic::input::Buttons::Left),
             .shift_held = mosaic::input::IsKeyDown(mosaic::input::Keys::Shift),
-            .key_events = mosaic::input::DrainRawKeyEvents()});
+            .key_events = mosaic::input::GetRawKeyEvents()});
 click_count += ui.clicked_count;
 camera.zoom = world.Get<mosaic::ecs::UISliderComponent>(zoom_slider).value;
 world.Get<mosaic::ecs::ParticleEmitterComponent>(emitter).playing =
@@ -146,7 +146,7 @@ world.Get<mosaic::ecs::ParticleEmitterComponent>(emitter).playing =
 mosaic::gfx_2d::StepParticles2D(world, dt);
 ```
 
-A game with text fields also passes `text_codepoints` (`input::DrainTextInput()`) and `composition` (`&input::GetTextComposition()`).
+A game with text fields also passes `text_codepoints` (`input::GetTextInput()`) and `composition` (`&input::GetTextComposition()`).
 
 ## 6. Draw and shut down
 
