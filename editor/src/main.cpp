@@ -5,6 +5,7 @@
 #include <mosaic/audio/module.hpp>
 #include <mosaic/input/module.hpp>
 #include <mosaic/physics/module.hpp>
+#include <mosaic/ui/module.hpp>
 
 #include "host/editor_host.hpp"
 #include "modules/editor_ai_debug/ai_debug_module.hpp"
@@ -29,6 +30,7 @@ int main(int argc, char **argv) {
                            mosaic::physics::MakePhysicsModuleDesc(),
                            mosaic::audio::MakeAudioModuleDesc(false),
                            mosaic::input::MakeInputModuleDesc(),
+                           mosaic::ui::MakeUiModuleDesc(),
                            mosaic::editor::EditorPlayModule(),
                            mosaic::editor::EditorViewportModule(),
                            mosaic::editor::EditorOutlinerModule(),

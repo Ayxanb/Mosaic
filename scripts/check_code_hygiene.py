@@ -53,7 +53,7 @@ def scan_file(path: Path, rel: str) -> list[str]:
             if_depth += 1
         elif ENDIF_DIR_RE.match(raw_line):
             if_depth = max(0, if_depth - 1)
-        elif if_depth == 0:
+        elif if_depth == 0 and code.lstrip().startswith("#"):  # not text in a raw string
             inc_m = INCLUDE_RE.match(raw_line)
             if inc_m:
                 inc_target = inc_m.group(1)

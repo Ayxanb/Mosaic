@@ -215,6 +215,29 @@ struct ModelEntry {
   [[nodiscard]] bool Loaded() const noexcept { return !parts.empty(); }
 };
 
+/* A RuntimeMesh on the GPU. It holds the geometry, whose address is its key, so that the address
+   cannot come to mean another one. */
+struct RuntimeEntry {
+  std::shared_ptr<const assets::LoadedMesh> source{};
+  MeshHandle mesh{}; /* invalid when there is nothing to draw */
+  u64 used = 0u;     /* the last Update in which an entity was drawn with it */
+};
+
+/* Why geometry from a program cannot be drawn, or null. */
+[[nodiscard]] const char *GeometryError(const assets::LoadedMesh &mesh) noexcept {
+  constexpr size_t kMax = std::numeric_limits<u32>::max();
+  if (mesh.vertices.size() > kMax || mesh.indices.size() > kMax) {
+    return "it is too large";
+  }
+  if (mesh.indices.size() % 3u != 0u) {
+    return "its indices are not whole triangles";
+  }
+  if (std::ranges::any_of(mesh.indices, [&](u32 index) { return index >= mesh.vertices.size(); })) {
+    return "an index is past the vertices";
+  }
+  return nullptr;
+}
+
 /* The textures a material names, with the color space each is read in. */
 [[nodiscard]] std::array<TextureKey, 5> TextureKeys(const MaterialAsset &material) {
   return {TextureKey{material.albedo_map, true}, TextureKey{material.normal_map, false},
@@ -232,6 +255,7 @@ struct MeshAssets::Impl {
     const std::string *path = nullptr;
     const ModelEntry *model = nullptr;
     u32 submesh = 0u;
+    RuntimeEntry *runtime = nullptr; /* instead of path and model */
   };
 
   struct Binding {
@@ -393,13 +417,78 @@ struct MeshAssets::Impl {
     entry.materials = std::move(fresh.materials);
     entry.textures = std::move(fresh.textures);
     for (u32 i = 0u; i < entry.parts.size(); ++i) {
-      const MeshHandle handle = entry.parts[i];
-      if (mesh_owners.size() <= handle.index) {
-        mesh_owners.resize(handle.index + 1u);
-      }
-      mesh_owners[handle.index] = {handle, &path, &entry, i};
+      Own({.handle = entry.parts[i], .path = &path, .model = &entry, .submesh = i});
     }
     return {};
+  }
+
+  void Own(const MeshOwner &owner) {
+    if (mesh_owners.size() <= owner.handle.index) {
+      mesh_owners.resize(owner.handle.index + 1u);
+    }
+    mesh_owners[owner.handle.index] = owner;
+  }
+
+  void Release(MeshHandle mesh) {
+    if (mesh.index < mesh_owners.size() && mesh_owners[mesh.index].handle == mesh) {
+      mesh_owners[mesh.index] = {};
+    }
+    (void)scene.DestroyMesh(device, mesh);
+  }
+
+  /* Uploads the RuntimeMeshes that entities have and the GPU has not, all with one submission. What
+     is over the limit of this Update waits for the next. */
+  [[nodiscard]] VoidResult UploadRuntime(const ecs::World &world) {
+    std::vector<RuntimeEntry *> fresh;
+    for (auto [entity, component, geometry] :
+         world.View<const ecs::MeshAssetComponent, const ecs::RuntimeMeshComponent>()) {
+      const std::shared_ptr<const assets::LoadedMesh> &source = geometry.mesh.data_;
+      if (!source || runtime.contains(source.get())) {
+        continue;
+      }
+      const bool empty = source->vertices.empty() || source->indices.empty();
+      if (!empty && uploaded_bytes >= config.upload_bytes_per_update) {
+        continue;
+      }
+      RuntimeEntry &entry = runtime[source.get()];
+      entry.source = source;
+      if (empty) {
+        continue;
+      }
+      if (const char *error = GeometryError(*source)) {
+        LOG_ERROR(logcat::LogRender3D, "A runtime mesh is not drawn: {}", error);
+        continue;
+      }
+      uploaded_bytes += source->vertices.size() * sizeof(assets::MeshVertex) +
+                        source->indices.size() * sizeof(u32);
+      fresh.push_back(&entry);
+    }
+    if (fresh.empty()) {
+      return {};
+    }
+    /* As in UploadModel, one that fails must not keep the others from being submitted. */
+    VoidResult uploaded = Upload([&](rhi::CommandEncoder &encoder) -> VoidResult {
+      for (RuntimeEntry *entry : fresh) {
+        auto mesh = scene.UploadMeshDeviceLocal(device, uploader, encoder, *entry->source);
+        if (!mesh) {
+          LOG_ERROR(logcat::LogRender3D, "A runtime mesh is not drawn: {}", mesh.error().message);
+          continue;
+        }
+        entry->mesh = *mesh;
+        Own({.handle = *mesh, .runtime = entry});
+      }
+      return {};
+    });
+    if (!uploaded) {
+      /* Nothing arrived, so the next Update tries again. */
+      for (RuntimeEntry *entry : fresh) {
+        if (entry->mesh.IsValid()) {
+          Release(entry->mesh);
+        }
+        runtime.erase(entry->source.get());
+      }
+    }
+    return uploaded;
   }
 
   [[nodiscard]] VoidResult UploadMaterials(ModelEntry &fresh, const DecodedModel &decoded) {
@@ -429,10 +518,7 @@ struct MeshAssets::Impl {
 
   void Release(ModelEntry &entry) {
     for (const MeshHandle mesh : entry.parts) {
-      if (mesh.index < mesh_owners.size() && mesh_owners[mesh.index].handle == mesh) {
-        mesh_owners[mesh.index] = {};
-      }
-      (void)scene.DestroyMesh(device, mesh);
+      Release(mesh);
     }
     for (const MaterialHandle material : entry.materials) {
       (void)scene.DestroyMaterial(material);
@@ -502,6 +588,14 @@ struct MeshAssets::Impl {
     return &it->second;
   }
 
+  /* For a RuntimeMesh of an entity that names no material. */
+  [[nodiscard]] Result<MaterialHandle> DefaultMaterial() {
+    if (!default_material.IsValid()) {
+      MOSAIC_TRY_ASSIGN(default_material, scene.CreateMaterial({.sampler_bindless = sampler_slot}));
+    }
+    return default_material;
+  }
+
   [[nodiscard]] const MeshOwner *OwnerOf(MeshHandle mesh) const noexcept {
     if (mesh.index >= mesh_owners.size() || mesh_owners[mesh.index].handle != mesh ||
         !mesh.IsValid()) {
@@ -512,11 +606,16 @@ struct MeshAssets::Impl {
 
   /* What an entity is drawn with now. Loading is told apart from a failure by `pending`. */
   [[nodiscard]] Result<std::optional<Binding>> Resolve(const ecs::MeshAssetComponent &component,
+                                                       const ecs::RuntimeMeshComponent *geometry,
                                                        MeshHandle bound, bool &pending) {
+    if (geometry != nullptr) {
+      return ResolveRuntime(component, *geometry, pending);
+    }
     const std::string &path = component.mesh.path;
     const ModelEntry *model = nullptr;
     const MeshOwner *owner = OwnerOf(bound);
-    if (owner != nullptr && owner->submesh == component.submesh && *owner->path == path) {
+    if (owner != nullptr && owner->model != nullptr && owner->submesh == component.submesh &&
+        *owner->path == path) {
       model = owner->model;
     } else if (!path.empty()) {
       const auto [it, added] = models.try_emplace(path);
@@ -549,20 +648,53 @@ struct MeshAssets::Impl {
     return binding;
   }
 
+  [[nodiscard]] Result<std::optional<Binding>>
+  ResolveRuntime(const ecs::MeshAssetComponent &component,
+                 const ecs::RuntimeMeshComponent &geometry, bool &pending) {
+    if (!geometry.mesh.data_) {
+      return std::nullopt;
+    }
+    const auto it = runtime.find(geometry.mesh.data_.get());
+    if (it == runtime.end()) {
+      pending = true;
+      return std::nullopt;
+    }
+    it->second.used = update_count;
+    if (!it->second.mesh.IsValid()) {
+      return std::nullopt;
+    }
+    Binding binding{.mesh = it->second.mesh};
+    if (component.material.path.empty()) {
+      MOSAIC_TRY_ASSIGN(binding.material, DefaultMaterial());
+    } else {
+      MOSAIC_TRY_ASSIGN(const MaterialEntry *material,
+                        FindOrAddMaterial(component.material.path, true));
+      binding.material = material->handle;
+    }
+    return binding;
+  }
+
   [[nodiscard]] VoidResult Bind(ecs::World &world) {
+    ++update_count;
+    MOSAIC_TRY(UploadRuntime(world));
     std::vector<std::pair<ecs::Entity, ecs::RenderMeshRefComponent>> changed;
     std::vector<ecs::Entity> removed;
     const ecs::World &view = world;
     for (auto [entity, component] : view.View<const ecs::MeshAssetComponent>()) {
       const auto *current = world.TryGetConst<ecs::RenderMeshRefComponent>(entity);
       bool pending = false;
-      MOSAIC_TRY_ASSIGN(
-          const std::optional<Binding> binding,
-          Resolve(component, current != nullptr ? current->mesh : MeshHandle{}, pending));
+      MOSAIC_TRY_ASSIGN(const std::optional<Binding> binding,
+                        Resolve(component, world.TryGetConst<ecs::RuntimeMeshComponent>(entity),
+                                current != nullptr ? current->mesh : MeshHandle{}, pending));
       if (!binding) {
         /* While another mesh loads, the previous one stays in place. */
         if (current != nullptr && !pending) {
           removed.push_back(entity);
+        } else if (current != nullptr) {
+          if (const MeshOwner *owner = OwnerOf(current->mesh);
+              owner != nullptr && owner->runtime != nullptr) {
+            owner->runtime->used = update_count;
+          }
         }
         continue;
       }
@@ -594,6 +726,15 @@ struct MeshAssets::Impl {
         world.Add<ecs::RenderMeshRefComponent>(entity, reference);
       }
     }
+    std::erase_if(runtime, [this](auto &item) {
+      if (item.second.used == update_count) {
+        return false;
+      }
+      if (item.second.mesh.IsValid()) {
+        Release(item.second.mesh);
+      }
+      return true;
+    });
     return {};
   }
 
@@ -609,9 +750,19 @@ struct MeshAssets::Impl {
     for (auto &[key, texture] : textures) {
       gfx::DestroyTexture2D(device, texture.texture);
     }
+    for (auto &[source, entry] : runtime) {
+      if (entry.mesh.IsValid()) {
+        Release(entry.mesh);
+      }
+    }
+    if (default_material.IsValid()) {
+      (void)scene.DestroyMaterial(default_material);
+      default_material = {};
+    }
     models.clear();
     materials.clear();
     textures.clear();
+    runtime.clear();
     mesh_owners.clear();
     reported.clear();
   }
@@ -628,10 +779,29 @@ struct MeshAssets::Impl {
   base::StringMap<ModelEntry> models{};
   base::StringMap<MaterialEntry> materials{};
   std::unordered_map<TextureKey, TextureEntry, TextureKeyHash> textures{};
+  std::unordered_map<const assets::LoadedMesh *, RuntimeEntry> runtime{};
+  MaterialHandle default_material{};
+  u64 update_count = 0u;
   std::vector<MeshOwner> mesh_owners{}; /* by handle index */
   std::unordered_set<std::string> reported{};
   assets::AsyncAssetLoader loader{};
 };
+
+RuntimeMesh::RuntimeMesh(std::vector<assets::MeshVertex> vertices, std::vector<u32> indices) {
+  auto mesh = std::make_shared<assets::LoadedMesh>();
+  mesh->vertices = std::move(vertices);
+  mesh->indices = std::move(indices);
+  data_ = std::move(mesh);
+}
+
+std::span<const assets::MeshVertex> RuntimeMesh::Vertices() const noexcept {
+  return data_ ? std::span<const assets::MeshVertex>(data_->vertices)
+               : std::span<const assets::MeshVertex>{};
+}
+
+std::span<const u32> RuntimeMesh::Indices() const noexcept {
+  return data_ ? std::span<const u32>(data_->indices) : std::span<const u32>{};
+}
 
 MeshAssets::MeshAssets(std::unique_ptr<Impl> impl) noexcept : impl_(std::move(impl)) {}
 MeshAssets::MeshAssets(MeshAssets &&) noexcept = default;

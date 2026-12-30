@@ -78,18 +78,27 @@ struct CreateCppFileRequest {
 [[nodiscard]] CodeProjectStatus InspectCodeProject(const ProjectManager &project);
 
 /// Creates any missing C++ game-library scaffold files (CMakeLists.txt, CMakePresets.json,
-/// game.json, .gitignore, <source_dir>/game_modules.hpp, <source_dir>/game.cpp). Never overwrites
+/// game.json, .gitignore, <source_dir>/game_modules.hpp, <source_dir>/game.cpp and
+/// standalone/main.cpp, the program that runs the project without the editor). Never overwrites
 /// existing user files.
 [[nodiscard]] VoidResult InitializeCodeProject(ProjectManager &project,
                                                const CodeProjectOptions &opts = {});
 
-/// Regenerates <source_dir>/game_modules.hpp from the enabled modules in project.Config().
+/// Regenerates <source_dir>/game_modules.hpp from the enabled modules and the startup scene in
+/// project.Config().
 [[nodiscard]] VoidResult SyncGameModulesHeader(const ProjectManager &project);
 
 /// Scaffolds a new Mosaic module under <source_dir>/modules/<name>/, registers it in
 /// .editor/project.json, and regenerates game_modules.hpp.
 [[nodiscard]] Result<CreatedFilesResult> CreateProjectModule(ProjectManager &project,
                                                              const CreateModuleRequest &req);
+
+/// Sets the scene that the project begins with outside of the editor, and syncs game_modules.hpp if
+/// the project has one. An empty path sets none.
+[[nodiscard]] VoidResult SetStartupScene(ProjectManager &project, std::string_view virtual_path);
+
+/// Virtual path of a file of the project's own pack from its path on disk; empty for another file.
+[[nodiscard]] std::string ProjectVirtualPath(const ProjectManager &project, std::string_view disk);
 
 /// Enables or disables a registered module in .editor/project.json and syncs game_modules.hpp.
 [[nodiscard]] VoidResult SetProjectModuleEnabled(ProjectManager &project, std::string_view name,

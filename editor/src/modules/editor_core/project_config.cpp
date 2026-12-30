@@ -374,6 +374,7 @@ Result<ProjectConfig> LoadProjectConfig(std::string_view project_root) {
     ReadStringField(*dirs, "other", config.asset_dirs.other);
   }
   ReadStringField(document.View(), "source_dir", config.source_dir);
+  ReadStringField(document.View(), "startup_scene", config.startup_scene);
 
   if (const auto modules = document.Find("modules"); modules && modules->IsArray()) {
     for (u64 i = 0u; i < modules->Size(); ++i) {
@@ -440,6 +441,7 @@ VoidResult SaveProjectConfig(std::string_view project_root, const ProjectConfig 
   (void)root.Set("schema_version", JsonValue(1));
   (void)root.Set("assets_root", JsonValue(ProjectConfig::kAssetsRoot));
   (void)root.Set("source_dir", JsonValue(std::string_view(validated.source_dir)));
+  (void)root.Set("startup_scene", JsonValue(std::string_view(validated.startup_scene)));
   (void)root.Set("asset_dirs", std::move(dirs));
   (void)root.Set("modules", std::move(modules));
 

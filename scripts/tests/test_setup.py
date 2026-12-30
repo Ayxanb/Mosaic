@@ -27,6 +27,20 @@ RELEASE = {
 }
 
 
+class RequestTests(unittest.TestCase):
+    def test_only_the_api_of_github_gets_the_token(self):
+        api = "https://api.github.com/repos/a/b/releases/latest"
+        with mock.patch.dict(setup.os.environ, {"GITHUB_TOKEN": "t"}):
+            request = setup.request_for(api)
+            self.assertEqual(request.unredirected_hdrs.get("Authorization"), "Bearer t")
+            self.assertNotIn("Authorization", request.headers)
+            other = setup.request_for("https://github.com/a/b/releases/download/v1/x.zip")
+            self.assertFalse(other.has_header("Authorization"))
+        with mock.patch.dict(setup.os.environ):
+            setup.os.environ.pop("GITHUB_TOKEN", None)
+            self.assertFalse(setup.request_for(api).has_header("Authorization"))
+
+
 class VersionTests(unittest.TestCase):
     def test_reads_the_version_of_each_tool(self):
         self.assertEqual(setup.version_of("cmake version 4.3.2\n\nCMake suite"), (4, 3, 2))

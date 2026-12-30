@@ -39,7 +39,17 @@ class CheckCodeHygieneTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            # Clean source file with conditional includes and comments.
+            # Clean source files: conditional includes and comments, and code in raw strings.
+            (src / "generator.cpp").write_text(
+                "#include <string>\n"
+                'const char *kFirst = R"(#include <array>\n'
+                "#include <vector>\n"
+                ')";\n'
+                'const char *kSecond = R"(#include <array>\n'
+                "#include <vector>\n"
+                ')";\n',
+                encoding="utf-8",
+            )
             (src / "good.cpp").write_text(
                 "#ifdef WIN32\n"
                 '#include "a.hpp"\n'
