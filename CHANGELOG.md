@@ -42,6 +42,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - `templates/mosaic-game` keeps its rules in ECS systems that run in fixed steps with the physics module, instead of moving everything in `OnUpdate`. Its GPU objects are destroyed in the right order by themselves.
 - `mosaic::u8`, `mosaic::f32` and the other number types are declared in `<mosaic/base/defines.hpp>`, not only in `<mosaic/app/schedule.hpp>`.
 - Writing `TransformComponent` is enough to move an entity: `world::UpdateTransforms` finds what changed.
+- miniaudio is now 0.11.26, with fixes to its decoders, its asynchronous loading and the playback of sounds up to their end.
 - `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.
 - `DecalPass`, `OutlinePass` and `Particle3DPass` are created from a descriptor, like the other passes.
 - `--dump-graphs` logs the frame graph only when it changes, and every sample with a `RenderContext` honors it. `gfx::FrameGraph::Execute` is no longer `const`.
@@ -84,6 +85,8 @@ These still work, and will be removed in the next minor release after this one.
 
 ### Fixed
 
+- The audio runtime warns that the device was lost only when it was. Before, it warned at every shutdown, and the editor at every end of play mode.
+- `platform::fs::WriteFileAtomic` on Windows waits up to half a second for a program, such as a virus scanner, that has the older file open. Before, saving could fail at random.
 - Editor: a `library` in `game.json` with a drive letter is refused on Linux too, not only on Windows.
 - Editor: it compiles on Linux with GCC 14.
 - Components, resources, services and events whose types have the same name in the anonymous namespaces of two files no longer share an id and corrupt each other. An ECS component id that is reused with another size or alignment aborts.

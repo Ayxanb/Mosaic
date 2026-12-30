@@ -16,4 +16,4 @@ cmake --build build
 cmake --install build --prefix dist
 ```
 
-`--max-frames 60` ends the game after 60 frames, and `--screenshot shot.png` saves frame 60 as an image; both are useful for quick tests. For release, build against an SDK made with a shipping preset and use `-DCMAKE_BUILD_TYPE=Release`.
+`--screenshot shot.png` saves frame 60 as an image and `--max-frames 90` ends the game after 90 frames; together they make a quick test. For release, build against an SDK made with a shipping preset and use `-DCMAKE_BUILD_TYPE=Release`.

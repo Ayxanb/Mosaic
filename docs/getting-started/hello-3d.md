@@ -282,7 +282,7 @@ Debug builds reload every shader the pipeline uses when you save its `.slang` so
 
 ## 10. Turn features on
 
-Start from the default configuration to get shadows, clustered point lights, GPU culling, ambient occlusion, HDR with bloom and temporal anti-aliasing. Water, decals, outlines and 3D particles stay off until you set their `enable_*` fields in `Forward3DConfig`:
+Start from the default configuration to get shadows, clustered point lights, GPU culling, ambient occlusion, HDR with bloom and temporal anti-aliasing. Water, decals, outlines and 3D particles stay off until you set `water`, `decals`, `outlines` or `particles_3d` in `Forward3DConfig`:
 
 ```cpp
 #include <span>
