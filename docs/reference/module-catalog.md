@@ -10,6 +10,8 @@ Authoritative map of every Mosaic module: CMake target, C++ namespace, feature t
 | **Beta** | Compiled and warning-clean, but missing either use in a bundled sample or automated tests. |
 | **Experimental** | Early/minimal implementation with limited coverage; API may change or be pruned. |
 
+The render passes of a Production module can still be [advanced API](versioning-and-abi.md#advanced-api), which may change in a minor release.
+
 ## Complete Module Table
 
 | CMake Target | C++ Namespace | `MOSAIC_ENABLE_*` | Headless Safe | Maturity | Key Public Headers |

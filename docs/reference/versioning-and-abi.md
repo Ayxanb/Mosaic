@@ -37,9 +37,24 @@ Before 1.0.0 a minor release may break anything; read the [changelog](../../CHAN
 
 The public API is what is declared in the installed headers under `mosaic/`, the CMake targets and options an SDK consumer uses, and the documented file formats. Names in a `detail` namespace are not part of it.
 
+### Advanced API
+
+Some installed headers show how the renderer works inside, for programs that write their own passes. They are public and tested, but they follow the renderer: a minor release may change them, also after 1.0.0, and without a `[[deprecated]]` period. The changelog lists every such change. A patch release does not change them.
+
+| Header | What is advanced |
+|---|---|
+| `<mosaic/gfx/rhi_pass_utils.hpp>` | Everything |
+| `<mosaic/gfx_3d/render_passes.hpp>`, `clustered_lighting.hpp`, `gpu_cull_pass.hpp`, `ssao_pass.hpp`, `water_surface_pass.hpp`, `decal_pass.hpp`, `outline_pass.hpp`, `particle_3d_pass.hpp`, `post_process_pass.hpp` | The pass classes with their descriptors, inputs and shader data |
+| `<mosaic/gfx_3d/forward_3d_pipeline.hpp>` | The accessors of the owned passes, such as `Pbr()` and `Shadows()` |
+| `<mosaic/gfx_3d/gpu_scene.hpp>` | `GpuMesh`, the `Mega*` functions, `RegisterExternalMesh` and `SetExternalMeshVertexBuffer` |
+
+The types that `Forward3DConfig` and `Forward3DFrameInput` take, such as `GpuLight`, `IblInput`, `SsaoSettings` and `HdrPostProcessSettings`, are not advanced, whichever header declares them. The exception is `FrameUniforms`, which `edit_uniforms` receives.
+
 No release promises binary compatibility. Rebuild your game and every native module when you change the engine version or the toolchain.
 
 ### CMake package compatibility
+
+A project must be a debug or an optimized build like the SDK, because `NDEBUG` is part of the ABI hash below. `find_package(Mosaic)` refuses the other kind. A generator with several configurations, such as Visual Studio, is not checked.
 
 | Version | `find_package(Mosaic x.y)` accepts |
 |---|---|
@@ -54,8 +69,6 @@ No release promises binary compatibility. Rebuild your game and every native mod
 - standard library (libc++, libstdc++ or MSVC STL) and its version
 - platform and architecture macros (Windows, Linux, Apple, MinGW, UCRT, x86_64, aarch64)
 - `NDEBUG`, `_DEBUG`, `_DLL`, `_MT`, the libstdc++ ABI and debug modes, and the MSVC iterator debug level
-A project must be a debug or an optimized build like the SDK, because `NDEBUG` is part of the ABI hash below. `find_package(Mosaic)` refuses the other kind. A generator with several configurations, such as Visual Studio, is not checked.
-
 - exceptions, RTTI, address and thread sanitizers, deterministic floating point, Tracy
 - the size of `std::string`, `std::vector<int>`, `SemVer`, `SemVerRange` and `Error`, and the alignment of `SemVer`
 
@@ -96,7 +109,7 @@ While the engine is 0.x, `^0.y.z` stops at the next minor release, so packs and 
 
 ## Deprecation
 
-From 0.2.0, a public declaration is marked `[[deprecated]]`, with a message that names the replacement, for at least one minor release before it is removed. A deprecated declaration forwards to the replacement and is not a second implementation. The changelog lists it under Deprecated, and later under Removed.
+From 0.2.0, a public declaration outside the [advanced API](#advanced-api) is marked `[[deprecated]]`, with a message that names the replacement, for at least one minor release before it is removed. A deprecated declaration forwards to the replacement and is not a second implementation. The changelog lists it under Deprecated, and later under Removed.
 
 Changes that cannot be expressed with `[[deprecated]]`, such as a changed data layout, a file format or a behaviour, are listed under Changed with migration steps. File formats carry their own version numbers; a reader rejects a version it does not know.
 

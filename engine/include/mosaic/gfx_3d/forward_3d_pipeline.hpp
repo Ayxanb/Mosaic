@@ -246,6 +246,7 @@ public:
   [[nodiscard]] const Forward3DStats &Stats() const noexcept { return stats_; }
 
   /// The owned passes, for custom pipelines and shader reload; null when the feature is off.
+  /// Advanced API, like the pass classes.
   [[nodiscard]] ForwardPbrPass *Pbr() noexcept { return IsValid() ? &pbr_ : nullptr; }
   [[nodiscard]] SkyDomePass *Sky() noexcept { return sky_.IsValid() ? &sky_ : nullptr; }
   [[nodiscard]] CascadeShadowPass *Shadows() noexcept {
