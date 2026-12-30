@@ -19,7 +19,7 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 | Geometry and UI made at run time, programs that run without the editor, an optimized shared preset | #24 |
 | One function to package games and editor projects | #26 |
 | Concurrent file writes on Windows, a false audio warning, miniaudio 0.11.26 | #29 |
-| Public API audit, first part | #23. More parts follow |
+| Public API audit, first two parts | #23 and #28. More parts follow |
 
 ## API decisions
 
@@ -30,6 +30,8 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 - The render passes are labelled as advanced API, which may change in a minor release (#23).
 - `find_package(Mosaic)` refuses a debug project with an optimized SDK, and the reverse (#23).
 - Functions that return `VoidResult` are `[[nodiscard]]`, and some of the input API is deprecated or no longer public (#23).
+- Physics queries take one `QueryFilter`, `ColliderComponent::is_trigger` is the one trigger flag, and there is no public global platform state (#28). The old names are deprecated.
+- Deferred: removing the deprecated names, to the next minor release (#28).
 - `mosaic_add_game_content()` is the one function that packages a game or an editor project (#26).
 
 Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. See the [roadmap](docs/ROADMAP.md#planned-future-capabilities).
