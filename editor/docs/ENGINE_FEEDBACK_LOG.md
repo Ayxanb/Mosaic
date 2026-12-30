@@ -14,6 +14,9 @@ What the editor needs from the Mosaic SDK, and what it does until then. Checked 
 | Need | What the SDK has | Used by the editor |
 |---|---|---|
 | A component that names a mesh and a material file | `ecs::MeshAssetComponent` and `gfx_3d::MeshAssets` | Yes. Meshes are placed from the Create commands and the asset browser, and changed files are reloaded |
+| Geometry made by game code, without a GPU device | `ecs::RuntimeMeshComponent` | Yes, through `gfx_3d::MeshAssets` |
+| UI of the world drawn into a picture with sRGB-encoded color | `encode_srgb`, `gfx_2d::Scene2DAssets`, `ui::AppView` | Yes, while playing |
+| Running a project without the editor | `mosaic::standalone`, `mosaic_deploy_app()` | Yes. New code projects have the target `standalone` |
 | Window backdrop, transparent windows, swapchain alpha | `window::SetBackdropEffect`, `Flags::Transparent`, `rhi::CompositeAlpha` | Yes |
 | Showing a file in the system's file manager, and starting a program | `platform::ShowInFileManager`, `platform::Process` | Yes. "Show in File Manager" in the asset browser, and "Build Game" |
 | Hit-test callback for a borderless window | `window::SetHitTestCallback` | Yes. A maximize button drawn by the application does not open the snap layout menu on hover |

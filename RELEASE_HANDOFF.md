@@ -45,7 +45,6 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 - The libFuzzer job has no passing run yet. On 2026-12-28 the world fuzzer did not compile, which #12 fixed.
 - No CI machine has a hardware GPU. Local runs used one GPU (#17), and fullscreen was checked by hand on one Intel GPU (#15).
 - Not tested: macOS, a physical gamepad, runs of several hours, Debian (#16, #17, #18).
-- No engine preset builds an optimized shared SDK, so an optimized editor cannot load game code (#17).
 - The published 0.2.0 Windows SDK does not link with Clang 22. `setup.py --release` installs the matching compiler (#18).
 - Two function-local types with the same name and layout share a type id under Clang (#12).
 - More limits of the editor are in [its own list](editor/docs/KNOWN_LIMITS.md).

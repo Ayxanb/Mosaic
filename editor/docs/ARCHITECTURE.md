@@ -64,6 +64,7 @@ Every feature is a `mosaic::ModuleDesc` with an id such as `editor.viewport`, de
 | `ConsolePanel`, `LogStore` | `editor.console` | The filterable log and console panel |
 | `CodeTools`, `CodeEditorService` | `editor.code` | External code editor launching and C++ project/module scaffolding |
 | `Viewport` | `editor.viewport` | The cameras, the gizmo, and the `GpuScene` that holds the edited world's meshes |
+| `ui::AppView` | `mosaic.ui` | Where the playing world is shown and what its UI took |
 | `gfx_3d::MeshAssets` | `editor.viewport` | The mesh, material and texture files that the world names |
 | `Notifications` | `EditorShell` | Messages shown in a corner |
 
@@ -121,6 +122,8 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **Game code** is a hot-reloadable library that `game.json` names. It is never loaded before the user allows it, and never exchanged while the scene plays, because the world set aside holds components that the old build manages.
 - **Building it** runs the commands of `game.json` through `platform::Process`, one after another and polled once a frame, so nothing blocks. It needs the same permission as loading the library, which is for these very commands: other ones are asked about again. A line of the output that names a file opens it in the code editor. Opening another project or closing the editor ends the running program and all it started. The library is picked up by watching its file, as after a build from outside.
 - **The Output panel** (`output`) is currently implemented as a floating `NoDocking` window inside `editor_play` rather than a docked `UiRegistry` panel.
+
+- **The world's own UI** is stepped by `Viewport` while the scene plays and the view is not detached from it, with the size of the picture and the pointer in it as `ui::AppView`, and drawn into the picture after its passes. Paused, it is drawn as it was. The pointer and the keys reach it only when the picture is hovered or focused.
 
 ## 8. Profiler
 

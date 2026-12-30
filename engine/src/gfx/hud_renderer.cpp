@@ -320,6 +320,8 @@ namespace {
 
 } /* namespace */
 
+constexpr u32 kUiFlagEncodeSrgb = 1u << 2u; /* see UiPush::flags in ui_quad.slang */
+
 struct UiPushConstants {
   f32 inv_viewport_x = 0.0f;
   f32 inv_viewport_y = 0.0f;
@@ -341,7 +343,8 @@ HudRenderer::HudRenderer(HudRenderer &&other) noexcept
       ui_pipeline_(std::exchange(other.ui_pipeline_, rhi::PipelineHandle{})),
       additive_pipeline_(std::exchange(other.additive_pipeline_, rhi::PipelineHandle{})),
       blend_(std::exchange(other.blend_, HudBlend::Alpha)),
-      output_format_(std::exchange(other.output_format_, rhi::Format::UNKNOWN)) {}
+      output_format_(std::exchange(other.output_format_, rhi::Format::UNKNOWN)),
+      encode_srgb_(std::exchange(other.encode_srgb_, false)) {}
 
 HudRenderer &HudRenderer::operator=(HudRenderer &&other) noexcept {
   if (this != &other) {
@@ -357,6 +360,7 @@ HudRenderer &HudRenderer::operator=(HudRenderer &&other) noexcept {
     additive_pipeline_ = std::exchange(other.additive_pipeline_, rhi::PipelineHandle{});
     blend_ = std::exchange(other.blend_, HudBlend::Alpha);
     output_format_ = std::exchange(other.output_format_, rhi::Format::UNKNOWN);
+    encode_srgb_ = std::exchange(other.encode_srgb_, false);
   }
   return *this;
 }
@@ -789,7 +793,7 @@ bool HudRenderer::UploadAndDraw(rhi::RhiDevice &device, rhi::CommandEncoder &enc
           .inv_viewport_y = inv_h,
           .texture_slot = batch.texture_slot,
           .sampler_slot = batch.sampler_slot,
-          .flags = static_cast<u32>(batch.mode),
+          .flags = static_cast<u32>(batch.mode) | (encode_srgb_ ? kUiFlagEncodeSrgb : 0u),
           .sdf_px_range = batch.sdf_px_range,
           .sdf_edge = batch.sdf_edge,
           .reserved = 0u,
@@ -917,6 +921,7 @@ VoidResult HudRenderer::Init(rhi::RhiDevice &device, const Assets &assets, const
   ui_vs_ = *vs_res;
   ui_fs_ = *fs_res;
   device_ = &device;
+  encode_srgb_ = desc.encode_srgb;
   return RebuildPipeline(device, desc.output_format);
 }
 

@@ -140,6 +140,9 @@ struct MOSAIC_GFX_API HudFontAtlas {
 /// The format pre-builds the pipeline; AddToGraph rebuilds it when its target differs.
 struct HudDesc {
   rhi::Format output_format = rhi::Format::B8G8R8A8_UNORM_SRGB;
+  /// For a target that holds sRGB-encoded color in a format that does not encode by itself. What is
+  /// translucent is then blended in that encoding.
+  bool encode_srgb = false;
 };
 
 /// Per-frame inputs of HudRenderer.
@@ -273,6 +276,7 @@ private:
   rhi::PipelineHandle additive_pipeline_{};
   HudBlend blend_ = HudBlend::Alpha;
   rhi::Format output_format_ = rhi::Format::UNKNOWN;
+  bool encode_srgb_ = false;
 };
 
 } // namespace mosaic::gfx

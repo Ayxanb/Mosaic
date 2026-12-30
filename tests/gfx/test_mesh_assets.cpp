@@ -1,5 +1,6 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstring>
 #include <filesystem>
@@ -25,6 +26,11 @@ using namespace mosaic;
 using namespace mosaic::gfx_3d;
 using ecs::MeshAssetComponent;
 using ecs::RenderMeshRefComponent;
+using ecs::RuntimeMeshComponent;
+
+[[nodiscard]] RuntimeMesh Triangle(f32 size) {
+  return RuntimeMesh({{}, {.px = size}, {.py = size}}, {0u, 1u, 2u});
+}
 
 /* Uncompressed 2x1 true-color TGA. */
 constexpr std::string_view kTga{"\0\0\2\0\0\0\0\0\0\0\0\0\2\0\1\0\x18\x20\0\0\xff\0\xff\0", 24u};
@@ -283,6 +289,109 @@ TEST_SUITE("MeshAssets") {
     rig.Settle();
     CHECK(rig.Material(entity).metallic == 0.0f);
     CHECK(rig.Material(entity).albedo_bindless != 0u);
+  }
+
+  TEST_CASE("Geometry made at run time is drawn, shared, replaced and released") {
+    Rig rig;
+    if (!rig.device) {
+      return;
+    }
+    const RuntimeMesh small = Triangle(1.0f);
+    const ecs::Entity first = rig.Spawn({.material = "materials/a.json"});
+    const ecs::Entity second = rig.Spawn({.casts_shadow = false});
+    rig.world.Add<RuntimeMeshComponent>(first, RuntimeMeshComponent{small});
+    rig.world.Add<RuntimeMeshComponent>(second, RuntimeMeshComponent{small});
+    rig.Settle();
+    const MeshHandle shared = rig.Ref(first)->mesh;
+    CHECK(rig.Ref(second)->mesh == shared);
+    CHECK(rig.Mesh(first).aabb_max == glm::vec3(1.0f, 1.0f, 0.0f));
+    CHECK(rig.Material(first).roughness == 0.25f);
+    CHECK(rig.Material(second).base_color == glm::vec4(1.0f));
+    CHECK_FALSE(rig.Ref(second)->casts_shadow);
+
+    rig.world.Get<RuntimeMeshComponent>(first).mesh = Triangle(3.0f);
+    rig.Settle();
+    CHECK(rig.Mesh(first).aabb_max == glm::vec3(3.0f, 3.0f, 0.0f));
+    CHECK(rig.Ref(second)->mesh == shared);
+
+    /* The last entity to have it takes it along. */
+    rig.world.Destroy(second);
+    rig.Settle();
+    CHECK(rig.scene.GetMesh(shared) == nullptr);
+
+    /* Without the component the entity is drawn with its file again. */
+    const MeshHandle large = rig.Ref(first)->mesh;
+    rig.world.Get<MeshAssetComponent>(first).mesh.path = "shape:box";
+    rig.world.Remove<RuntimeMeshComponent>(first);
+    REQUIRE(rig.meshes->Update(rig.world).has_value());
+    REQUIRE(rig.Ref(first) != nullptr);
+    CHECK(rig.scene.GetMesh(rig.Ref(first)->mesh) != nullptr);
+    rig.Settle();
+    CHECK(rig.Mesh(first).aabb_max == glm::vec3(0.5f));
+    CHECK(rig.scene.GetMesh(large) == nullptr);
+
+    /* Clear forgets the GPU's copy only. */
+    rig.world.Add<RuntimeMeshComponent>(first, RuntimeMeshComponent{small});
+    rig.Settle();
+    rig.meshes->Clear();
+    rig.Settle();
+    CHECK(rig.Mesh(first).aabb_max == glm::vec3(1.0f, 1.0f, 0.0f));
+  }
+
+  TEST_CASE("Run time geometry with nothing to draw or a bad index draws nothing") {
+    Rig rig;
+    if (!rig.device) {
+      return;
+    }
+    const ecs::Entity entity = rig.Spawn({.mesh = "shape:box"});
+    rig.world.Add<RuntimeMeshComponent>(entity, RuntimeMeshComponent{Triangle(1.0f)});
+    rig.Settle();
+    REQUIRE(rig.Ref(entity) != nullptr);
+    const std::vector<assets::MeshVertex> corners(3u);
+    for (const RuntimeMesh &mesh :
+         {RuntimeMesh{}, RuntimeMesh({}, {}), RuntimeMesh(corners, {0u, 1u, 3u}),
+          RuntimeMesh(corners, {0u, 1u})}) {
+      rig.world.Get<RuntimeMeshComponent>(entity).mesh = mesh;
+      rig.Settle();
+      CHECK(rig.Ref(entity) == nullptr);
+    }
+    rig.world.Get<RuntimeMeshComponent>(entity).mesh = Triangle(2.0f);
+    rig.Settle();
+    CHECK(rig.Mesh(entity).aabb_max == glm::vec3(2.0f, 2.0f, 0.0f));
+  }
+
+  TEST_CASE("Run time geometry over the limit of an Update waits, and what it replaces stays") {
+    Rig rig;
+    if (!rig.device) {
+      return;
+    }
+    rig.meshes.reset();
+    auto loader =
+        MeshAssets::Create(*rig.device, rig.scene, rig.content, {.upload_bytes_per_update = 1u});
+    REQUIRE(loader.has_value());
+    rig.meshes = std::make_unique<MeshAssets>(std::move(*loader));
+    std::vector<ecs::Entity> entities;
+    for (int i = 0; i < 3; ++i) {
+      entities.push_back(rig.Spawn({}));
+      rig.world.Add<RuntimeMeshComponent>(entities.back(), RuntimeMeshComponent{Triangle(1.0f)});
+    }
+    const auto drawn = [&](f32 size) {
+      return std::ranges::count_if(entities, [&](ecs::Entity entity) {
+        return rig.Ref(entity) != nullptr && rig.Mesh(entity).aabb_max.x == size;
+      });
+    };
+    for (int i = 1; i <= 3; ++i) {
+      REQUIRE(rig.meshes->Update(rig.world).has_value());
+      CHECK(drawn(1.0f) == i);
+    }
+    for (const ecs::Entity entity : entities) {
+      rig.world.Get<RuntimeMeshComponent>(entity).mesh = Triangle(2.0f);
+    }
+    for (int i = 1; i <= 3; ++i) {
+      REQUIRE(rig.meshes->Update(rig.world).has_value());
+      CHECK(drawn(2.0f) == i);
+      CHECK(drawn(1.0f) == 3 - i);
+    }
   }
 
   TEST_CASE("Unload and Clear release what is loaded") {

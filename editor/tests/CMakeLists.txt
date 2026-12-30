@@ -199,7 +199,7 @@ target_include_directories(play_render_check PRIVATE "${PROJECT_SOURCE_DIR}/src"
 target_link_libraries(play_render_check PRIVATE
   editor_build_flags editor::host editor::ui editor::core editor::viewport editor::outliner
   editor::inspector editor::play editor_vendor::imgui mosaic::animation mosaic::app mosaic::assets
-  mosaic::audio mosaic::ecs mosaic::physics mosaic::platform
+  mosaic::audio mosaic::ecs mosaic::physics mosaic::platform mosaic::ui
 )
 target_compile_definitions(play_render_check PRIVATE
   "EDITOR_CHECK_PROJECT=\"${CMAKE_CURRENT_BINARY_DIR}/play_render_check/harbor\""

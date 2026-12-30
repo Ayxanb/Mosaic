@@ -61,7 +61,7 @@ Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphic
 
 ## Platform and GPU support
 
-CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile` and hardware GPU testing are local only. The build also accepts macOS (`AppleClang` 16+), which is not built or tested in CI. There is no console support: a port has to add its sources under `engine/src/platform`. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
+CI runs on Windows and Linux without hardware GPUs; `win-mingw-profile`, `win-mingw-shared-profile` and hardware GPU testing are local only. The build also accepts macOS (`AppleClang` 16+), which is not built or tested in CI. There is no console support: a port has to add its sources under `engine/src/platform`. For the full per-job CI matrix and pinned toolchain versions, see [CI Baselines](../reference/ci-baselines.md); for OS/toolchain minimums and Vulkan support policy, see [SUPPORT.md](../../.github/SUPPORT.md).
 
 A graphical program needs a device with **Vulkan 1.3 or newer** and the features listed in [SUPPORT.md](../../.github/SUPPORT.md#vulkan). The list is checked in `engine/src/rhi/vulkan/vk_rhi_device.cpp`; a device that lacks one is rejected at startup. Which GPU models and drivers work is not recorded anywhere in the repository.
 
@@ -75,6 +75,7 @@ All presets live in `CMakePresets.json` and build strictly into `build/<preset>/
 | `win-mingw-profile` | Windows | RelWithDebInfo | Vulkan | Optimized profiling with CodeView + PDB |
 | `win-mingw-shipping` | Windows | Release | Vulkan | Static ThinLTO release binary (`MOSAIC_BUILD_TESTS=OFF`) |
 | `win-mingw-shared-debug` | Windows | Debug | Vulkan | Engine modules as DLLs |
+| `win-mingw-shared-profile` | Windows | RelWithDebInfo | Vulkan | Optimized engine modules as DLLs, for an optimized editor that loads game code |
 | `win-mingw-null-debug` | Windows | Debug | Null | Render pass tests that need no GPU |
 | `win-mingw-headless` | Windows | Debug | Null | Zero-graphics server and CI verification |
 | `linux-gcc14-debug` | Linux | Debug | Null | Linux GCC 14 Null-RHI verification under `-fno-exceptions -fno-rtti` |
@@ -164,6 +165,7 @@ Turning a module off also turns off every module that needs it, and CMake prints
 | `MOSAIC_ENABLE_AUDIO` | `ON` | `mosaic::audio` (miniaudio; requires `ECS`) |
 | `MOSAIC_ENABLE_ANIMATION` | `ON` | `mosaic::animation` (headless-safe; requires `ECS`) |
 | `MOSAIC_ENABLE_ANIM_GFX` | `ON` | `mosaic::anim_gfx` (GPU compute skinning bridge) |
+| `MOSAIC_ENABLE_STANDALONE` | `ON` | `mosaic::standalone` (runs one project in its own window; requires `GFX_2D`, `GFX_3D` and `SCENE`) |
 | `MOSAIC_ENABLE_AI` | `ON` | `mosaic::ai` (Recast/Detour, crowd, BT, nav grids; requires `ECS`) |
 | `MOSAIC_ENABLE_INPUT` | `ON` | `mosaic::input` (`ActionMap` and bindings) |
 | `MOSAIC_ENABLE_STATS` | `ON` | `mosaic::stats` (frame-time percentiles) |
@@ -177,7 +179,7 @@ Turning a module off also turns off every module that needs it, and CMake prints
 | `MOSAIC_RHI_BACKEND` | `vulkan` / `null` | `vulkan` when `RHI` + `GFX` are `ON`, else `null` |
 | `MOSAIC_LINK_MODE` | `STATIC` | `STATIC` or `SHARED` |
 
-`MOSAIC_LINK_MODE=SHARED` builds each engine module as a DLL or shared object (presets `win-mingw-shared-debug`, `linux-gcc14-shared-debug`). On Windows, a game that links a shared SDK needs `<sdk>/bin` on `PATH`, or copies `$<TARGET_RUNTIME_DLLS:game>` next to its executable.
+`MOSAIC_LINK_MODE=SHARED` builds each engine module as a DLL or shared object (presets `win-mingw-shared-debug`, `win-mingw-shared-profile`, `linux-gcc14-shared-debug`). On Windows, a game that links a shared SDK needs `<sdk>/bin` on `PATH`, or copies `$<TARGET_RUNTIME_DLLS:game>` next to its executable.
 
 ## Use Mosaic from your own project
 

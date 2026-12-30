@@ -13,6 +13,8 @@
 
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
+#include <mosaic/gfx_2d/renderer_2d_pass.hpp>
+#include <mosaic/gfx_2d/scene_2d_assets.hpp>
 #include <mosaic/gfx_3d/entity_picking.hpp>
 #include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/gfx_3d/mesh_assets.hpp>
@@ -142,6 +144,10 @@ private:
   void Drop(size_t index, std::string_view path, ImVec2 mouse);
   void CreateModel(const ModelRead &read);
   void SubmitScene();
+  /// Tells the game where it is shown and steps its UI.
+  void StepGame();
+  /// Creates what draws the game's 2D and UI components; false when that has failed.
+  [[nodiscard]] bool PrepareGameUi();
   void Layout(const ScreenRect &panel, f32 gap);
   void MoveDivider(const ScreenRect &panel, f32 gap);
   void Navigate(size_t index, f32 delta_seconds);
@@ -200,6 +206,11 @@ private:
   PlayMode last_play_ = PlayMode::Editing;
   bool use_game_camera_ = true;
   bool game_camera_active_ = false;
+  bool game_mouse_ = false;    ///< Reached the game when the panel was drawn last.
+  bool game_keyboard_ = false; ///< The same.
+  bool game_ui_failed_ = false;
+  gfx_2d::Renderer2DPass game_ui_{};
+  std::optional<gfx_2d::Scene2DAssets> game_assets_{};
   bool pending_free_ = false;
   // Far from the step counts that a playing scene's own transform system uses on the same world.
   u64 transform_frame_ = u64{1} << 62u;
