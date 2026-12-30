@@ -108,7 +108,8 @@ namespace mosaic::ecs {
 struct WorldTransformComponent {
   glm::mat4 local = glm::mat4(1.0f);
   glm::mat4 world = glm::mat4(1.0f);
-  /// World matrix of the previous update, for motion vectors.
+  /// World matrix of the previous update or, once that has been drawn, of the last drawn frame, for
+  /// motion vectors.
   glm::mat4 prev_world = glm::mat4(1.0f);
   /// Frame of the last recompute, used to propagate changes to children.
   u64 last_update_frame = ~u64{0};

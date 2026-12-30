@@ -550,7 +550,9 @@ TEST_SUITE("GpuScene") {
       mosaic::gfx_3d::RenderObject obj{};
       obj.mesh = *mesh_id;
       obj.material = *mat_id;
-      obj.model = glm::translate(glm::mat4{1.0f}, glm::vec3{static_cast<f32>(i), 0.0f, 0.0f});
+      obj.model =
+          glm::translate(glm::mat4{1.0f}, glm::vec3{static_cast<f32>(i % 100u) * 0.05f, 0.0f,
+                                                    static_cast<f32>(i / 100u) * -0.05f});
       scene.Submit(obj);
     }
 

@@ -5,14 +5,22 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
+#include <compare>
 #include <cstddef>
 #include <cstring>
 #include <filesystem>
 #include <limits>
+#include <memory>
+#include <numeric>
 #include <span>
+#include <tuple>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
+#include <mosaic/base/hash.hpp>
+#include <mosaic/core/jobsystem.hpp>
 #include <mosaic/gfx/pass.hpp>
 #include <mosaic/platform/filesystem.hpp>
 
@@ -39,6 +47,26 @@ namespace {
       mat->tessellation_factor > 1.0f && mat->height_bindless != 0u)
     return 4u;
   return mat->double_sided ? 1u : 0u;
+}
+
+[[nodiscard]] bool IsBlended(const GpuMaterial *mat) noexcept {
+  return mat != nullptr && (mat->blend_mode == gfx::MaterialBlendMode::AlphaBlend ||
+                            mat->blend_mode == gfx::MaterialBlendMode::Additive);
+}
+
+[[nodiscard]] u8 SelectShadowVariant(const GpuMaterial *mat) noexcept {
+  if (mat == nullptr || mat->blend_mode != gfx::MaterialBlendMode::AlphaClip ||
+      mat->alpha_cutoff <= 0.0f || mat->albedo_bindless == 0u || mat->sampler_bindless == 0u)
+    return 0u;
+  return mat->double_sided ? 2u : 1u;
+}
+
+/* Null unless the mesh can be drawn. */
+[[nodiscard]] const GpuMesh *DrawableMesh(const GpuScene &scene, MeshHandle handle) noexcept {
+  const GpuMesh *mesh = scene.GetMesh(handle);
+  return mesh != nullptr && mesh->vertex_buffer && mesh->index_buffer && mesh->index_count != 0u
+             ? mesh
+             : nullptr;
 }
 
 [[nodiscard]] bool HasValidLocalAabb(const glm::vec3 &local_min,
@@ -175,6 +203,266 @@ bool IsAabbVisible(const std::array<glm::vec4, 6> &planes, const glm::vec3 &aabb
   return true;
 }
 
+namespace {
+
+constexpr u32 kNone = std::numeric_limits<u32>::max();
+
+/* A frustum the GPU culls against, and the squared box diagonal below which it draws nothing. */
+struct CullView {
+  std::array<glm::vec4, 6> planes{};
+  f32 min_diagonal_sq = 0.0f;
+};
+
+/* Slightly wider than the test in cull.slang, so that a box which the GPU would draw is never lost
+   to different rounding. */
+[[nodiscard]] CullView MakeCullView(const std::array<glm::vec4, 6> &planes,
+                                    f32 min_diagonal) noexcept {
+  CullView view{.planes = planes, .min_diagonal_sq = 0.999f * min_diagonal * min_diagonal};
+  for (glm::vec4 &plane : view.planes) {
+    plane.w += 0.01f + 1e-6f * std::abs(plane.w);
+  }
+  return view;
+}
+
+[[nodiscard]] bool IsVisibleInAny(std::span<const CullView> views, const glm::vec3 &box_min,
+                                  const glm::vec3 &box_max) noexcept {
+  const glm::vec3 diagonal = box_max - box_min;
+  const f32 diagonal_sq = glm::dot(diagonal, diagonal);
+  return std::ranges::any_of(views, [&](const CullView &view) {
+    return diagonal_sq >= view.min_diagonal_sq && IsAabbVisible(view.planes, box_min, box_max);
+  });
+}
+
+} /* namespace */
+
+/* The CPU side of a cull over the scene, kept between frames for its memory. */
+struct GpuCullPass::Scratch {
+  /* A draw to hand to the GPU: a queued object, or one instance of a batch. */
+  struct Item {
+    glm::vec3 box_min{0.0f};
+    glm::vec3 box_max{0.0f};
+    const GpuMesh *mesh = nullptr;
+    const GpuMaterial *mat = nullptr;
+    MeshHandle mesh_handle{};
+    rhi::PipelineHandle custom_pipeline{};
+    /* Index in the queue, or of the transform in the batch. */
+    u32 source = 0u;
+    u32 batch = kNone;
+    u32 bucket = 0u;
+    f32 dist_sq = 0.0f;
+    u8 lod_level = 0u;
+    u8 variant = 0u;
+    bool is_transparent = false;
+  };
+
+  /* What the draws of a bucket share. Buckets are drawn in this order. */
+  struct BucketKey {
+    u64 pipeline = 0u;
+    u64 variant = 0u;
+    u64 vertex_buffer = 0u;
+    u64 index_buffer = 0u;
+    auto operator<=>(const BucketKey &) const = default;
+  };
+  struct BucketKeyHash {
+    size_t operator()(const BucketKey &key) const noexcept {
+      u64 hash = key.pipeline;
+      for (const u64 part : {key.variant, key.vertex_buffer, key.index_buffer})
+        hash = base::HashCombine64(hash, part);
+      return static_cast<size_t>(hash);
+    }
+  };
+
+  /* Those of the queue come first, then those of the batches. */
+  std::vector<Item> items;
+  u32 queue_items = 0u;
+  /* Indices of items in draw order. The arrays that go to the GPU follow it. */
+  std::vector<u32> order;
+  std::vector<GpuDrawBucket> buckets;
+  std::vector<GpuCullBucketInfo> bucket_infos;
+  /* These three never shrink: only the first order.size(), or object_count, elements count. */
+  std::vector<GpuCullCommand> commands;
+  std::vector<GpuInstanceData> instances;
+  std::vector<GpuObjectData> objects;
+  u32 object_count = 0u;
+
+  /* Calls visit(i, out) for every i below count, on several threads when there are many. What it
+     appends to out joins the items in the order of i. */
+  template <typename Visit> void Collect(u32 count, const Visit &visit) {
+    constexpr u32 kGrain = 1024u;
+    if (count <= kGrain) {
+      for (u32 i = 0u; i < count; ++i)
+        visit(i, items);
+      return;
+    }
+    const u32 chunk_count = (count - 1u) / kGrain + 1u;
+    if (chunks_.size() < chunk_count)
+      chunks_.resize(chunk_count);
+    jobsystem::ParallelForRange(count, kGrain, [&](u32 begin, u32 end) {
+      std::vector<Item> &out = chunks_[begin / kGrain];
+      out.clear();
+      for (u32 i = begin; i < end; ++i)
+        visit(i, out);
+    });
+    for (u32 chunk = 0u; chunk < chunk_count; ++chunk)
+      items.insert(items.end(), chunks_[chunk].begin(), chunks_[chunk].end());
+  }
+
+  /* Puts the items in draw order and groups them into buckets: opaque ones by bucket and roughly
+     front to back, then transparent ones strictly back to front with a bucket each. */
+  void Arrange() {
+    NumberBuckets();
+    order.clear();
+    transparent_.clear();
+    for (u32 i = 0u; i < static_cast<u32>(items.size()); ++i)
+      (items[i].is_transparent ? transparent_ : order).push_back(i);
+    /* The exponent and three bits of the mantissa: steps of 6% of the distance. */
+    SortOrder(1u << 11u, [this](u32 i) { return DistanceBits(items[i]) >> 20u; });
+    SortOrder(static_cast<u32>(keys_.size()), [this](u32 i) { return items[i].bucket; });
+    std::ranges::sort(transparent_, [this](u32 a, u32 b) {
+      const Item &x = items[a];
+      const Item &y = items[b];
+      return std::tuple(DistanceBits(y), x.bucket, a) < std::tuple(DistanceBits(x), y.bucket, b);
+    });
+    order.insert(order.end(), transparent_.begin(), transparent_.end());
+
+    buckets.clear();
+    const u32 draws = static_cast<u32>(order.size());
+    for (u32 begin = 0u; begin < draws;) {
+      const Item &first = items[order[begin]];
+      const u32 number = first.bucket;
+      GpuDrawBucket bucket{
+          .mesh = first.mesh_handle,
+          .vertex_buffer = first.mesh->vertex_buffer,
+          .index_buffer = first.mesh->index_buffer,
+          .vertex_buffer_slot = first.mesh->vertex_buffer_slot,
+          .custom_pipeline = first.custom_pipeline,
+          .pipeline_variant = first.variant,
+          .indirect_base = begin,
+          .draw_count_index = static_cast<u32>(buckets.size()),
+          .index_count = first.mesh->index_count,
+          .is_transparent = first.is_transparent,
+      };
+      u32 end = begin;
+      do {
+        Item &item = items[order[end]];
+        item.bucket = bucket.draw_count_index;
+        bucket.total_indices += item.mesh->index_count;
+        bucket.sort_dist_sq += item.dist_sq;
+        bucket.has_alpha_clip =
+            bucket.has_alpha_clip ||
+            (item.mat != nullptr && item.mat->blend_mode == gfx::MaterialBlendMode::AlphaClip);
+        ++end;
+      } while (end < draws && !bucket.is_transparent && !items[order[end]].is_transparent &&
+               items[order[end]].bucket == number);
+      bucket.max_draws = end - begin;
+      bucket.sort_dist_sq /= static_cast<f32>(bucket.max_draws);
+      buckets.push_back(bucket);
+      begin = end;
+    }
+  }
+
+  /* Writes the commands, instances and objects of the arranged items. */
+  void Fill(const std::vector<RenderObject> &queue, const std::vector<InstancedBatch> &batches) {
+    const u32 draws = static_cast<u32>(order.size());
+    if (commands.size() < draws) {
+      commands.resize(draws);
+      instances.resize(draws);
+      objects.resize(draws);
+    }
+    object_count = queue_items;
+    batch_objects_.assign(batches.size(), kNone);
+    for (u32 i = queue_items; i < draws; ++i) {
+      if (u32 &object = batch_objects_[items[i].batch]; object == kNone) {
+        object = object_count++;
+        objects[object] = BuildGpuObjectData(RenderObject{}, items[i].mat, 0u);
+      }
+    }
+    jobsystem::ParallelForRange(draws, 512u, [&](u32 begin, u32 end) {
+      for (u32 draw = begin; draw < end; ++draw) {
+        const u32 index = order[draw];
+        const Item &item = items[index];
+        if (item.batch == kNone) {
+          const RenderObject &object = queue[item.source];
+          objects[index] = BuildGpuObjectData(object, item.mat, item.lod_level);
+          instances[draw] = MakeGpuInstance(object, index);
+        } else {
+          const InstancedBatch &batch = batches[item.batch];
+          const glm::mat4 &model = batch.transforms[item.source];
+          instances[draw] = {.model = model,
+                             .prev_model = item.source < batch.prev_transforms.size()
+                                               ? batch.prev_transforms[item.source]
+                                               : model,
+                             .object_index = batch_objects_[item.batch]};
+        }
+        commands[draw] = {.aabb_min = item.box_min,
+                          .index_count = item.mesh->index_count,
+                          .aabb_max = item.box_max,
+                          .first_index = item.mesh->first_index,
+                          .vertex_offset = item.mesh->vertex_offset,
+                          .first_instance = draw,
+                          .padding = item.bucket};
+      }
+    });
+  }
+
+private:
+  /* Orders like the distance does, and also defines an order for NaN. */
+  [[nodiscard]] static u32 DistanceBits(const Item &item) noexcept {
+    return std::bit_cast<u32>(item.dist_sq) & 0x7FFFFFFFu;
+  }
+
+  /* Gives every item the rank of its key as bucket. */
+  void NumberBuckets() {
+    keys_.clear();
+    key_numbers_.clear();
+    u32 number = 0u;
+    for (Item &item : items) {
+      const BucketKey key{.pipeline = item.custom_pipeline.Bits(),
+                          .variant = item.variant,
+                          .vertex_buffer = item.mesh->vertex_buffer.Bits(),
+                          .index_buffer = item.mesh->index_buffer.Bits()};
+      if (keys_.empty() || keys_[number] != key) {
+        const auto [it, added] = key_numbers_.try_emplace(key, static_cast<u32>(keys_.size()));
+        if (added)
+          keys_.push_back(key);
+        number = it->second;
+      }
+      item.bucket = number;
+    }
+    order.resize(keys_.size());
+    std::iota(order.begin(), order.end(), 0u);
+    std::ranges::sort(order, {}, [this](u32 i) -> const BucketKey & { return keys_[i]; });
+    offsets_.resize(keys_.size());
+    for (u32 rank = 0u; rank < static_cast<u32>(order.size()); ++rank)
+      offsets_[order[rank]] = rank;
+    for (Item &item : items)
+      item.bucket = offsets_[item.bucket];
+  }
+
+  /* Stable counting sort of order by key(item index), which is below key_count. */
+  template <typename Key> void SortOrder(u32 key_count, const Key &key) {
+    offsets_.assign(static_cast<size_t>(key_count) + 1u, 0u);
+    for (const u32 i : order)
+      ++offsets_[key(i) + 1u];
+    std::partial_sum(offsets_.begin(), offsets_.end(), offsets_.begin());
+    sorted_.resize(order.size());
+    for (const u32 i : order)
+      sorted_[offsets_[key(i)]++] = i;
+    order.swap(sorted_);
+  }
+
+  std::vector<std::vector<Item>> chunks_;
+  std::vector<BucketKey> keys_;
+  std::unordered_map<BucketKey, u32, BucketKeyHash> key_numbers_;
+  std::vector<u32> offsets_;
+  std::vector<u32> sorted_;
+  std::vector<u32> transparent_;
+  /* Index in objects by batch, kNone for a batch without items. */
+  std::vector<u32> batch_objects_;
+};
+
+GpuCullPass::GpuCullPass() noexcept = default;
+
 GpuCullPass::GpuCullPass(GpuCullPass &&other) noexcept
     : device_(std::exchange(other.device_, nullptr)), shader_(std::move(other.shader_)),
       default_pipeline_(std::move(other.default_pipeline_)),
@@ -189,25 +477,15 @@ GpuCullPass::GpuCullPass(GpuCullPass &&other) noexcept
       draw_count_buffers_(std::move(other.draw_count_buffers_)),
       draw_count_slots_(std::exchange(other.draw_count_slots_, {})),
       frame_cursor_(std::exchange(other.frame_cursor_, 0u)),
+      max_objects_(std::exchange(other.max_objects_, 0u)),
       max_commands_(std::exchange(other.max_commands_, 0u)),
       last_batch_count_(std::exchange(other.last_batch_count_, 0u)),
       compacted_active_(std::exchange(other.compacted_active_, false)),
       cascade_active_(std::exchange(other.cascade_active_, false)),
-      scratch_commands_(std::move(other.scratch_commands_)),
-      graph_commands_(std::move(other.graph_commands_)),
-      scratch_objects_(std::move(other.scratch_objects_)),
-      scratch_instances_(std::move(other.scratch_instances_)),
-      scratch_bucket_infos_(std::move(other.scratch_bucket_infos_)),
+      scratch_(std::move(other.scratch_)), graph_commands_(std::move(other.graph_commands_)),
       opaque_buckets_(std::move(other.opaque_buckets_)),
       transparent_buckets_(std::move(other.transparent_buckets_)),
-      cascade_buckets_(std::move(other.cascade_buckets_)),
-      scratch_sort_(std::move(other.scratch_sort_)),
-      scratch_shadow_(std::move(other.scratch_shadow_)),
-      scratch_base_buckets_(std::move(other.scratch_base_buckets_)) {
-  other.scratch_commands_.clear();
-  other.scratch_objects_.clear();
-  other.scratch_instances_.clear();
-  other.scratch_bucket_infos_.clear();
+      cascade_buckets_(std::move(other.cascade_buckets_)) {
   other.opaque_buckets_.clear();
   other.transparent_buckets_.clear();
   for (auto &cb : other.cascade_buckets_) {
@@ -232,25 +510,16 @@ GpuCullPass &GpuCullPass::operator=(GpuCullPass &&other) noexcept {
     draw_count_buffers_ = std::move(other.draw_count_buffers_);
     draw_count_slots_ = std::exchange(other.draw_count_slots_, {});
     frame_cursor_ = std::exchange(other.frame_cursor_, 0u);
+    max_objects_ = std::exchange(other.max_objects_, 0u);
     max_commands_ = std::exchange(other.max_commands_, 0u);
     last_batch_count_ = std::exchange(other.last_batch_count_, 0u);
     compacted_active_ = std::exchange(other.compacted_active_, false);
     cascade_active_ = std::exchange(other.cascade_active_, false);
-    scratch_commands_ = std::move(other.scratch_commands_);
+    scratch_ = std::move(other.scratch_);
     graph_commands_ = std::move(other.graph_commands_);
-    scratch_objects_ = std::move(other.scratch_objects_);
-    scratch_instances_ = std::move(other.scratch_instances_);
-    scratch_bucket_infos_ = std::move(other.scratch_bucket_infos_);
     opaque_buckets_ = std::move(other.opaque_buckets_);
     transparent_buckets_ = std::move(other.transparent_buckets_);
     cascade_buckets_ = std::move(other.cascade_buckets_);
-    scratch_sort_ = std::move(other.scratch_sort_);
-    scratch_shadow_ = std::move(other.scratch_shadow_);
-    scratch_base_buckets_ = std::move(other.scratch_base_buckets_);
-    other.scratch_commands_.clear();
-    other.scratch_objects_.clear();
-    other.scratch_instances_.clear();
-    other.scratch_bucket_infos_.clear();
     other.opaque_buckets_.clear();
     other.transparent_buckets_.clear();
     for (auto &cb : other.cascade_buckets_) {
@@ -287,6 +556,7 @@ Result<GpuCullPass> GpuCullPass::Create(rhi::RhiDevice &device, const Assets &as
 
   GpuCullPass pass;
   pass.device_ = &device;
+  pass.scratch_ = std::make_unique<Scratch>();
   pass.shader_ = *shader_res;
 
   rhi::ComputePipelineDesc pipe_desc{};
@@ -341,38 +611,45 @@ GpuInstanceData MakeGpuInstance(const RenderObject &object, u32 object_index) no
           .prev_skinned_vb_slot = object.prev_skinned_vb_slot};
 }
 
-VoidResult GpuCullPass::EnsureCapacity(rhi::RhiDevice &device, u32 required_commands) {
-  if (required_commands <= max_commands_ && commands_ring_.IsValid() && objects_ring_.IsValid() &&
-      instances_ring_.IsValid() && buckets_ring_.IsValid()) {
+VoidResult GpuCullPass::EnsureCapacity(rhi::RhiDevice &device, u32 required_objects, u32 views) {
+  const u64 required_draws = static_cast<u64>(required_objects) * views;
+  if (required_draws > U32_MAX) {
+    return std::unexpected(
+        Error{ErrorCategory::InvalidArgument, "GpuCullPass: too many objects for one pass"});
+  }
+  if (required_objects <= max_objects_ && required_draws <= max_commands_ &&
+      commands_ring_.IsValid() && objects_ring_.IsValid() && instances_ring_.IsValid() &&
+      buckets_ring_.IsValid()) {
     return {};
   }
 
-  u32 new_capacity = std::max(max_commands_, 64u);
-  if (max_commands_ == 0u) {
-    new_capacity = required_commands;
-  } else {
-    while (new_capacity < required_commands) {
-      if (new_capacity > (std::numeric_limits<u32>::max() / 2u)) {
-        new_capacity = required_commands;
-        break;
-      }
-      new_capacity *= 2u;
-    }
-  }
+  const auto grown = [](u32 current, u64 required) {
+    if (current == 0u)
+      return static_cast<u32>(required);
+    u64 capacity = std::max(current, 64u);
+    while (capacity < required)
+      capacity *= 2u;
+    return static_cast<u32>(std::min<u64>(capacity, U32_MAX));
+  };
+  /* What describes an object is there once; only what the shader writes exists for each view. */
+  const u32 new_objects_capacity = grown(max_objects_, required_objects);
+  const u32 new_capacity = grown(max_commands_, required_draws);
 
   gfx::UploadStorageRing<GpuCullCommand, kFramesInFlight> new_ring{};
-  if (auto ring_res = new_ring.Create(device, new_capacity, "GpuCullCommandsBuffer"); !ring_res) {
+  if (auto ring_res = new_ring.Create(device, new_objects_capacity, "GpuCullCommandsBuffer");
+      !ring_res) {
     return std::unexpected(ring_res.error());
   }
 
   gfx::UploadStorageRing<GpuObjectData, kFramesInFlight> new_objects{};
-  if (auto obj_res = new_objects.Create(device, new_capacity, "GpuCullObjectsBuffer"); !obj_res) {
+  if (auto obj_res = new_objects.Create(device, new_objects_capacity, "GpuCullObjectsBuffer");
+      !obj_res) {
     new_ring.Destroy(device);
     return std::unexpected(obj_res.error());
   }
 
   gfx::UploadStorageRing<GpuInstanceData, kFramesInFlight> new_instances{};
-  if (auto inst_res = new_instances.Create(device, new_capacity, "GpuCullInstancesBuffer");
+  if (auto inst_res = new_instances.Create(device, new_objects_capacity, "GpuCullInstancesBuffer");
       !inst_res) {
     new_objects.Destroy(device);
     new_ring.Destroy(device);
@@ -466,6 +743,7 @@ VoidResult GpuCullPass::EnsureCapacity(rhi::RhiDevice &device, u32 required_comm
   indirect_slots_ = new_slots;
   draw_count_buffers_ = std::move(new_counts);
   draw_count_slots_ = new_count_slots;
+  max_objects_ = new_objects_capacity;
   max_commands_ = new_capacity;
   frame_cursor_ = 0u;
   return {};
@@ -487,17 +765,12 @@ void GpuCullPass::Release(rhi::RhiDevice &device) noexcept {
   shader_.Destroy(device);
   custom_pipeline_ = rhi::PipelineHandle{};
   frame_cursor_ = 0u;
+  max_objects_ = 0u;
   max_commands_ = 0u;
   last_batch_count_ = 0u;
   compacted_active_ = false;
   cascade_active_ = false;
-  scratch_commands_.clear();
-  scratch_objects_.clear();
-  scratch_instances_.clear();
-  scratch_bucket_infos_.clear();
-  scratch_sort_.clear();
-  scratch_shadow_.clear();
-  scratch_base_buckets_.clear();
+  scratch_.reset();
   opaque_buckets_.clear();
   transparent_buckets_.clear();
   for (auto &cb : cascade_buckets_) {
@@ -530,204 +803,83 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
 
   opaque_buckets_.clear();
   transparent_buckets_.clear();
-  scratch_commands_.clear();
-  scratch_objects_.clear();
-  scratch_instances_.clear();
-  scratch_bucket_infos_.clear();
   compacted_active_ = false;
 
+  Scratch &draws = *scratch_;
   const auto &queue = scene.Queue();
   const auto &instanced = scene.InstancedBatches();
-  if (queue.empty() && instanced.empty()) {
-    last_batch_count_ = 0u;
-    return 0u;
-  }
+  const std::array<glm::vec4, 6> planes = ExtractFrustumPlanesReverseZ(view_proj);
+  const std::array<CullView, 1> views{MakeCullView(planes, 0.0f)};
+  const bool cpu_cull = !custom_pipeline_;
+  const auto add = [&](std::vector<Scratch::Item> &out, Scratch::Item item,
+                       const glm::mat4 &model) {
+    const auto [box_min, box_max] = TransformAabb(item.mesh->aabb_min, item.mesh->aabb_max, model);
+    const glm::vec3 displacement(item.variant == 4u ? std::max(item.mat->displacement_scale, 0.0f)
+                                                    : 0.0f);
+    item.box_min = box_min - displacement;
+    item.box_max = box_max + displacement;
+    if (cpu_cull && !IsVisibleInAny(views, item.box_min, item.box_max))
+      return;
+    const glm::vec3 delta = glm::vec3(model[3]) - cam_pos;
+    item.dist_sq = glm::dot(delta, delta);
+    out.push_back(item);
+  };
+  const auto make_item = [&](MeshHandle handle, const GpuMesh *mesh, MaterialHandle material) {
+    const GpuMaterial *mat = scene.GetMaterial(material);
+    return Scratch::Item{.mesh = mesh,
+                         .mat = mat,
+                         .mesh_handle = handle,
+                         .custom_pipeline = mat ? mat->custom_pipeline : rhi::PipelineHandle{},
+                         .variant = SelectPipelineVariant(mat),
+                         .is_transparent = IsBlended(mat)};
+  };
 
-  std::size_t total_instanced_count = 0u;
-  for (const InstancedBatch &b : instanced) {
-    total_instanced_count += b.transforms.size();
-  }
-  scratch_sort_.clear();
-  scratch_sort_.reserve(queue.size() + total_instanced_count);
-
-  for (u32 obj_idx = 0u; obj_idx < static_cast<u32>(queue.size()); ++obj_idx) {
-    const RenderObject &obj = queue[obj_idx];
+  draws.items.clear();
+  draws.Collect(static_cast<u32>(queue.size()), [&](u32 i, std::vector<Scratch::Item> &out) {
+    const RenderObject &obj = queue[i];
     if ((obj.layer_mask & layer_mask) == 0u)
-      continue;
+      return;
     u32 lod_level = 0u;
-    const MeshHandle resolved_mesh = SelectLodMesh(obj, scene, cam_pos, fovy_rad, &lod_level);
-    const GpuMesh *mesh = scene.GetMesh(resolved_mesh);
-    if (mesh == nullptr || !mesh->vertex_buffer || !mesh->index_buffer || mesh->index_count == 0u)
+    const MeshHandle handle = SelectLodMesh(obj, scene, cam_pos, fovy_rad, &lod_level);
+    const GpuMesh *mesh = DrawableMesh(scene, handle);
+    if (mesh == nullptr)
+      return;
+    Scratch::Item item = make_item(handle, mesh, obj.material);
+    item.source = i;
+    item.lod_level = static_cast<u8>(lod_level);
+    add(out, item, obj.model);
+  });
+  draws.queue_items = static_cast<u32>(draws.items.size());
+  for (u32 b = 0u; b < static_cast<u32>(instanced.size()); ++b) {
+    const InstancedBatch &batch = instanced[b];
+    const GpuMesh *mesh = DrawableMesh(scene, batch.mesh);
+    if ((batch.layer_mask & layer_mask) == 0u || mesh == nullptr)
       continue;
-    const GpuMaterial *mat = scene.GetMaterial(obj.material);
-    const u8 variant = SelectPipelineVariant(mat);
-    const glm::vec3 delta = glm::vec3(obj.model[3]) - cam_pos;
-    scratch_sort_.push_back(SortObj{
-        .obj_idx = obj_idx,
-        .lod_level = lod_level,
-        .resolved_mesh = resolved_mesh,
-        .mesh = mesh,
-        .mat = mat,
-        .custom_pipeline = mat ? mat->custom_pipeline : rhi::PipelineHandle{},
-        .variant = variant,
-        .is_transparent = (variant == 2u || variant == 3u || variant == 5u || variant == 6u),
-        .alpha_clip = mat && mat->blend_mode == gfx::MaterialBlendMode::AlphaClip,
-        .is_instanced = false,
-        .dist_sq = glm::dot(delta, delta),
-    });
+    Scratch::Item shared = make_item(batch.mesh, mesh, batch.material);
+    shared.batch = b;
+    draws.Collect(static_cast<u32>(batch.transforms.size()),
+                  [&](u32 i, std::vector<Scratch::Item> &out) {
+                    Scratch::Item item = shared;
+                    item.source = i;
+                    add(out, item, batch.transforms[i]);
+                  });
   }
-
-  for (u32 b_idx = 0u; b_idx < static_cast<u32>(instanced.size()); ++b_idx) {
-    const InstancedBatch &batch = instanced[b_idx];
-    if ((batch.layer_mask & layer_mask) == 0u || batch.transforms.empty())
-      continue;
-    const GpuMesh *mesh = scene.GetMesh(batch.mesh);
-    if (mesh == nullptr || !mesh->vertex_buffer || !mesh->index_buffer || mesh->index_count == 0u)
-      continue;
-    const GpuMaterial *mat = scene.GetMaterial(batch.material);
-    const u8 variant = SelectPipelineVariant(mat);
-    const bool is_trans = (variant == 2u || variant == 3u || variant == 5u || variant == 6u);
-    const bool alpha_clip = mat && mat->blend_mode == gfx::MaterialBlendMode::AlphaClip;
-    const rhi::PipelineHandle custom_pipe = mat ? mat->custom_pipeline : rhi::PipelineHandle{};
-    for (u32 inst_i = 0u; inst_i < static_cast<u32>(batch.transforms.size()); ++inst_i) {
-      const glm::vec3 delta = glm::vec3(batch.transforms[inst_i][3]) - cam_pos;
-      scratch_sort_.push_back(SortObj{
-          .batch_idx = b_idx,
-          .instance_idx = inst_i,
-          .resolved_mesh = batch.mesh,
-          .mesh = mesh,
-          .mat = mat,
-          .custom_pipeline = custom_pipe,
-          .variant = variant,
-          .is_transparent = is_trans,
-          .alpha_clip = alpha_clip,
-          .is_instanced = true,
-          .dist_sq = glm::dot(delta, delta),
-      });
-    }
-  }
-
-  if (scratch_sort_.empty()) {
+  if (draws.items.empty()) {
     last_batch_count_ = 0u;
     return 0u;
   }
 
-  std::sort(scratch_sort_.begin(), scratch_sort_.end(),
-            [](const SortObj &a, const SortObj &b) noexcept {
-              if (a.is_transparent != b.is_transparent)
-                return !a.is_transparent;
-              if (a.is_transparent && a.dist_sq != b.dist_sq)
-                return a.dist_sq > b.dist_sq;
-              if (a.custom_pipeline.Bits() != b.custom_pipeline.Bits())
-                return a.custom_pipeline.Bits() < b.custom_pipeline.Bits();
-              if (a.variant != b.variant)
-                return a.variant < b.variant;
-              if (a.mesh->vertex_buffer.Bits() != b.mesh->vertex_buffer.Bits())
-                return a.mesh->vertex_buffer.Bits() < b.mesh->vertex_buffer.Bits();
-              if (a.mesh->index_buffer.Bits() != b.mesh->index_buffer.Bits())
-                return a.mesh->index_buffer.Bits() < b.mesh->index_buffer.Bits();
-              return a.dist_sq < b.dist_sq;
-            });
-
-  const u32 total_objects = static_cast<u32>(scratch_sort_.size());
+  draws.Arrange();
+  draws.Fill(queue, instanced);
+  const u32 total_objects = static_cast<u32>(draws.order.size());
   MOSAIC_TRY(EnsureCapacity(device, total_objects));
 
-  scratch_commands_.reserve(total_objects);
-  scratch_objects_.reserve(queue.size() + instanced.size());
-  scratch_instances_.reserve(total_objects);
-  std::vector<u32> batch_obj_indices(instanced.size(), std::numeric_limits<u32>::max());
-
-  u32 bucket_idx = 0u;
-  for (std::size_t i = 0u; i < scratch_sort_.size();) {
-    const SortObj &first = scratch_sort_[i];
-    const u32 indirect_base = static_cast<u32>(i);
-    std::size_t j = i + 1u;
-    f32 accum_dist_sq = first.dist_sq;
-    u64 accum_indices = static_cast<u64>(first.mesh->index_count);
-    bool bucket_alpha_clip = first.alpha_clip;
-    while (!first.is_transparent && j < scratch_sort_.size()) {
-      const SortObj &cand = scratch_sort_[j];
-      if (cand.is_transparent != first.is_transparent ||
-          cand.custom_pipeline != first.custom_pipeline || cand.variant != first.variant ||
-          cand.mesh->vertex_buffer != first.mesh->vertex_buffer ||
-          cand.mesh->index_buffer != first.mesh->index_buffer)
-        break;
-      bucket_alpha_clip = bucket_alpha_clip || cand.alpha_clip;
-      accum_dist_sq += cand.dist_sq;
-      accum_indices += static_cast<u64>(cand.mesh->index_count);
-      ++j;
-    }
-
-    const u32 group_count = static_cast<u32>(j - i);
-    scratch_bucket_infos_.push_back({indirect_base, bucket_idx});
-    GpuDrawBucket bucket{
-        .mesh = first.resolved_mesh,
-        .vertex_buffer = first.mesh->vertex_buffer,
-        .index_buffer = first.mesh->index_buffer,
-        .vertex_buffer_slot = first.mesh->vertex_buffer_slot,
-        .custom_pipeline = first.custom_pipeline,
-        .pipeline_variant = first.variant,
-        .indirect_base = indirect_base,
-        .max_draws = group_count,
-        .draw_count_index = bucket_idx,
-        .index_count = first.mesh->index_count,
-        .total_indices = accum_indices,
-        .is_transparent = first.is_transparent,
-        .has_alpha_clip = bucket_alpha_clip,
-        .sort_dist_sq = accum_dist_sq / static_cast<f32>(group_count),
-    };
-    (first.is_transparent ? transparent_buckets_ : opaque_buckets_).push_back(bucket);
-
-    for (std::size_t k = i; k < j; ++k) {
-      const SortObj &item = scratch_sort_[k];
-      u32 gpu_obj_index = 0u;
-      GpuInstanceData instance{};
-      if (!item.is_instanced) {
-        const RenderObject &obj = queue[item.obj_idx];
-        gpu_obj_index = static_cast<u32>(scratch_objects_.size());
-        scratch_objects_.push_back(BuildGpuObjectData(obj, item.mat, item.lod_level));
-        instance = MakeGpuInstance(obj, gpu_obj_index);
-      } else {
-        const InstancedBatch &batch = instanced[item.batch_idx];
-        if (batch_obj_indices[item.batch_idx] == std::numeric_limits<u32>::max()) {
-          RenderObject stub{};
-          stub.mesh = batch.mesh;
-          stub.material = batch.material;
-          batch_obj_indices[item.batch_idx] = static_cast<u32>(scratch_objects_.size());
-          scratch_objects_.push_back(BuildGpuObjectData(stub, item.mat, 0u));
-        }
-        gpu_obj_index = batch_obj_indices[item.batch_idx];
-        instance.model = batch.transforms[item.instance_idx];
-        instance.prev_model = (item.instance_idx < batch.prev_transforms.size())
-                                  ? batch.prev_transforms[item.instance_idx]
-                                  : instance.model;
-        instance.object_index = gpu_obj_index;
-      }
-      const glm::mat4 model = instance.model;
-      const u32 inst_index = static_cast<u32>(scratch_instances_.size());
-      scratch_instances_.push_back(instance);
-      const auto [world_min, world_max] =
-          TransformAabb(item.mesh->aabb_min, item.mesh->aabb_max, model);
-      const glm::vec3 disp_pad((item.variant == 4u && item.mat != nullptr)
-                                   ? std::max(item.mat->displacement_scale, 0.0f)
-                                   : 0.0f);
-      scratch_commands_.push_back(GpuCullCommand{
-          .aabb_min = world_min - disp_pad,
-          .index_count = item.mesh->index_count,
-          .aabb_max = world_max + disp_pad,
-          .first_index = item.mesh->first_index,
-          .vertex_offset = item.mesh->vertex_offset,
-          .first_instance = inst_index,
-          .instance_count = 1u,
-          .padding = bucket_idx,
-      });
-    }
-
-    ++bucket_idx;
-    i = j;
+  draws.bucket_infos.clear();
+  for (const GpuDrawBucket &bucket : draws.buckets) {
+    draws.bucket_infos.push_back({bucket.indirect_base, bucket.draw_count_index});
+    (bucket.is_transparent ? transparent_buckets_ : opaque_buckets_).push_back(bucket);
   }
-
-  /* Sort opaque buckets front-to-back and transparent buckets back-to-front. */
+  /* Opaque buckets front to back; the transparent ones are in order already. */
   std::sort(opaque_buckets_.begin(), opaque_buckets_.end(),
             [](const GpuDrawBucket &a, const GpuDrawBucket &b) noexcept {
               if (a.custom_pipeline.Bits() != b.custom_pipeline.Bits()) {
@@ -737,10 +889,6 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
                 return a.pipeline_variant < b.pipeline_variant;
               }
               return a.sort_dist_sq < b.sort_dist_sq;
-            });
-  std::sort(transparent_buckets_.begin(), transparent_buckets_.end(),
-            [](const GpuDrawBucket &a, const GpuDrawBucket &b) noexcept {
-              return a.sort_dist_sq > b.sort_dist_sq;
             });
 
   const u32 next = (frame_cursor_ + 1u) % kFramesInFlight;
@@ -758,16 +906,22 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
   const u32 ind_slot = indirect_slots_[next];
   const u32 cnt_slot = draw_count_slots_[next];
 
-  if (auto r = commands_ring_.WriteSlot(device, next, scratch_commands_); !r) {
+  if (auto r =
+          commands_ring_.WriteSlot(device, next, std::span(draws.commands).first(total_objects));
+      !r) {
     return std::unexpected(r.error());
   }
-  if (auto r = objects_ring_.WriteSlot(device, next, scratch_objects_); !r) {
+  if (auto r =
+          objects_ring_.WriteSlot(device, next, std::span(draws.objects).first(draws.object_count));
+      !r) {
     return std::unexpected(r.error());
   }
-  if (auto r = instances_ring_.WriteSlot(device, next, scratch_instances_); !r) {
+  if (auto r =
+          instances_ring_.WriteSlot(device, next, std::span(draws.instances).first(total_objects));
+      !r) {
     return std::unexpected(r.error());
   }
-  if (auto r = buckets_ring_.WriteSlot(device, next, scratch_bucket_infos_); !r) {
+  if (auto r = buckets_ring_.WriteSlot(device, next, draws.bucket_infos); !r) {
     return std::unexpected(r.error());
   }
 
@@ -793,7 +947,7 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
   (void)enc.UseResource(ind_buf);
   (void)enc.UseResource(cnt_buf);
 
-  MOSAIC_TRY(ClearDrawCounts(enc, cnt_buf, scratch_bucket_infos_.size() * sizeof(u32)));
+  MOSAIC_TRY(ClearDrawCounts(enc, cnt_buf, draws.bucket_infos.size() * sizeof(u32)));
 
   if (auto bind_res = enc.BindPipeline(Pipeline()); !bind_res) {
     return std::unexpected(bind_res.error());
@@ -801,7 +955,7 @@ Result<u32> GpuCullPass::DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandE
 
   const bool use_hzb = hzb.valid && hzb.mip_count > 0u && hzb.sampler_slot != 0u;
   GpuCullPush push{};
-  push.planes = ExtractFrustumPlanesReverseZ(view_proj);
+  push.planes = planes;
   push.commands_slot = cmd_slot;
   push.draws_slot = ind_slot;
   push.batch_count = total_objects;
@@ -863,226 +1017,101 @@ Result<u32> GpuCullPass::DispatchShadowCascades(rhi::RhiDevice &device, rhi::Com
   for (auto &cb : cascade_buckets_) {
     cb.clear();
   }
-  scratch_commands_.clear();
-  scratch_objects_.clear();
-  scratch_instances_.clear();
-  scratch_bucket_infos_.clear();
   cascade_active_ = false;
 
-  std::vector<RenderObject> queue = scene.Queue();
+  Scratch &draws = *scratch_;
+  const auto &queue = scene.Queue();
   const auto &instanced = scene.InstancedBatches();
-  for (RenderObject &obj : queue) {
-    obj.mesh = SelectLodMesh(obj, scene, cascades.camera_pos, cascades.fovy_rad);
-  }
-  if (queue.empty() && instanced.empty()) {
-    last_batch_count_ = 0u;
-    return 0u;
+
+  constexpr std::array<f32, 4> kCascadeScale{1.5f, 2.5f, 4.5f, 7.0f};
+  std::array<GpuCullPush, 4> pushes{};
+  std::array<CullView, 4> views{};
+  for (u32 c = 0u; c < 4u; ++c) {
+    const u32 min_radius_mm =
+        std::min(static_cast<u32>(
+                     std::max(cascades.texel_sizes[c], 0.0f) * kCascadeScale[c] * 1000.0f + 0.5f),
+                 65535u);
+    pushes[c].planes = ExtractFrustumPlanesReverseZ(cascades.light_vp[c]);
+    pushes[c].hzb_sampler_slot = min_radius_mm;
+    views[c] = MakeCullView(pushes[c].planes, static_cast<f32>(min_radius_mm) * 0.002f);
   }
 
   constexpr glm::vec3 kCascadeCullEpsilon{0.05f, 0.05f, 0.05f};
   const f32 min_c0_radius = cascades.texel_sizes[0] * 1.5f;
-
-  std::size_t total_instanced_count = 0u;
-  for (const InstancedBatch &b : instanced) {
-    total_instanced_count += b.transforms.size();
-  }
-  auto &items = scratch_shadow_;
-  items.clear();
-  items.reserve(queue.size() + total_instanced_count);
-  for (u32 obj_idx = 0u; obj_idx < static_cast<u32>(queue.size()); ++obj_idx) {
-    const RenderObject &obj = queue[obj_idx];
-    if (!obj.casts_shadow || (obj.layer_mask & layer_mask) == 0u)
-      continue;
-    const GpuMesh *mesh = scene.GetMesh(obj.mesh);
-    if (mesh == nullptr || !mesh->vertex_buffer || !mesh->index_buffer || mesh->index_count == 0u)
-      continue;
-    const GpuMaterial *mat = scene.GetMaterial(obj.material);
-    if (mat != nullptr && (mat->blend_mode == gfx::MaterialBlendMode::AlphaBlend ||
-                           mat->blend_mode == gfx::MaterialBlendMode::Additive))
-      continue;
-    glm::vec3 world_min{};
-    glm::vec3 world_max{};
-    if (HasValidLocalAabb(mesh->aabb_min, mesh->aabb_max)) {
-      const auto [wmin, wmax] = TransformAabb(mesh->aabb_min, mesh->aabb_max, obj.model);
-      if (0.5f * glm::length(wmax - wmin) < min_c0_radius)
-        continue;
-      world_min = wmin - kCascadeCullEpsilon;
-      world_max = wmax + kCascadeCullEpsilon;
+  const bool cpu_cull = !custom_pipeline_;
+  const auto add = [&](std::vector<Scratch::Item> &out, Scratch::Item item,
+                       const glm::mat4 &model) {
+    if (HasValidLocalAabb(item.mesh->aabb_min, item.mesh->aabb_max)) {
+      const auto [box_min, box_max] =
+          TransformAabb(item.mesh->aabb_min, item.mesh->aabb_max, model);
+      if (0.5f * glm::length(box_max - box_min) < min_c0_radius)
+        return;
+      item.box_min = box_min - kCascadeCullEpsilon;
+      item.box_max = box_max + kCascadeCullEpsilon;
     } else {
-      const glm::vec3 center(obj.model[3]);
-      world_min = center - glm::vec3{1e4f};
-      world_max = center + glm::vec3{1e4f};
+      item.box_min = glm::vec3(model[3]) - glm::vec3{1e4f};
+      item.box_max = glm::vec3(model[3]) + glm::vec3{1e4f};
     }
-    u8 variant = 0u;
-    if (mat != nullptr && mat->blend_mode == gfx::MaterialBlendMode::AlphaClip &&
-        mat->alpha_cutoff > 0.0f && mat->albedo_bindless != 0u && mat->sampler_bindless != 0u) {
-      variant = mat->double_sided ? 2u : 1u;
-    }
-    items.push_back(ShadowItem{
-        .obj_idx = obj_idx,
-        .mesh = mesh,
-        .mat = mat,
-        .variant = variant,
-        .is_instanced = false,
-        .world_min = world_min,
-        .world_max = world_max,
-    });
-  }
+    if (!cpu_cull || IsVisibleInAny(views, item.box_min, item.box_max))
+      out.push_back(item);
+  };
 
-  for (u32 b_idx = 0u; b_idx < static_cast<u32>(instanced.size()); ++b_idx) {
-    const InstancedBatch &batch = instanced[b_idx];
-    if (!batch.casts_shadow || (batch.layer_mask & layer_mask) == 0u || batch.transforms.empty())
-      continue;
-    const GpuMesh *mesh = scene.GetMesh(batch.mesh);
-    if (mesh == nullptr || !mesh->vertex_buffer || !mesh->index_buffer || mesh->index_count == 0u)
-      continue;
+  draws.items.clear();
+  draws.Collect(static_cast<u32>(queue.size()), [&](u32 i, std::vector<Scratch::Item> &out) {
+    const RenderObject &obj = queue[i];
+    if (!obj.casts_shadow || (obj.layer_mask & layer_mask) == 0u)
+      return;
+    const MeshHandle handle = SelectLodMesh(obj, scene, cascades.camera_pos, cascades.fovy_rad);
+    const GpuMesh *mesh = DrawableMesh(scene, handle);
+    const GpuMaterial *mat = scene.GetMaterial(obj.material);
+    if (mesh == nullptr || IsBlended(mat))
+      return;
+    add(out,
+        {.mesh = mesh,
+         .mat = mat,
+         .mesh_handle = handle,
+         .source = i,
+         .variant = SelectShadowVariant(mat)},
+        obj.model);
+  });
+  draws.queue_items = static_cast<u32>(draws.items.size());
+  for (u32 b = 0u; b < static_cast<u32>(instanced.size()); ++b) {
+    const InstancedBatch &batch = instanced[b];
+    const GpuMesh *mesh = DrawableMesh(scene, batch.mesh);
     const GpuMaterial *mat = scene.GetMaterial(batch.material);
-    if (mat != nullptr && (mat->blend_mode == gfx::MaterialBlendMode::AlphaBlend ||
-                           mat->blend_mode == gfx::MaterialBlendMode::Additive))
+    if (!batch.casts_shadow || (batch.layer_mask & layer_mask) == 0u || mesh == nullptr ||
+        IsBlended(mat))
       continue;
-    u8 variant = 0u;
-    if (mat != nullptr && mat->blend_mode == gfx::MaterialBlendMode::AlphaClip &&
-        mat->alpha_cutoff > 0.0f && mat->albedo_bindless != 0u && mat->sampler_bindless != 0u) {
-      variant = mat->double_sided ? 2u : 1u;
-    }
-    const bool valid_aabb = HasValidLocalAabb(mesh->aabb_min, mesh->aabb_max);
-    for (u32 inst_i = 0u; inst_i < static_cast<u32>(batch.transforms.size()); ++inst_i) {
-      const glm::mat4 &xform = batch.transforms[inst_i];
-      glm::vec3 world_min{};
-      glm::vec3 world_max{};
-      if (valid_aabb) {
-        const auto [wmin, wmax] = TransformAabb(mesh->aabb_min, mesh->aabb_max, xform);
-        if (0.5f * glm::length(wmax - wmin) < min_c0_radius)
-          continue;
-        world_min = wmin - kCascadeCullEpsilon;
-        world_max = wmax + kCascadeCullEpsilon;
-      } else {
-        const glm::vec3 center(xform[3]);
-        world_min = center - glm::vec3{1e4f};
-        world_max = center + glm::vec3{1e4f};
-      }
-      items.push_back(ShadowItem{
-          .batch_idx = b_idx,
-          .instance_idx = inst_i,
-          .mesh = mesh,
-          .mat = mat,
-          .variant = variant,
-          .is_instanced = true,
-          .world_min = world_min,
-          .world_max = world_max,
-      });
-    }
+    draws.Collect(static_cast<u32>(batch.transforms.size()),
+                  [&](u32 i, std::vector<Scratch::Item> &out) {
+                    add(out,
+                        {.mesh = mesh,
+                         .mat = mat,
+                         .mesh_handle = batch.mesh,
+                         .source = i,
+                         .batch = b,
+                         .variant = SelectShadowVariant(mat)},
+                        batch.transforms[i]);
+                  });
   }
-
-  if (items.empty()) {
+  if (draws.items.empty()) {
     last_batch_count_ = 0u;
     return 0u;
   }
 
-  std::sort(items.begin(), items.end(), [](const ShadowItem &a, const ShadowItem &b) noexcept {
-    if (a.variant != b.variant)
-      return a.variant < b.variant;
-    if (a.mesh->vertex_buffer.Bits() != b.mesh->vertex_buffer.Bits())
-      return a.mesh->vertex_buffer.Bits() < b.mesh->vertex_buffer.Bits();
-    return a.mesh->index_buffer.Bits() < b.mesh->index_buffer.Bits();
-  });
+  draws.Arrange();
+  draws.Fill(queue, instanced);
+  const u32 total_objects = static_cast<u32>(draws.order.size());
+  MOSAIC_TRY(EnsureCapacity(device, total_objects, 4u));
 
-  const u32 total_objects = static_cast<u32>(items.size());
-  MOSAIC_TRY(EnsureCapacity(device, total_objects * 4u));
-  scratch_commands_.reserve(total_objects);
-  scratch_objects_.reserve(queue.size() + instanced.size());
-  scratch_instances_.reserve(total_objects);
-  std::vector<u32> batch_obj_indices(instanced.size(), std::numeric_limits<u32>::max());
-
-  auto &base_buckets = scratch_base_buckets_;
-  base_buckets.clear();
-  u32 local_bucket = 0u;
-  for (std::size_t i = 0u; i < items.size();) {
-    const ShadowItem &first = items[i];
-    std::size_t j = i + 1u;
-    u64 accum_indices = static_cast<u64>(first.mesh->index_count);
-    while (j < items.size() && items[j].variant == first.variant &&
-           items[j].mesh->vertex_buffer == first.mesh->vertex_buffer &&
-           items[j].mesh->index_buffer == first.mesh->index_buffer) {
-      accum_indices += static_cast<u64>(items[j].mesh->index_count);
-      ++j;
-    }
-    const u32 group_count = static_cast<u32>(j - i);
-    base_buckets.push_back(ShadowBaseBucket{
-        .indirect_offset = static_cast<u32>(i),
-        .max_draws = group_count,
-        .index_count = first.mesh->index_count,
-        .vb_slot = first.mesh->vertex_buffer_slot,
-        .variant = first.variant,
-        .vb = first.mesh->vertex_buffer,
-        .ib = first.mesh->index_buffer,
-        .total_indices = accum_indices,
-    });
-    for (std::size_t k = i; k < j; ++k) {
-      const ShadowItem &it = items[k];
-      u32 gpu_obj_index = 0u;
-      glm::mat4 model{1.0f};
-      if (!it.is_instanced) {
-        const RenderObject &obj = queue[it.obj_idx];
-        gpu_obj_index = static_cast<u32>(scratch_objects_.size());
-        scratch_objects_.push_back(BuildGpuObjectData(obj, it.mat, 0u));
-        model = obj.model;
-      } else {
-        const InstancedBatch &batch = instanced[it.batch_idx];
-        if (batch_obj_indices[it.batch_idx] == std::numeric_limits<u32>::max()) {
-          RenderObject stub{};
-          stub.mesh = batch.mesh;
-          stub.material = batch.material;
-          batch_obj_indices[it.batch_idx] = static_cast<u32>(scratch_objects_.size());
-          scratch_objects_.push_back(BuildGpuObjectData(stub, it.mat, 0u));
-        }
-        gpu_obj_index = batch_obj_indices[it.batch_idx];
-        model = batch.transforms[it.instance_idx];
-      }
-      const u32 inst_index = static_cast<u32>(scratch_instances_.size());
-      scratch_instances_.push_back(GpuInstanceData{
-          .model = model,
-          .prev_model = model,
-          .object_index = gpu_obj_index,
-      });
-      scratch_commands_.push_back(GpuCullCommand{
-          .aabb_min = it.world_min,
-          .index_count = it.mesh->index_count,
-          .aabb_max = it.world_max,
-          .first_index = it.mesh->first_index,
-          .vertex_offset = it.mesh->vertex_offset,
-          .first_instance = inst_index,
-          .instance_count = 1u,
-          .padding = local_bucket,
-      });
-    }
-    ++local_bucket;
-    i = j;
-  }
-
-  const u32 num_buckets = static_cast<u32>(base_buckets.size());
-  scratch_bucket_infos_.reserve(static_cast<size_t>(num_buckets) * 4u);
+  const u32 num_buckets = static_cast<u32>(draws.buckets.size());
+  draws.bucket_infos.clear();
   for (u32 c = 0u; c < 4u; ++c) {
-    cascade_buckets_[c].reserve(num_buckets);
-    for (u32 b = 0u; b < num_buckets; ++b) {
-      const ShadowBaseBucket &bb = base_buckets[b];
-      const u32 ind_base = c * total_objects + bb.indirect_offset;
-      const u32 cnt_idx = c * num_buckets + b;
-      scratch_bucket_infos_.push_back(GpuCullBucketInfo{
-          .indirect_base = ind_base,
-          .draw_count_index = cnt_idx,
-      });
-      cascade_buckets_[c].push_back(GpuDrawBucket{
-          .vertex_buffer = bb.vb,
-          .index_buffer = bb.ib,
-          .vertex_buffer_slot = bb.vb_slot,
-          .pipeline_variant = bb.variant,
-          .indirect_base = ind_base,
-          .max_draws = bb.max_draws,
-          .draw_count_index = cnt_idx,
-          .index_count = bb.index_count,
-          .total_indices = bb.total_indices,
-      });
+    for (GpuDrawBucket bucket : draws.buckets) {
+      bucket.indirect_base += c * total_objects;
+      bucket.draw_count_index += c * num_buckets;
+      draws.bucket_infos.push_back({bucket.indirect_base, bucket.draw_count_index});
+      cascade_buckets_[c].push_back(bucket);
     }
   }
 
@@ -1095,16 +1124,22 @@ Result<u32> GpuCullPass::DispatchShadowCascades(rhi::RhiDevice &device, rhi::Com
   const rhi::BufferHandle ind_buf = indirect_buffers_[next].Get();
   const rhi::BufferHandle cnt_buf = draw_count_buffers_[next].Get();
 
-  if (auto r = commands_ring_.WriteSlot(device, next, scratch_commands_); !r) {
+  if (auto r =
+          commands_ring_.WriteSlot(device, next, std::span(draws.commands).first(total_objects));
+      !r) {
     return std::unexpected(r.error());
   }
-  if (auto r = objects_ring_.WriteSlot(device, next, scratch_objects_); !r) {
+  if (auto r =
+          objects_ring_.WriteSlot(device, next, std::span(draws.objects).first(draws.object_count));
+      !r) {
     return std::unexpected(r.error());
   }
-  if (auto r = instances_ring_.WriteSlot(device, next, scratch_instances_); !r) {
+  if (auto r =
+          instances_ring_.WriteSlot(device, next, std::span(draws.instances).first(total_objects));
+      !r) {
     return std::unexpected(r.error());
   }
-  if (auto r = buckets_ring_.WriteSlot(device, next, scratch_bucket_infos_); !r) {
+  if (auto r = buckets_ring_.WriteSlot(device, next, draws.bucket_infos); !r) {
     return std::unexpected(r.error());
   }
 
@@ -1126,28 +1161,20 @@ Result<u32> GpuCullPass::DispatchShadowCascades(rhi::RhiDevice &device, rhi::Com
   (void)enc.UseResource(ind_buf);
   (void)enc.UseResource(cnt_buf);
 
-  MOSAIC_TRY(ClearDrawCounts(enc, cnt_buf, scratch_bucket_infos_.size() * sizeof(u32)));
+  MOSAIC_TRY(ClearDrawCounts(enc, cnt_buf, draws.bucket_infos.size() * sizeof(u32)));
   if (auto bind_res = enc.BindPipeline(Pipeline()); !bind_res) {
     return std::unexpected(bind_res.error());
   }
 
   const u32 groups_x = (total_objects + 63u) / 64u;
-  GpuCullPush push{};
-  push.commands_slot = commands_ring_.BindlessSlot(next);
-  push.draws_slot = indirect_slots_[next];
-  push.batch_count = total_objects;
-  push.use_hzb = 2u | ((draw_count_slots_[next] & 0xFFFFu) << 16u);
-  push.hzb_sampler_slot = (hzb_info_ring_.BindlessSlot(next) & 0xFFFFu) << 16u;
-
-  constexpr std::array<f32, 4> kCascadeScale{1.5f, 2.5f, 4.5f, 7.0f};
   const u32 hzb_info_hi = (hzb_info_ring_.BindlessSlot(next) & 0xFFFFu) << 16u;
   for (u32 c = 0u; c < 4u; ++c) {
-    const u32 min_mm =
-        std::min(static_cast<u32>(
-                     std::max(cascades.texel_sizes[c], 0.0f) * kCascadeScale[c] * 1000.0f + 0.5f),
-                 65535u);
-    push.hzb_sampler_slot = hzb_info_hi | min_mm;
-    push.planes = ExtractFrustumPlanesReverseZ(cascades.light_vp[c]);
+    GpuCullPush &push = pushes[c];
+    push.commands_slot = commands_ring_.BindlessSlot(next);
+    push.draws_slot = indirect_slots_[next];
+    push.batch_count = total_objects;
+    push.use_hzb = 2u | ((draw_count_slots_[next] & 0xFFFFu) << 16u);
+    push.hzb_sampler_slot |= hzb_info_hi;
     push.frame_slot = c * num_buckets;
     if (auto pc_res = gfx::PushConstants(enc, push); !pc_res) {
       return std::unexpected(pc_res.error());
@@ -1268,11 +1295,11 @@ VoidResult GpuCullPass::DispatchCommands(rhi::RhiDevice &device, rhi::CommandEnc
 }
 
 VoidResult GpuCullPass::Reserve(const GpuScene &scene, u32 views) {
-  std::size_t draws = scene.Queue().size();
+  std::size_t objects = scene.Queue().size();
   for (const InstancedBatch &batch : scene.InstancedBatches()) {
-    draws += batch.transforms.size();
+    objects += batch.transforms.size();
   }
-  return EnsureCapacity(*device_, static_cast<u32>(std::min<std::size_t>(draws * views, U32_MAX)));
+  return EnsureCapacity(*device_, static_cast<u32>(std::min<std::size_t>(objects, U32_MAX)), views);
 }
 
 gfx::GraphHandle GpuCullPass::AddToGraph(gfx::FrameBuilder &frame, const GpuCullInput &input) {

@@ -145,6 +145,7 @@ if(MOSAIC_ENABLE_GFX_3D)
     gfx/test_pass_contract.cpp
     gfx/test_forward_3d_pipeline.cpp
     gfx/test_ecs_render_sync.cpp
+    gfx/test_render_scale.cpp
     gfx/test_mesh_assets.cpp
     gfx/test_world_passes.cpp
     gfx/test_mesh_lods.cpp

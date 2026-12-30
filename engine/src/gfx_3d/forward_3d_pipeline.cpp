@@ -56,6 +56,7 @@ Forward3DPipeline &Forward3DPipeline::operator=(Forward3DPipeline &&other) noexc
     hud_ = std::move(other.hud_);
     stats_ = other.stats_;
     prev_view_proj_ = other.prev_view_proj_;
+    prev_origin_ = other.prev_origin_;
     has_history_ = std::exchange(other.has_history_, false);
     hzb_built_ = std::exchange(other.hzb_built_, false);
     jitter_index_ = other.jitter_index_;
@@ -304,7 +305,11 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
     jitter = ComputeTaaJitterNdc(jitter_index_, width, height);
     jittered_proj = ApplyTaaJitter(camera.proj, jitter);
   }
-  const glm::mat4 prev_view_proj = has_history_ ? prev_view_proj_ : view_proj;
+  /* The last frame's matrix for positions relative to this frame's origin. Everything that looks
+     back uses it: motion vectors, TAA and the occlusion test. */
+  const glm::mat4 last_view_proj =
+      glm::translate(prev_view_proj_, glm::vec3(camera.world_origin - prev_origin_));
+  const glm::mat4 prev_view_proj = has_history_ ? last_view_proj : view_proj;
   const glm::vec3 sun_dir = glm::normalize(in.sun.direction);
 
   stats_ = {};
@@ -328,7 +333,7 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
                                  .view_proj = view_proj,
                                  .camera_pos = camera.position,
                                  .fovy_rad = camera.fovy_rad,
-                                 .hzb = hzb_.BuildCullInput(frame, prev_view_proj_, hzb_built_),
+                                 .hzb = hzb_.BuildCullInput(frame, last_view_proj, hzb_built_),
                                  .layer_mask = in.layer_mask,
                                  .reads = in.geometry_reads,
                                  .out_submitted = &stats_.cull_submitted});
@@ -610,7 +615,7 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
     post.taa_enabled = taa;
     post.taa_reset_history = !has_history_;
     post.taa_jitter_current = jitter;
-    post.taa_reproj_matrix = has_history_ ? (prev_view_proj_ * inv_view_proj) : glm::mat4{1.0f};
+    post.taa_reproj_matrix = has_history_ ? (last_view_proj * inv_view_proj) : glm::mat4{1.0f};
     post.fxaa_enabled = fxaa;
     (void)post_.AddToGraph(frame, {.hdr_color = targets.color,
                                    .destination = targets.output,
@@ -626,14 +631,16 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
     (void)hud_.AddToGraph(frame, {.target = targets.output, .after_pass = hud_after});
   }
 
-  frame.OnSubmitted([this, view_proj, taa, builds_hzb](rhi::TimelinePoint) {
-    prev_view_proj_ = view_proj;
-    has_history_ = true;
-    hzb_built_ = builds_hzb;
-    if (taa) {
-      ++jitter_index_;
-    }
-  });
+  frame.OnSubmitted(
+      [this, view_proj, origin = camera.world_origin, taa, builds_hzb](rhi::TimelinePoint) {
+        prev_view_proj_ = view_proj;
+        prev_origin_ = origin;
+        has_history_ = true;
+        hzb_built_ = builds_hzb;
+        if (taa) {
+          ++jitter_index_;
+        }
+      });
   return targets.output;
 }
 

@@ -47,6 +47,9 @@ struct RenderCameraDesc {
   f32 fovy_rad = 1.04719755f;
   f32 near_z = 0.1f;
   f32 far_z = 250.0f;
+  /// ecs::World::Origin() of the world that view and position belong to. Forward3DPipeline follows
+  /// a change of it between two frames, so that what it remembers of the last one stays in place.
+  glm::dvec3 world_origin{0.0};
 };
 
 /// The directional light of a frame.
@@ -73,10 +76,11 @@ struct EcsSyncStats {
   bool camera_found = false;
 };
 
-/// Last frame's world matrices, keyed by packed (index, version) entity id, from which motion
-/// vectors are derived. Owned by the caller; pass it once per frame, and Clear it when switching
-/// worlds.
-struct PrevTransformCache {
+/// Deprecated and no longer read or written: motion vectors come from
+/// WorldTransformComponent::prev_world. Call EcsRenderSync without it.
+struct [[deprecated(
+    "leave out the cache: motion vectors come from WorldTransformComponent::prev_world")]]
+PrevTransformCache {
   std::unordered_map<u64, glm::mat4> prev_models{};
   std::unordered_map<u64, glm::mat4> curr_models{};
 
@@ -91,10 +95,21 @@ struct PrevTransformCache {
 class MOSAIC_GFX_3D_API EcsRenderSync {
 public:
   /// Submits every visible RenderMeshRefComponent with valid handles to scene, clearing the queue
-  /// first unless clear_queue is false, and returns the number submitted. With prev_cache, fills
-  /// prev_model and records this frame's matrices for the next call.
-  static u32 SubmitRenderables(ecs::World &world, GpuScene &scene, bool clear_queue = true,
-                               PrevTransformCache *prev_cache = nullptr);
+  /// first unless clear_queue is false, and returns the number submitted.
+  ///
+  /// An entity whose WorldTransformComponent changed since the last call gets motion vectors from
+  /// prev_world, which then takes the current matrix: an entity that no longer moves has none in
+  /// the next frame, whether or not UpdateTransforms ran in between. So call this once per frame
+  /// and world, and draw further views from the same scene. If transforms are updated several times
+  /// per frame, capture_previous belongs to the first update only.
+  static u32 SubmitRenderables(ecs::World &world, GpuScene &scene, bool clear_queue = true);
+  /// Deprecated: prev_cache is ignored.
+  MOSAIC_ALLOW_DEPRECATED_BEGIN
+  [[deprecated(
+      "leave out the cache: motion vectors come from WorldTransformComponent::prev_world")]]
+  static u32 SubmitRenderables(ecs::World &world, GpuScene &scene, bool clear_queue,
+                               PrevTransformCache *prev_cache);
+  MOSAIC_ALLOW_DEPRECATED_END
 
   /// Appends a world-space GpuLight for every enabled point and spot light with positive intensity
   /// and range, and returns how many.
@@ -119,11 +134,18 @@ public:
 
   /// SubmitRenderables (clearing the queue), ExtractLightsAndSun (clearing out_lights) and
   /// ExtractActiveCamera in one call. Without a sun or camera the corresponding out_frame member
-  /// keeps its previous value.
+  /// keeps its previous value, except for camera.world_origin.
   static EcsSyncStats SyncFrame(ecs::World &world, GpuScene &scene,
                                 std::vector<GpuLight> &out_lights, f32 aspect,
-                                EcsFrameInputs &out_frame,
-                                PrevTransformCache *prev_cache = nullptr);
+                                EcsFrameInputs &out_frame);
+  /// Deprecated: prev_cache is ignored.
+  MOSAIC_ALLOW_DEPRECATED_BEGIN
+  [[deprecated(
+      "leave out the cache: motion vectors come from WorldTransformComponent::prev_world")]]
+  static EcsSyncStats SyncFrame(ecs::World &world, GpuScene &scene,
+                                std::vector<GpuLight> &out_lights, f32 aspect,
+                                EcsFrameInputs &out_frame, PrevTransformCache *prev_cache);
+  MOSAIC_ALLOW_DEPRECATED_END
 };
 
 } // namespace mosaic::gfx_3d

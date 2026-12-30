@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -157,7 +158,7 @@ struct GpuDrawBucket {
   /// Index of the bucket's u32 in the draw count buffer.
   u32 draw_count_index = 0u;
   u32 index_count = 0u;
-  /// Sum over the bucket's objects before culling.
+  /// Sum over the objects handed to the GPU.
   u64 total_indices = 0ull;
   bool is_transparent = false;
   bool has_alpha_clip = false;
@@ -213,8 +214,9 @@ struct GpuCullDesc {
 };
 
 /// Per-frame inputs of GpuCullPass. With a scene, the queued objects matching layer_mask are LOD-
-/// selected, culled and compacted into per-bucket indirect draws. Without one, commands is culled
-/// against view_proj and yields one indirect draw per command, with instance_count 0 when culled.
+/// selected, those outside view_proj are left out, and the GPU culls the others and compacts them
+/// into per-bucket indirect draws. Without one, commands is culled against view_proj and yields one
+/// indirect draw per command, with instance_count 0 when culled.
 struct GpuCullInput {
   /// Must stay unchanged until EndFrame returns.
   const GpuScene *scene = nullptr;
@@ -228,8 +230,8 @@ struct GpuCullInput {
   u32 layer_mask = 0xFFFFFFFFu;
   /// Buffers the scene's geometry depends on, e.g. a compute-skinned vertex buffer.
   std::span<const gfx::GraphHandle> reads{};
-  /// If set, receives the number of draws handed to the cull (not the survivors) while the graph
-  /// executes.
+  /// If set, receives the number of draws handed to the GPU (not the survivors) while the graph
+  /// executes. Queued objects outside the frustum are not among them.
   u32 *out_submitted = nullptr;
 };
 
@@ -241,7 +243,7 @@ class MOSAIC_GFX_3D_API GpuCullPass {
 public:
   static constexpr u32 kFramesInFlight = 3u;
 
-  GpuCullPass() = default;
+  GpuCullPass() noexcept;
   GpuCullPass(const GpuCullPass &) = delete;
   GpuCullPass &operator=(const GpuCullPass &) = delete;
   GpuCullPass(GpuCullPass &&other) noexcept;
@@ -260,7 +262,7 @@ public:
   [[nodiscard]] gfx::GraphHandle AddToGraph(gfx::FrameBuilder &frame, const GpuCullInput &input);
 
   /// Caller-owned compute pipeline that takes GpuCullPush; an empty handle restores the built-in
-  /// one.
+  /// one. It gets every queued object, as it may draw some that lie outside the frustum.
   void SetCustomPipeline(rhi::PipelineHandle custom_pipeline) noexcept;
 
   /// The accessors below describe the last recorded cull, so use them from passes that run after
@@ -306,7 +308,7 @@ public:
   [[nodiscard]] u32 IndirectStride() const noexcept {
     return static_cast<u32>(sizeof(GpuIndirectDrawCommand));
   }
-  /// Draws processed by the last cull, counted once per cascade for shadows.
+  /// Draws handed to the GPU by the last cull, counted once per cascade for shadows.
   [[nodiscard]] u32 LastBatchCount() const noexcept { return last_batch_count_; }
   /// Current capacity in draws.
   [[nodiscard]] u32 MaxCommands() const noexcept { return max_commands_; }
@@ -316,16 +318,19 @@ public:
 
 private:
   friend class CascadeShadowPass;
+  struct Scratch;
 
   void Release(rhi::RhiDevice &device) noexcept;
-  /// Full GPU-driven path: selects LODs, uploads GpuObjectData, groups objects into
-  /// DrawIndexedIndirectCount buckets, zeroes the GPU counters and dispatches cull.slang.
+  /// Full GPU-driven path: selects LODs, leaves out what is outside the frustum, uploads
+  /// GpuObjectData, groups objects into DrawIndexedIndirectCount buckets, zeroes the GPU counters
+  /// and dispatches cull.slang.
   [[nodiscard]] Result<u32> DispatchGpuDriven(rhi::RhiDevice &device, rhi::CommandEncoder &enc,
                                               const GpuScene &scene, const glm::mat4 &view_proj,
                                               const glm::vec3 &cam_pos, f32 fovy_rad,
                                               const GpuHzbInput &hzb, u32 layer_mask,
                                               bool record_timestamp);
-  /// Culls the shadow casters once per cascade frustum into per-cascade indirect slices.
+  /// Culls the shadow casters that reach any cascade once per cascade frustum into per-cascade
+  /// indirect slices.
   [[nodiscard]] Result<u32> DispatchShadowCascades(rhi::RhiDevice &device, rhi::CommandEncoder &enc,
                                                    const GpuScene &scene,
                                                    const CascadeShadowData &cascades,
@@ -333,7 +338,8 @@ private:
   [[nodiscard]] VoidResult DispatchCommands(rhi::RhiDevice &device, rhi::CommandEncoder &enc,
                                             std::span<const GpuCullCommand> commands,
                                             const glm::mat4 &view_proj, bool record_timestamp);
-  [[nodiscard]] VoidResult EnsureCapacity(rhi::RhiDevice &device, u32 required_commands);
+  [[nodiscard]] VoidResult EnsureCapacity(rhi::RhiDevice &device, u32 required_objects,
+                                          u32 views = 1u);
   /// Grows the buffers for everything queued in the scene, once per view. Call before importing
   /// NextIndirectBuffer() into a frame graph: growing replaces it.
   [[nodiscard]] VoidResult Reserve(const GpuScene &scene, u32 views);
@@ -352,47 +358,16 @@ private:
   std::array<gfx::MovableHandle<rhi::BufferHandle>, kFramesInFlight> draw_count_buffers_{};
   std::array<u32, kFramesInFlight> draw_count_slots_{};
   u32 frame_cursor_ = 0u;
-  u32 max_commands_ = 0u;
+  u32 max_objects_ = 0u;
+  u32 max_commands_ = 0u; /* draws, one per object and view */
   u32 last_batch_count_ = 0u;
   bool compacted_active_ = false;
   bool cascade_active_ = false;
-  std::vector<GpuCullCommand> scratch_commands_{};
+  std::unique_ptr<Scratch> scratch_;
   std::vector<GpuCullCommand> graph_commands_{};
-  std::vector<GpuObjectData> scratch_objects_{};
-  std::vector<GpuInstanceData> scratch_instances_{};
-  std::vector<GpuCullBucketInfo> scratch_bucket_infos_{};
   std::vector<GpuDrawBucket> opaque_buckets_{};
   std::vector<GpuDrawBucket> transparent_buckets_{};
   std::array<std::vector<GpuDrawBucket>, 4> cascade_buckets_{};
-  struct SortObj {
-    u32 obj_idx = 0u, lod_level = 0u;
-    u32 batch_idx = 0u, instance_idx = 0u;
-    MeshHandle resolved_mesh{};
-    const GpuMesh *mesh = nullptr;
-    const GpuMaterial *mat = nullptr;
-    rhi::PipelineHandle custom_pipeline{};
-    u8 variant = 0u;
-    bool is_transparent = false, alpha_clip = false, is_instanced = false;
-    f32 dist_sq = 0.0f;
-  };
-  struct ShadowItem {
-    u32 obj_idx = 0u;
-    u32 batch_idx = 0u, instance_idx = 0u;
-    const GpuMesh *mesh = nullptr;
-    const GpuMaterial *mat = nullptr;
-    u8 variant = 0u;
-    bool is_instanced = false;
-    glm::vec3 world_min{0.0f}, world_max{0.0f};
-  };
-  struct ShadowBaseBucket {
-    u32 indirect_offset = 0u, max_draws = 0u, index_count = 0u, vb_slot = 0u;
-    u8 variant = 0u;
-    rhi::BufferHandle vb{}, ib{};
-    u64 total_indices = 0ull;
-  };
-  std::vector<SortObj> scratch_sort_{};
-  std::vector<ShadowItem> scratch_shadow_{};
-  std::vector<ShadowBaseBucket> scratch_base_buckets_{};
 };
 
 } // namespace mosaic::gfx_3d
