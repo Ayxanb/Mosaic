@@ -95,10 +95,12 @@ std::string EnginePack() {
     const fs::path made = dir / std::format("pack-{:x}.tmp", std::random_device{}());
     Write(made, R"({"id": "engine", "version": "1.0.0"})");
     fs::rename(made, dir / "pack.json", ec);
-    if (ec) { // Windows refuses while another process has the file it made at the same moment open.
-      fs::remove(made, ec);
+    // Windows refuses it while another process, which was first, has the same file open.
+    if (ec) {
+      std::error_code ignored;
+      fs::remove(made, ignored);
+      REQUIRE(fs::exists(dir / "pack.json"));
     }
-    REQUIRE(fs::exists(dir / "pack.json"));
   }
   return Utf8(dir);
 }
