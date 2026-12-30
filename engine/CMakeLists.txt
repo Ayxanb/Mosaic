@@ -6,6 +6,12 @@ include(deps/HeaderOnly)
 add_library(mosaic_json_internal INTERFACE)
 target_include_directories(mosaic_json_internal INTERFACE "${MOSAIC_ENGINE_ROOT}/src/internal")
 target_link_libraries(mosaic_json_internal INTERFACE mosaic_build_config vendor::nlohmann)
+# Here and not in mosaic_build_config: a game may use a copy of nlohmann of its own.
+target_compile_definitions(mosaic_json_internal INTERFACE
+  JSON_NOEXCEPTION=1
+  JSON_HAS_FILESYSTEM=0
+  JSON_HAS_EXPERIMENTAL_FILESYSTEM=0
+)
 
 # engine/modules.json is the list. Each module includes the third-party code it needs itself.
 foreach(_module IN LISTS MOSAIC_MODULES)

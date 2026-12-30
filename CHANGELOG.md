@@ -26,6 +26,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ### Changed
 
+- **Breaking:** `find_package(Mosaic)` refuses a debug project with an optimized SDK and the reverse. Set `CMAKE_BUILD_TYPE` to match the SDK, or install an SDK from a preset of the other kind.
+- The SDK no longer defines `JSON_NOEXCEPTION`, `JSON_HAS_FILESYSTEM` and `JSON_HAS_EXPERIMENTAL_FILESYSTEM` in projects that use it. A project that relied on them for its own nlohmann/json defines them itself.
 - `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.
 - `DecalPass`, `OutlinePass` and `Particle3DPass` are created from a descriptor, like the other passes.
 - `--dump-graphs` logs the frame graph only when it changes, and every sample with a `RenderContext` honors it. `gfx::FrameGraph::Execute` is no longer `const`.

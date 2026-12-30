@@ -215,6 +215,8 @@ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_PREFIX_PATH=C:/sdk
 cmake --build build
 ```
 
+`CMAKE_BUILD_TYPE` must match the SDK: `Debug` for an SDK from a debug preset, `Release` or `RelWithDebInfo` for one from a shipping or profile preset. `find_package` refuses the other kind.
+
 Add the modules you use to both lists, for example `scene`, `rhi` and `gfx_3d`. The [Module Catalog](../reference/module-catalog.md) lists them. With GCC and Clang the imported targets add `-fno-exceptions -fno-rtti` to your code, because the engine's inline code has to be compiled the same way on both sides; code that needs exceptions or RTTI belongs in a target that does not link Mosaic. The MSVC equivalents `/EHs-c- /GR-` are added too. Warning flags are not. For your own Slang shaders the package provides `mosaic_add_slang_shader(NAME ... SOURCE ... OUTPUT_DIR ... STAGES vertex fragment)`.
 
 ### 3. Mount your content

@@ -18,6 +18,35 @@ if(CMAKE_CXX_COMPILER_ID)
   endif()
 endif()
 
+# NDEBUG is part of the toolchain ABI hash, so modules of a debug and an optimized build refuse each
+# other at run time. Refuse here instead. A generator with several configurations picks one too late.
+unset(Mosaic_NOT_FOUND_MESSAGE)
+if(NOT CMAKE_CONFIGURATION_TYPES)
+  file(GLOB _mosaic_sdk_configs RELATIVE "${CMAKE_CURRENT_LIST_DIR}"
+    "${CMAKE_CURRENT_LIST_DIR}/MosaicTargets-*.cmake")
+  set(_mosaic_sdk_optimized ${_mosaic_sdk_configs})
+  list(REMOVE_ITEM _mosaic_sdk_optimized MosaicTargets-debug.cmake)
+  string(TOLOWER "${CMAKE_BUILD_TYPE}" _mosaic_your_config)
+  if(_mosaic_your_config MATCHES "^(debug)?$")
+    if(NOT "MosaicTargets-debug.cmake" IN_LIST _mosaic_sdk_configs)
+      set(Mosaic_NOT_FOUND_MESSAGE
+        "This Mosaic SDK is an optimized build and your project is a debug build (CMAKE_BUILD_TYPE "
+        "is '${CMAKE_BUILD_TYPE}'). Configure with -DCMAKE_BUILD_TYPE=Release or RelWithDebInfo, or "
+        "use an SDK installed from a debug preset.")
+    endif()
+  elseif(NOT _mosaic_sdk_optimized)
+    set(Mosaic_NOT_FOUND_MESSAGE
+      "This Mosaic SDK is a debug build and your project is an optimized one (CMAKE_BUILD_TYPE is "
+      "'${CMAKE_BUILD_TYPE}'). Configure with -DCMAKE_BUILD_TYPE=Debug, or use an SDK installed from "
+      "a shipping or profile preset.")
+  endif()
+  if(Mosaic_NOT_FOUND_MESSAGE)
+    list(JOIN Mosaic_NOT_FOUND_MESSAGE "" Mosaic_NOT_FOUND_MESSAGE)
+    set(Mosaic_FOUND FALSE)
+    return()
+  endif()
+endif()
+
 set(MOSAIC_ENGINE_ROOT "${PACKAGE_PREFIX_DIR}/@CMAKE_INSTALL_DATADIR@/mosaic")
 include(CMakeFindDependencyMacro)
 find_dependency(Threads)
