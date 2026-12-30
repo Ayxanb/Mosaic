@@ -579,6 +579,10 @@ def show_next_step(toolchain: Path, templates: Path) -> None:
     say(f"  Your game  copy {templates / 'mosaic-starter'}, then in the copy:")
     say(f'             cmake -S . -B build -G Ninja "-DCMAKE_TOOLCHAIN_FILE={toolchain.as_posix()}"')
     say("             cmake --build build")
+    libraries = toolchain.parent / "bin"
+    if any(libraries.glob("*mosaic_base.dll")):
+        say("             In PowerShell, before you start it from build:")
+        say(f'             $env:PATH = "{libraries};$env:PATH"')
 
 
 # Published SDKs

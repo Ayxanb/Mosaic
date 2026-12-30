@@ -17,3 +17,5 @@ cmake --build build
 mosaic-cook validate-pack content/base
 mosaic-cook pack-zip content/base dist/base.zip
 ```
+
+On Windows, put the `bin` directory of a shared SDK, such as the one that `python scripts/setup.py` builds, on `PATH` before you start the program: `$env:PATH = "C:\path\to\sdk\bin;$env:PATH"` in PowerShell. `mosaic-cook` is there too.
