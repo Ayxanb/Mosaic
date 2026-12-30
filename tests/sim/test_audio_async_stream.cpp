@@ -8,6 +8,7 @@
 #include <mosaic/assets/zip_pack.hpp>
 #include <mosaic/audio/audio_runtime.hpp>
 #include <mosaic/audio/components.hpp>
+#include <mosaic/base/logging.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/world.hpp>
 
@@ -19,6 +20,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -512,5 +514,25 @@ TEST_SUITE("AudioAsyncAndStreaming") {
   }
 
 } /* TEST_SUITE("AudioAsyncAndStreaming") */
+
+TEST_CASE("audio: stopping the device on purpose is not a warning") {
+  struct Warnings final : mosaic::logging::Sink {
+    std::string text;
+    void Write(mosaic::logging::Priority priority, std::string_view line) override {
+      if (priority >= mosaic::logging::Priority::Warning) {
+        text += line;
+      }
+    }
+  } warnings;
+  mosaic::logging::AddSink(&warnings);
+  mosaic::audio::Runtime runtime;
+  /* The second round is one after a stop. */
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(runtime.Initialize(kNullOutput).has_value());
+    runtime.Shutdown();
+  }
+  mosaic::logging::RemoveSink(&warnings);
+  CHECK(warnings.text == "");
+}
 
 #endif /* MOSAIC_ENABLE_AUDIO */

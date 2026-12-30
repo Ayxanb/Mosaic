@@ -37,8 +37,8 @@ MOSAIC_PLATFORM_API void SetReadOverlay(ReadOverlayFn fn);
 
 /// Writes a temporary file next to the target, flushes it to the disk and renames it over the
 /// target. Readers, and the disk after a power loss, have either the old or the new file. With
-/// several writers of one path the last one wins. On Windows this fails while another program holds
-/// the target open without sharing deletion.
+/// several writers of one path the last one wins. On Windows this fails if another program holds
+/// the target open without sharing deletion for more than half a second.
 [[nodiscard]] MOSAIC_PLATFORM_API VoidResult WriteFileAtomic(PathArg path,
                                                              std::span<const std::byte> data);
 

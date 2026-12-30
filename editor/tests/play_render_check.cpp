@@ -10,6 +10,9 @@
 //   ui                     while playing: hills made by the program, with a panel, text, a button
 //                          and a slider over them
 //   ui_only                the same without a camera: the editor's own view with that UI over it
+//   journey                from an empty directory to a packaged game: a project, a scene, code,
+//                          play, and a program that runs without the editor. Give it --max-frames
+//                          20000. Prints each step, and "journey: done" after the last
 // Prints how high the shapes are and what each frame of a playing scene costs.
 
 #include <array>
@@ -46,13 +49,18 @@
 #include "host/editor_services.hpp"
 #include "host/ui_frame.hpp"
 #include "host/ui_registry.hpp"
+#include "modules/editor_core/code_project.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/editor_core_module.hpp"
 #include "modules/editor_core/entity_commands.hpp"
+#include "modules/editor_core/file_actions.hpp"
+#include "modules/editor_core/notifications.hpp"
+#include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_inspector/inspector_module.hpp"
 #include "modules/editor_outliner/outliner_module.hpp"
+#include "modules/editor_play/game_build.hpp"
 #include "modules/editor_play/game_library.hpp"
 #include "modules/editor_play/play_module.hpp"
 #include "modules/editor_viewport/viewport.hpp"
@@ -76,6 +84,12 @@ struct Check {
   std::vector<EditId> boxes{};
   Clock::time_point last{};
   f64 longest = 0.0;
+  static constexpr u32 kEnded = 1000u;
+  std::filesystem::path journey =
+      std::filesystem::path(EDITOR_CHECK_PROJECT).parent_path() / "tide";
+  u32 stage = 0u; ///< Of the journey.
+  i32 wait = 0;   ///< Frames until the next one.
+  EditId box = EditId::None;
 
   template <typename T> [[nodiscard]] T &Get() const { return *app->Query<T>(); }
 
@@ -232,6 +246,159 @@ struct Check {
                                   .layer = 1});
   }
 
+  [[nodiscard]] f32 HeightOf(EditId id) const {
+    const ecs::Entity entity = Get<EntityDirectory>().Resolve(id);
+    return Get<SceneDocument>().World().GetConst<ecs::TransformComponent>(entity).position.y;
+  }
+
+  /// Starts the commands in game.json, which are cmake with these arguments.
+  void StartBuild(const std::vector<std::vector<std::string>> &commands) const {
+    std::string json = R"({"library": "build/dev/game", "build": [)";
+    for (const auto &arguments : commands) {
+      json += &arguments == commands.data() ? "[\"" : ", [\"";
+      json += EDITOR_CHECK_CMAKE "\"";
+      for (const std::string &argument : arguments) {
+        json += ", \"" + argument + "\"";
+      }
+      json += "]";
+    }
+    std::ofstream(journey / "game.json", std::ios::binary) << json << "]}";
+  }
+
+  void Journey() {
+    const auto say = [&](const char *what, bool good) {
+      std::printf("journey: %s: %s\n", what, good ? "yes" : "NO");
+      std::fflush(stdout);
+      if (!good) {
+        for (const Notice &notice : Get<Notifications>().Active()) {
+          std::printf("  %s: %s\n", notice.title.c_str(), notice.detail.c_str());
+        }
+        stage = kEnded;
+      }
+      return good;
+    };
+    if (stage == kEnded || --wait > 0) {
+      return;
+    }
+    wait = 5;
+    auto &document = Get<SceneDocument>();
+    auto &game = Get<GameLibrary>();
+    auto &build = Get<GameBuild>();
+    const auto built = [&](const char *what) {
+      if (build.IsRunning()) {
+        return false;
+      }
+      const bool good = build.Output().Text().find("ended with code") == std::string::npos &&
+                        document.Play() == PlayMode::Editing;
+      if (!good) {
+        std::printf("%s\n", std::string(build.Output().Text()).c_str());
+      }
+      return say(what, good);
+    };
+    switch (stage++) {
+    case 0: {
+      std::error_code ec;
+      std::filesystem::remove_all(journey, ec);
+      Get<FileActions>().CreateProject(journey.generic_string());
+      (void)say("the project is made", Get<ProjectManager>().IsOpen());
+      break;
+    }
+    case 1: {
+      Run("create.plane");
+      Run("create.sun");
+      Run("create.cube");
+      box = Get<SelectionService>().Primary();
+      ecs::World &world = document.World();
+      const ecs::Entity entity = Get<EntityDirectory>().Resolve(box);
+      if (!say("the cube is made", entity.IsValid())) {
+        break;
+      }
+      world.Get<ecs::TransformComponent>(entity).position = {0.0f, 4.0f, 0.0f};
+      world.Add<ecs::ColliderComponent>(entity,
+                                        ecs::ColliderComponent{.half_extents = glm::vec3(0.5f)});
+      world.Add<ecs::RigidbodyComponent>(
+          entity, ecs::RigidbodyComponent{.motion_type = ecs::MotionType::Dynamic});
+      world.Add<ecs::CameraComponent>(
+          world.Create(), ecs::CameraComponent{.position = {0.0f, 3.0f, 9.0f}, .pitch = -0.2f});
+      const std::string file = (journey / "assets/scenes/start.scene.json").generic_string();
+      std::error_code ec;
+      std::filesystem::create_directories(journey / "assets/scenes", ec);
+      const VoidResult saved = document.SaveAs(file);
+      Run("project.startup_scene");
+      (void)say("the scene is saved and begins the game",
+                saved && Get<ProjectManager>().Config().startup_scene ==
+                             "assets/scenes/start.scene.json");
+      break;
+    }
+    case 2: {
+      const auto made = CreateProjectModule(
+          Get<ProjectManager>(),
+          {.name = "spinner", .code_options = {.sdk_prefix = EDITOR_CHECK_PREFIX_PATH}});
+      (void)say("the code is made", made.has_value());
+      wait = 90; // the editor notices game.json by itself
+      break;
+    }
+    case 3:
+      Run("game.build");
+      if (say("the editor asks before it builds", game.NeedsAnswer())) {
+        game.Answer(true);
+      }
+      break;
+    case 4:
+      if (!built("the code is built")) {
+        --stage;
+        stage = build.IsRunning() ? stage : kEnded;
+      }
+      wait = 60;
+      break;
+    case 5:
+      (void)say("the code is loaded", game.IsLoaded() && Get<serialize::TypeRegistry>().Find(
+                                                             "game.spinner.state") != nullptr);
+      Run("play.toggle");
+      wait = 200;
+      break;
+    case 6:
+      (void)say("the cube falls while playing",
+                document.Play() == PlayMode::Playing && HeightOf(box) < 3.0f);
+      Run("play.pause");
+      break;
+    case 7:
+      (void)say("play pauses", document.Play() == PlayMode::Paused);
+      Run("play.stop");
+      break;
+    case 8:
+      (void)say("the cube is back after stopping",
+                document.Play() == PlayMode::Editing && HeightOf(box) == 4.0f);
+      StartBuild({{"--build", "build/dev", "--target", "standalone"},
+                  {"--install", "build/dev", "--prefix", "dist"}});
+      wait = 90;
+      break;
+    case 9:
+      Run("game.build");
+      if (game.NeedsAnswer()) { // the commands are others
+        game.Answer(true);
+      }
+      break;
+    case 10:
+      if (!built("the game is packaged")) {
+        --stage;
+        stage = build.IsRunning() ? stage : kEnded;
+      }
+      break;
+    case 11: {
+      std::error_code ec;
+      (void)say("the package has the scene",
+                std::filesystem::exists(
+                    journey / "dist/content/project/assets/scenes/start.scene.json", ec));
+      std::printf("journey: done\n");
+      stage = kEnded;
+      break;
+    }
+    default:
+      break;
+    }
+  }
+
   void Run(const char *command) const {
     if (const auto ran = Get<CommandRegistry>().Run(*app, command); !ran) {
       std::printf("%s: %s\n", command, ran.error().message.c_str());
@@ -271,6 +438,14 @@ struct Check {
       longest = std::max(longest, std::chrono::duration<f64, std::milli>(now - last).count());
     }
     last = now;
+    if (scene == "journey") {
+      if (frame == 3u) {
+        test::ShieldInput();
+      } else if (frame > 30u) {
+        Journey();
+      }
+      return;
+    }
     if (frame == 3u) {
       test::ShieldInput();
       if (scene == "collider") {
