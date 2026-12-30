@@ -1,6 +1,7 @@
 // A small complete game: move the cube onto every coin. It has a window, input actions for keyboard
-// and gamepad, ECS entities, 3D rendering, content that a mod can patch, and a pause menu with
-// display, language and key settings that are kept for each player.
+// and gamepad, 3D rendering, content that a mod can patch, and a pause menu with display, language
+// and key settings that are kept for each player. gameplay.cpp has the rules, as ECS systems and
+// physics.
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -30,6 +31,9 @@
 #include <mosaic/gfx_3d/forward_3d_pipeline.hpp>
 #include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/input/actions.hpp>
+#include <mosaic/modules/module.hpp>
+#include <mosaic/physics/module.hpp>
+#include <mosaic/physics/scene.hpp>
 #include <mosaic/platform/filesystem.hpp>
 #include <mosaic/platform/gamepad.hpp>
 #include <mosaic/platform/input.hpp>
@@ -38,6 +42,7 @@
 #include <mosaic/rhi/rhi_device.hpp>
 
 #include "game_ui.hpp"
+#include "gameplay.hpp"
 
 // What the player chose in the menu, kept in settings.json.
 struct PlayerSettings {
@@ -52,7 +57,7 @@ namespace {
 using namespace mosaic;
 
 constexpr f32 kArenaHalfSize = 9.0f;
-constexpr f32 kPickupDistance = 0.9f;
+constexpr glm::vec3 kPlayerStart{0.0f, 0.5f, 0.0f};
 constexpr const char *kTitle = "Mosaic Game";
 
 MOSAIC_LOG_CATEGORY(LogGame, "Game", ::mosaic::logging::Priority::Info);
@@ -60,16 +65,31 @@ MOSAIC_LOG_CATEGORY(LogGame, "Game", ::mosaic::logging::Priority::Info);
 // The keys that the menu can change, in the order of MenuItem::Left to MenuItem::Restart.
 using GameKeys = std::array<input::Keys, 5u>;
 
-struct Game {
-  Assets assets;
-  ecs::EcsRuntime ecs;
-  input::ActionMap actions;
+// Everything that lives on the GPU. Members are destroyed from the last to the first, so the device
+// goes last; nothing else has to know the order.
+struct Graphics {
   std::unique_ptr<rhi::RhiDevice> device;
   gfx::RenderContext render;
   gfx_3d::GpuScene scene;
   gfx_3d::Forward3DPipeline pipeline;
-  std::vector<gfx_3d::GpuLight> lights;
   GameUi ui;
+  gfx_3d::MeshHandle coin_mesh;
+  gfx_3d::MaterialHandle coin_material;
+
+  ~Graphics() {
+    if (device) {
+      render.WaitIdle(*device);
+    }
+  }
+};
+
+struct Game {
+  Assets assets;
+  ecs::EcsRuntime ecs;
+  ModuleManager modules;
+  input::ActionMap actions;
+  std::unique_ptr<Graphics> graphics;
+  std::vector<gfx_3d::GpuLight> lights;
   gfx::ScreenshotOption screenshot;
 
   u32 move_x = 0u;
@@ -88,11 +108,12 @@ struct Game {
 
   f32 move_speed = 6.0f;
   ecs::Entity player = ecs::InvalidEntity;
-  std::vector<ecs::Entity> coins;
-  std::size_t collected = 0u;
+  std::size_t coin_count = 8u;
+  Score score;
+  std::size_t shown_score = 0u;
 
   // Files of content/game, patched by every pack mounted above it.
-  VoidResult LoadContent(std::size_t &coin_count) {
+  VoidResult LoadContent() {
     const std::string exe = platform::GetExecutablePath();
     MOSAIC_TRY(assets.MountEngineDefaults(exe));
     MOSAIC_TRY(assets.MountPack(exe.substr(0u, exe.find_last_of("/\\") + 1u) + "content/game"));
@@ -208,27 +229,25 @@ struct Game {
     return entity;
   }
 
-  VoidResult BuildLevel(std::size_t coin_count) {
-    MOSAIC_TRY_ASSIGN(const auto box, scene.UploadMesh(*device, assets::MakeBoxMesh(1, 1, 1)));
-    MOSAIC_TRY_ASSIGN(const auto coin,
-                      scene.UploadMesh(*device, assets::MakeBoxMesh(.5f, .5f, .5f)));
+  VoidResult BuildLevel() {
+    rhi::RhiDevice &device = *graphics->device;
+    gfx_3d::GpuScene &scene = graphics->scene;
+    MOSAIC_TRY_ASSIGN(const auto box, scene.UploadMesh(device, assets::MakeBoxMesh(1, 1, 1)));
+    MOSAIC_TRY_ASSIGN(graphics->coin_mesh,
+                      scene.UploadMesh(device, assets::MakeBoxMesh(.5f, .5f, .5f)));
     MOSAIC_TRY_ASSIGN(const auto plane,
-                      scene.UploadMesh(*device, assets::MakePlaneMesh(20.0f, 20.0f, 1u, 1u)));
+                      scene.UploadMesh(device, assets::MakePlaneMesh(20.0f, 20.0f, 1u, 1u)));
     MOSAIC_TRY_ASSIGN(const auto blue, scene.CreateMaterial({.base_color = {0.2f, 0.6f, 1, 1}}));
-    MOSAIC_TRY_ASSIGN(const auto gold, scene.CreateMaterial({.base_color = {1, 0.6f, 0.05f, 1}}));
+    MOSAIC_TRY_ASSIGN(graphics->coin_material,
+                      scene.CreateMaterial({.base_color = {1, 0.6f, 0.05f, 1}}));
     MOSAIC_TRY_ASSIGN(const auto gray,
                       scene.CreateMaterial({.base_color = {0.3f, 0.34f, 0.4f, 1}}));
 
     ecs::World &world = ecs.GetWorld();
-    Spawn({0, 0, 0}, plane, gray);
-    player = Spawn({0, 0.5f, 0}, box, blue);
-    for (std::size_t i = 0u; i < coin_count; ++i) {
-      const f32 angle =
-          2.0f * std::numbers::pi_v<f32> * static_cast<f32>(i) / static_cast<f32>(coin_count);
-      const f32 radius = (i % 2u == 0u) ? 4.0f : 7.0f;
-      coins.push_back(
-          Spawn({std::cos(angle) * radius, 0.5f, std::sin(angle) * radius}, coin, gold));
-    }
+    AddArenaColliders(world, Spawn({0, 0, 0}, plane, gray), kArenaHalfSize);
+    player = Spawn(kPlayerStart, box, blue);
+    AddPlayerBody(world, player, move_speed);
+    SpawnCoins();
 
     auto &camera = world.Add<ecs::CameraComponent>(world.Create());
     camera.position = {0, 13, 12};
@@ -240,23 +259,57 @@ struct Game {
     return {};
   }
 
+  // Also puts back the coins that were collected.
+  void SpawnCoins() {
+    ecs::World &world = ecs.GetWorld();
+    std::vector<ecs::Entity> left;
+    for (auto [entity, coin] : world.View<const Coin>()) {
+      (void)coin;
+      left.push_back(entity);
+    }
+    for (const ecs::Entity entity : left) {
+      world.Destroy(entity);
+    }
+    for (std::size_t i = 0u; i < coin_count; ++i) {
+      const f32 angle =
+          2.0f * std::numbers::pi_v<f32> * static_cast<f32>(i) / static_cast<f32>(coin_count);
+      const f32 radius = (i % 2u == 0u) ? 4.0f : 7.0f;
+      AddCoinTrigger(world, Spawn({std::cos(angle) * radius, 0.5f, std::sin(angle) * radius},
+                                  graphics->coin_mesh, graphics->coin_material));
+    }
+    score = {.collected = 0u, .total = coin_count};
+  }
+
+  // The physics module steps the bodies in the world; the game adds its own systems around it.
+  VoidResult StartSimulation(App &app) {
+    MOSAIC_TRY(app.Provide(&ecs));
+    MOSAIC_TRY(app.Provide(&score));
+    MOSAIC_TRY(ecs.AttachTo(app));
+    const std::array used{physics::MakePhysicsModuleDesc()};
+    MOSAIC_TRY(modules.ActivateModules(app, used));
+    return RegisterGameplay(ecs);
+  }
+
   VoidResult OnInit(RuntimeHost &host) {
-    std::size_t coin_count = 8u;
-    MOSAIC_TRY(LoadContent(coin_count));
+    MOSAIC_TRY(LoadContent());
+    MOSAIC_TRY(StartSimulation(host.GetApp()));
     BindInput();
     LoadPlayerFiles();
     MOSAIC_TRY(LoadLanguage());
     if (settings.fullscreen) {
       window::SetFullscreen(host.GetWindow(), true);
     }
-    MOSAIC_TRY_ASSIGN(device, rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
-                                                      .app_name = host.Config().title}));
-    MOSAIC_TRY(render.Initialize(*device, {.width = host.FrameState().window_width,
-                                           .height = host.FrameState().window_height,
-                                           .vsync = settings.vsync}));
-    MOSAIC_TRY_ASSIGN(pipeline, gfx_3d::Forward3DPipeline::Create(*device, assets));
-    MOSAIC_TRY(ui.Create(*device, assets, render.SwapchainFormat()));
-    MOSAIC_TRY(BuildLevel(coin_count));
+    graphics = std::make_unique<Graphics>();
+    MOSAIC_TRY_ASSIGN(graphics->device,
+                      rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
+                                              .app_name = host.Config().title}));
+    rhi::RhiDevice &device = *graphics->device;
+    MOSAIC_TRY(graphics->render.Initialize(device, {.width = host.FrameState().window_width,
+                                                    .height = host.FrameState().window_height,
+                                                    .vsync = settings.vsync}));
+    MOSAIC_TRY_ASSIGN(graphics->pipeline, gfx_3d::Forward3DPipeline::Create(device, assets));
+    MOSAIC_TRY(graphics->ui.Create(device, assets, graphics->render.SwapchainFormat()));
+    MOSAIC_TRY(BuildLevel());
     UpdateScore();
     return {};
   }
@@ -269,36 +322,23 @@ struct Game {
       ToggleFullscreen(host);
     }
     StepMenu(host, frame);
-    if (ui.IsMenuOpen()) {
-      return;
-    }
 
+    // An open menu pauses the game: its actions report nothing then, so the player stands still.
     ecs::World &world = ecs.GetWorld();
-    auto &transform = world.Get<ecs::TransformComponent>(player);
-    if (actions.ActionPressed(restart)) {
-      transform.position = {0, 0.5f, 0};
-      collected = 0u;
-      for (const ecs::Entity coin : coins) {
-        SetCoinHeight(coin, 0.5f);
-      }
-      UpdateScore();
-    }
     glm::vec3 move(actions.AxisValue(move_x), 0.0f, actions.AxisValue(move_z));
     if (glm::length(move) > 1.0f) {
       move = glm::normalize(move);
     }
-    transform.position = glm::clamp(transform.position + move * move_speed * dt,
-                                    glm::vec3(-kArenaHalfSize), glm::vec3(kArenaHalfSize));
-    transform.dirty = true;
-
-    for (const ecs::Entity coin : coins) {
-      const glm::vec3 at = world.Get<ecs::TransformComponent>(coin).position;
-      if (at.y > 0.0f && glm::distance(at, transform.position) < kPickupDistance) {
-        SetCoinHeight(coin, -5.0f);
-        ++collected;
-        UpdateScore();
-      }
+    world.Get<Player>(player).move = move;
+    if (actions.ActionPressed(restart)) {
+      host.GetApp().Query<physics::Scene>()->Teleport(world, player, kPlayerStart,
+                                                      glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+      SpawnCoins();
     }
+    if (score.collected != shown_score) {
+      UpdateScore();
+    }
+    // The systems have run for this frame; now the renderer gets the poses.
     mosaic::world::UpdateTransforms(world, frame.frame_index, true);
   }
 
@@ -306,11 +346,11 @@ struct Game {
     if (actions.ActionPressed(menu)) {
       if (listening) {
         listening.reset();
-      } else if (ui.IsMenuOpen()) {
+      } else if (graphics->ui.IsMenuOpen()) {
         CloseMenu();
       } else {
         actions.PushContext(menu_context);
-        ui.OpenMenu();
+        graphics->ui.OpenMenu();
       }
     }
 
@@ -320,7 +360,7 @@ struct Game {
         step = static_cast<ui::UINavigation>(i + 1u);
       }
     }
-    const auto chosen = ui.StepMenu(frame, step, listening.has_value());
+    const auto chosen = graphics->ui.StepMenu(frame, step, listening.has_value());
     if (input::Keys key{}; listening && input::PollAnyPressedKey(key)) {
       ChangeKey(*listening, key);
       listening.reset();
@@ -329,7 +369,7 @@ struct Game {
     if (chosen) {
       Choose(host, *chosen);
     }
-    if (ui.IsMenuOpen()) {
+    if (graphics->ui.IsMenuOpen()) {
       ShowMenuTexts(host);
     }
   }
@@ -343,10 +383,10 @@ struct Game {
       ToggleFullscreen(host);
       break;
     case MenuItem::Vsync:
-      if (auto changed = render.SetVsync(*device, !settings.vsync); !changed) {
+      if (auto changed = graphics->render.SetVsync(*graphics->device, !settings.vsync); !changed) {
         LOG_WARN(LogGame, "{}", changed.error().message);
       }
-      settings.vsync = render.Vsync();
+      settings.vsync = graphics->render.Vsync();
       SavePlayerFiles();
       break;
     case MenuItem::Language:
@@ -362,7 +402,7 @@ struct Game {
   }
 
   void CloseMenu() {
-    ui.CloseMenu();
+    graphics->ui.CloseMenu();
     actions.PopContext();
   }
 
@@ -385,70 +425,62 @@ struct Game {
 
   void ShowMenuTexts(RuntimeHost &host) {
     const auto on_off = [&](bool on) { return texts.Get(on ? "on" : "off"); };
-    ui.SetMenuTitle(texts.Get("menu.title"));
-    ui.SetMenuText(MenuItem::Resume, texts.Get("menu.resume"));
-    ui.SetMenuText(
+    graphics->ui.SetMenuTitle(texts.Get("menu.title"));
+    graphics->ui.SetMenuText(MenuItem::Resume, texts.Get("menu.resume"));
+    graphics->ui.SetMenuText(
         MenuItem::Fullscreen,
         texts.Format("menu.fullscreen", {on_off(window::IsFullscreen(host.GetWindow()))}));
-    ui.SetMenuText(MenuItem::Vsync, texts.Format("menu.vsync", {on_off(settings.vsync)}));
-    ui.SetMenuText(MenuItem::Language, texts.Format("menu.language", {texts.Get("language")}));
-    ui.SetMenuText(MenuItem::Quit, texts.Get("menu.quit"));
+    graphics->ui.SetMenuText(MenuItem::Vsync, texts.Format("menu.vsync", {on_off(settings.vsync)}));
+    graphics->ui.SetMenuText(MenuItem::Language,
+                             texts.Format("menu.language", {texts.Get("language")}));
+    graphics->ui.SetMenuText(MenuItem::Quit, texts.Get("menu.quit"));
     constexpr std::array kTexts{"menu.left", "menu.right", "menu.up", "menu.down", "menu.restart"};
     const GameKeys keys = ReadKeys();
     for (std::size_t i = 0u; i < keys.size(); ++i) {
       const auto item = static_cast<MenuItem>(static_cast<std::size_t>(MenuItem::Left) + i);
       const std::string shown =
           listening == item ? texts.Get("menu.press_key") : input::KeyDisplayName(keys[i]);
-      ui.SetMenuText(item, texts.Format(kTexts[i], {shown}));
+      graphics->ui.SetMenuText(item, texts.Format(kTexts[i], {shown}));
     }
   }
 
   void UpdateScore() {
-    ui.SetScore(
-        collected == coins.size()
-            ? texts.Format("won", {input::KeyDisplayName(ReadKeys().back())})
-            : texts.Format("score", {std::to_string(collected), std::to_string(coins.size())}));
-  }
-
-  // A collected coin waits below the floor for a restart.
-  void SetCoinHeight(ecs::Entity coin, f32 height) {
-    auto &transform = ecs.GetWorld().Get<ecs::TransformComponent>(coin);
-    transform.position.y = height;
-    transform.dirty = true;
+    shown_score = score.collected;
+    graphics->ui.SetScore(score.collected == score.total
+                              ? texts.Format("won", {input::KeyDisplayName(ReadKeys().back())})
+                              : texts.Format("score", {std::to_string(score.collected),
+                                                       std::to_string(score.total)}));
   }
 
   VoidResult OnResize(RuntimeHost &, u32 width, u32 height) {
-    return render.Resize(*device, width, height);
+    return graphics->render.Resize(*graphics->device, width, height);
   }
 
   VoidResult OnRender(RuntimeHost &, const RuntimeFrameState &state) {
-    return render.RenderFrame(*device, [&](gfx::FrameBuilder &frame) -> VoidResult {
+    Graphics &g = *graphics;
+    return g.render.RenderFrame(*g.device, [&](gfx::FrameBuilder &frame) -> VoidResult {
       const f32 aspect = static_cast<f32>(frame.Width()) / static_cast<f32>(frame.Height());
       gfx_3d::EcsFrameInputs view;
-      gfx_3d::EcsRenderSync::SyncFrame(ecs.GetWorld(), scene, lights, aspect, view);
+      gfx_3d::EcsRenderSync::SyncFrame(ecs.GetWorld(), g.scene, lights, aspect, view);
 
-      MOSAIC_TRY(pipeline.AddToGraph(
-          frame, {.scene = &scene, .camera = view.camera, .sun = view.sun, .lights = lights}));
-      ui.AddToGraph(*device, frame);
-      screenshot.AddToGraph(*device, frame, frame.ImportSwapchain(), state.frame_index);
+      MOSAIC_TRY(g.pipeline.AddToGraph(
+          frame, {.scene = &g.scene, .camera = view.camera, .sun = view.sun, .lights = lights}));
+      g.ui.AddToGraph(*g.device, frame);
+      screenshot.AddToGraph(*g.device, frame, frame.ImportSwapchain(), state.frame_index);
       return {};
     });
   }
 
-  void OnShutdown(RuntimeHost &host) {
-    if (!device) {
-      return;
+  VoidResult OnShutdown(RuntimeHost &host) {
+    if (graphics && graphics->device) {
+      graphics->render.WaitIdle(*graphics->device);
+      if (auto saved = screenshot.Finish(); !saved) {
+        std::fprintf(stderr, "%s\n", saved.error().message.c_str());
+        host.RequestExit(1);
+      }
     }
-    render.WaitIdle(*device);
-    if (auto saved = screenshot.Finish(); !saved) {
-      std::fprintf(stderr, "%s\n", saved.error().message.c_str());
-      host.RequestExit(1);
-    }
-    ui.Destroy();
-    pipeline.Destroy();
-    scene.DestroyAll(*device);
-    render.Destroy(*device);
-    device.reset();
+    graphics.reset(); // Before the window closes.
+    return modules.DeactivateAll(host.GetApp());
   }
 };
 

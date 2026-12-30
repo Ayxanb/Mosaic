@@ -22,12 +22,6 @@ VoidResult GameUi::Create(rhi::RhiDevice &device, const Assets &assets, rhi::For
   return {};
 }
 
-void GameUi::Destroy() {
-  pass_ = {};
-  uploader_ = {};
-  font_ = {};
-}
-
 void GameUi::SetScore(std::string text) {
   world_.Get<ecs::TextComponent>(score_).text = std::move(text);
 }
