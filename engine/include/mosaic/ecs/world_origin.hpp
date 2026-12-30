@@ -29,9 +29,10 @@ MOSAIC_ECS_API void TranslateTrees(ecs::World &world, std::span<const ecs::Entit
 /// that is a few kilometres away. Round `offset` to whole metres, and what comes closer to the
 /// origin moves without any rounding error.
 ///
-/// The transforms do not count as changed. Engine systems that remember positions, such as physics,
+/// The transforms do not count as changed. Engine systems that remember positions, such as
 /// navigation, audio and the renderer, compare World::Origin() with the one they saw last and
-/// follow. Positions in components and variables of the game are the game's to move, for which
+/// follow. Physics bodies do not follow yet, so do not shift a world that simulates any. Positions
+/// in components and variables of the game are the game's to move, for which
 /// OriginTracker is there, or to keep in absolute coordinates.
 ///
 /// The cost grows with everything the world holds, bodies included, so do it rarely. Call it

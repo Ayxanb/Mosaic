@@ -33,7 +33,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Editor: the UI of a playing world is drawn in the viewport and takes the pointer and the keys; "Use as Startup Scene"; new code projects can also be built as a program that runs without the editor.
 - `scene::SceneLoader` loads scenes into a running world and unloads them: reading, parsing and creating entities happen on background jobs, and the entities arrive in one frame.
 - `ecs::World::MoveEntitiesFrom` moves all entities of another world over, with their components and relations, for worlds that were filled on another thread.
-- `world::ShiftOrigin` and `World::Origin()` move the origin of the coordinates, so that `f32` positions stay precise far from where the world began. Navigation, perception, audio and binary saves follow; `world::OriginTracker` helps a game move positions of its own.
+- `world::ShiftOrigin` and `World::Origin()` move the origin of the coordinates, so that `f32` positions stay precise far from where the world began. Navigation, perception, audio, the renderer and binary saves follow, physics bodies not yet; `world::OriginTracker` helps a game move positions of its own.
 - Static models get levels of detail while they load, without any work in the game: `gfx_3d::MeshAssets` makes them in the background (`MeshAssetsConfig::generate_lods`), and `GpuScene::Submit` uses them. `assets::AppendMeshLods` and `GpuScene::SetMeshLods` do the same for other meshes.
 - Moving entities have motion vectors by default, taken from `WorldTransformComponent::prev_world`, and `gfx_3d::RenderCameraDesc::world_origin` lets the renderer follow the origin of the world.
 

@@ -267,7 +267,7 @@ void KeepNearOrigin(mosaic::ecs::World &world, const glm::vec3 &player) {
 }
 ```
 
-Nothing moves on the screen. Transforms, the renderer's history, navigation and playing sounds follow by themselves, and `World::Origin()` tells where the world is now, in `f64` metres. `ToAbsolute` and `FromAbsolute` convert, for example for a map or for `SceneLoader::Load`, which takes absolute positions. Positions that the game itself keeps, in components or elsewhere, are its own to move: `OriginTracker::Moved` says by how much. A shift touches everything in the world, so do it every few kilometres and not every frame.
+Nothing moves on the screen. Transforms, the renderer's history, navigation and playing sounds follow by themselves. Physics bodies do not yet, so do not shift a world that simulates any. `World::Origin()` tells where the world is now, in `f64` metres. `ToAbsolute` and `FromAbsolute` convert, for example for a map or for `SceneLoader::Load`, which takes absolute positions. Positions that the game itself keeps, in components or elsewhere, are its own to move: `OriginTracker::Moved` says by how much. A shift touches everything in the world, so do it every few kilometres and not every frame.
 
 ## 7. Binary Persistence (`MOSW`)
 
