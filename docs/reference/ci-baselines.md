@@ -74,6 +74,16 @@ CI does not run `win-mingw-profile`, smoke runs on Windows, or anything on a har
 | Editor Layer Checks | `ubuntu-24.04`: runs `python3 scripts/check_editor_layers.py` in `editor/` |
 | Editor Windows LLVM-MinGW Build & Tests | `windows-latest`: builds/caches the `win-mingw-shared-debug` SDK via `scripts/install_sdk.py`, configures and builds `editor/` with `win-mingw-debug`, verifies editor layering, and runs `ctest` |
 
+## Setup CI
+
+`.github/workflows/setup.yml` runs the one-command setup on pushes to `main` and pull requests touching `install.ps1`, `install.sh`, `scripts/setup.py`, `cmake/MosaicConfig.cmake.in` or `editor/`, and by hand:
+
+| Job | What it runs |
+|---|---|
+| Linux from source | `ubuntu-24.04`: `./install.sh`, then the editor tests with `linux-gcc14-debug`. The only job that builds the editor on Linux |
+| Windows from source | `windows-latest`: `install.ps1` |
+| Published SDK | Both systems: `python scripts/setup.py --release` |
+
 ## Golden frames
 
 Only the Lavapipe job compares rendered images (`mosaic_golden_frames`, with `MOSAIC_GOLDEN_STRICT=1` so skipping fails the job); CI runners without a Vulkan device skip the entry. `scripts/golden_frames.py` picks the references by the device the tests log (`--strict` or `MOSAIC_GOLDEN_STRICT=1` turns a skip into a failure):
