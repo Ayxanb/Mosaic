@@ -38,7 +38,7 @@ mosaic/
 ```mermaid
 flowchart TD
     anim_gfx --> gfx_3d & animation
-    gfx_3d --> gfx & ecs & spatial
+    gfx_3d --> gfx & serialize & spatial
     gfx_2d --> gfx & ui
     gfx --> rhi & assets
     rhi --> platform
