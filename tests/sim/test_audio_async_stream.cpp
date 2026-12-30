@@ -11,6 +11,7 @@
 #include <mosaic/base/logging.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/world.hpp>
+#include <mosaic/ecs/world_origin.hpp>
 
 #include <algorithm>
 #include <array>
@@ -504,6 +505,38 @@ TEST_SUITE("AudioAsyncAndStreaming") {
     CHECK(level_after_update(nullptr) > 0.9f * open);
     world.TryGet<mosaic::ecs::AudioSourceComponent>(entity)->occlusion = 1.0f;
     CHECK(level_after_update(nullptr) < 0.05f * open);
+  }
+
+  TEST_CASE("Sounds stay where they are when the origin of the world moves") {
+    OfflineMix mix("origin");
+    REQUIRE(mix.tmp.WriteFile("sfx/tone.wav", MakeSyntheticWav(48000u, 480000u)));
+    REQUIRE(mix.runtime.LoadSound("sfx/tone.wav") != nullptr);
+
+    mosaic::ecs::World world;
+    const auto listen = [&](const glm::vec3 &at) {
+      mix.runtime.Update(world, at, {0.0f, 0.0f, -1.0f});
+      std::this_thread::sleep_for(std::chrono::milliseconds(60));
+      (void)mix.Level(4800u); /* past the smoothing of the volume */
+      return mix.Level();
+    };
+    mosaic::audio::OneShot3DDesc desc{};
+    desc.asset_path = "sfx/tone.wav";
+    desc.position = {5001.0f, 0.0f, 0.0f};
+    mix.runtime.Update(world, {5000.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f});
+    (void)mix.runtime.PlayOneShot3D(desc);
+    REQUIRE(mix.WaitForVoices(1u));
+    const f32 near_level = listen({5000.0f, 0.0f, 0.0f});
+    REQUIRE(near_level > 0.01f);
+
+    mosaic::world::ShiftOrigin(world, {5000.0f, 0.0f, 0.0f});
+    CHECK(listen({0.0f, 0.0f, 0.0f}) == doctest::Approx(near_level).epsilon(0.1));
+    CHECK(listen({-5000.0f, 0.0f, 0.0f}) < 0.2f * near_level);
+
+    /* One started after the move, in the new coordinates. */
+    desc.position = {-4999.0f, 0.0f, 0.0f};
+    (void)mix.runtime.PlayOneShot3D(desc);
+    REQUIRE(mix.WaitForVoices(2u));
+    CHECK(listen({-5000.0f, 0.0f, 0.0f}) > 0.5f * near_level);
   }
 
   TEST_CASE("Sounds need a bound Assets store") {

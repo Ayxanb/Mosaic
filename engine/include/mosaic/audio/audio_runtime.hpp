@@ -119,6 +119,11 @@ struct MOSAIC_AUDIO_API Runtime {
               const glm::vec3 &listener_up = {0.f, 1.f, 0.f},
               const SpatialOcclusion *occlusion = nullptr);
 
+  /// The ecs::World::Origin() that the positions of sounds started from now on refer to. Sounds
+  /// that play already stay where they are. Update() sets it, so call this only to start sounds
+  /// between world::ShiftOrigin() and the next Update().
+  void SetOrigin(const glm::dvec3 &origin);
+
   /// Queues a fire-and-forget sound, spatialized unless desc.spatial is false, without file I/O on
   /// the caller. An uncached sound starts when decoded; desc.stream or the Music bus reads in
   /// chunks. Returns an invalid handle if not initialized, without assets, for an empty path or for

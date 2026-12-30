@@ -105,6 +105,16 @@ world::AABB ObstacleBounds(const NavObstacle &obs) noexcept {
   };
 }
 
+world::AABB Moved(const world::AABB &box, const glm::vec3 &offset) noexcept {
+  return {.min = box.min + offset, .max = box.max + offset};
+}
+
+NavObstacle Moved(NavObstacle obstacle, const glm::vec3 &offset) noexcept {
+  obstacle.box = Moved(obstacle.box, offset);
+  obstacle.center += offset;
+  return obstacle;
+}
+
 dtQueryFilter MakeDetourFilter(const NavQueryFilter &f) noexcept {
   dtQueryFilter df;
   df.setIncludeFlags(static_cast<unsigned short>(f.include_flags));
@@ -377,6 +387,9 @@ CompletedTileBuild BuildTileWorker(const TileBuildInput &in) {
 
 struct TiledNavMesh::Impl {
   TiledNavMeshConfig cfg;
+  /* Everything in here stays in the coordinates of cfg.origin; this leads there from those of the
+     callers. */
+  glm::vec3 offset{0.0f};
   f32 tile_world_size = 0.0f;
   f32 border_world = 0.0f;
   i32 tile_count_x = 0;
@@ -705,6 +718,11 @@ Result<TiledNavMesh> TiledNavMesh::Create(const TiledNavMeshConfig &cfg) {
   return TiledNavMesh(std::move(impl));
 }
 
+void TiledNavMesh::SetOrigin(const glm::dvec3 &origin) noexcept {
+  if (impl_)
+    impl_->offset = glm::vec3(origin - impl_->cfg.origin);
+}
+
 void TiledNavMesh::SetGeometryProvider(NavGeometryProvider provider) {
   if (!impl_)
     return;
@@ -722,6 +740,8 @@ void TiledNavMesh::SetStaticGeometry(std::vector<glm::vec3> vertices, std::vecto
   std::lock_guard lock(impl_->state_mutex);
   impl_->geometry_provider = nullptr;
   impl_->static_verts = std::move(vertices);
+  for (glm::vec3 &vertex : impl_->static_verts)
+    vertex += impl_->offset;
   impl_->static_indices = std::move(indices);
   impl_->static_tri_index =
       spatial::SpatialHash3D(spatial::SpatialHash3DConfig{.cell_size = impl_->tile_world_size});
@@ -756,7 +776,7 @@ void TiledNavMesh::MarkBoundsDirty(const world::AABB &bounds) {
   if (!impl_)
     return;
   std::lock_guard lock(impl_->state_mutex);
-  impl_->MarkBoundsDirtyLocked(bounds);
+  impl_->MarkBoundsDirtyLocked(Moved(bounds, impl_->offset));
 }
 
 void TiledNavMesh::MarkAllTilesDirty() {
@@ -768,9 +788,12 @@ void TiledNavMesh::MarkAllTilesDirty() {
       impl_->MarkTileDirtyLocked(tx, ty);
 }
 
-NavOffMeshLinkId TiledNavMesh::AddOffMeshLink(const NavOffMeshLink &link) {
+NavOffMeshLinkId TiledNavMesh::AddOffMeshLink(const NavOffMeshLink &desc) {
   if (!impl_)
     return kInvalidNavOffMeshLinkId;
+  NavOffMeshLink link = desc;
+  link.start += impl_->offset;
+  link.end += impl_->offset;
   std::lock_guard lock(impl_->state_mutex);
   const NavOffMeshLinkId id = impl_->next_link_id++;
   impl_->off_mesh_links.emplace(id, link);
@@ -819,9 +842,10 @@ bool TiledNavMesh::SetOffMeshLinkEnabled(NavOffMeshLinkId id, bool enabled) {
   return true;
 }
 
-NavObstacleId TiledNavMesh::AddObstacle(const NavObstacle &obstacle) {
+NavObstacleId TiledNavMesh::AddObstacle(const NavObstacle &desc) {
   if (!impl_)
     return kInvalidNavObstacleId;
+  const NavObstacle obstacle = Moved(desc, impl_->offset);
   std::lock_guard lock(impl_->state_mutex);
   const NavObstacleId id = impl_->next_obstacle_id++;
   impl_->obstacles.emplace(id, obstacle);
@@ -829,9 +853,10 @@ NavObstacleId TiledNavMesh::AddObstacle(const NavObstacle &obstacle) {
   return id;
 }
 
-bool TiledNavMesh::UpdateObstacle(NavObstacleId id, const NavObstacle &obstacle) {
+bool TiledNavMesh::UpdateObstacle(NavObstacleId id, const NavObstacle &desc) {
   if (!impl_)
     return false;
+  const NavObstacle obstacle = Moved(desc, impl_->offset);
   std::lock_guard lock(impl_->state_mutex);
   const auto it = impl_->obstacles.find(id);
   if (it == impl_->obstacles.end())
@@ -923,7 +948,9 @@ u32 TiledNavMesh::DispatchDirtyTiles(u32 max_jobs) {
   inputs.reserve(pending_inputs.size());
   for (auto &item : pending_inputs) {
     if (provider) {
-      provider(item.padded_bounds, item.input->geometry);
+      provider(Moved(item.padded_bounds, -impl_->offset), item.input->geometry);
+      for (glm::vec3 &vertex : item.input->geometry.vertices)
+        vertex += impl_->offset;
     }
     inputs.push_back(std::move(item.input));
   }
@@ -1051,8 +1078,9 @@ NavPathStatus TiledNavMesh::FindPathEx(glm::vec3 start, glm::vec3 end,
     return NavPathStatus::Unreachable;
 
   const dtQueryFilter df = MakeDetourFilter(filter);
-  const f32 spos[3] = {start.x, start.y, start.z};
-  const f32 epos[3] = {end.x, end.y, end.z};
+  const glm::vec3 offset = impl_->offset;
+  const f32 spos[3] = {start.x + offset.x, start.y + offset.y, start.z + offset.z};
+  const f32 epos[3] = {end.x + offset.x, end.y + offset.y, end.z + offset.z};
 
   dtPolyRef start_ref = 0u, end_ref = 0u;
   f32 snear[3] = {}, enear[3] = {};
@@ -1085,7 +1113,8 @@ NavPathStatus TiledNavMesh::FindPathEx(glm::vec3 start, glm::vec3 end,
 
   out_path.reserve(static_cast<std::size_t>(nstraight));
   for (i32 i = 0; i < nstraight; ++i)
-    out_path.push_back({straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]});
+    out_path.push_back(glm::vec3(straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]) -
+                       offset);
   if (nstraight <= 0)
     return NavPathStatus::Unreachable;
   return is_partial ? NavPathStatus::Partial : NavPathStatus::Complete;
@@ -1109,8 +1138,9 @@ bool TiledNavMesh::FindDetailedPath(glm::vec3 start, glm::vec3 end,
     return false;
 
   const dtQueryFilter df = MakeDetourFilter(filter);
-  const f32 spos[3] = {start.x, start.y, start.z};
-  const f32 epos[3] = {end.x, end.y, end.z};
+  const glm::vec3 offset = impl_->offset;
+  const f32 spos[3] = {start.x + offset.x, start.y + offset.y, start.z + offset.z};
+  const f32 epos[3] = {end.x + offset.x, end.y + offset.y, end.z + offset.z};
 
   dtPolyRef start_ref = 0u, end_ref = 0u;
   f32 snear[3] = {}, enear[3] = {};
@@ -1141,7 +1171,7 @@ bool TiledNavMesh::FindDetailedPath(glm::vec3 start, glm::vec3 end,
   out_path.reserve(static_cast<std::size_t>(nstraight));
   for (i32 i = 0; i < nstraight; ++i) {
     NavPathPoint pt;
-    pt.position = {straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]};
+    pt.position = glm::vec3(straight[i * 3], straight[i * 3 + 1], straight[i * 3 + 2]) - offset;
     pt.is_off_mesh = (straight_flags[i] & DT_STRAIGHTPATH_OFFMESH_CONNECTION) != 0u;
     if (straight_refs[i] != 0u) {
       const dtMeshTile *tile = nullptr;
@@ -1171,14 +1201,15 @@ bool TiledNavMesh::FindNearestPoint(glm::vec3 point, glm::vec3 half_extents, glm
     return false;
 
   const dtQueryFilter df = MakeDetourFilter(filter);
-  const f32 pos[3] = {point.x, point.y, point.z};
+  const glm::vec3 local = point + impl_->offset;
+  const f32 pos[3] = {local.x, local.y, local.z};
   const f32 ext[3] = {half_extents.x, half_extents.y, half_extents.z};
   dtPolyRef ref = 0u;
   f32 near[3]{};
   scoped.query->findNearestPoly(pos, ext, &df, &ref, near);
   if (!ref)
     return false;
-  out_point = {near[0], near[1], near[2]};
+  out_point = glm::vec3(near[0], near[1], near[2]) - impl_->offset;
   return true;
 }
 
@@ -1208,8 +1239,9 @@ bool TiledNavMesh::Raycast(glm::vec3 start, glm::vec3 end, NavRaycastHit *out_hi
   }
 
   const dtQueryFilter df = MakeDetourFilter(filter);
-  const f32 spos[3] = {start.x, start.y, start.z};
-  const f32 epos[3] = {end.x, end.y, end.z};
+  const glm::vec3 offset = impl_->offset;
+  const f32 spos[3] = {start.x + offset.x, start.y + offset.y, start.z + offset.z};
+  const f32 epos[3] = {end.x + offset.x, end.y + offset.y, end.z + offset.z};
 
   dtPolyRef start_ref = 0u;
   f32 snear[3] = {};
@@ -1270,8 +1302,9 @@ bool TiledNavMesh::MoveAlongSurface(glm::vec3 start, glm::vec3 end, glm::vec3 &o
     return false;
 
   const dtQueryFilter df = MakeDetourFilter(filter);
-  const f32 spos[3] = {start.x, start.y, start.z};
-  const f32 epos[3] = {end.x, end.y, end.z};
+  const glm::vec3 offset = impl_->offset;
+  const f32 spos[3] = {start.x + offset.x, start.y + offset.y, start.z + offset.z};
+  const f32 epos[3] = {end.x + offset.x, end.y + offset.y, end.z + offset.z};
 
   dtPolyRef start_ref = 0u;
   f32 snear[3] = {};
@@ -1283,7 +1316,7 @@ bool TiledNavMesh::MoveAlongSurface(glm::vec3 start, glm::vec3 end, glm::vec3 &o
     scoped.query->findNearestPoly(epos, kSnapHalfExtents, &df, &end_ref, enear);
     if (!end_ref)
       return false;
-    out_pos = {enear[0], enear[1], enear[2]};
+    out_pos = glm::vec3(enear[0], enear[1], enear[2]) - offset;
     return true;
   }
 
@@ -1294,7 +1327,7 @@ bool TiledNavMesh::MoveAlongSurface(glm::vec3 start, glm::vec3 end, glm::vec3 &o
   const dtStatus st = scoped.query->moveAlongSurface(start_ref, snear, epos, &df, result_pos,
                                                      visited, &nvisited, kMaxVisited);
   if (dtStatusFailed(st)) {
-    out_pos = {snear[0], snear[1], snear[2]};
+    out_pos = glm::vec3(snear[0], snear[1], snear[2]) - offset;
     return true;
   }
 
@@ -1303,7 +1336,7 @@ bool TiledNavMesh::MoveAlongSurface(glm::vec3 start, glm::vec3 end, glm::vec3 &o
   if (dtStatusSucceed(scoped.query->getPolyHeight(final_ref, result_pos, &poly_h))) {
     result_pos[1] = poly_h;
   }
-  out_pos = {result_pos[0], result_pos[1], result_pos[2]};
+  out_pos = glm::vec3(result_pos[0], result_pos[1], result_pos[2]) - offset;
   return true;
 }
 
@@ -1322,12 +1355,12 @@ bool TiledNavMesh::IsPathAffectedByEdits(std::span<const glm::vec3> path, u32 st
     return impl_->LoadTileVersion(tx, ty) > since_version;
   };
 
-  NavTileCoord prev = impl_->WorldToTile(path[start_index]);
+  NavTileCoord prev = impl_->WorldToTile(path[start_index] + impl_->offset);
   if (check_tile(prev.x, prev.y))
     return true;
 
   for (std::size_t i = static_cast<std::size_t>(start_index) + 1u; i < path.size(); ++i) {
-    const NavTileCoord cur = impl_->WorldToTile(path[i]);
+    const NavTileCoord cur = impl_->WorldToTile(path[i] + impl_->offset);
     const i32 x0 = std::max(0, std::min(prev.x, cur.x));
     const i32 x1 = std::min(impl_->tile_count_x - 1, std::max(prev.x, cur.x));
     const i32 y0 = std::max(0, std::min(prev.y, cur.y));
@@ -1366,7 +1399,7 @@ void TiledNavMesh::DebugTriangles(std::vector<glm::vec3> &out_verts,
       const i32 nv = static_cast<i32>(poly.vertCount);
       for (i32 v = 0; v < nv; ++v) {
         const f32 *p = &tile->verts[poly.verts[v] * 3];
-        out_verts.push_back({p[0], p[1], p[2]});
+        out_verts.push_back(glm::vec3(p[0], p[1], p[2]) - impl_->offset);
       }
       for (i32 v = 2; v < nv; ++v) {
         out_indices.push_back(base);
@@ -1402,7 +1435,7 @@ u64 TiledNavMesh::Version() const noexcept {
 }
 
 NavTileCoord TiledNavMesh::WorldToTile(glm::vec3 p) const noexcept {
-  return impl_ ? impl_->WorldToTile(p) : NavTileCoord{};
+  return impl_ ? impl_->WorldToTile(p + impl_->offset) : NavTileCoord{};
 }
 
 i32 TiledNavMesh::TileCountX() const noexcept { return impl_ ? impl_->tile_count_x : 0; }

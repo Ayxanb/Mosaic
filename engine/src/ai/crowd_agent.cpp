@@ -302,6 +302,11 @@ void PerceptionSystem::Execute(ecs::SystemContext &ctx) {
   auto &world = *ctx.world;
   const f32 dt = SanitizeNonNeg(ctx.dt, 0.0f);
 
+  if (const glm::vec3 moved = origin_.Moved(world); moved != glm::vec3(0.0f)) {
+    for (auto [entity, sensor] : world.View<PerceptionComponent>())
+      sensor.last_known_target_pos -= moved;
+  }
+
   const TiledNavMesh *navmesh = ctx.resources.TryGet<const TiledNavMesh>();
   if (navmesh && !navmesh->IsValid())
     navmesh = nullptr;
