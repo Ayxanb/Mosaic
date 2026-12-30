@@ -32,7 +32,8 @@ Unsaved work is copied while the editor runs. If it closes unexpectedly, the nex
 - A C++23 toolchain matching the installed Mosaic SDK: Windows 11 with LLVM-MinGW (UCRT, CI-tested; see [`../.github/SUPPORT.md`](../.github/SUPPORT.md)), Linux with GCC 14 (`linux-gcc14-*` presets), or macOS with Clang (`macos-clang-*` presets; not yet CI-tested)
 - CMake 3.25 or newer, Ninja, and `slangc` on `PATH`
 - A Mosaic SDK (0.2+) with the Vulkan backend, importers and file watcher, static or shared. A shared one
-  (`win-mingw-shared-debug` on Windows, `linux-vulkan-shared-debug` on Linux) lets a game library link the same engine as the editor
+  (`win-mingw-shared-debug` on Windows, `linux-vulkan-shared-debug` on Linux) lets a game library link the same engine as the editor.
+  For an optimized editor on Windows, install `win-mingw-shared-profile` and use the preset `win-mingw-relwithdebinfo`
 
 ## SDK location
 
@@ -101,6 +102,22 @@ libraries of the same SDK. The editor loads it again whenever the file changes.
 order in the project directory, up to the first that fails. Running it again stops the build. No
 shell is involved, so batch files do not work as programs. The output is shown in the "Output" panel
 ("Show Output"), which opens by itself when a build fails.
+
+While the scene plays, its 2D and UI components are drawn over it. Game code asks `ui::AppView`, a
+resource of the App, where the pointer is in the picture and whether the UI took a click or a key. Geometry
+that the code makes goes into `ecs::RuntimeMeshComponent`.
+
+A new code project can also be built as a program that runs without the editor. Open the scene that it
+should begin with, choose "Use as Startup Scene", and run in the project directory:
+
+```powershell
+cmake --preset dev
+cmake --build --preset dev --target standalone
+```
+
+`build/dev/standalone/` then has the program and all it needs. For a release, configure another build
+directory with `CMAKE_BUILD_TYPE=Release` and a static SDK (`win-mingw-shipping`) in `CMAKE_PREFIX_PATH`.
+A code project made by an earlier version lacks the target; copy it from the `CMakeLists.txt` of a new one.
 
 The editor asks once, in every run, before it loads a project's library or runs its build commands, and
 again when these commands change. Click a compiler message in the output to open its file.

@@ -458,7 +458,7 @@ TEST_CASE("editor.core registers, runs and removes its services") {
   CommandRegistry &commands = *app->Query<CommandRegistry>();
   SceneDocument &document = *app->Query<SceneDocument>();
   SelectionService &selection = *app->Query<SelectionService>();
-  CHECK(commands.All().size() == 15u);
+  CHECK(commands.All().size() == 16u);
   CHECK_FALSE(commands.IsEnabled(*app, "scene.open")); // no FileDialogs
   CHECK_FALSE(commands.IsEnabled(*app, "edit.undo"));
   CHECK_FALSE(commands.IsEnabled(*app, "edit.delete"));
@@ -716,6 +716,10 @@ TEST_CASE("file actions: scenes and projects through dialogs") {
   scene.World().Remove<Link>(linked);
   REQUIRE(commands.Run(*app, "scene.save"));
   CHECK(notices.Active().empty());
+  // What the project begins with outside of the editor.
+  REQUIRE(commands.Run(*app, "project.startup_scene"));
+  CHECK(app->Query<ProjectManager>()->Config().startup_scene == "assets/scenes/port.scene.json");
+  notices.Dismiss("project.startup_scene");
   // The completed name was never confirmed in the dialog.
   CHECK_FALSE(commands.Run(*app, "scene.save_as"));
 

@@ -155,6 +155,7 @@ endif()
 
 if(MOSAIC_ENABLE_UI AND TARGET mosaic::ui)
   mosaic_add_test_sources(ui
+    ui/test_app_view.cpp
     ui/test_ui_system.cpp
   )
   target_link_libraries(mosaic_tests PRIVATE mosaic::ui)
@@ -165,6 +166,7 @@ if(MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   mosaic_add_test_sources(gfx_2d
     gfx/test_gfx_2d.cpp
     gfx/test_renderer_2d_pass.cpp
+    gfx/test_scene_2d_assets.cpp
   )
   target_link_libraries(mosaic_tests PRIVATE mosaic::gfx_2d)
 endif()
@@ -185,6 +187,13 @@ if(MOSAIC_ENABLE_GFX_3D AND MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   if(MOSAIC_ENABLE_ANIM_GFX)
     target_compile_definitions(mosaic_tests PRIVATE MOSAIC_VULKAN_PASSES_HAS_ANIM_GFX=1)
   endif()
+endif()
+
+if(MOSAIC_ENABLE_STANDALONE)
+  mosaic_add_test_sources(standalone
+    standalone/test_standalone.cpp
+  )
+  target_link_libraries(mosaic_tests PRIVATE mosaic::standalone)
 endif()
 
 if(MOSAIC_ENABLE_ANIM_GFX)

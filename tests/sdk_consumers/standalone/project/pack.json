@@ -1,0 +1,5 @@
+{
+  "id": "consumer",
+  "version": "1.0.0",
+  "deps": [{"id": "engine"}]
+}

@@ -8,7 +8,8 @@ struct UiPush
     float2 inv_viewport;
     uint   texture_slot;
     uint   sampler_slot;
-    uint   flags;        /* bits 0..1: 0 = Rgba/Solid, 1 = AlphaMaskR8, 2 = SdfR8 */
+    uint   flags;        /* bits 0..1: 0 = Rgba/Solid, 1 = AlphaMaskR8, 2 = SdfR8;
+                            bit 2: encode the output as sRGB */
     float  sdf_px_range; /* reserved/optional screen-space SDF range */
     float  sdf_edge;     /* SDF alpha threshold (default 0.5) */
     uint   reserved;
@@ -45,8 +46,13 @@ UiVaryings vertexMain(UiVertex input)
     return output;
 }
 
-[shader("fragment")]
-float4 fragmentMain(UiVaryings input) : SV_Target0
+float3 LinearToSrgb(float3 c)
+{
+    c = saturate(c);
+    return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055);
+}
+
+float4 Shade(UiVaryings input)
 {
     if (push.texture_slot == 0u || push.sampler_slot == 0u) {
         return input.color;
@@ -65,4 +71,14 @@ float4 fragmentMain(UiVaryings input) : SV_Target0
         return float4(input.color.rgb, input.color.a * alpha);
     }
     return texel * input.color;
+}
+
+[shader("fragment")]
+float4 fragmentMain(UiVaryings input) : SV_Target0
+{
+    float4 color = Shade(input);
+    if ((push.flags & 0x4u) != 0u) {
+        color.rgb = LinearToSrgb(color.rgb);
+    }
+    return color;
 }

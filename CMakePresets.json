@@ -54,6 +54,14 @@
       }
     },
     {
+      "name": "win-mingw-shared-profile",
+      "displayName": "Windows LLVM-MinGW UCRT Profile (engine DLLs)",
+      "inherits": "win-mingw-profile",
+      "cacheVariables": {
+        "MOSAIC_LINK_MODE": "SHARED"
+      }
+    },
+    {
       "name": "win-mingw-null-debug",
       "displayName": "Windows LLVM-MinGW UCRT Debug (Null RHI with graphics modules)",
       "inherits": "win-mingw-debug",
@@ -241,6 +249,10 @@
       "configurePreset": "win-mingw-shared-debug"
     },
     {
+      "name": "win-mingw-shared-profile",
+      "configurePreset": "win-mingw-shared-profile"
+    },
+    {
       "name": "win-mingw-null-debug",
       "configurePreset": "win-mingw-null-debug"
     },
@@ -314,6 +326,13 @@
     {
       "name": "win-mingw-shared-debug",
       "configurePreset": "win-mingw-shared-debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-mingw-shared-profile",
+      "configurePreset": "win-mingw-shared-profile",
       "output": {
         "outputOnFailure": true
       }

@@ -17,6 +17,7 @@ editor_add_library(viewport
     editor::core
     editor::scene_view
     mosaic::gfx
+    mosaic::gfx_2d
     mosaic::gfx_3d
     mosaic::modules
     mosaic::rhi
@@ -31,6 +32,7 @@ editor_add_library(viewport
     mosaic::ecs
     mosaic::physics
     mosaic::platform
+    mosaic::ui
 )
 
 editor_add_shader(viewport_ground STAGES vertex fragment)

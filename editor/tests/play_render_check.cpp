@@ -7,16 +7,21 @@
 //   ask, loaded            the question before a project's code runs; after it was answered
 //   collider               a ball on a drum, which collide by their meshes, from a saved scene
 //   building, failed       the build of a project's code with its output shown
+//   ui                     while playing: hills made by the program, with a panel, text, a button
+//                          and a slider over them
+//   ui_only                the same without a camera: the editor's own view with that UI over it
 // Prints how high the shapes are and what each frame of a playing scene costs.
 
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 #include <imgui.h>
@@ -28,10 +33,14 @@
 #include <mosaic/audio/module.hpp>
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/ecs/components_core.hpp>
+#include <mosaic/ecs/transforms.hpp>
 #include <mosaic/gfx_3d/components.hpp>
 #include <mosaic/gfx_3d/mesh_assets.hpp>
 #include <mosaic/physics/components.hpp>
 #include <mosaic/physics/module.hpp>
+#include <mosaic/ui/app_view.hpp>
+#include <mosaic/ui/components.hpp>
+#include <mosaic/ui/module.hpp>
 
 #include "host/editor_host.hpp"
 #include "host/editor_services.hpp"
@@ -157,6 +166,72 @@ struct Check {
     }
   }
 
+  /// What the code of a project makes while it runs: geometry and a UI, seen by a camera.
+  void BuildUi(bool with_camera) const {
+    ecs::World &world = Get<SceneDocument>().World();
+    constexpr u32 kSide = 48u;
+    std::vector<assets::MeshVertex> vertices;
+    std::vector<u32> indices;
+    for (u32 z = 0u; z <= kSide; ++z) {
+      for (u32 x = 0u; x <= kSide; ++x) {
+        const f32 px = 0.25f * static_cast<f32>(x) - 6.0f;
+        const f32 pz = 0.25f * static_cast<f32>(z) - 6.0f;
+        const glm::vec3 normal = glm::normalize(glm::vec3(-0.5f * std::cos(px) * std::cos(pz), 1.0f,
+                                                          0.5f * std::sin(px) * std::sin(pz)));
+        vertices.push_back({.px = px,
+                            .py = 0.5f * std::sin(px) * std::cos(pz),
+                            .pz = pz,
+                            .nx = normal.x,
+                            .ny = normal.y,
+                            .nz = normal.z,
+                            .tx = 1.0f});
+        if (x < kSide && z < kSide) {
+          const u32 at = z * (kSide + 1u) + x;
+          for (const u32 index :
+               {at, at + kSide + 1u, at + 1u, at + 1u, at + kSide + 1u, at + kSide + 2u}) {
+            indices.push_back(index);
+          }
+        }
+      }
+    }
+    const ecs::Entity hills = world.Create();
+    ecs::AddTransform(world, hills);
+    world.Add<ecs::MeshAssetComponent>(hills);
+    world.Add<ecs::RuntimeMeshComponent>(
+        hills, ecs::RuntimeMeshComponent{
+                   .mesh = gfx_3d::RuntimeMesh(std::move(vertices), std::move(indices))});
+    if (with_camera) {
+      world.Add<ecs::CameraComponent>(
+          world.Create(),
+          ecs::CameraComponent{.position = {0.0f, 4.0f, 9.0f}, .pitch = glm::radians(-24.0f)});
+    }
+
+    const auto widget = [&](auto component) {
+      world.Add<decltype(component)>(world.Create(), component);
+    };
+    widget(ecs::PanelComponent{.position = {24.0f, 24.0f},
+                               .size_px = {260.0f, 150.0f},
+                               .bg_color = {0.02f, 0.03f, 0.05f, 0.75f}});
+    widget(ecs::TextComponent{.text = "Hills",
+                              .color = {1.0f, 1.0f, 1.0f, 1.0f},
+                              .position = {40.0f, 36.0f},
+                              .layer = 1});
+    widget(ecs::ButtonComponent{.text = "Dig",
+                                .normal_color = {0.05f, 0.2f, 0.6f, 1.0f},
+                                .hover_color = {0.8f, 0.3f, 0.05f, 1.0f},
+                                .press_color = {0.1f, 0.6f, 0.1f, 1.0f},
+                                .position = {40.0f, 70.0f},
+                                .size_px = {100.0f, 32.0f},
+                                .layer = 1});
+    widget(ecs::UISliderComponent{.value = 0.6f,
+                                  .position = {40.0f, 124.0f},
+                                  .size_px = {220.0f, 18.0f},
+                                  .track_color = {0.1f, 0.12f, 0.15f, 1.0f},
+                                  .fill_color = {0.05f, 0.2f, 0.6f, 1.0f},
+                                  .thumb_color = {0.9f, 0.9f, 0.9f, 1.0f},
+                                  .layer = 1});
+  }
+
   void Run(const char *command) const {
     if (const auto ran = Get<CommandRegistry>().Run(*app, command); !ran) {
       std::printf("%s: %s\n", command, ran.error().message.c_str());
@@ -200,7 +275,7 @@ struct Check {
       test::ShieldInput();
       if (scene == "collider") {
         BuildColliders();
-      } else if (!UsesProject(scene)) {
+      } else if (!scene.starts_with("ui") && !UsesProject(scene)) {
         Build();
       }
       Print("built");
@@ -221,6 +296,16 @@ struct Check {
     }
     if (scene == "collider" && frame == 150u) {
       Print("landed");
+    }
+    if (scene.starts_with("ui")) {
+      if (frame == 30u) {
+        Run("play.toggle");
+      } else if (frame == 35u) {
+        BuildUi(scene != "ui_only");
+      } else if (frame == 58u) {
+        const ui::AppView &view = Get<ui::AppView>();
+        std::printf("the world is shown in %.0f x %.0f pixels\n", view.size_px.x, view.size_px.y);
+      }
     }
     if (scene == "playing" || scene == "paused" || scene == "stopped") {
       if (frame == 30u) {
@@ -337,6 +422,7 @@ int main(int argc, char **argv) {
                            animation::MakeAnimationModuleDesc(),
                            physics::MakePhysicsModuleDesc(),
                            audio::MakeAudioModuleDesc(false),
+                           ui::MakeUiModuleDesc(),
                            EditorViewportModule(),
                            EditorOutlinerModule(),
                            EditorInspectorModule(),
