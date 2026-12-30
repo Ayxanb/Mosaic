@@ -24,6 +24,7 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/gfx_3d/components.hpp>
 #include <mosaic/platform/input.hpp>
+#include <mosaic/ui/app_view.hpp>
 #include <mosaic/ecs/transforms.hpp>
 
 #include "host/editor_services.hpp"
@@ -185,6 +186,9 @@ VoidResult Viewport::Initialize() {
     if (auto *loaded = app_.Query<gfx_3d::MeshAssets>()) {
       loaded->Clear();
     }
+    if (game_assets_) {
+      game_assets_->Clear();
+    }
     reported_.clear();
   });
   return {};
@@ -225,6 +229,8 @@ void Viewport::Update(f32 delta_seconds) {
                                  [](gfx::GraphHandle picture) { return picture.IsValid(); });
   pictures_ = {};
   if (!drawn) {
+    game_mouse_ = false;
+    game_keyboard_ = false;
     pending_free_ = false;
     EndDrag();
     EndGizmoDrag(false);
@@ -247,6 +253,7 @@ void Viewport::Update(f32 delta_seconds) {
   }
   path_ = document_.Path();
   LoadAssets();
+  StepGame();
   SubmitScene();
   for (const auto &view : views_) {
     view->scene_view.Age(delta_seconds);
@@ -261,6 +268,9 @@ void Viewport::LoadAssets() {
         std::ranges::find(list->changed, std::string_view("*")) != list->changed.end();
     if (wildcard) {
       meshes_->Clear();
+      if (game_assets_) {
+        game_assets_->Clear();
+      }
       for (const std::string &path : reported_) {
         if (auto *notices = app_.Query<Notifications>()) {
           notices->Dismiss("load:" + path);
@@ -270,6 +280,9 @@ void Viewport::LoadAssets() {
     } else {
       for (const std::string &path : list->changed) {
         meshes_->Reload(path);
+        if (game_assets_) {
+          game_assets_->Reload(path);
+        }
         if (reported_.erase(path) != 0u) {
           if (auto *notices = app_.Query<Notifications>()) {
             notices->Dismiss("load:" + path);
@@ -292,6 +305,61 @@ void Viewport::LoadAssets() {
   if (loading) {
     ReportFailures();
   }
+}
+
+void Viewport::StepGame() {
+  if (game_assets_) {
+    if (VoidResult updated = game_assets_->Update(); !updated) {
+      LOG_WARN(LogViewport, "The game's images were not updated: {}", updated.error().message);
+    }
+  }
+  auto *game = app_.Query<ui::AppView>();
+  // A paused game keeps the picture that it has.
+  if (game == nullptr || document_.Play() == PlayMode::Paused) {
+    return;
+  }
+  ui::AppViewInput input{};
+  const View &view = *views_[0];
+  if (document_.Play() == PlayMode::Playing && use_game_camera_ && view.area.Width() > 0.0f &&
+      view.area.Height() > 0.0f) {
+    // The picture is scaled for a moment while its panel is resized.
+    input.size_px = {static_cast<f32>(view.active_w), static_cast<f32>(view.active_h)};
+    i32 x = 0;
+    i32 y = 0;
+    input::GetMousePosition(&x, &y);
+    input.mouse_px =
+        glm::vec2(static_cast<f32>(x) - view.area.min.x, static_cast<f32>(y) - view.area.min.y) *
+        input.size_px / glm::vec2(view.area.Width(), view.area.Height());
+    input.mouse = game_mouse_;
+    input.keyboard = game_keyboard_;
+  }
+  ui::StepAppView(document_.World(), *game, input);
+}
+
+bool Viewport::PrepareGameUi() {
+  if (game_ui_.IsValid() && game_assets_) {
+    return true;
+  }
+  if (game_ui_failed_) {
+    return false;
+  }
+  const auto create = [this]() -> VoidResult {
+    // The picture holds sRGB-encoded color without saying so in its format.
+    MOSAIC_TRY_ASSIGN(game_ui_,
+                      gfx_2d::Renderer2DPass::Create(
+                          graphics_.device, app_.Query<EditorContent>()->assets,
+                          {.target_format = rhi::Format::R8G8B8A8_UNORM, .encode_srgb = true}));
+    MOSAIC_TRY_ASSIGN(gfx_2d::Scene2DAssets loader,
+                      gfx_2d::Scene2DAssets::Create(graphics_.device, projects_.Content()));
+    game_assets_.emplace(std::move(loader));
+    return {};
+  };
+  if (const VoidResult created = create(); !created) {
+    game_ui_failed_ = true;
+    LOG_ERROR(LogViewport, "The game's UI cannot be drawn: {}", created.error().message);
+    return false;
+  }
+  return true;
 }
 
 void Viewport::ReportFailures() {
@@ -911,8 +979,9 @@ void Viewport::Render(UiFrame &frame, size_t index, const ThemeTokens &theme, f3
   input.scene = &scene_;
   const f32 aspect = static_cast<f32>(extent[0]) / static_cast<f32>(extent[1]);
   input.camera = view.camera.Desc(aspect);
+  const bool shows_game = index == 0u && document_.Play() != PlayMode::Editing && use_game_camera_;
   bool using_game_cam = false;
-  if (index == 0u && document_.Play() != PlayMode::Editing && use_game_camera_) {
+  if (shows_game) {
     gfx_3d::RenderCameraDesc game_cam{};
     if (gfx_3d::EcsRenderSync::ExtractActiveCamera(world, aspect, game_cam)) {
       input.camera = game_cam;
@@ -933,24 +1002,34 @@ void Viewport::Render(UiFrame &frame, size_t index, const ThemeTokens &theme, f3
     input.sky = false;
     input.background = BeforeToneMapping((background->top + background->bottom) * 0.5f);
   }
-  if (!using_game_cam) {
+  std::optional<GridStyle> grid;
+  if (!using_game_cam && view.shading != ShadingMode::AmbientOcclusion) {
     glm::vec4 x_axis = theme.colors.axis_x;
     x_axis.a = 0.9f;
     glm::vec4 z_axis = theme.colors.axis_z;
     z_axis.a = 0.9f;
-    std::optional<GridStyle> grid;
-    if (view.shading != ShadingMode::AmbientOcclusion) {
-      const bool dark = background && (view.shading == ShadingMode::Wireframe ||
-                                       theme.polarity == ThemePolarity::Dark);
-      grid = GridStyle{dark ? kGridOnDark : kGridOnLight, x_axis, z_axis};
-    }
-    const OutlineStyle outline{theme.colors.accent, kOutlinePixels * scale};
-    input.overlay = [this, &input, &selected, &grid, &background,
-                     outline](gfx::FrameBuilder &graph, const gfx_3d::Forward3DTargets &targets) {
+    const bool dark = background && (view.shading == ShadingMode::Wireframe ||
+                                     theme.polarity == ThemePolarity::Dark);
+    grid = GridStyle{dark ? kGridOnDark : kGridOnLight, x_axis, z_axis};
+  }
+  const OutlineStyle outline{theme.colors.accent, kOutlinePixels * scale};
+  // Also without a camera, because StepGame lets it take the pointer.
+  const bool game_ui = shows_game && PrepareGameUi();
+  input.overlay = [&](gfx::FrameBuilder &graph, const gfx_3d::Forward3DTargets &targets) {
+    if (!using_game_cam) {
       passes_->AddGround(graph, targets, input.camera, grid, background);
       passes_->AddOutline(graph, targets, scene_, input.camera, selected, outline);
-    };
-  }
+    }
+    if (game_ui) {
+      (void)game_ui_.AddToGraph(graph, {.target = targets.output,
+                                        .world = &world,
+                                        .pass_name = "GameUi",
+                                        .clear_target = false,
+                                        .scene = {.viewport_px = {static_cast<f32>(extent[0]),
+                                                                  static_cast<f32>(extent[1])}},
+                                        .assets = &*game_assets_});
+    }
+  };
   if (VoidResult added = view.scene_view.AddToGraph(frame.Graph(), pictures_[index], input);
       !added) {
     frame.Graph().Fail(std::move(added.error()));
@@ -1014,6 +1093,8 @@ void Viewport::Draw(UiFrame &frame) {
   const f32 gap = std::round(theme.geometry.content_gap_px * scale);
   const size_t count = ViewCount();
 
+  game_mouse_ = false;
+  game_keyboard_ = false;
   if (document_.Play() == PlayMode::Playing) {
     const ImVec2 mouse = ImGui::GetIO().MousePos;
     const bool over_view0 = views_[0]->area.Contains(mouse) && !views_[0]->pill.Contains(mouse);
@@ -1023,6 +1104,8 @@ void Viewport::Draw(UiFrame &frame) {
     if (hovered || focused) {
       frame.AllowGameInput(hovered, focused);
     }
+    game_mouse_ = hovered;
+    game_keyboard_ = focused;
   }
   ImGuizmo::BeginFrame();
   Layout(panel, gap);

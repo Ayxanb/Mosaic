@@ -221,16 +221,22 @@ struct TextStyle {
 [[nodiscard]] TextStyle StyleText(const Scene2DDesc &desc, const assets::AssetRef &font_path,
                                   f32 font_size) {
   const f32 eff_size = (font_size > 0.0f) ? font_size : 16.0f;
+  gfx::FontAtlas *named = nullptr;
+  if (font_path.IsValid() && desc.resolve_unicode_font)
+    named = desc.resolve_unicode_font(font_path);
   const gfx::HudFontAtlas *resolved = nullptr;
-  if (font_path.IsValid() && desc.resolve_font)
+  if (named == nullptr && font_path.IsValid() && desc.resolve_font)
     resolved = desc.resolve_font(font_path);
   if (resolved && resolved->IsUploaded() && resolved->pixel_height > 0.0f)
     return {.atlas = resolved, .scale = eff_size / resolved->pixel_height};
-  if (desc.unicode_font != nullptr) {
+  if (named == nullptr) {
+    named = desc.unicode_font;
+  }
+  if (named != nullptr) {
     gfx::text::TextLayoutConfig cfg{};
     cfg.pixel_size = eff_size;
     cfg.dpi_scale = (desc.dpi_scale > 0.0f) ? desc.dpi_scale : 1.0f;
-    return {.unicode = desc.unicode_font, .layout_cfg = cfg};
+    return {.unicode = named, .layout_cfg = cfg};
   }
   if (desc.font_atlas && desc.font_atlas->IsUploaded() && desc.font_atlas->pixel_height > 0.0f)
     return {.atlas = desc.font_atlas, .scale = eff_size / desc.font_atlas->pixel_height};

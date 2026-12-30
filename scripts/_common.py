@@ -79,6 +79,14 @@ PRESETS: dict[str, PresetInfo] = {
         "Windows LLVM-MinGW UCRT Debug (engine DLLs)",
         "mosaic_vulkan_sandbox.exe",
     ),
+    "win-mingw-shared-profile": PresetInfo(
+        "win-mingw-shared-profile",
+        "RelWithDebInfo",
+        "SHARED",
+        True,
+        "Windows LLVM-MinGW UCRT Profile (engine DLLs)",
+        "mosaic_vulkan_sandbox.exe",
+    ),
     "win-mingw-null-debug": PresetInfo(
         "win-mingw-null-debug",
         "Debug",
