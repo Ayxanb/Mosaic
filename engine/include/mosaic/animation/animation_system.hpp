@@ -11,15 +11,18 @@ class Assets;
 
 namespace mosaic::animation {
 
+struct GroundQuery;
+
 /// Poses every entity with an AnimatorComponent and a SkeletonComponent and rebuilds its palette:
 /// the graph when one is loaded and not paused, else the current clip. `assets` loads
 /// AnimationGraphComponent::graph_path on first use and may be null when `def` is assigned
 /// directly. A failed load is logged, kept in load_error and not retried while `loaded` is set; the
-/// entity stays in bind pose.
-MOSAIC_ANIMATION_API void UpdateAnimation(ecs::World &world, f32 dt,
-                                          const Assets *assets = nullptr);
+/// entity stays in bind pose. With `ground`, entities that have a FootPlacementComponent stand on
+/// it.
+MOSAIC_ANIMATION_API void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets = nullptr,
+                                          const GroundQuery *ground = nullptr);
 
-/// Update-phase system running UpdateAnimation.
+/// Update-phase system running UpdateAnimation with the Assets and GroundQuery resources.
 struct MOSAIC_ANIMATION_API AnimatorSystem final : ecs::System {
   [[nodiscard]] ecs::SystemDescription Describe() const override;
   void Execute(ecs::SystemContext &ctx) override;

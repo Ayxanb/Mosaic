@@ -3,6 +3,7 @@
 #include <mosaic/animation/anim_graph.hpp>
 #include <mosaic/animation/clip_sampling.hpp>
 #include <mosaic/animation/components.hpp>
+#include <mosaic/animation/foot_placement.hpp>
 #include <mosaic/animation/montage.hpp>
 #include <mosaic/animation/root_motion.hpp>
 #include <mosaic/animation/skinning.hpp>
@@ -136,11 +137,12 @@ void EnsureGraphLoaded(ecs::AnimationGraphComponent &gc, const Assets *assets) {
 
 } /* namespace */
 
-void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets) {
+void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets, const GroundQuery *ground) {
   /* Reused across entities so the direct-player path allocates its pose buffer
      at most once per frame (the graph path poses into its own persistent
      ctx.output). */
   Pose scratch;
+  IkWorkspace ik_scratch;
 
   for (auto [e, anim, sk] : world.View<ecs::AnimatorComponent, ecs::SkeletonComponent>()) {
     if (sk.skeleton.JointCount() == 0)
@@ -154,6 +156,11 @@ void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets) {
     bool graph_rm = false;
     glm::vec3 graph_t(0.0f);
     glm::quat graph_r(1.0f, 0.0f, 0.0f, 0.0f);
+    glm::mat4 mesh_to_world = sk.mesh_to_entity;
+    const auto *wt = world.TryGetConst<ecs::WorldTransformComponent>(e);
+    if (wt)
+      mesh_to_world = wt->world * mesh_to_world;
+
     auto *gc = world.TryGet<ecs::AnimationGraphComponent>(e);
     if (gc)
       gc->context.notifies.clear();
@@ -161,8 +168,8 @@ void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets) {
       if (!gc->loaded)
         EnsureGraphLoaded(*gc, assets);
       if (gc->def) {
-        if (const auto *wt = world.TryGet<ecs::WorldTransformComponent>(e))
-          gc->context.character_world = wt->world;
+        if (wt) /* without one, the game places the character itself */
+          gc->context.character_world = mesh_to_world * sk.skeleton.global_inverse;
         Evaluate(*gc->def, gc->context, sk.skeleton, anim.clips, anim.playing ? dt : 0.0f);
         pose = &gc->context.output; /* the graph path never strips the pose here */
         graph_rm = gc->context.root_motion_set;
@@ -186,6 +193,12 @@ void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets) {
       ApplyMontages(gc->context, sk.skeleton, anim.clips, *pose);
     }
 
+    if (ground != nullptr) {
+      if (auto *placement = world.TryGet<ecs::FootPlacementComponent>(e))
+        SolveFootPlacement(sk.skeleton, *pose, mesh_to_world, *ground, world, e, *placement,
+                           anim.playing ? dt : 0.0f, &ik_scratch);
+    }
+
     BuildSkinningPalette(sk.skeleton, *pose, sk.current_palette);
   }
 }
@@ -201,17 +214,20 @@ ecs::SystemDescription AnimatorSystem::Describe() const {
       .reads = {ecs::ComponentIdFor<ecs::AnimatorComponent>(),
                 ecs::ComponentIdFor<ecs::SkeletonComponent>(),
                 ecs::ComponentIdFor<ecs::AnimationGraphComponent>(),
+                ecs::ComponentIdFor<ecs::FootPlacementComponent>(),
                 ecs::ComponentIdFor<ecs::WorldTransformComponent>()},
       .writes = {ecs::ComponentIdFor<ecs::AnimatorComponent>(),
                  ecs::ComponentIdFor<ecs::SkeletonComponent>(),
-                 ecs::ComponentIdFor<ecs::AnimationGraphComponent>()},
-      .read_resources = ecs::ResourceIds<Assets>(),
+                 ecs::ComponentIdFor<ecs::AnimationGraphComponent>(),
+                 ecs::ComponentIdFor<ecs::FootPlacementComponent>()},
+      .read_resources = ecs::ResourceIds<Assets, GroundQuery>(),
   };
 }
 
 void AnimatorSystem::Execute(ecs::SystemContext &ctx) {
   auto &world = *ctx.world;
-  animation::UpdateAnimation(world, ctx.dt, ctx.resources.TryGet<const Assets>());
+  animation::UpdateAnimation(world, ctx.dt, ctx.resources.TryGet<const Assets>(),
+                             ctx.resources.TryGet<const GroundQuery>());
 }
 
 /* Applies the root-motion delta AnimatorSystem accumulated into each

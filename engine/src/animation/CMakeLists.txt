@@ -8,6 +8,8 @@ mosaic_add_module(
     anim_graph_validate.cpp
     animation_system.cpp
     clip_sampling.cpp
+    foot_placement.cpp
+    humanoid.cpp
     ik.cpp
     inertialization.cpp
     locomotion.cpp

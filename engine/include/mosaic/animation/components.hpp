@@ -21,6 +21,9 @@ struct SkeletonComponent {
   assets::SkeletonAsset skeleton;
   std::vector<glm::mat4> current_palette;
   std::vector<glm::mat4> prev_palette;
+  /// Where the mesh is drawn relative to its entity, for a mesh that is turned or shifted when it
+  /// is drawn. Foot IK, foot placement and ragdolls need it to find the mesh in the world.
+  glm::mat4 mesh_to_entity{1.0f};
 };
 
 } // namespace mosaic::ecs

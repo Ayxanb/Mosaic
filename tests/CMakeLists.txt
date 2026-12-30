@@ -283,6 +283,7 @@ if(MOSAIC_ENABLE_ANIMATION)
   mosaic_add_test_sources(animation
     sim/test_anim_graph.cpp
     sim/test_animation_ik_montage.cpp
+    sim/test_foot_placement.cpp
     sim/test_inertialization.cpp
     sim/test_layers_ik.cpp
     sim/test_locomotion_ik.cpp
