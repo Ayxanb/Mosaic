@@ -41,20 +41,6 @@ class RequestTests(unittest.TestCase):
             self.assertFalse(setup.request_for(api).has_header("Authorization"))
 
 
-class NextStepTests(unittest.TestCase):
-    def test_names_the_libraries_of_a_shared_sdk_only(self):
-        with tempfile.TemporaryDirectory() as directory:
-            toolchain = Path(directory) / "toolchain.cmake"
-            for library, expected in ((None, False), ("libmosaic_base.dll", True)):
-                (Path(directory) / "bin").mkdir(exist_ok=True)
-                if library:
-                    (Path(directory) / "bin" / library).touch()
-                output = io.StringIO()
-                with contextlib.redirect_stdout(output):
-                    setup.show_next_step(toolchain, Path("templates"))
-                self.assertEqual("$env:PATH" in output.getvalue(), expected)
-
-
 class VersionTests(unittest.TestCase):
     def test_reads_the_version_of_each_tool(self):
         self.assertEqual(setup.version_of("cmake version 4.3.2\n\nCMake suite"), (4, 3, 2))

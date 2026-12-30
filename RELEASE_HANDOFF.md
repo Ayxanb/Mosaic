@@ -28,7 +28,7 @@ Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a m
 - The render passes are labelled as advanced API, which may change in a minor release (#23).
 - `find_package(Mosaic)` refuses a debug project with an optimized SDK, and the reverse (#23).
 - Functions that return `VoidResult` are `[[nodiscard]]`, and some of the input API is deprecated or no longer public (#23).
-- `mosaic_deploy_app()` overlaps `mosaic_add_game_content()`. A later pull request is to make them one function (#24).
+- `mosaic_add_game_content()` is the one function that packages a game or an editor project (#26).
 
 Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. See the [roadmap](docs/ROADMAP.md#planned-future-capabilities).
 
@@ -41,7 +41,7 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 | Weekly jobs: Linux shipping, shared Vulkan, Tracy with deterministic FP, benchmarks | Passed at 861848d. On `main` at b5fa350 the shipping check failed, as CI kept the Vulkan SDK inside the checkout and its path got into the program | CI runs started by hand, 2026-12-30 |
 | One-command setup on Windows 11, with the SDK, the editor and `templates/mosaic-starter` | Passed with the engine and editor of b5fa350, in two runs, as the first was stopped for lack of memory | Local log, 2026-12-30 |
 | Debug build on Windows 11, engine of b5fa350 | 38 of 38 tests; `mosaic_hello_3d` and `mosaic_hello_2d` run and draw | Local log, 2026-12-30 |
-| `templates/mosaic-game` built against the installed SDK | Runs from the build directory, with the SDK's `bin` on `PATH`, and from the installed folder | Local log, 2026-12-30 |
+| Both templates, built against a shared SDK at cdea76b and started without the SDK or the compiler on `PATH` | Run; before #26 the game ended at once, as Windows did not find the libraries | Local log, 2026-12-30 |
 | Setup workflow, all four jobs | Passed for #22 | GitHub Actions, 2026-12-30 |
 | Editor on Windows, Debug, shared SDK | 19 of 19 tests, also in the local run of 2026-12-30; render checks looked at | #17 |
 | Run time content on Windows: debug, shared debug and shared profile; headless; editor, Debug and RelWithDebInfo | 39 of 39 tests each; 32 of 32; 19 of 19 each | #24 |
@@ -55,7 +55,6 @@ Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. S
 - The weekly libFuzzer job fails. Since #12 every harness compiles, and 9 ran for 300 seconds without a finding; the audio and the Assimp harness fail.
   - Audio: the vendored miniaudio 0.11.25 is to be updated to 0.11.26, which has decoder fixes.
   - Assimp: a small leak on a malformed text FBX file. Importers are off in the shipping presets.
-- A game that uses a shared SDK on Windows ends at once, without a message, when the SDK's `bin` is not on `PATH`. The setup script and the template READMEs say so; `mosaic_add_game_content` could copy the libraries next to the program instead.
 - No CI machine has a hardware GPU. Local runs used one GPU (#17), and fullscreen was checked by hand on one Intel GPU (#15).
 - Not tested: macOS, a physical gamepad, runs of several hours, Debian (#16, #17, #18).
 - The UI of a playing world in the editor was not clicked through by hand (#24).

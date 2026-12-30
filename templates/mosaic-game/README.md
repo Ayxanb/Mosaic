@@ -16,6 +16,4 @@ cmake --build build
 cmake --install build --prefix dist
 ```
 
-On Windows, the `bin` directory of a shared SDK, such as the one that `python scripts/setup.py` builds, has to be on `PATH` when you start the game from `build`: `$env:PATH = "C:\path\to\sdk\bin;$env:PATH"` in PowerShell. Without it the game ends at once and says nothing. The folder that `cmake --install` writes has its own copy of the libraries.
-
 `--screenshot shot.png` saves frame 60 as an image and `--max-frames 90` ends the game after 90 frames; together they make a quick test. For release, build against an SDK made with a shipping preset and use `-DCMAKE_BUILD_TYPE=Release`.
