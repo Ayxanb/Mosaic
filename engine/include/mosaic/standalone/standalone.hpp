@@ -17,7 +17,7 @@ struct RunConfig {
   u32 height = 720u;
   /// UTF-8. Every directory and .zip file directly in it and in its "mods" that has a pack.json is
   /// mounted, in the order of Assets::MountPackSet. Empty takes "content" beside the executable,
-  /// where mosaic_deploy_app() of the SDK's CMake package puts it.
+  /// where mosaic_add_game_content() of the SDK's CMake package puts it.
   std::string content_directory{};
   /// Virtual path of the scene to begin with. Empty begins with an empty world, for modules that
   /// fill it themselves.

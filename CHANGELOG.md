@@ -10,7 +10,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 - `install.ps1`, `install.sh` and `scripts/setup.py` set up Windows and Linux with one command: tools, SDK and editor, or with `--release` a published SDK and the compiler it needs. The SDK gets a `toolchain.cmake` for projects that use it.
 - `find_package(Mosaic)` warns when a project uses another compiler than the SDK was built with.
-- `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK.
+- `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK. With a shared SDK on Windows it also copies the DLLs next to the program.
 - `templates/mosaic-game` has a pause menu for display, language and key settings, which are kept for each player.
 - `assets::TextTable` reads translated text from `lang/<language>.json`, with a fallback language; packs can patch it.
 - `StepUI` moves the focus with the arrow keys, and with a gamepad through `UIFrameInput::navigate`.
@@ -27,7 +27,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Module `mosaic.ui` (`ui::MakeUiModuleDesc`), which registers the widget components, and `ui::AppView` with `ui::StepAppView`: where the world is shown, the pointer in it, and what its UI took.
 - `gfx_2d::Scene2DAssets` and `Renderer2DInput::assets`: the textures and TrueType fonts that 2D and UI components name, loaded in the background.
 - `encode_srgb` in `gfx::HudDesc` and `gfx_2d::Renderer2DPassDesc`, for targets that hold sRGB-encoded color without an `_SRGB` format.
-- `mosaic::standalone`: `standalone::Run` shows one project in a window of its own, and `mosaic_deploy_app()` of the CMake package gathers what such a program needs beside it.
+- `mosaic::standalone`: `standalone::Run` shows one project in a window of its own. `mosaic_add_game_content(<target> PROJECT <directory>)` packages it.
 - `gfx_3d::RegisterSceneComponents`, the names that scenes use for lights, cameras and meshes.
 - Preset `win-mingw-shared-profile`: optimized engine DLLs, for an optimized editor that loads game code.
 - Editor: the UI of a playing world is drawn in the viewport and takes the pointer and the keys; "Use as Startup Scene"; new code projects can also be built as a program that runs without the editor.
