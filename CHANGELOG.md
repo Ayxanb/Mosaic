@@ -27,6 +27,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Changed
 
 - **Breaking:** `find_package(Mosaic)` refuses a debug project with an optimized SDK and the reverse. Set `CMAKE_BUILD_TYPE` to match the SDK, or install an SDK from a preset of the other kind.
+- **Breaking:** functions that return `VoidResult` are `[[nodiscard]]`, among them `App::Provide`, `App::StepFixed`, `App::Shutdown` and all of `Schedule`. Check the result, or pass it on with `MOSAIC_TRY`.
 - The SDK no longer defines `JSON_NOEXCEPTION`, `JSON_HAS_FILESYSTEM` and `JSON_HAS_EXPERIMENTAL_FILESYSTEM` in projects that use it. A project that relied on them for its own nlohmann/json defines them itself.
 - `mosaic::u8`, `mosaic::f32` and the other number types are declared in `<mosaic/base/defines.hpp>`, not only in `<mosaic/app/schedule.hpp>`.
 - `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.

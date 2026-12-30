@@ -173,7 +173,7 @@ public:
   /// has been quiet for `debounce_seconds`. Fails with InvalidArgument for a negative delay,
   /// FileNotFound if the directory cannot be watched and UnsupportedFormat in builds without
   /// MOSAIC_ENABLE_FILE_WATCHER.
-  VoidResult WatchDirectory(PathArg dir, f32 debounce_seconds = 0.15f);
+  [[nodiscard]] VoidResult WatchDirectory(PathArg dir, f32 debounce_seconds = 0.15f);
 
   /// Also discards changes not yet dispatched.
   void StopWatching();
