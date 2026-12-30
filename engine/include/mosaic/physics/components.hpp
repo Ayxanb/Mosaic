@@ -73,6 +73,8 @@ REFLECT_END()
 
 namespace mosaic::ecs {
 
+// Around the struct too: GCC and older Clang warn in the constructors that it gets implicitly.
+MOSAIC_ALLOW_DEPRECATED_BEGIN
 /// An entity with this and a ColliderComponent gets a body at the next step, unless it has a
 /// CharacterControllerComponent. mass (kg) applies to dynamic bodies; non-positive values mean 1.
 struct RigidbodyComponent {
@@ -88,7 +90,6 @@ struct RigidbodyComponent {
 
 } // namespace mosaic::ecs
 
-MOSAIC_ALLOW_DEPRECATED_BEGIN
 REFLECT_BEGIN(::mosaic::ecs::RigidbodyComponent)
 REFLECT_FIELD(motion_type)
 REFLECT_FIELD_META(mass, .unit = "kg", .min = 0.0)
