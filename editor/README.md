@@ -103,6 +103,10 @@ order in the project directory, up to the first that fails. Running it again sto
 shell is involved, so batch files do not work as programs. The output is shown in the "Output" panel
 ("Show Output"), which opens by itself when a build fails.
 
+While the scene plays, its 2D and UI components are drawn over it. Game code asks `ui::AppView`, a
+resource of the App, where the pointer is in the picture and whether the UI took a click or a key. Geometry
+that the code makes goes into `ecs::RuntimeMeshComponent`.
+
 The editor asks once, in every run, before it loads a project's library or runs its build commands, and
 again when these commands change. Click a compiler message in the output to open its file.
 

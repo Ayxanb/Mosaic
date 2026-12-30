@@ -3,7 +3,7 @@ project(MosaicEditor VERSION 0.1.0 LANGUAGES C CXX)
 
 find_package(Mosaic 0.2 CONFIG REQUIRED COMPONENTS
   app ecs scene serialize assets modules platform rhi gfx gfx_3d gfx_2d physics audio animation
-  anim_gfx ai input stats cook)
+  anim_gfx ai input ui stats cook)
 
 # Modules of a debug and an optimized build do not load each other. Say so here, not at the start.
 get_target_property(_sdk_configs mosaic::base IMPORTED_CONFIGURATIONS)
