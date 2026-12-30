@@ -63,7 +63,7 @@ Two jobs run weekly, and on a manual start; a scheduled run runs only these.
 
 `linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds seeded from `tests/fuzz/corpus/<name>/`, and uploads crashing inputs as the `fuzz-artifacts` artifact.
 
-CI does not run `win-mingw-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
+CI does not run `win-mingw-profile` or `win-mingw-shared-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
 
 ## Editor CI
 

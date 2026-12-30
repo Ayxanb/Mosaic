@@ -23,6 +23,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Editor: a panel rail on the left, play buttons in the title bar, and a layout of its own for every workspace.
 - Editor: shortcuts can be changed, build errors open at their line with a click, and node graphs zoom.
 - Editor: five more themes, slow drifting lights behind the panels, and Reduce Motion, which stills every animation.
+- Preset `win-mingw-shared-profile`: optimized engine DLLs, for an optimized editor that loads game code.
 
 ### Changed
 
