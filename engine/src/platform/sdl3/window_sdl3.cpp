@@ -10,11 +10,11 @@
 #include <utility>
 #include <vector>
 
+#include "platform_state.hpp"
 #include "platform_log.hpp"
 #include "sdl3/surface.hpp"
 #include <mosaic/platform/events.hpp>
 #include <mosaic/platform/input.hpp>
-#include <mosaic/platform/platform.hpp>
 
 namespace mosaic::input::detail {
 void ShutdownGamepads();
@@ -87,7 +87,7 @@ WindowSlot *FindSlotById(u32 id) noexcept {
 }
 
 void MirrorPrimaryToPlatformState() {
-  auto &ws = platform::g_platform_state.window;
+  auto &ws = platform::detail::State().window;
   const WindowSlot *slot = FindSlotById(s_primary_id);
   if (!slot) {
     ws = platform::WindowState{};
@@ -742,8 +742,8 @@ void PollEvents() {
         s_locked_mouse_frac_x -= static_cast<f32>(dx);
         s_locked_mouse_frac_y -= static_cast<f32>(dy);
         if (dx != 0 || dy != 0) {
-          const i32 nx = platform::g_platform_state.input.mouse_x + dx;
-          const i32 ny = platform::g_platform_state.input.mouse_y + dy;
+          const i32 nx = platform::detail::State().input.mouse_x + dx;
+          const i32 ny = platform::detail::State().input.mouse_y + dy;
           input::detail::ProcessMouseMove(nx, ny);
           events::Dispatch(events::MouseMoved{nx, ny});
         }

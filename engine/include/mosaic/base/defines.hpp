@@ -140,3 +140,16 @@ constexpr MOSAIC_INLINE T AlignUp(T v, std::type_identity_t<T> align) noexcept {
 }
 
 } // namespace mosaic
+
+/// Around code that still has to use a [[deprecated]] name.
+#if defined(__clang__) || defined(__GNUC__)
+#define MOSAIC_ALLOW_DEPRECATED_BEGIN                                                              \
+  _Pragma("GCC diagnostic push") _Pragma("GCC diagnostic ignored \"-Wdeprecated-declarations\"")
+#define MOSAIC_ALLOW_DEPRECATED_END _Pragma("GCC diagnostic pop")
+#elif defined(_MSC_VER)
+#define MOSAIC_ALLOW_DEPRECATED_BEGIN __pragma(warning(push)) __pragma(warning(disable : 4996))
+#define MOSAIC_ALLOW_DEPRECATED_END __pragma(warning(pop))
+#else
+#define MOSAIC_ALLOW_DEPRECATED_BEGIN
+#define MOSAIC_ALLOW_DEPRECATED_END
+#endif

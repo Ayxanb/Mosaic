@@ -47,8 +47,10 @@ struct PlatformState {
   u64 perf_frequency = 0;
 };
 
-/// Written by the platform layer on the main thread and read without synchronization.
-MOSAIC_PLATFORM_API extern PlatformState g_platform_state;
+/// Written by the platform layer on the main thread. PlatformState, WindowState and InputState go
+/// away together with it.
+[[deprecated("use the functions of mosaic::input and "
+             "mosaic::window")]] MOSAIC_PLATFORM_API extern PlatformState g_platform_state;
 
 MOSAIC_PLATFORM_API bool Initialize();
 MOSAIC_PLATFORM_API void Shutdown();

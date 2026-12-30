@@ -201,8 +201,10 @@ struct ImGuiPlatform::Impl {
   void AddButton(input::Buttons button, bool down) {
     FlushText();
     // A click that gives the window focus may come without a motion event.
-    const platform::InputState &state = platform::g_platform_state.input;
-    AddMousePosition(state.mouse_x, state.mouse_y);
+    i32 x = 0;
+    i32 y = 0;
+    input::GetMousePosition(&x, &y);
+    AddMousePosition(x, y);
     // input::Buttons and ImGui number the five buttons alike.
     io->AddMouseButtonEvent(static_cast<int>(button), down);
   }
@@ -237,8 +239,7 @@ Result<ImGuiPlatform> ImGuiPlatform::Create(window::WindowHandle window) {
   Impl *impl = result.impl_.get();
   impl->io = &io;
   impl->platform_io = &ImGui::GetPlatformIO();
-  impl->mouse_x = platform::g_platform_state.input.mouse_x;
-  impl->mouse_y = platform::g_platform_state.input.mouse_y;
+  input::GetMousePosition(&impl->mouse_x, &impl->mouse_y);
 
   io.BackendPlatformName = "mosaic_window";
   io.BackendPlatformUserData = impl;
@@ -337,16 +338,20 @@ void ImGuiPlatform::NewFrame(u32 width, u32 height, f32 delta_seconds) {
   io.DisplayFramebufferScale = ImVec2(1.0f, 1.0f);
   io.DeltaTime = delta_seconds > 0.0f ? delta_seconds : 1.0f / 60.0f;
   impl_->FlushText();
-  const platform::InputState &state = platform::g_platform_state.input;
+  i32 x = 0;
+  i32 y = 0;
+  input::GetMousePosition(&x, &y);
   // The polled position can change without an event: a host with fixed frame time moves it off
   // every widget, so that captures do not depend on where the pointer rests.
-  if (state.mouse_x != impl_->mouse_x || state.mouse_y != impl_->mouse_y)
-    impl_->AddMousePosition(state.mouse_x, state.mouse_y);
-  // The accessors of mosaic::input report no wheel while the UI has captured the mouse. ImGui's
-  // horizontal axis grows to the left.
-  if (state.wheel_delta != 0 || state.hwheel_delta != 0) {
-    io.AddMouseWheelEvent(static_cast<f32>(-state.hwheel_delta) / kWheelNotch,
-                          static_cast<f32>(state.wheel_delta) / kWheelNotch);
+  if (x != impl_->mouse_x || y != impl_->mouse_y)
+    impl_->AddMousePosition(x, y);
+  // Raw, because ImGui wants the wheel while it has captured the mouse. Its horizontal axis grows
+  // to the left.
+  const i32 wheel = input::GetMouseWheelDeltaRaw();
+  const i32 hwheel = input::GetMouseHWheelDeltaRaw();
+  if (wheel != 0 || hwheel != 0) {
+    io.AddMouseWheelEvent(static_cast<f32>(-hwheel) / kWheelNotch,
+                          static_cast<f32>(wheel) / kWheelNotch);
   }
 }
 

@@ -50,6 +50,7 @@ These still work, and will be removed in the next minor release after this one.
 - `input::GetMouseDelta`; call `GetMouseDeltaF`, which returns nothing while the UI has the mouse.
 - `input::GetPreviousMousePosition`; keep the result of `GetMousePosition` from the frame before.
 - `input::ActionSet`, `InputMap`, `ActionRef` and `AxisRef`; call `ActionMap` and keep the ids that it returns.
+- `platform::g_platform_state`, and with it `PlatformState`, `WindowState` and `InputState`; call the functions of `mosaic::input` and `mosaic::window`.
 
 ### Removed
 

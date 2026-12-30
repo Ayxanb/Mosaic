@@ -41,9 +41,8 @@ struct Desc {
 };
 
 /// Returns an invalid handle on failure, and always in builds without graphics. The first window is
-/// the primary one, mirrored into platform::g_platform_state.window. Closing it requests dispatch
-/// events::Quit; closing a secondary one only WindowClosed. All window functions are main-thread
-/// only.
+/// the primary one. Closing it requests dispatch events::Quit; closing a secondary one only
+/// WindowClosed. All window functions are main-thread only.
 MOSAIC_PLATFORM_API WindowHandle Open(const Desc &desc);
 /// Destroys the window. If it was primary the oldest remaining window takes over; closing the last
 /// one shuts down video and gamepads and drops all hooks. Dispatches no event.
