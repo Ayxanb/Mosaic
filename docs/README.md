@@ -67,7 +67,7 @@ flowchart TD
 
 ### Core & Subsystem Guides
 - [Runtime & Modules](guides/runtime-and-modules.md) — Ownership hierarchy, `FixedTimestepClock`, CLI flags, `ModuleDesc`, atomic rollback, `kToolchainAbiHash`, and teardown rules.
-- [ECS & Scene](guides/ecs-and-scene.md) — Archetype SoA vs SparseSet storage, queries, change detection, relations, `CommandBuffer`, `EcsRuntime`, prefabs, and binary world persistence (`WorldSerializer`).
+- [ECS & Scene](guides/ecs-and-scene.md) — Archetype SoA vs SparseSet storage, queries, change detection, relations, `CommandBuffer`, `EcsRuntime`, prefabs, and binary world persistence (`SaveWorldToBlob`).
 - [Assets & Modding (Pack #0)](guides/assets-and-modding.md) — Virtual filesystem, `pack.json`, `MountPackSet`, RFC 7396 JSON Merge Patch, loaders, `AssetCache`, and packaging with `mosaic-cook`.
 - [Rendering & Shaders](guides/rendering-and-shaders.md) — Reverse-Z convention, bindless `set = 0` descriptor tables, composable pass order, `FrameUniforms` helpers, `ForwardDrawPush` ABI, custom pipelines, Slang shaders, hot reload, and GPU timestamp rules.
 - [Gameplay Subsystems](guides/gameplay-subsystems.md) — Integration recipes for Jolt Physics, miniaudio Spatial Audio, Input `ActionMap`, Skeletal Animation & GPU skinning, AI/Navigation, and Spatial Indexing.
