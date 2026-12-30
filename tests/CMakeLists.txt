@@ -166,6 +166,7 @@ if(MOSAIC_ENABLE_GFX_2D AND TARGET mosaic::gfx_2d)
   mosaic_add_test_sources(gfx_2d
     gfx/test_gfx_2d.cpp
     gfx/test_renderer_2d_pass.cpp
+    gfx/test_scene_2d_assets.cpp
   )
   target_link_libraries(mosaic_tests PRIVATE mosaic::gfx_2d)
 endif()

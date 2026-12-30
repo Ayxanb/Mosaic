@@ -52,7 +52,7 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
   - Off by default in `Forward3DPipeline`: `WaterSurfacePass`, `DecalPass`, `OutlinePass` and `Particle3DPass`.
   - 22 built-in Slang shader programs, from 25 files under `engine/assets/shaders_slang/`, compiled offline via `mosaic-cook`.
 - **2D Rendering (`mosaic::gfx_2d`):**
-  - Zero-3D standalone `Renderer2DPass`, `Camera2D`, `SpriteComponent`, `SpriteAnimationComponent`, `TilemapComponent`, 2D `ParticleEmitterComponent` (`StepParticles2D` with curves and additive blending), and drawing of the UI.
+  - Zero-3D standalone `Renderer2DPass`, `Camera2D`, `SpriteComponent`, `SpriteAnimationComponent`, `TilemapComponent`, 2D `ParticleEmitterComponent` (`StepParticles2D` with curves and additive blending), `Scene2DAssets` (background loading of named textures and fonts), and drawing of the UI.
 - **UI (`mosaic::ui`, headless-safe):**
   - Focus moves with the mouse, Tab, the arrow keys or a gamepad (`UIFrameInput::navigate`).
   - ECS layout and widgets advanced by `StepUI`: `UIRectComponent`, `PanelComponent`, `ButtonComponent`, `TextComponent`, `UICanvasComponent`, box, grid and scroll containers, `UICheckboxComponent`, `UISliderComponent`, `UITextInputComponent`, focus, and `UIStyleSheet` (JSON, patched by packs).

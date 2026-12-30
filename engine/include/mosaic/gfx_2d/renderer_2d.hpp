@@ -48,6 +48,8 @@ struct Scene2DDesc {
   std::function<Texture2DRef(const assets::AssetRef &)> resolve_texture{};
   /// Consulted for a valid font_path. The atlas must be uploaded and outlive the draw.
   std::function<const gfx::HudFontAtlas *(const assets::AssetRef &)> resolve_font{};
+  /// Consulted first for a valid font_path. Whoever draws copies new glyphs to the GPU.
+  std::function<gfx::FontAtlas *(const assets::AssetRef &)> resolve_unicode_font{};
 };
 
 /// Advances SpriteAnimationComponent playback by dt seconds and updates SpriteComponent UVs

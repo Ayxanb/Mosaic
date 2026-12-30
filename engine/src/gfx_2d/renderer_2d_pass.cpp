@@ -6,6 +6,7 @@
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/gfx_2d/renderer_2d.hpp>
 #include <mosaic/gfx/texture_utils.hpp>
+#include <mosaic/gfx_2d/scene_2d_assets.hpp>
 
 namespace mosaic::gfx_2d {
 
@@ -57,6 +58,20 @@ gfx::GraphHandle Renderer2DPass::AddToGraph(gfx::FrameBuilder &frame,
     return {};
   }
 
+  Scene2DDesc scene_desc = input.scene;
+  if (Scene2DAssets *const named = input.assets) {
+    scene_desc.resolve_texture = [named](const assets::AssetRef &ref) {
+      return named->Texture(ref.path);
+    };
+    scene_desc.resolve_unicode_font = [named](const assets::AssetRef &ref) {
+      return named->Font(ref.path);
+    };
+    if (scene_desc.default_sampler_slot == 0u) {
+      scene_desc.default_sampler_slot = named->SamplerSlot();
+    }
+    named->Track(frame);
+  }
+
   const std::string_view name = input.pass_name.empty() ? "Renderer2D" : input.pass_name;
   gfx::PassBuilder pass = frame.AddPass(name, rhi::QueueType::Graphics);
   if (!input.after_pass.empty()) {
@@ -65,8 +80,8 @@ gfx::GraphHandle Renderer2DPass::AddToGraph(gfx::FrameBuilder &frame,
   pass.Write(target, rhi::ImageLayout::ColorAttachment, rhi::PipelineStage::ColorOutput)
       .SideEffect(true)
       .Execute([this, target, world = input.world, clear_target = input.clear_target,
-                clear_color = input.clear_color, scene = input.scene,
-                font_uploader = input.font_uploader,
+                clear_color = input.clear_color, scene = std::move(scene_desc),
+                named = input.assets, font_uploader = input.font_uploader,
                 overlay_hook = input.overlay_hook](gfx::RenderPassCtx &ctx) mutable -> VoidResult {
         const rhi::TextureHandle dst_tex = ctx.Texture(target);
         if (!dst_tex) {
@@ -94,6 +109,10 @@ gfx::GraphHandle Renderer2DPass::AddToGraph(gfx::FrameBuilder &frame,
         if (scene.unicode_font != nullptr && font_uploader != nullptr &&
             scene.unicode_font->HasDirtyRects()) {
           MOSAIC_TRY(scene.unicode_font->FlushToGpu(ctx.device, *font_uploader, ctx.encoder));
+        }
+
+        if (named != nullptr) {
+          MOSAIC_TRY(named->FlushFonts(ctx.encoder));
         }
 
         const rhi::RenderingAttachment att{

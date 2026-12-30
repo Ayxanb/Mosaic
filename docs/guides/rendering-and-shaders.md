@@ -130,6 +130,10 @@ A material file is a JSON object with the fields of `gfx_3d::MaterialAsset`, all
 
 `Reload(path)` reads a changed file again, and `SetMaterial` shows values that are still being edited. `Unload(world)` releases what the world no longer names.
 
+### 2D and UI on top of a 3D frame
+
+Add a `gfx_2d::Renderer2DPass` in the `before_hud` hook, with `clear_target = false`. `gfx_2d::Scene2DAssets` in `Renderer2DInput::assets` loads the textures and fonts that the components name. For a target that holds sRGB-encoded color in a `UNORM` format, create the pass with `encode_srgb`.
+
 ## 4. `Forward3DPipeline`
 
 `<mosaic/gfx_3d/forward_3d_pipeline.hpp>` owns the 3D passes and the frame uniforms, and adds them in this order:
