@@ -11,7 +11,8 @@ namespace mosaic::gfx_2d {
 
 Result<Renderer2DPass> Renderer2DPass::Create(rhi::RhiDevice &device, const Assets &assets,
                                               const Renderer2DPassDesc &desc) {
-  auto hud = gfx::HudRenderer::Create(device, assets, {.output_format = desc.target_format});
+  auto hud = gfx::HudRenderer::Create(
+      device, assets, {.output_format = desc.target_format, .encode_srgb = desc.encode_srgb});
   if (!hud) {
     return std::unexpected(hud.error());
   }

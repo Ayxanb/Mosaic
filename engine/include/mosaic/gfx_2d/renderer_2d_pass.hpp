@@ -23,6 +23,7 @@ namespace mosaic::gfx_2d {
 /// Creation descriptor for Renderer2DPass; see HudDesc.
 struct Renderer2DPassDesc {
   rhi::Format target_format = rhi::Format::B8G8R8A8_UNORM_SRGB;
+  bool encode_srgb = false;
 };
 
 /// Per-frame inputs of Renderer2DPass. scene is copied, but what its callbacks and font_atlas refer
