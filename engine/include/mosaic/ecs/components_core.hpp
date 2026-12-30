@@ -107,8 +107,8 @@ REFLECT_END()
 
 namespace mosaic::ecs {
 
-/// Computed world transform, for reading only: world::UpdateTransforms recomputes it from
-/// TransformComponent and overwrites direct writes.
+/// Computed world transform, for reading only: world::UpdateTransforms recomputes it when a
+/// TransformComponent changes, and does not notice direct writes.
 struct WorldTransformComponent {
   /// last_update_frame of a transform to compute anew.
   static constexpr u64 kNeverUpdated = ~u64{0};
