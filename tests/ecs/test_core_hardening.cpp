@@ -66,7 +66,7 @@ namespace core_hardening_ns {
 /* Used by test_component_registry.cpp. */
 u32 OtherStateId() { return ecs::ComponentIdFor<SameNameState>(); }
 TypeId OtherStateType() { return TypeIdOf<SameNameState>(); }
-u32 OtherStateEvent() { return events::EventTypeID<SameNameState>(); }
+u32 OtherStateEvent() { return events::detail::EventTypeID<SameNameState>(); }
 void AddOtherState(ecs::World &world, ecs::Entity entity) {
   world.Add<SameNameState>(entity);
   world.Add<SameNameBadge>(entity);

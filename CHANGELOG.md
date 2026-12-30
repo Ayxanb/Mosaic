@@ -34,7 +34,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - `DecalPass`, `OutlinePass` and `Particle3DPass` are created from a descriptor, like the other passes.
 - `--dump-graphs` logs the frame graph only when it changes, and every sample with a `RenderContext` honors it. `gfx::FrameGraph::Execute` is no longer `const`.
 - SDL3, zlib, volk and Assimp are downloaded as release archives and checked against a SHA-256. An installed volk is no longer used. Sanitizer builds compile their own zlib, and AddressSanitizer covers the third-party libraries that the build compiles.
-- `mosaic::TypeIdOf` is the only source of type identity. `base::TypeNameHash` is gone, `ecs::ComponentKeyFor`, `ResourceKeyFor` and `RelationKeyFor` are no longer `constexpr`, and `events::RegisterEventTypeID` takes a `TypeId`.
+- `mosaic::TypeIdOf` is the only source of type identity. `base::TypeNameHash` is gone and `ecs::ComponentKeyFor`, `ResourceKeyFor` and `RelationKeyFor` are no longer `constexpr`.
 - `gfx_3d::GpuScene::SubmitInstanced` and `InstancedBatch` have no `custom_data` any more: no shader read it as such. The fields of `GpuInstanceData` are named as in the shaders.
 - Shaders are named without the file extension: `"shaders/fade.fragment"` instead of `"shaders/fade.fragment.spv"`. This applies to `gfx::LoadShaderModule`, the `ShaderPipeline` descriptors, whose `*_spv` fields are now `*_shader`, the `shader_path` fields of the compute passes, and `ShaderHotReloader`, whose event has `name` instead of `filename`. `rhi::DeviceCaps` has the `shader_format` and `shader_extension` of the device, and `gfx::ValidateShaderBlockSizes` takes the caps.
 - An example is built only when every module it uses is enabled.
@@ -51,6 +51,7 @@ These still work, and will be removed in the next minor release after this one.
 
 ### Removed
 
+- **Breaking:** `events::RegisterRaw`, `UnregisterRaw`, `DispatchRaw`, `EventTypeID`, `RegisterEventTypeID` and `ErasedHandler`, now in `events::detail`; call `Register`, `Unregister` and `Dispatch`.
 - **Breaking:** the namespace `input::internal`, now `input::detail`. To ignore the user's input, call `SetCaptureKeyboard` and `SetCaptureMouse`.
 - `setup.bat` and `scripts/setup.ps1`; use `install.ps1`.
 - `ui::UpdateUILayoutAndButtons`; call `ui::StepUI`.
