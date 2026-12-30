@@ -23,6 +23,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Editor: a panel rail on the left, play buttons in the title bar, and a layout of its own for every workspace.
 - Editor: shortcuts can be changed, build errors open at their line with a click, and node graphs zoom.
 - Editor: five more themes, slow drifting lights behind the panels, and Reduce Motion, which stills every animation.
+- `ecs::RuntimeMeshComponent` and `gfx_3d::RuntimeMesh`: geometry that a program makes while it runs, uploaded, shared and released by `gfx_3d::MeshAssets`.
 - Module `mosaic.ui` (`ui::MakeUiModuleDesc`), which registers the widget components, and `ui::AppView` with `ui::StepAppView`: where the world is shown, the pointer in it, and what its UI took.
 - `gfx_2d::Scene2DAssets` and `Renderer2DInput::assets`: the textures and TrueType fonts that 2D and UI components name, loaded in the background.
 - `encode_srgb` in `gfx::HudDesc` and `gfx_2d::Renderer2DPassDesc`, for targets that hold sRGB-encoded color without an `_SRGB` format.
