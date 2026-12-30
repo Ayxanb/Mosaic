@@ -41,12 +41,10 @@ struct SceneLoadResult {
 [[nodiscard]] MOSAIC_SCENE_API Result<SceneLoadResult>
 InstantiateScene(mosaic::ecs::World &world, JsonView scene_json, const TypeRegistry &registry);
 
-/// Bounded, non-throwing JSON-text scene instantiation (never aborts on
-/// malformed or deeply nested JSON under -fno-exceptions).
-[[nodiscard]] MOSAIC_SCENE_API Result<SceneLoadResult>
 /// InstantiateScene() from text, with size and depth limits so malformed or deeply nested input
 /// returns an error.
 InstantiateSceneFromJsonText(mosaic::ecs::World &world, std::string_view json_text,
+[[nodiscard]] MOSAIC_SCENE_API Result<SceneLoadResult>
                              const TypeRegistry &registry);
 
 /// Serializes `entities` into a deterministic scene document with per-component schema version and

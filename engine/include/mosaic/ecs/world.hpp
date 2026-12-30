@@ -154,9 +154,6 @@ public:
 
   [[nodiscard]] EntityBuilder Spawn() { return EntityBuilder(*this, Create()); }
 
-  /// Single-transition entity creation: attaches all Archetype components in
-  /// one direct archetype-table allocation (zero intermediate migrations) and
-  /// all Sparse components into their SparseSets.
   struct DefaultComponent;
 
   template <typename... Components>
@@ -164,10 +161,10 @@ public:
              (ComponentType<std::remove_cvref_t<Components>> && ...) &&
              !(sizeof...(Components) == 1u &&
                (std::convertible_to<Components, std::span<const DefaultComponent>> && ...)))
-  /// Creates an entity with all its components at once: archetype components are placed directly in
-  /// the target archetype, without intermediate migrations.
   [[nodiscard]] Entity CreateWith(Components &&...values) {
     static_assert(sizeof...(Components) > 0u, "CreateWith requires at least one component");
+  /// Creates an entity with all its components at once: archetype components are placed directly in
+  /// the target archetype, without intermediate migrations.
     static_assert(detail::AreTypesUnique<std::remove_cvref_t<Components>...>::value,
                   "CreateWith requires unique component types");
     const Entity e = Create();
