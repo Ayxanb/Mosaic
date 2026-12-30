@@ -32,6 +32,8 @@
 #include <Jolt/Physics/Constraints/FixedConstraint.h>
 #include <Jolt/Physics/Constraints/HingeConstraint.h>
 #include <Jolt/Physics/Constraints/PointConstraint.h>
+#include <Jolt/Physics/Constraints/SliderConstraint.h>
+#include <Jolt/Physics/Constraints/SwingTwistConstraint.h>
 #include <Jolt/Physics/PhysicsSettings.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
@@ -114,6 +116,25 @@ struct Scene::Impl : detail::State {
   std::vector<std::shared_ptr<ColliderCook>> pending_cooks;
   jobsystem::Counter cooks;
   bool warned_character_rigidbody = false;
+
+  /* Frees characters whose entity was destroyed, lost or disabled the component, or was registered
+     into another slot. Slots are recycled, so that the character_id of the others stays valid. */
+  void ReleaseStaleCharacters(const ecs::World &world) {
+    for (u32 i = 0; i < characters.size(); ++i) {
+      if (!characters[i])
+        continue;
+      const auto *owner = world.TryGetConst<ecs::CharacterControllerComponent>(character_owners[i]);
+      if (owner && owner->character_id == i && owner->enabled)
+        continue;
+      const JPH::BodyID inner = characters[i]->GetInnerBodyID();
+      if (!inner.IsInvalid())
+        detail::ClearBodySlot(body_slots, inner);
+      char_vs_char.Remove(characters[i].GetPtr());
+      characters[i] = nullptr;
+      character_owners[i] = ecs::InvalidEntity;
+      free_characters.push_back(i);
+    }
+  }
 };
 
 namespace {
@@ -234,11 +255,107 @@ bool BodyFor(const detail::State *state, const ecs::World &world, ecs::Entity e,
   return state->physics->GetBodyInterface().IsAdded(out);
 }
 
-bool JointConfigMatches(const detail::ActiveJoint &active, const ecs::JointComponent &jc) {
-  return active.type == jc.type && active.connected_entity == jc.connected_entity &&
-         active.anchor_a == jc.anchor_a && active.anchor_b == jc.anchor_b &&
-         active.hinge_axis == jc.hinge_axis && active.enable_limits == jc.enable_limits &&
-         active.min_limit == jc.min_limit && active.max_limit == jc.max_limit;
+/* Whether the constraint can stay; the drive (motor, friction, break force) changes in place. */
+bool SameConstraint(const ecs::JointComponent &a, const ecs::JointComponent &b) {
+  return a.type == b.type && a.connected_entity == b.connected_entity && a.anchor_a == b.anchor_a &&
+         a.anchor_b == b.anchor_b && a.hinge_axis == b.hinge_axis &&
+         a.enable_limits == b.enable_limits && a.min_limit == b.min_limit &&
+         a.max_limit == b.max_limit && a.swing_limit == b.swing_limit &&
+         a.use_rest_rotation == b.use_rest_rotation && a.rest_rotation == b.rest_rotation;
+}
+
+bool SameDrive(const ecs::JointComponent &a, const ecs::JointComponent &b) {
+  return a.motor == b.motor && a.motor_target == b.motor_target &&
+         a.motor_rotation == b.motor_rotation && a.motor_frequency == b.motor_frequency &&
+         a.motor_damping == b.motor_damping && a.motor_max_force == b.motor_max_force &&
+         a.friction == b.friction;
+}
+
+/* A unit quaternion, or identity for one that has no direction. */
+JPH::Quat UnitQuat(const glm::quat &q) {
+  const f32 length_sq = glm::dot(q, q);
+  if (!std::isfinite(length_sq) || length_sq < 1e-12f)
+    return JPH::Quat::sIdentity();
+  return JPH::Quat(q.x, q.y, q.z, q.w).Normalized();
+}
+
+/* Gives the constraint the joint's motor and friction. */
+void ApplyDrive(JPH::TwoBodyConstraint &constraint, const ecs::JointComponent &jc) {
+  const f32 force = std::max(0.0f, jc.motor_max_force);
+  const f32 friction = std::max(0.0f, jc.friction);
+  const auto configure = [&](JPH::MotorSettings &motor) {
+    motor.mSpringSettings =
+        JPH::SpringSettings(JPH::ESpringMode::FrequencyAndDamping,
+                            std::max(0.0f, jc.motor_frequency), std::max(0.0f, jc.motor_damping));
+    motor.SetForceLimit(force);
+    motor.SetTorqueLimit(force);
+  };
+  const JPH::EMotorState state = jc.motor == ecs::JointMotor::Velocity ? JPH::EMotorState::Velocity
+                                 : jc.motor == ecs::JointMotor::Position
+                                     ? JPH::EMotorState::Position
+                                     : JPH::EMotorState::Off;
+  switch (jc.type) {
+  case ecs::JointType::Hinge: {
+    auto &hinge = static_cast<JPH::HingeConstraint &>(constraint);
+    configure(hinge.GetMotorSettings());
+    hinge.SetMaxFrictionTorque(friction);
+    hinge.SetMotorState(state);
+    hinge.SetTargetAngularVelocity(jc.motor_target);
+    hinge.SetTargetAngle(jc.motor_target);
+    break;
+  }
+  case ecs::JointType::Slider: {
+    auto &slider = static_cast<JPH::SliderConstraint &>(constraint);
+    configure(slider.GetMotorSettings());
+    slider.SetMaxFrictionForce(friction);
+    slider.SetMotorState(state);
+    slider.SetTargetVelocity(jc.motor_target);
+    slider.SetTargetPosition(jc.motor_target);
+    break;
+  }
+  case ecs::JointType::SwingTwist: {
+    auto &ball = static_cast<JPH::SwingTwistConstraint &>(constraint);
+    configure(ball.GetSwingMotorSettings());
+    configure(ball.GetTwistMotorSettings());
+    ball.SetMaxFrictionTorque(friction);
+    /* It has no single angle to drive at a speed, so only the Position motor works. */
+    const JPH::EMotorState hold =
+        state == JPH::EMotorState::Position ? state : JPH::EMotorState::Off;
+    ball.SetSwingMotorState(hold);
+    ball.SetTwistMotorState(hold);
+    ball.SetTargetOrientationBS(UnitQuat(jc.motor_rotation));
+    break;
+  }
+  case ecs::JointType::Fixed:
+  case ecs::JointType::Distance:
+  case ecs::JointType::Point:
+    break;
+  }
+}
+
+/* Impulse with which the last sub-step kept the anchors of a joint together. */
+f32 JointImpulse(const JPH::TwoBodyConstraint &constraint, ecs::JointType type) {
+  switch (type) {
+  case ecs::JointType::Fixed:
+    return static_cast<const JPH::FixedConstraint &>(constraint).GetTotalLambdaPosition().Length();
+  case ecs::JointType::Hinge:
+    return static_cast<const JPH::HingeConstraint &>(constraint).GetTotalLambdaPosition().Length();
+  case ecs::JointType::Distance:
+    return std::abs(
+        static_cast<const JPH::DistanceConstraint &>(constraint).GetTotalLambdaPosition());
+  case ecs::JointType::Point:
+    return static_cast<const JPH::PointConstraint &>(constraint).GetTotalLambdaPosition().Length();
+  case ecs::JointType::Slider: {
+    const auto &slider = static_cast<const JPH::SliderConstraint &>(constraint);
+    const auto across = slider.GetTotalLambdaPosition();
+    return JPH::Vec3(across[0], across[1], slider.GetTotalLambdaPositionLimits()).Length();
+  }
+  case ecs::JointType::SwingTwist:
+    return static_cast<const JPH::SwingTwistConstraint &>(constraint)
+        .GetTotalLambdaPosition()
+        .Length();
+  }
+  return 0.0f;
 }
 
 void RemoveJointsForBody(detail::State &state, JPH::BodyID bid) {
@@ -275,13 +392,13 @@ void SyncJoints(detail::State &state, ecs::World &world) {
     const auto *jc = world.IsValid(e) ? world.TryGet<ecs::JointComponent>(e) : nullptr;
     const auto *rb_a = world.IsValid(e) ? world.TryGet<ecs::RigidbodyComponent>(e) : nullptr;
 
-    bool valid = jc != nullptr && jc->enabled && JointConfigMatches(active, *jc) &&
+    bool valid = jc != nullptr && jc->enabled && SameConstraint(active.config, *jc) &&
                  rb_a != nullptr && rb_a->body_id == active.body_a.GetIndexAndSequenceNumber() &&
                  bi.IsAdded(active.body_a);
 
-    if (valid && active.connected_entity.IsValid()) {
-      const auto *rb_b = world.IsValid(active.connected_entity)
-                             ? world.TryGet<ecs::RigidbodyComponent>(active.connected_entity)
+    if (valid && active.config.connected_entity.IsValid()) {
+      const auto *rb_b = world.IsValid(active.config.connected_entity)
+                             ? world.TryGet<ecs::RigidbodyComponent>(active.config.connected_entity)
                              : nullptr;
       valid = rb_b != nullptr && rb_b->body_id == active.body_b.GetIndexAndSequenceNumber() &&
               bi.IsAdded(active.body_b);
@@ -294,7 +411,7 @@ void SyncJoints(detail::State &state, ecs::World &world) {
            and pending impulses act on them immediately on the next step. */
         if (bi.IsAdded(active.body_a))
           bi.ActivateBody(active.body_a);
-        if (active.connected_entity.IsValid() && bi.IsAdded(active.body_b))
+        if (active.config.connected_entity.IsValid() && bi.IsAdded(active.body_b))
           bi.ActivateBody(active.body_b);
       }
       it = state.joints.erase(it);
@@ -309,8 +426,15 @@ void SyncJoints(detail::State &state, ecs::World &world) {
       continue;
 
     const u64 key = PackEntity(e);
-    if (state.joints.find(key) != state.joints.end())
+    if (const auto known = state.joints.find(key); known != state.joints.end()) {
+      detail::ActiveJoint &active = known->second;
+      if (!SameDrive(active.config, jc)) {
+        ApplyDrive(*active.constraint, jc);
+        bi.ActivateConstraint(active.constraint);
+      }
+      active.config = jc;
       continue;
+    }
 
     const auto *rb_a = world.TryGet<ecs::RigidbodyComponent>(e);
     if (!rb_a || rb_a->body_id == ~0u)
@@ -351,10 +475,30 @@ void SyncJoints(detail::State &state, ecs::World &world) {
       world_anchor_b = pos_b + JPH::RVec3(rot_b * detail::ToJph(jc.anchor_b));
     }
 
+    const f32 ax_len_sq = glm::dot(jc.hinge_axis, jc.hinge_axis);
+    const JPH::Vec3 local_axis = (std::isfinite(ax_len_sq) && ax_len_sq > 1e-12f)
+                                     ? detail::ToJph(jc.hinge_axis) / std::sqrt(ax_len_sq)
+                                     : JPH::Vec3::sAxisY();
+    const JPH::Vec3 axis_a = (rot_a * local_axis).Normalized();
+    const JPH::Vec3 normal_a = axis_a.GetNormalizedPerpendicular();
+    /* Turns directions fixed to this body into the ones that the connected body has to match for
+       the joint to be at zero. */
+    JPH::Quat a_to_b = JPH::Quat::sIdentity();
+    if (jc.use_rest_rotation) {
+      const JPH::Quat rot_b = has_b ? bi.GetRotation(bid_b) : JPH::Quat::sIdentity();
+      a_to_b = (rot_b * (rot_a * UnitQuat(jc.rest_rotation)).Conjugated()).Normalized();
+    }
+    const JPH::Vec3 axis_b = a_to_b * axis_a;
+    const JPH::Vec3 normal_b = a_to_b * normal_a;
+
     JPH::Ref<JPH::TwoBodyConstraint> constraint;
     switch (jc.type) {
     case ecs::JointType::Fixed: {
       JPH::FixedConstraintSettings s;
+      s.mAxisX1 = axis_a;
+      s.mAxisY1 = normal_a;
+      s.mAxisX2 = axis_b;
+      s.mAxisY2 = normal_b;
       s.mSpace = JPH::EConstraintSpace::WorldSpace;
       s.mAutoDetectPoint = false;
       s.mPoint1 = world_anchor_a;
@@ -393,17 +537,10 @@ void SyncJoints(detail::State &state, ecs::World &world) {
       s.mPoint1 = world_anchor_a;
       s.mPoint2 = world_anchor_b;
 
-      const f32 ax_len_sq = jc.hinge_axis.x * jc.hinge_axis.x + jc.hinge_axis.y * jc.hinge_axis.y +
-                            jc.hinge_axis.z * jc.hinge_axis.z;
-      const JPH::Vec3 local_axis = (std::isfinite(ax_len_sq) && ax_len_sq > 1e-12f)
-                                       ? detail::ToJph(jc.hinge_axis) / std::sqrt(ax_len_sq)
-                                       : JPH::Vec3::sAxisY();
-      const JPH::Vec3 world_axis = (rot_a * local_axis).Normalized();
-      const JPH::Vec3 world_normal = world_axis.GetNormalizedPerpendicular();
-      s.mHingeAxis1 = world_axis;
-      s.mHingeAxis2 = world_axis;
-      s.mNormalAxis1 = world_normal;
-      s.mNormalAxis2 = world_normal;
+      s.mHingeAxis1 = axis_a;
+      s.mHingeAxis2 = axis_b;
+      s.mNormalAxis1 = normal_a;
+      s.mNormalAxis2 = normal_b;
 
       if (jc.enable_limits) {
         f32 lo = std::clamp(jc.min_limit, -JPH::JPH_PI, 0.0f);
@@ -421,11 +558,49 @@ void SyncJoints(detail::State &state, ecs::World &world) {
       constraint = bi.CreateConstraint(&s, bid_a, bid_b);
       break;
     }
+    case ecs::JointType::Slider: {
+      JPH::SliderConstraintSettings s;
+      s.mSpace = JPH::EConstraintSpace::WorldSpace;
+      s.mAutoDetectPoint = false;
+      s.mPoint1 = world_anchor_a;
+      s.mPoint2 = world_anchor_b;
+      s.mSliderAxis1 = axis_a;
+      s.mSliderAxis2 = axis_b;
+      s.mNormalAxis1 = normal_a;
+      s.mNormalAxis2 = normal_b;
+      if (jc.enable_limits) {
+        s.mLimitsMin = std::min(jc.min_limit, 0.0f);
+        s.mLimitsMax = std::max(jc.max_limit, 0.0f);
+      }
+      constraint = bi.CreateConstraint(&s, bid_a, bid_b);
+      break;
+    }
+    case ecs::JointType::SwingTwist: {
+      JPH::SwingTwistConstraintSettings s;
+      s.mSpace = JPH::EConstraintSpace::WorldSpace;
+      s.mPosition1 = world_anchor_a;
+      s.mPosition2 = world_anchor_b;
+      s.mTwistAxis1 = axis_a;
+      s.mTwistAxis2 = axis_b;
+      s.mPlaneAxis1 = normal_a;
+      s.mPlaneAxis2 = normal_b;
+      const f32 cone =
+          jc.enable_limits ? std::clamp(jc.swing_limit, 0.0f, JPH::JPH_PI) : JPH::JPH_PI;
+      s.mNormalHalfConeAngle = cone;
+      s.mPlaneHalfConeAngle = cone;
+      s.mTwistMinAngle =
+          jc.enable_limits ? std::clamp(jc.min_limit, -JPH::JPH_PI, 0.0f) : -JPH::JPH_PI;
+      s.mTwistMaxAngle =
+          jc.enable_limits ? std::clamp(jc.max_limit, 0.0f, JPH::JPH_PI) : JPH::JPH_PI;
+      constraint = bi.CreateConstraint(&s, bid_a, bid_b);
+      break;
+    }
     }
 
     if (!constraint)
       continue;
 
+    ApplyDrive(*constraint, jc);
     state.physics->AddConstraint(constraint);
     bi.ActivateConstraint(constraint);
 
@@ -433,15 +608,25 @@ void SyncJoints(detail::State &state, ecs::World &world) {
     active.constraint = std::move(constraint);
     active.body_a = bid_a;
     active.body_b = bid_b;
-    active.type = jc.type;
-    active.connected_entity = jc.connected_entity;
-    active.anchor_a = jc.anchor_a;
-    active.anchor_b = jc.anchor_b;
-    active.hinge_axis = jc.hinge_axis;
-    active.enable_limits = jc.enable_limits;
-    active.min_limit = jc.min_limit;
-    active.max_limit = jc.max_limit;
+    active.config = jc;
     state.joints.emplace(key, std::move(active));
+  }
+}
+
+/* Removes the joints that the step just made pulled harder than their break force. */
+void BreakJoints(detail::State &state, ecs::World &world, f32 sub_step) {
+  for (auto it = state.joints.begin(); it != state.joints.end();) {
+    const detail::ActiveJoint &active = it->second;
+    if (!(active.config.break_force > 0.0f) ||
+        JointImpulse(*active.constraint, active.config.type) <=
+            active.config.break_force * sub_step) {
+      ++it;
+      continue;
+    }
+    if (auto *joint = world.TryGet<ecs::JointComponent>(UnpackEntity(it->first)))
+      joint->enabled = false;
+    state.physics->RemoveConstraint(active.constraint);
+    it = state.joints.erase(it);
   }
 }
 
@@ -523,6 +708,7 @@ VoidResult Scene::Initialize(const PhysicsConfig &config) {
   impl_->body_slots.assign(max_bodies, BodySlot{});
   impl_->unit_sphere = new JPH::SphereShape(1.0f);
   impl_->unit_box = new JPH::BoxShape(JPH::Vec3::sReplicate(1.0f), 0.0f);
+  impl_->same_group = new JPH::GroupFilterTable(1u);
 
   impl_->contacts = std::make_unique<ContactListenerImpl>();
   impl_->contacts->body_slots = &impl_->body_slots;
@@ -652,6 +838,9 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
      times from game code. */
   auto &bi = impl_->physics->GetBodyInterfaceNoLock();
 
+  /* Before the step, so that the body of a character that was just switched off pushes nothing. */
+  impl_->ReleaseStaleCharacters(world);
+
   impl_->retired_scratch.clear();
   /* Stale body cleanup: drop Jolt bodies whose entity died or whose body_id was
      reset (e.g. a collider remesh). Without this, dead bodies accumulate until
@@ -780,6 +969,10 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     bcs.mIsSensor = col->is_trigger || rb.is_sensor;
     MOSAIC_ALLOW_DEPRECATED_END
     bcs.mGravityFactor = rb.gravity_factor;
+    bcs.mLinearDamping = std::max(0.0f, rb.linear_damping);
+    bcs.mAngularDamping = std::max(0.0f, rb.angular_damping);
+    if (col->collision_group != 0u)
+      bcs.mCollisionGroup = JPH::CollisionGroup(impl_->same_group, col->collision_group, 0u);
     bcs.mFriction = col->friction;
     bcs.mRestitution = col->restitution;
     bcs.mEnhancedInternalEdgeRemoval = rb.enhanced_internal_edge_removal;
@@ -845,6 +1038,7 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
   }
 
   impl_->physics->Update(dt, collision_steps, impl_->temp_alloc.get(), impl_->job_system.get());
+  BreakJoints(*impl_, world, dt / static_cast<f32>(std::max(collision_steps, 1)));
   /* Destroy retired bodies and clear slots after Update so End-contact callbacks still resolve
      them without Jolt recycling the body index during registration. */
   for (const JPH::BodyID bid : impl_->retired_scratch) {
@@ -1184,6 +1378,22 @@ void Scene::AddForce(ecs::World &world, ecs::Entity e, const glm::vec3 &force) {
     impl_->physics->GetBodyInterface().AddForce(bid, ToJph(force));
 }
 
+void Scene::AddImpulseAt(ecs::World &world, ecs::Entity e, const glm::vec3 &impulse,
+                         const glm::vec3 &point) {
+  JPH::BodyID bid;
+  if (BodyFor(impl_.get(), world, e, bid))
+    impl_->physics->GetBodyInterface().AddImpulse(bid, ToJph(impulse),
+                                                  JPH::RVec3(point.x, point.y, point.z));
+}
+
+void Scene::AddForceAt(ecs::World &world, ecs::Entity e, const glm::vec3 &force,
+                       const glm::vec3 &point) {
+  JPH::BodyID bid;
+  if (BodyFor(impl_.get(), world, e, bid))
+    impl_->physics->GetBodyInterface().AddForce(bid, ToJph(force),
+                                                JPH::RVec3(point.x, point.y, point.z));
+}
+
 void Scene::AddTorque(ecs::World &world, ecs::Entity e, const glm::vec3 &torque) {
   JPH::BodyID bid;
   if (BodyFor(impl_.get(), world, e, bid))
@@ -1245,6 +1455,15 @@ void Scene::Teleport(ecs::World &world, ecs::Entity e, const glm::vec3 &position
     interp->valid = true;
     interp->interpolated = false;
   }
+}
+
+void Scene::SetGravity(const glm::vec3 &gravity) {
+  if (IsInitialized())
+    impl_->physics->SetGravity(ToJph(gravity));
+}
+
+glm::vec3 Scene::Gravity() const {
+  return IsInitialized() ? ToGlm(impl_->physics->GetGravity()) : glm::vec3(0.0f);
 }
 
 void Scene::OptimizeBroadPhase() {
@@ -1316,29 +1535,19 @@ void Scene::UpdateCharacters(ecs::World &world, f32 dt) {
   if (!impl_ || !impl_->initialized || dt <= 0.0f)
     return;
 
-  /* Stale-character cleanup (mirrors the rigidbody cleanup in StepSimulation):
-     release CharacterVirtuals whose entity was destroyed, lost the component,
-     or re-registered into a different slot. Slots are nulled and recycled so
-     live character_id indices stay valid. Without this, destroyed characters
-     leak and `characters` grows forever. */
-  for (u32 i = 0; i < impl_->characters.size(); ++i) {
-    if (!impl_->characters[i])
-      continue;
-    const ecs::Entity owner = impl_->character_owners[i];
-    const auto *occ =
-        world.IsValid(owner) ? world.TryGet<ecs::CharacterControllerComponent>(owner) : nullptr;
-    if (!occ || occ->character_id != i) {
-      const JPH::BodyID inner_bid = impl_->characters[i]->GetInnerBodyID();
-      if (!inner_bid.IsInvalid())
-        ClearBodySlot(impl_->body_slots, inner_bid);
-      impl_->char_vs_char.Remove(impl_->characters[i].GetPtr());
-      impl_->characters[i] = nullptr; /* Ref release -> CharacterVirtual freed */
-      impl_->character_owners[i] = ecs::InvalidEntity;
-      impl_->free_characters.push_back(i);
-    }
-  }
+  impl_->ReleaseStaleCharacters(world);
 
   for (auto [e, cc] : world.View<ecs::CharacterControllerComponent>()) {
+    if (!cc.enabled) {
+      if (cc.character_id != ~0u) {
+        cc.character_id = ~0u;
+        cc.grounded = false;
+        /* Whoever moves the entity from now on must not be blended back to the old pose. */
+        if (auto *interp = world.TryGet<ecs::PhysicsInterpolationComponent>(e))
+          interp->valid = interp->interpolated = false;
+      }
+      continue;
+    }
     if (!(cc.radius > 0) || !std::isfinite(cc.radius) || !(cc.half_height >= 0) ||
         !std::isfinite(cc.half_height))
       continue;

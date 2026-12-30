@@ -45,6 +45,9 @@ struct ColliderComponent {
   u8 layer = 0; // 0 = auto (World for Static, Default for Dynamic)
   /// Reports TriggerEvents instead of colliding.
   bool is_trigger = false;
+  /// Bodies with the same non-zero group do not collide with each other, such as the parts of one
+  /// vehicle or ragdoll.
+  u32 collision_group = 0u;
   /// Local placement of the shape (so a collider fits a model without re-centering the mesh).
   /// offset is scaled by Transform::scale at cook time; edits to either take effect when the body
   /// re-registers (next play / ResetWorld).
@@ -67,6 +70,7 @@ MOSAIC_REFLECT_FIELD_META(restitution, .min = 0.0, .max = 1.0)
 MOSAIC_REFLECT_FIELD_META(friction, .min = 0.0)
 MOSAIC_REFLECT_FIELD(layer)
 MOSAIC_REFLECT_FIELD(is_trigger)
+MOSAIC_REFLECT_FIELD(collision_group)
 MOSAIC_REFLECT_FIELD_META(offset, .unit = "m")
 MOSAIC_REFLECT_FIELD_AS(rotation_euler, Angle)
 MOSAIC_REFLECT_END()
@@ -81,6 +85,10 @@ struct RigidbodyComponent {
   MotionType motion_type = MotionType::Dynamic;
   f32 mass = 1.0f;
   f32 gravity_factor = 1.0f;
+  /// Share of the velocity lost per second, as air or water would take it. Takes effect when the
+  /// body is registered.
+  f32 linear_damping = 0.05f;
+  f32 angular_damping = 0.05f;
   [[deprecated("set ColliderComponent::is_trigger")]] bool is_sensor = false;
   bool ccd = false;
   bool enhanced_internal_edge_removal = true;
@@ -94,6 +102,8 @@ MOSAIC_REFLECT_BEGIN(::mosaic::ecs::RigidbodyComponent)
 MOSAIC_REFLECT_FIELD(motion_type)
 MOSAIC_REFLECT_FIELD_META(mass, .unit = "kg", .min = 0.0)
 MOSAIC_REFLECT_FIELD(gravity_factor)
+MOSAIC_REFLECT_FIELD_META(linear_damping, .unit = "1/s", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(angular_damping, .unit = "1/s", .min = 0.0)
 MOSAIC_REFLECT_FIELD_META(is_sensor, .label = "Is Sensor (deprecated)",
                           .tooltip = "Use Is Trigger of the collider")
 MOSAIC_REFLECT_FIELD(ccd)
@@ -108,11 +118,25 @@ enum class JointType : u8 {
   Hinge = 1u,
   Distance = 2u,
   Point = 3u,
+  /// Moves along hinge_axis without turning.
+  Slider = 4u,
+  /// Ball joint that swings within a cone around hinge_axis and twists about it, like a shoulder.
+  SwingTwist = 5u,
+};
+
+enum class JointMotor : u8 {
+  Off = 0u,
+  /// Drives at motor_target per second.
+  Velocity = 1u,
+  /// Drives to motor_target, or to motor_rotation for a SwingTwist joint, like a damped spring.
+  Position = 2u,
 };
 
 /// Constraint between this entity's body and `connected_entity`'s, or the world when that is
 /// invalid. anchor_a is in this body's space; anchor_b is in the other body's space, or in world
-/// space for a world joint.
+/// space for a world joint. Angles and slider positions are those of the connected body (or the
+/// world) seen from this one. Changing the motor, the friction or break_force keeps the joint as it
+/// is; any other change makes it again.
 struct JointComponent {
   JointType type = JointType::Fixed;
   ecs::Entity connected_entity = ecs::InvalidEntity;
@@ -120,14 +144,39 @@ struct JointComponent {
   glm::vec3 anchor_b{0.0f};
   glm::vec3 hinge_axis{0.0f, 1.0f, 0.0f};
   bool enable_limits = false;
-  f32 min_limit = -3.14159265f; // radians for Hinge, metres for Distance
+  /// Radians for Hinge and the twist of SwingTwist, metres for Distance and Slider. Zero must lie
+  /// within them, except for Distance.
+  f32 min_limit = -3.14159265f;
   f32 max_limit = 3.14159265f;
+  /// SwingTwist: half-angle of the cone in radians, used with enable_limits.
+  f32 swing_limit = 0.78539816f;
+  /// Rotation of the connected body in this body's space at which every angle is zero. Without
+  /// use_rest_rotation it is the one at the moment the joint is made.
+  bool use_rest_rotation = false;
+  glm::quat rest_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+  /// For Hinge, Slider and SwingTwist, as are the motor's settings below.
+  JointMotor motor = JointMotor::Off;
+  /// Radians or metres, or either per second for a Velocity motor. Unused by SwingTwist.
+  f32 motor_target = 0.0f;
+  /// SwingTwist: wanted rotation of the connected body in this body's space.
+  glm::quat motor_rotation{1.0f, 0.0f, 0.0f, 0.0f};
+  /// Stiffness of a Position motor as the frequency of its spring, and its damping, where 1 stops
+  /// without overshooting.
+  f32 motor_frequency = 2.0f;
+  f32 motor_damping = 1.0f;
+  /// The most the motor may push, in N for Slider and N m otherwise.
+  f32 motor_max_force = 1000.0f;
+  /// Resistance while the motor is off, in N for Slider and N m for Hinge and SwingTwist.
+  f32 friction = 0.0f;
+  /// Pull in N that breaks the joint, which clears `enabled`. 0 never breaks.
+  f32 break_force = 0.0f;
   bool enabled = true;
 };
 
 } // namespace mosaic::ecs
 
-MOSAIC_REFLECT_ENUM(::mosaic::ecs::JointType, Fixed, Hinge, Distance, Point)
+MOSAIC_REFLECT_ENUM(::mosaic::ecs::JointType, Fixed, Hinge, Distance, Point, Slider, SwingTwist)
+MOSAIC_REFLECT_ENUM(::mosaic::ecs::JointMotor, Off, Velocity, Position)
 
 MOSAIC_REFLECT_BEGIN(::mosaic::ecs::JointComponent)
 MOSAIC_REFLECT_FIELD(type)
@@ -138,6 +187,18 @@ MOSAIC_REFLECT_FIELD(hinge_axis)
 MOSAIC_REFLECT_FIELD(enable_limits)
 MOSAIC_REFLECT_FIELD(min_limit)
 MOSAIC_REFLECT_FIELD(max_limit)
+MOSAIC_REFLECT_FIELD_META(swing_limit, .hint = FieldHint::Angle, .min = 0.0,
+                          .max = glm::radians(180.0))
+MOSAIC_REFLECT_FIELD(use_rest_rotation)
+MOSAIC_REFLECT_FIELD(rest_rotation)
+MOSAIC_REFLECT_FIELD(motor)
+MOSAIC_REFLECT_FIELD(motor_target)
+MOSAIC_REFLECT_FIELD(motor_rotation)
+MOSAIC_REFLECT_FIELD_META(motor_frequency, .unit = "Hz", .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(motor_damping, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(motor_max_force, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(friction, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(break_force, .unit = "N", .min = 0.0)
 MOSAIC_REFLECT_FIELD(enabled)
 MOSAIC_REFLECT_END()
 
@@ -187,6 +248,9 @@ struct PhysicsInterpolationComponent {
 /// Capsule character moved by UpdateCharacters. Gameplay drives `velocity` (m/s; y is integrated
 /// with gravity) and may add `root_motion_velocity`, which is consumed by each update.
 struct CharacterControllerComponent {
+  /// False takes the capsule out of the simulation and leaves the entity where it is. Setting it
+  /// again puts the capsule at the entity's pose, with its velocity.
+  bool enabled = true;
   f32 radius = 0.3f;
   f32 half_height = 0.6f;
   f32 max_slope = 0.87266463f; // steepest walkable incline, radians (50 deg)
@@ -214,6 +278,7 @@ struct CharacterControllerComponent {
 } // namespace mosaic::ecs
 
 MOSAIC_REFLECT_BEGIN(::mosaic::ecs::CharacterControllerComponent)
+MOSAIC_REFLECT_FIELD(enabled)
 MOSAIC_REFLECT_FIELD_META(radius, .unit = "m", .min = 0.0)
 MOSAIC_REFLECT_FIELD_META(half_height, .unit = "m", .min = 0.0)
 MOSAIC_REFLECT_FIELD_META(max_slope, .hint = FieldHint::Angle, .min = 0.0,

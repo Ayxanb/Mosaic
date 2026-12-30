@@ -247,6 +247,7 @@ endif()
 if(MOSAIC_ENABLE_PHYSICS)
   mosaic_add_test_sources(physics
     sim/test_physics_gameplay.cpp
+    sim/test_physics_joints.cpp
   )
 endif()
 
