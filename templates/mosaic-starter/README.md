@@ -17,3 +17,5 @@ cmake --build build
 mosaic-cook validate-pack content/base
 mosaic-cook pack-zip content/base dist/base.zip
 ```
+
+`mosaic-cook` is in the `bin` directory of the SDK; put that on `PATH` first, or write out the path.
