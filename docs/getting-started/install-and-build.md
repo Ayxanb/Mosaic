@@ -179,7 +179,7 @@ Turning a module off also turns off every module that needs it, and CMake prints
 | `MOSAIC_RHI_BACKEND` | `vulkan` / `null` | `vulkan` when `RHI` + `GFX` are `ON`, else `null` |
 | `MOSAIC_LINK_MODE` | `STATIC` | `STATIC` or `SHARED` |
 
-`MOSAIC_LINK_MODE=SHARED` builds each engine module as a DLL or shared object (presets `win-mingw-shared-debug`, `win-mingw-shared-profile`, `linux-gcc14-shared-debug`). On Windows, a game that links a shared SDK needs `<sdk>/bin` on `PATH`, or copies `$<TARGET_RUNTIME_DLLS:game>` next to its executable.
+`MOSAIC_LINK_MODE=SHARED` builds each engine module as a DLL or shared object (presets `win-mingw-shared-debug`, `win-mingw-shared-profile`, `linux-gcc14-shared-debug`). On Windows, a game that links a shared SDK needs `<sdk>/bin` on `PATH`, or `mosaic_add_game_content`, which copies the DLLs next to its executable.
 
 ## Use Mosaic from your own project
 
@@ -244,7 +244,7 @@ mosaic::VoidResult MountContent(mosaic::Assets &assets, const char *argv0) {
 
 1. Build both Mosaic and the game for release. The `win-mingw-shipping` preset gives a static ThinLTO SDK with importers and file watching off; build and install it the same way as above.
    Cook `.fbx`/`.obj` sources to `.glb` first, with `mosaic-cook cook-mesh` from a development build.
-2. `cmake --install build --prefix dist` writes a folder with the program, the runtime libraries it loads, `content/` and Mosaic's license notices. Zip it, or point your installer at it. This needs `mosaic_add_game_content` in your `CMakeLists.txt`.
+2. `cmake --install build --prefix dist` writes a folder with the program, the runtime libraries it loads, `content/` and Mosaic's license notices. Zip it, or point your installer at it. This needs `mosaic_add_game_content` in your `CMakeLists.txt`. For the project of the editor, pass its directory as `PROJECT` instead of `PACKS`.
 3. Optionally zip your packs with `mosaic-cook pack-zip`; pass the `.zip` path to `MountPack`.
 4. Run the folder on a machine without your toolchain.
 
@@ -252,6 +252,6 @@ Logs and crash dumps go to the player's user data directory; see [Debugging & Pr
 
 ### What is verified
 
-`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). It also builds both projects in `templates/`, installs them as a player would get them and runs them without the toolchain on `PATH`. `mosaic-game` opens a window, so it only runs with `--windowed`, which also rejects a game that draws nothing; CI does that on Lavapipe.
+`python scripts/verify_sdk.py --preset <preset>` installs the SDK, relocates it, and builds and runs the external projects in `tests/sdk_consumers/` against it: headless, 2D, 3D with `mosaic_add_slang_shader`, physics and audio, as far as the SDK's features allow (the preset must be built first). It also builds both projects in `templates/` and a program of `mosaic::standalone`, installs them as a player would get them and runs them without the toolchain on `PATH`. `mosaic-game` opens a window, so it only runs with `--windowed`, which also rejects a game that draws nothing; CI does that on Lavapipe.
 
 Name the modules you link in `find_package(Mosaic CONFIG REQUIRED COMPONENTS ...)`: only their external packages are searched. Without `COMPONENTS`, all are.
