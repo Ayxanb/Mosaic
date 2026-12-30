@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -13,6 +15,8 @@
 #include <vector>
 
 #include <mosaic/assets/assets.hpp>
+#include <mosaic/assets/mesh_lods.hpp>
+#include <mosaic/assets/procedural_mesh.hpp>
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/gfx_3d/ecs_render_sync.hpp>
 #include <mosaic/gfx_3d/mesh_assets.hpp>
@@ -108,6 +112,44 @@ struct Rig {
     const std::filesystem::path path = root / name;
     std::filesystem::create_directories(path.parent_path());
     std::ofstream(path, std::ios::binary) << text;
+  }
+
+  /* A square of 64 by 64 cells with low bumps. */
+  void WriteBumps(const std::string &name) const {
+    constexpr u32 kCells = 64u;
+    std::vector<f32> positions;
+    std::vector<u32> indices;
+    for (u32 y = 0u; y <= kCells; ++y) {
+      for (u32 x = 0u; x <= kCells; ++x) {
+        const f32 u = static_cast<f32>(x) / kCells;
+        const f32 v = static_cast<f32>(y) / kCells;
+        positions.insert(positions.end(), {u, 0.02f * std::sin(9.0f * u) * std::cos(7.0f * v), v});
+        if (x < kCells && y < kCells) {
+          const u32 at = y * (kCells + 1u) + x;
+          const u32 below = at + kCells + 1u;
+          indices.insert(indices.end(), {at, below, at + 1u, at + 1u, below, below + 1u});
+        }
+      }
+    }
+    const size_t vertex_bytes = positions.size() * sizeof(f32);
+    const size_t index_bytes = indices.size() * sizeof(u32);
+    std::string bin(vertex_bytes + index_bytes, '\0');
+    std::memcpy(bin.data(), positions.data(), vertex_bytes);
+    std::memcpy(bin.data() + vertex_bytes, indices.data(), index_bytes);
+    Write(name + ".bin", bin);
+    const std::string file = std::filesystem::path(name).filename().string();
+    Write(name, R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0]}],
+      "nodes": [{"mesh": 0}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0},
+      "indices": 1}]}], "buffers": [{"uri": ")" +
+                    file + R"(.bin", "byteLength": )" + std::to_string(bin.size()) +
+                    R"(}], "bufferViews": [{"buffer": 0, "byteLength": )" +
+                    std::to_string(vertex_bytes) + R"(}, {"buffer": 0, "byteOffset": )" +
+                    std::to_string(vertex_bytes) + R"(, "byteLength": )" +
+                    std::to_string(index_bytes) +
+                    R"(}], "accessors": [{"bufferView": 0, "componentType": 5126, "count": )" +
+                    std::to_string(positions.size() / 3u) +
+                    R"(, "type": "VEC3"}, {"bufferView": 1, "componentType": 5125, "count": )" +
+                    std::to_string(indices.size()) + R"(, "type": "SCALAR"}]})");
   }
 
   /* Updates until nothing is loading any more. */
@@ -419,6 +461,80 @@ TEST_SUITE("MeshAssets") {
     rig.Settle();
     CHECK(rig.Mesh(kept).index_count > 0u);
     CHECK(EcsRenderSync::SubmitRenderables(rig.world, rig.scene) == 2u);
+  }
+
+  TEST_CASE("A detailed file is drawn with levels of detail, which can be turned off") {
+    Rig rig;
+    if (!rig.device) {
+      return;
+    }
+    rig.WriteBumps("base/models/bumps.gltf");
+    const ecs::Entity bumps = rig.Spawn({.mesh = "models/bumps.gltf"});
+    const ecs::Entity plain = rig.Spawn({.mesh = "models/two.gltf"});
+    rig.Settle();
+    assets::LoadedMesh probe = assets::MakeSphereMesh(1.0f, 64u, 48u);
+    const bool can_simplify = !assets::AppendMeshLods(probe).empty();
+    const std::span<const MeshLod> lods = rig.scene.MeshLods(rig.Ref(bumps)->mesh);
+    CHECK(lods.size() >= (can_simplify ? 2u : 0u));
+    CHECK(rig.Mesh(bumps).index_count == 64u * 64u * 6u);
+    CHECK(rig.scene.MeshLods(rig.Ref(plain)->mesh).empty());
+
+    rig.meshes.reset();
+    auto loader = MeshAssets::Create(*rig.device, rig.scene, rig.content, {.generate_lods = false});
+    REQUIRE(loader.has_value());
+    rig.meshes = std::make_unique<MeshAssets>(std::move(*loader));
+    rig.Settle();
+    CHECK(rig.Mesh(bumps).index_count == 64u * 64u * 6u);
+    CHECK(rig.scene.MeshLods(rig.Ref(bumps)->mesh).empty());
+  }
+
+  TEST_CASE("Only what changed is bound again, and nothing that changed is missed") {
+    Rig rig;
+    if (!rig.device) {
+      return;
+    }
+    const ecs::Entity entity = rig.Spawn({.mesh = "shape:box"});
+    const ecs::Entity still = rig.Spawn({.mesh = "models/two.gltf"});
+    rig.Settle();
+    const MeshHandle box = rig.Ref(entity)->mesh;
+    const u32 bound = rig.world.CurrentTick();
+    REQUIRE(rig.meshes->Update(rig.world).has_value());
+    CHECK_FALSE(rig.world.IsChanged<RenderMeshRefComponent>(still, bound - 1u));
+
+    /* Right after an Update, with nobody else advancing the tick. */
+    rig.world.Get<MeshAssetComponent>(entity).visible = false;
+    REQUIRE(rig.meshes->Update(rig.world).has_value());
+    CHECK_FALSE(rig.Ref(entity)->visible);
+
+    /* What others do to the result is put right. */
+    rig.world.Get<RenderMeshRefComponent>(entity).mesh = {};
+    REQUIRE(rig.meshes->Update(rig.world).has_value());
+    CHECK(rig.Ref(entity)->mesh == box);
+    rig.world.Remove<RenderMeshRefComponent>(entity);
+    REQUIRE(rig.meshes->Update(rig.world).has_value());
+    REQUIRE(rig.Ref(entity) != nullptr);
+    CHECK(rig.Ref(entity)->mesh == box);
+
+    /* An entity that changes its mind while a file loads, and one that is destroyed. */
+    const ecs::Entity gone = rig.Spawn({.mesh = "shape:box"});
+    rig.Settle();
+    rig.world.Get<MeshAssetComponent>(entity).mesh.path = "shape:sphere";
+    rig.world.Get<MeshAssetComponent>(gone).mesh.path = "shape:cylinder";
+    REQUIRE(rig.meshes->Update(rig.world).has_value());
+    rig.world.Destroy(gone);
+    rig.world.Get<MeshAssetComponent>(entity).mesh.path = "shape:box";
+    rig.Settle();
+    CHECK(rig.Ref(entity)->mesh == box);
+
+    /* Two worlds in turn. */
+    ecs::World other;
+    const ecs::Entity there = other.Create();
+    other.Add<MeshAssetComponent>(there, MeshAssetComponent{.mesh = "shape:box"});
+    REQUIRE(rig.meshes->Update(other).has_value());
+    REQUIRE(other.TryGetConst<RenderMeshRefComponent>(there) != nullptr);
+    rig.world.Get<MeshAssetComponent>(entity).layer_mask = 4u;
+    REQUIRE(rig.meshes->Update(rig.world).has_value());
+    CHECK(rig.Ref(entity)->layer_mask == 4u);
   }
 
   TEST_CASE("A world loaded from a blob is drawn like the one that was saved") {

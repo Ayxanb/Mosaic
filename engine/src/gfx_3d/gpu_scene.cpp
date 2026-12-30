@@ -140,8 +140,8 @@ GpuScene::GpuScene(GpuScene &&other) noexcept
       free_index_ranges_(std::move(other.free_index_ranges_)),
       pending_vertex_frees_(std::move(other.pending_vertex_frees_)),
       pending_index_frees_(std::move(other.pending_index_frees_)),
-      meshes_(std::move(other.meshes_)), mesh_alive_(std::move(other.mesh_alive_)),
-      mesh_versions_(std::move(other.mesh_versions_)),
+      meshes_(std::move(other.meshes_)), mesh_levels_(std::move(other.mesh_levels_)),
+      mesh_alive_(std::move(other.mesh_alive_)), mesh_versions_(std::move(other.mesh_versions_)),
       free_mesh_slots_(std::move(other.free_mesh_slots_)), materials_(std::move(other.materials_)),
       material_alive_(std::move(other.material_alive_)),
       material_versions_(std::move(other.material_versions_)),
@@ -152,6 +152,7 @@ GpuScene::GpuScene(GpuScene &&other) noexcept
   other.pending_vertex_frees_.clear();
   other.pending_index_frees_.clear();
   other.meshes_.clear();
+  other.mesh_levels_.clear();
   other.mesh_alive_.clear();
   other.mesh_versions_.clear();
   other.free_mesh_slots_.clear();
@@ -179,6 +180,7 @@ GpuScene &GpuScene::operator=(GpuScene &&other) noexcept {
     pending_vertex_frees_ = std::move(other.pending_vertex_frees_);
     pending_index_frees_ = std::move(other.pending_index_frees_);
     meshes_ = std::move(other.meshes_);
+    mesh_levels_ = std::move(other.mesh_levels_);
     mesh_alive_ = std::move(other.mesh_alive_);
     mesh_versions_ = std::move(other.mesh_versions_);
     free_mesh_slots_ = std::move(other.free_mesh_slots_);
@@ -193,6 +195,7 @@ GpuScene &GpuScene::operator=(GpuScene &&other) noexcept {
     other.pending_vertex_frees_.clear();
     other.pending_index_frees_.clear();
     other.meshes_.clear();
+    other.mesh_levels_.clear();
     other.mesh_alive_.clear();
     other.mesh_versions_.clear();
     other.free_mesh_slots_.clear();
@@ -549,9 +552,92 @@ MeshHandle GpuScene::AllocateMeshSlot(const GpuMesh &gpu_mesh) {
     return MeshHandle{idx, mesh_versions_[idx]};
   }
   meshes_.push_back(gpu_mesh);
+  mesh_levels_.emplace_back();
   mesh_alive_.push_back(1u);
   mesh_versions_.push_back(1u);
   return MeshHandle{static_cast<u32>(meshes_.size() - 1u), 1u};
+}
+
+void GpuScene::FreeMeshSlot(u32 idx) {
+  meshes_[idx] = GpuMesh{};
+  mesh_levels_[idx] = MeshLevels{};
+  mesh_alive_[idx] = 0u;
+  ++mesh_versions_[idx];
+  free_mesh_slots_.push_back(idx);
+}
+
+bool GpuScene::IsChangeable(MeshHandle mesh) const noexcept {
+  return GetMesh(mesh) != nullptr && !mesh_levels_[mesh.index].borrowed;
+}
+
+void GpuScene::DropLevels(u32 idx) {
+  const MeshLevels levels = std::exchange(mesh_levels_[idx], MeshLevels{});
+  for (u32 i = 1u; i < levels.count; ++i) {
+    FreeMeshSlot(levels.lods[i].mesh.index);
+  }
+}
+
+VoidResult GpuScene::SetMeshLods(MeshHandle handle, std::span<const assets::MeshLodRange> levels) {
+  if (!IsChangeable(handle) ||
+      (!meshes_[handle.index].owns_buffers && !meshes_[handle.index].in_mega_buffer)) {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 "GpuScene::SetMeshLods: needs a live mesh that was uploaded"});
+  }
+  const u32 idx = handle.index;
+  const u32 index_count =
+      mesh_levels_[idx].count > 0u ? mesh_levels_[idx].index_count : meshes_[idx].index_count;
+  bool valid = levels.size() <= kMaxMeshLods && (levels.empty() || levels[0].first_index == 0u);
+  f32 error = 0.0f;
+  for (const assets::MeshLodRange &level : levels) {
+    valid = valid && level.index_count > 0u && level.first_index <= index_count &&
+            level.index_count <= index_count - level.first_index && std::isfinite(level.error) &&
+            level.error >= error;
+    error = level.error;
+  }
+  if (!valid) {
+    return std::unexpected(
+        Error{ErrorCategory::InvalidArgument,
+              "GpuScene::SetMeshLods: needs up to 4 ranges within the indices, the first from "
+              "index 0, with errors that do not decrease"});
+  }
+
+  DropLevels(idx);
+  meshes_[idx].index_count = levels.empty() ? index_count : levels[0].index_count;
+  if (levels.empty()) {
+    return {};
+  }
+
+  const GpuMesh whole = meshes_[idx];
+  const f32 radius = 0.5f * glm::length(whole.aabb_max - whole.aabb_min);
+  MeshLevels made{.count = static_cast<u32>(levels.size()), .index_count = index_count};
+  for (u32 i = 0u; i < made.count; ++i) {
+    MeshLod &lod = made.lods[i];
+    lod.mesh = handle;
+    if (i > 0u) {
+      GpuMesh part = whole;
+      part.first_index += levels[i].first_index;
+      part.index_count = levels[i].index_count;
+      part.owns_buffers = false;
+      lod.mesh = AllocateMeshSlot(part);
+      mesh_levels_[lod.mesh.index].borrowed = true;
+    }
+    /* A level is needed while the object is so large that the error of the next one would show.
+       Half of a 1080-line screen is 540 pixels. */
+    if (i + 1u < made.count) {
+      const f32 next_error = 540.0f * levels[i + 1u].error;
+      lod.min_screen_coverage = next_error > radius * 1e-6f ? radius / next_error : F32_MAX;
+    }
+  }
+  mesh_levels_[idx] = made;
+  return {};
+}
+
+std::span<const MeshLod> GpuScene::MeshLods(MeshHandle mesh) const noexcept {
+  if (GetMesh(mesh) == nullptr) {
+    return {};
+  }
+  const MeshLevels &levels = mesh_levels_[mesh.index];
+  return std::span(levels.lods).first(levels.count);
 }
 
 MaterialHandle GpuScene::AllocateMaterialSlot(const GpuMaterial &mat) {
@@ -895,7 +981,7 @@ VoidResult GpuScene::SetExternalMeshVertexBuffer(MeshHandle handle, rhi::BufferH
 
 VoidResult GpuScene::UpdateMeshVertices(rhi::RhiDevice &device, MeshHandle handle,
                                         std::span<const assets::MeshVertex> vertices) {
-  if (GetMesh(handle) == nullptr) {
+  if (!IsChangeable(handle)) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "GpuScene::UpdateMeshVertices: invalid or stale mesh handle",
@@ -949,13 +1035,19 @@ VoidResult GpuScene::UpdateMeshVertices(rhi::RhiDevice &device, MeshHandle handl
 
   mesh.vertex_count = static_cast<u32>(vertices.size());
   ComputeMeshBounds(vertices, mesh.aabb_min, mesh.aabb_max);
+  for (const MeshLod &lod : MeshLods(handle)) {
+    GpuMesh &level = meshes_[lod.mesh.index];
+    level.vertex_count = mesh.vertex_count;
+    level.aabb_min = mesh.aabb_min;
+    level.aabb_max = mesh.aabb_max;
+  }
   return {};
 }
 
 VoidResult GpuScene::UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle handle,
                                        std::span<const assets::MeshVertex> vertices,
                                        std::span<const u32> indices) {
-  if (GetMesh(handle) == nullptr) {
+  if (!IsChangeable(handle)) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "GpuScene::UpdateMeshDynamic: invalid or stale mesh handle",
@@ -991,7 +1083,7 @@ VoidResult GpuScene::UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle handle
 
   GpuMesh &mesh = meshes_[handle.index];
   if (mesh.in_mega_buffer) {
-    if (auto recycled = RecycleMegaRanges(device, mesh); !recycled) {
+    if (auto recycled = RecycleMegaRanges(device, handle.index); !recycled) {
       (void)device.Destroy(*new_vb);
       (void)device.Destroy(*new_ib);
       return recycled;
@@ -1006,6 +1098,7 @@ VoidResult GpuScene::UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle handle
     }
   }
 
+  DropLevels(handle.index);
   mesh.vertex_buffer = *new_vb;
   mesh.index_buffer = *new_ib;
   mesh.vertex_count = static_cast<u32>(vertices.size());
@@ -1024,7 +1117,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
                                       rhi::CommandEncoder &encoder, MeshHandle handle,
                                       std::span<const assets::MeshVertex> vertices,
                                       std::span<const u32> indices) {
-  if (GetMesh(handle) == nullptr) {
+  if (!IsChangeable(handle)) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "GpuScene::UpdateMeshStaged: invalid or stale mesh handle",
@@ -1096,7 +1189,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
 
     const GpuMesh old_mesh = meshes_[handle.index];
     if (old_mesh.in_mega_buffer) {
-      if (auto recycled = RecycleMegaRanges(device, old_mesh); !recycled) {
+      if (auto recycled = RecycleMegaRanges(device, handle.index); !recycled) {
         rollback_ranges();
         return recycled;
       }
@@ -1109,6 +1202,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
       }
     }
 
+    DropLevels(handle.index);
     GpuMesh &dst = meshes_[handle.index];
     dst.vertex_buffer = mega_vb_.handle;
     dst.index_buffer = mega_ib_.handle;
@@ -1186,7 +1280,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
 
     const GpuMesh old_mesh = meshes_[handle.index];
     if (old_mesh.in_mega_buffer) {
-      if (auto recycled = RecycleMegaRanges(device, old_mesh); !recycled) {
+      if (auto recycled = RecycleMegaRanges(device, handle.index); !recycled) {
         rollback_ranges();
         return recycled;
       }
@@ -1199,6 +1293,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
       }
     }
 
+    DropLevels(handle.index);
     GpuMesh &dst = meshes_[handle.index];
     dst.vertex_buffer = mega_vb_.handle;
     dst.index_buffer = mega_ib_.handle;
@@ -1280,7 +1375,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
 
   const GpuMesh old_mesh = meshes_[handle.index];
   if (old_mesh.in_mega_buffer) {
-    if (auto recycled = RecycleMegaRanges(device, old_mesh); !recycled) {
+    if (auto recycled = RecycleMegaRanges(device, handle.index); !recycled) {
       (void)device.Destroy(*ib_res);
       (void)device.Destroy(*vb_res);
       return recycled;
@@ -1294,6 +1389,7 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
     }
   }
 
+  DropLevels(handle.index);
   GpuMesh &dst = meshes_[handle.index];
   dst.vertex_buffer = *vb_res;
   dst.index_buffer = *ib_res;
@@ -1310,7 +1406,9 @@ VoidResult GpuScene::UpdateMeshStaged(rhi::RhiDevice &device, gfx::StagingUpload
   return {};
 }
 
-VoidResult GpuScene::RecycleMegaRanges(rhi::RhiDevice &device, const GpuMesh &mesh) {
+VoidResult GpuScene::RecycleMegaRanges(rhi::RhiDevice &device, u32 idx) {
+  const GpuMesh &mesh = meshes_[idx];
+  const u32 index_count = std::max(mesh.index_count, mesh_levels_[idx].index_count);
   const auto vb_use = device.GetBufferLastUse(mega_vb_.handle);
   if (!vb_use) {
     return std::unexpected(vb_use.error());
@@ -1321,7 +1419,7 @@ VoidResult GpuScene::RecycleMegaRanges(rhi::RhiDevice &device, const GpuMesh &me
   }
   pending_vertex_frees_.push_back(
       PendingRange{static_cast<u32>(mesh.vertex_offset), mesh.vertex_count, *vb_use});
-  pending_index_frees_.push_back(PendingRange{mesh.first_index, mesh.index_count, *ib_use});
+  pending_index_frees_.push_back(PendingRange{mesh.first_index, index_count, *ib_use});
   ReclaimPendingRanges(device, mega_vb_.handle, pending_vertex_frees_, free_vertex_ranges_,
                        mega_vertex_used_);
   ReclaimPendingRanges(device, mega_ib_.handle, pending_index_frees_, free_index_ranges_,
@@ -1330,7 +1428,7 @@ VoidResult GpuScene::RecycleMegaRanges(rhi::RhiDevice &device, const GpuMesh &me
 }
 
 VoidResult GpuScene::DestroyMesh(rhi::RhiDevice &device, MeshHandle handle) {
-  if (GetMesh(handle) == nullptr) {
+  if (!IsChangeable(handle)) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "GpuScene::DestroyMesh: invalid or stale mesh handle",
@@ -1340,7 +1438,7 @@ VoidResult GpuScene::DestroyMesh(rhi::RhiDevice &device, MeshHandle handle) {
   const u32 idx = handle.index;
   GpuMesh &mesh = meshes_[idx];
   if (mesh.in_mega_buffer) {
-    if (auto recycled = RecycleMegaRanges(device, mesh); !recycled) {
+    if (auto recycled = RecycleMegaRanges(device, handle.index); !recycled) {
       return recycled;
     }
   } else if (mesh.owns_buffers) {
@@ -1351,10 +1449,8 @@ VoidResult GpuScene::DestroyMesh(rhi::RhiDevice &device, MeshHandle handle) {
       (void)device.Destroy(mesh.index_buffer);
     }
   }
-  mesh = GpuMesh{};
-  mesh_alive_[idx] = 0u;
-  ++mesh_versions_[idx];
-  free_mesh_slots_.push_back(idx);
+  DropLevels(idx);
+  FreeMeshSlot(idx);
   return {};
 }
 
@@ -1389,7 +1485,14 @@ VoidResult GpuScene::DestroyMaterial(MaterialHandle material) {
   return {};
 }
 
-void GpuScene::Submit(const RenderObject &obj) { queue_.push_back(obj); }
+void GpuScene::Submit(const RenderObject &obj) {
+  RenderObject &queued = queue_.emplace_back(obj);
+  if (queued.lod_count == 0u) {
+    const std::span<const MeshLod> lods = MeshLods(queued.mesh);
+    std::ranges::copy(lods, queued.lods.begin());
+    queued.lod_count = static_cast<u8>(lods.size());
+  }
+}
 
 void GpuScene::SubmitInstanced(MeshHandle mesh, MaterialHandle material,
                                std::span<const glm::mat4> transforms,
@@ -1452,6 +1555,7 @@ void GpuScene::ReleaseRegistries() noexcept {
       mesh_alive_[i] = 0u;
     }
     meshes_[i] = GpuMesh{};
+    mesh_levels_[i] = MeshLevels{};
     free_mesh_slots_.push_back(static_cast<u32>(i));
   }
   free_material_slots_.clear();
