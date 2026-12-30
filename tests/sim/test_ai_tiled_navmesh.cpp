@@ -1,7 +1,9 @@
 #include <doctest.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <thread>
 #include <vector>
 
@@ -25,8 +27,10 @@ using mosaic::ai::NavObstacle;
 using mosaic::ai::NavObstacleShape;
 using mosaic::ai::NavOffMeshLink;
 using mosaic::ai::NavPathPoint;
+using mosaic::ai::NavPathStatus;
 using mosaic::ai::NavPolyFlags;
 using mosaic::ai::NavQueryFilter;
+using mosaic::ai::NavRaycastHit;
 using mosaic::ai::NavTileGeometry;
 using mosaic::ai::TiledNavMesh;
 using mosaic::ai::TiledNavMeshConfig;
@@ -47,6 +51,33 @@ NavTileGeometry MakeFlatFloor(f32 x0, f32 z0, f32 x1, f32 z1, f32 y) {
   NavTileGeometry m;
   AddQuad(m, {x0, y, z0}, {x0, y, z1}, {x1, y, z1}, {x1, y, z0});
   return m;
+}
+
+/* 24 x 24 units of flat ground in 4 x 4 tiles, without geometry yet. */
+TiledNavMesh MakeEmptyField() {
+  TiledNavMeshConfig cfg;
+  cfg.world_bounds = AABB{.min = {0.0f, -2.0f, 0.0f}, .max = {24.0f, 8.0f, 24.0f}};
+  cfg.tile_size = 24;
+  cfg.build.cell_size = 0.3f;
+  cfg.build.walkable_radius = 0.3f;
+  auto created = TiledNavMesh::Create(cfg);
+  REQUIRE(created.has_value());
+  return std::move(*created);
+}
+
+TiledNavMesh MakeField() {
+  TiledNavMesh nm = MakeEmptyField();
+  NavTileGeometry floor = MakeFlatFloor(0.0f, 0.0f, 24.0f, 24.0f, 0.0f);
+  nm.SetStaticGeometry(floor.vertices, floor.indices);
+  nm.RebuildAllSync();
+  return nm;
+}
+
+/* A box from x0 to x1 and z0 to z1 that is higher than an agent. */
+NavObstacle MakeBox(f32 x0, f32 x1, f32 z0, f32 z1, NavArea area = NavArea::Null) {
+  return {.shape = NavObstacleShape::Box,
+          .box = AABB{.min = {x0, -1.0f, z0}, .max = {x1, 3.0f, z1}},
+          .area = area};
 }
 
 } /* namespace */
@@ -536,4 +567,141 @@ TEST_CASE("Unified NavigationSystem and CrowdAvoidanceSystem keep agents separat
       CHECK(pos.x < 10.0f);
     }
   }
+}
+
+TEST_CASE("TiledNavMesh::FindPathEx tells complete, partial and missing paths apart") {
+  TiledNavMesh nm = MakeField();
+  const glm::vec3 west{3.0f, 0.0f, 12.0f};
+  const glm::vec3 middle{15.0f, 0.0f, 12.0f};
+  const glm::vec3 east{22.0f, 0.0f, 12.0f};
+  std::vector<glm::vec3> path;
+  CHECK(nm.FindPathEx(west, east, path) == NavPathStatus::Complete);
+
+  /* A wall between west and middle. */
+  const auto wall = nm.AddObstacle(MakeBox(10.0f, 12.0f, -1.0f, 25.0f));
+  nm.FlushPendingBuilds();
+  CHECK(nm.FindPathEx(west, middle, path) == NavPathStatus::Partial);
+  REQUIRE_FALSE(path.empty());
+  CHECK(path.back().x < 10.5f);
+
+  /* UpdateObstacle moves it between middle and east, and frees where it was. */
+  REQUIRE(nm.UpdateObstacle(wall, MakeBox(17.0f, 19.0f, -1.0f, 25.0f)));
+  nm.FlushPendingBuilds();
+  CHECK(nm.FindPathEx(west, middle, path) == NavPathStatus::Complete);
+  CHECK(nm.FindPathEx(west, east, path) == NavPathStatus::Partial);
+  CHECK_FALSE(nm.UpdateObstacle(wall + 1000u, MakeBox(0.0f, 1.0f, 0.0f, 1.0f)));
+
+  CHECK(nm.FindPathEx(west, {200.0f, 0.0f, 200.0f}, path) == NavPathStatus::Unreachable);
+  CHECK(path.empty());
+  CHECK(TiledNavMesh{}.FindPathEx(west, east, path) == NavPathStatus::Unreachable);
+}
+
+TEST_CASE("TiledNavMesh::Raycast stops at the edge of the walkable surface") {
+  TiledNavMesh nm = MakeField();
+  const glm::vec3 west{3.0f, 0.0f, 12.0f};
+  const glm::vec3 east{21.0f, 0.0f, 12.0f};
+  NavRaycastHit hit;
+  CHECK_FALSE(nm.Raycast(west, east, &hit));
+  CHECK_FALSE(hit.hit);
+  CHECK(hit.t == doctest::Approx(1.0f));
+  CHECK(hit.hit_point.x == doctest::Approx(east.x));
+
+  (void)nm.AddObstacle(MakeBox(11.0f, 13.0f, -1.0f, 25.0f));
+  nm.FlushPendingBuilds();
+  REQUIRE(nm.Raycast(west, east, &hit));
+  CHECK(hit.hit);
+  CHECK(hit.hit_point.x > 9.5f);
+  CHECK(hit.hit_point.x < 11.5f);
+  CHECK(hit.t == doctest::Approx((hit.hit_point.x - west.x) / (east.x - west.x)));
+  CHECK(std::abs(hit.hit_normal.x) > 0.9f);
+  CHECK(nm.Raycast(west, east)); /* the hit is optional */
+
+  /* A ray from outside the mesh is blocked where it starts. */
+  REQUIRE(nm.Raycast({200.0f, 0.0f, 200.0f}, east, &hit));
+  CHECK(hit.t == doctest::Approx(0.0f));
+}
+
+TEST_CASE("TiledNavMesh links can be switched off and on") {
+  TiledNavMesh nm = MakeEmptyField();
+  NavTileGeometry geom = MakeFlatFloor(0.0f, 0.0f, 8.0f, 24.0f, 0.0f);
+  AddQuad(geom, {12.0f, 4.0f, 0.0f}, {12.0f, 4.0f, 24.0f}, {24.0f, 4.0f, 24.0f},
+          {24.0f, 4.0f, 0.0f});
+  nm.SetStaticGeometry(geom.vertices, geom.indices);
+  const auto link = nm.AddOffMeshLink(
+      NavOffMeshLink{.start = {7.0f, 0.0f, 12.0f}, .end = {13.0f, 4.0f, 12.0f}, .radius = 1.0f});
+  nm.RebuildAllSync();
+
+  const glm::vec3 below{3.0f, 0.0f, 12.0f};
+  const glm::vec3 above{20.0f, 4.0f, 12.0f};
+  std::vector<glm::vec3> path;
+  CHECK(nm.FindPathEx(below, above, path) == NavPathStatus::Complete);
+
+  REQUIRE(nm.SetOffMeshLinkEnabled(link, false));
+  nm.FlushPendingBuilds();
+  CHECK(nm.FindPathEx(below, above, path) == NavPathStatus::Partial);
+
+  REQUIRE(nm.SetOffMeshLinkEnabled(link, true));
+  nm.FlushPendingBuilds();
+  CHECK(nm.FindPathEx(below, above, path) == NavPathStatus::Complete);
+  CHECK_FALSE(nm.SetOffMeshLinkEnabled(link + 1000u, true));
+}
+
+TEST_CASE("TiledNavMesh edits affect only the paths that cross their tiles") {
+  TiledNavMesh nm = MakeField();
+  const std::vector<glm::vec3> path{{2.0f, 0.0f, 2.0f}, {22.0f, 0.0f, 2.0f}};
+  const u64 before = nm.Version();
+  CHECK_FALSE(nm.IsPathAffectedByEdits(path, 0u, before));
+
+  (void)nm.AddObstacle(MakeBox(17.0f, 19.0f, 17.0f, 19.0f));
+  nm.FlushPendingBuilds();
+  const auto edited = nm.WorldToTile({18.0f, 0.0f, 18.0f});
+  const auto untouched = nm.WorldToTile(path.front());
+  CHECK(nm.TileVersion(edited.x, edited.y) > before);
+  CHECK(nm.TileVersion(untouched.x, untouched.y) <= before);
+  CHECK_FALSE(nm.IsPathAffectedByEdits(path, 0u, before));
+
+  /* The tile in the middle of the path, which has no waypoint in it. */
+  nm.MarkBoundsDirty(AABB{.min = {11.0f, -1.0f, 2.0f}, .max = {12.0f, 1.0f, 3.0f}});
+  nm.FlushPendingBuilds();
+  CHECK(nm.IsPathAffectedByEdits(path, 0u, before));
+  CHECK_FALSE(nm.IsPathAffectedByEdits(path, 0u, nm.Version()));
+  CHECK_FALSE(nm.IsPathAffectedByEdits(path, 2u, before)); /* past the end */
+}
+
+TEST_CASE("TiledNavMesh takes geometry from a provider and avoids expensive areas") {
+  TiledNavMesh nm = MakeEmptyField();
+  nm.SetGeometryProvider([](const AABB &, NavTileGeometry &out) {
+    out = MakeFlatFloor(0.0f, 0.0f, 24.0f, 24.0f, 0.0f);
+  });
+  /* Water across the direct way, with dry ground north of z = 16. */
+  (void)nm.AddObstacle(MakeBox(10.0f, 14.0f, -1.0f, 16.0f, NavArea::Water));
+  nm.MarkAllTilesDirty();
+  nm.FlushPendingBuilds();
+
+  glm::vec3 nearest{0.0f};
+  REQUIRE(nm.FindNearestPoint({4.0f, 1.0f, 8.0f}, {1.0f, 2.0f, 1.0f}, nearest));
+  CHECK(nearest.y == doctest::Approx(0.0f).epsilon(0.3));
+
+  std::vector<glm::vec3> verts;
+  std::vector<u32> indices;
+  nm.DebugTriangles(verts, indices);
+  REQUIRE_FALSE(indices.empty());
+  CHECK(indices.size() % 3u == 0u);
+  for (const u32 index : indices)
+    REQUIRE(index < verts.size());
+
+  const auto northmost = [&nm](const NavQueryFilter &filter) {
+    std::vector<glm::vec3> path;
+    REQUIRE(nm.FindPathEx({4.0f, 0.0f, 8.0f}, {20.0f, 0.0f, 8.0f}, path, filter) ==
+            NavPathStatus::Complete);
+    f32 z = 0.0f;
+    for (const glm::vec3 &point : path)
+      z = std::max(z, point.z);
+    return z;
+  };
+  NavQueryFilter filter;
+  CHECK(northmost(filter) < 14.0f);
+  filter.SetAreaCost(NavArea::Water, 50.0f);
+  CHECK(filter.GetAreaCost(NavArea::Water) == doctest::Approx(50.0f));
+  CHECK(northmost(filter) > 15.0f);
 }
