@@ -78,6 +78,8 @@ REFLECT_END()
 
 namespace mosaic::ecs {
 
+// Around the struct: GCC and older Clang warn in the constructors that it gets implicitly.
+MOSAIC_ALLOW_DEPRECATED_BEGIN
 /// Parent-local transform: the component to write when moving an entity. For an entity with a
 /// parent, read the final pose from WorldTransformComponent.
 struct TransformComponent {
@@ -90,6 +92,7 @@ struct TransformComponent {
   /// When set, local_matrix overrides position, rotation and scale.
   bool use_local_matrix = false;
 };
+MOSAIC_ALLOW_DEPRECATED_END
 
 } // namespace mosaic::ecs
 
