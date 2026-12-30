@@ -39,6 +39,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - **Breaking:** `Forward3DConfig::enable_water`, `enable_decals`, `enable_outlines` and `enable_particles_3d` are now `water`, `decals`, `outlines` and `particles_3d`, like the other features.
 - **Breaking:** the render pass classes, `rhi_pass_utils.hpp` and the buffers of `GpuScene` are [advanced API](docs/reference/versioning-and-abi.md#advanced-api), which may change in a minor release without a deprecation period.
 - The SDK no longer defines `JSON_NOEXCEPTION`, `JSON_HAS_FILESYSTEM` and `JSON_HAS_EXPERIMENTAL_FILESYSTEM` in projects that use it. A project that relied on them for its own nlohmann/json defines them itself.
+- `templates/mosaic-game` keeps its rules in ECS systems that run in fixed steps with the physics module, instead of moving everything in `OnUpdate`. Its GPU objects are destroyed in the right order by themselves.
 - `mosaic::u8`, `mosaic::f32` and the other number types are declared in `<mosaic/base/defines.hpp>`, not only in `<mosaic/app/schedule.hpp>`.
 - miniaudio is now 0.11.26, with fixes to its decoders, its asynchronous loading and the playback of sounds up to their end.
 - `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.
