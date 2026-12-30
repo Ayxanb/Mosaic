@@ -44,7 +44,10 @@
 | Spawn prefabs and save the world | [ECS & Scene](ecs-and-scene.md#recipe-register-a-component-spawn-a-prefab-save-and-load) |
 | Ship a mod | [Assets & Modding](assets-and-modding.md#worked-example-the-fps-overdrive-mod) |
 | Drop physics objects | [Gameplay Subsystems](gameplay-subsystems.md#recipe-drop-a-crate-onto-a-floor) |
+| Hang a door, build a lift | [Gameplay Subsystems](gameplay-subsystems.md#joints) |
 | Blend animations | [Gameplay Subsystems](gameplay-subsystems.md#recipe-blend-idle-walk-and-run-by-speed) |
+| Put feet on stairs and slopes | [Gameplay Subsystems](gameplay-subsystems.md#feet-on-stairs-and-slopes) |
+| Knock a character down | [Gameplay Subsystems](gameplay-subsystems.md#ragdolls) |
 | Find slow frames | [Debugging & Profiling](debugging-and-profiling.md#recipe-find-slow-frames) |
 
 ### Write a save file safely
