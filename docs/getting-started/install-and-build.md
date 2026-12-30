@@ -53,8 +53,9 @@ cmake --build build
 | **Build tools** | CMake 3.25+ and Ninja | CMake 3.25+ and Ninja |
 | **Python** | Python 3, for `scripts/verify.py` | Python 3 |
 | **Graphics** (graphical Vulkan presets only) | Vulkan SDK `1.4.321` or newer | Vulkan headers and loader |
+| **Shader compiler** (presets that compile shaders) | `slangc` `2026.21` or newer | `slangc` `2026.21` or newer |
 
-CMake fetches SDL3 itself, and downloads the pinned `slangc` shader compiler when a matching one is not installed.
+CMake fetches SDL3 itself. `scripts/setup.py` installs `slangc` when the one on `PATH` is older than `2026.21`, as the one in a Vulkan SDK can be. An engine build uses an installed `slangc` only when it is exactly `2026.21`, and downloads that version otherwise, so you do not have to install it yourself.
 
 Headless presets (`win-mingw-headless`, `linux-gcc14-headless`) build no graphics modules and need no Vulkan SDK, SDL3, `slangc` or window-system packages. The other Null-RHI presets build the graphics modules without a GPU: `win-mingw-null-debug` and `linux-gcc14-debug` fetch SDL3 and `slangc` (on Linux also install the X11 or Wayland development packages), while `linux-clang-asan-ubsan` and `linux-clang-tsan` fetch SDL3 only. `.github/workflows/ci.yml` lists the exact Ubuntu packages.
 
