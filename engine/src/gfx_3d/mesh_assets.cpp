@@ -13,6 +13,7 @@
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/assets/async_asset_loader.hpp>
 #include <mosaic/assets/mesh_loader.hpp>
+#include <mosaic/assets/mesh_lods.hpp>
 #include <mosaic/assets/procedural_mesh.hpp>
 #include <mosaic/assets/texture_loader.hpp>
 #include <mosaic/base/hash.hpp>
@@ -39,6 +40,7 @@ struct DecodedMaterial {
 
 struct DecodedModel {
   std::vector<assets::LoadedMesh> parts{};
+  std::vector<std::vector<assets::MeshLodRange>> part_lods{};
   std::vector<u32> part_materials{};
   std::vector<DecodedMaterial> materials{};
 };
@@ -122,13 +124,18 @@ struct DecodedModel {
   return part;
 }
 
-[[nodiscard]] Result<std::unique_ptr<DecodedModel>> DecodeModel(const Assets &assets,
-                                                                std::string_view path) {
+[[nodiscard]] Result<std::unique_ptr<DecodedModel>>
+DecodeModel(const Assets &assets, std::string_view path, bool make_lods) {
   auto model = std::make_unique<DecodedModel>();
+  const auto add_part = [&](assets::LoadedMesh part, u32 material, bool deforms) {
+    model->part_lods.push_back(make_lods && !deforms ? assets::AppendMeshLods(part)
+                                                     : std::vector<assets::MeshLodRange>{});
+    model->parts.push_back(std::move(part));
+    model->part_materials.push_back(material);
+  };
   if (path.starts_with(kShapePrefix)) {
     MOSAIC_TRY_ASSIGN(assets::LoadedMesh shape, MakeShape(path.substr(kShapePrefix.size())));
-    model->parts.push_back(std::move(shape));
-    model->part_materials.push_back(0u);
+    add_part(std::move(shape), 0u, false);
     model->materials.emplace_back();
     return model;
   }
@@ -158,9 +165,9 @@ struct DecodedModel {
     model->materials.emplace_back();
   }
 
+  const bool deforms = !mesh.skin_weights.empty();
   if (mesh.submeshes.empty()) {
-    model->part_materials.push_back(0u);
-    model->parts.push_back(std::move(mesh));
+    add_part(std::move(mesh), 0u, deforms);
     return model;
   }
   for (const assets::SubMesh &sub : mesh.submeshes) {
@@ -168,9 +175,8 @@ struct DecodedModel {
     if (!part) {
       return std::unexpected(std::move(part).error().WithContext(path));
     }
-    model->parts.push_back(std::move(*part));
-    model->part_materials.push_back(
-        sub.material_index < model->materials.size() ? sub.material_index : 0u);
+    add_part(std::move(*part),
+             sub.material_index < model->materials.size() ? sub.material_index : 0u, deforms);
   }
   return model;
 }
@@ -203,6 +209,8 @@ struct MaterialEntry {
   FileState state{};
   MaterialAsset asset{};
   MaterialHandle handle{};
+  const std::string *path = nullptr;
+  u64 named = 0u; /* the last Unload that found an entity naming it */
 };
 
 struct ModelEntry {
@@ -211,6 +219,7 @@ struct ModelEntry {
   std::vector<u32> part_materials{};
   std::vector<MaterialHandle> materials{};
   std::vector<gfx::GpuTexture2D> textures{};
+  u64 named = 0u; /* the last Unload that found an entity naming it */
 
   [[nodiscard]] bool Loaded() const noexcept { return !parts.empty(); }
 };
@@ -253,7 +262,7 @@ struct MeshAssets::Impl {
   struct MeshOwner {
     MeshHandle handle{};
     const std::string *path = nullptr;
-    const ModelEntry *model = nullptr;
+    ModelEntry *model = nullptr;
     u32 submesh = 0u;
     RuntimeEntry *runtime = nullptr; /* instead of path and model */
   };
@@ -302,7 +311,8 @@ struct MeshAssets::Impl {
   void RequestModel(const std::string &path, ModelEntry &entry) {
     Cancel(entry.state);
     entry.state.request = loader.RequestTyped<std::unique_ptr<DecodedModel>>(
-        path, [this](std::string_view file) { return DecodeModel(assets, file); },
+        path,
+        [this](std::string_view file) { return DecodeModel(assets, file, config.generate_lods); },
         [this, &path, &entry](std::string_view, Result<std::unique_ptr<DecodedModel>> model) {
           entry.state.request = assets::kInvalidAsyncRequest;
           if (!model) {
@@ -388,13 +398,18 @@ struct MeshAssets::Impl {
        buffers of the scene with this encoder. */
     std::optional<Error> failed;
     auto uploaded = Upload([&](rhi::CommandEncoder &encoder) -> VoidResult {
-      for (const assets::LoadedMesh &part : decoded.parts) {
+      for (size_t i = 0u; i < decoded.parts.size(); ++i) {
+        const assets::LoadedMesh &part = decoded.parts[i];
         auto mesh = scene.UploadMeshDeviceLocal(device, uploader, encoder, part);
         if (!mesh) {
           failed = std::move(mesh).error();
           break;
         }
         fresh.parts.push_back(*mesh);
+        if (auto set = scene.SetMeshLods(*mesh, decoded.part_lods[i]); !set) {
+          failed = std::move(set).error();
+          break;
+        }
         uploaded_bytes +=
             part.vertices.size() * sizeof(assets::MeshVertex) + part.indices.size() * sizeof(u32);
       }
@@ -411,6 +426,8 @@ struct MeshAssets::Impl {
       return uploaded;
     }
     fresh.part_materials = decoded.part_materials;
+    /* Entities that are drawn with the version before hold its handles. */
+    visit_all = visit_all || entry.Loaded();
     Release(entry);
     entry.parts = std::move(fresh.parts);
     entry.part_materials = std::move(fresh.part_materials);
@@ -583,6 +600,11 @@ struct MeshAssets::Impl {
                       scene.CreateMaterial({.sampler_bindless = sampler_slot}));
     const auto it = materials.try_emplace(std::string(path)).first;
     it->second.handle = handle;
+    it->second.path = &it->first;
+    if (material_owners.size() <= handle.index) {
+      material_owners.resize(handle.index + 1u);
+    }
+    material_owners[handle.index] = &it->second;
     if (load) {
       RequestMaterial(it->first, it->second);
     }
@@ -595,6 +617,26 @@ struct MeshAssets::Impl {
       MOSAIC_TRY_ASSIGN(default_material, scene.CreateMaterial({.sampler_bindless = sampler_slot}));
     }
     return default_material;
+  }
+
+  /* The entries of these paths, found without a lookup by name if an entity is drawn with them. */
+  [[nodiscard]] ModelEntry *FindModel(std::string_view path, MeshHandle bound) {
+    if (const MeshOwner *owner = OwnerOf(bound);
+        owner != nullptr && owner->model != nullptr && *owner->path == path) {
+      return owner->model;
+    }
+    const auto it = models.find(path);
+    return it != models.end() ? &it->second : nullptr;
+  }
+
+  [[nodiscard]] MaterialEntry *FindMaterial(std::string_view path, MaterialHandle bound) {
+    if (bound.index < material_owners.size() && material_owners[bound.index] != nullptr &&
+        material_owners[bound.index]->handle == bound &&
+        *material_owners[bound.index]->path == path) {
+      return material_owners[bound.index];
+    }
+    const auto it = materials.find(path);
+    return it != materials.end() ? &it->second : nullptr;
   }
 
   [[nodiscard]] const MeshOwner *OwnerOf(MeshHandle mesh) const noexcept {
@@ -680,8 +722,9 @@ struct MeshAssets::Impl {
     MOSAIC_TRY(UploadRuntime(world));
     std::vector<std::pair<ecs::Entity, ecs::RenderMeshRefComponent>> changed;
     std::vector<ecs::Entity> removed;
-    const ecs::World &view = world;
-    for (auto [entity, component] : view.View<const ecs::MeshAssetComponent>()) {
+    const std::vector<ecs::Entity> watched_before = std::exchange(watched, {});
+    const auto visit = [&](ecs::Entity entity,
+                           const ecs::MeshAssetComponent &component) -> VoidResult {
       const auto *current = world.TryGetConst<ecs::RenderMeshRefComponent>(entity);
       bool pending = false;
       MOSAIC_TRY_ASSIGN(const std::optional<Binding> binding,
@@ -692,12 +735,16 @@ struct MeshAssets::Impl {
         if (current != nullptr && !pending) {
           removed.push_back(entity);
         } else if (current != nullptr) {
+          watched.push_back(entity);
           if (const MeshOwner *owner = OwnerOf(current->mesh);
               owner != nullptr && owner->runtime != nullptr) {
             owner->runtime->used = update_count;
           }
         }
-        continue;
+        return {};
+      }
+      if (OwnerOf(binding->mesh)->runtime != nullptr) {
+        watched.push_back(entity);
       }
       const ecs::RenderMeshRefComponent wanted{.mesh = binding->mesh,
                                                .material = binding->material,
@@ -709,6 +756,46 @@ struct MeshAssets::Impl {
           current->casts_shadow != wanted.casts_shadow ||
           current->layer_mask != wanted.layer_mask) {
         changed.emplace_back(entity, wanted);
+      }
+      return {};
+    };
+
+    using Asset = ecs::MeshAssetComponent;
+    using Drawn = ecs::RenderMeshRefComponent;
+    using Runtime = ecs::RuntimeMeshComponent;
+    const ecs::World &view = world;
+    /* After an error on the way, the next Update starts over. */
+    if (std::exchange(visit_all, true) || seen_world != world.InstanceId()) {
+      for (auto [entity, component] : view.View<const Asset>()) {
+        MOSAIC_TRY(visit(entity, component));
+      }
+    } else {
+      /* Only what may have to change: entities that are not drawn yet, those with components that
+         were written to, and those with geometry made at run time, whose use is counted. */
+      const u32 since = ecs::ClampChangeTick(seen_tick, world.CurrentTick());
+      for (auto [entity, component] : view.View<const Asset, ecs::Without<Drawn>>()) {
+        MOSAIC_TRY(visit(entity, component));
+      }
+      for (auto [entity, component] :
+           view.View<const Asset, ecs::With<Drawn>, ecs::Changed<Asset>>(since)) {
+        MOSAIC_TRY(visit(entity, component));
+      }
+      for (auto [entity, component] :
+           view.View<const Asset, ecs::With<Drawn>, ecs::Changed<Drawn>>(since)) {
+        MOSAIC_TRY(visit(entity, component));
+      }
+      for (auto [entity, component] :
+           view.View<const Asset, ecs::With<Drawn>, ecs::With<Runtime>>()) {
+        MOSAIC_TRY(visit(entity, component));
+      }
+      /* Those that waited for another mesh, or have lost their RuntimeMeshComponent, and were not
+         visited above. */
+      for (const ecs::Entity entity : watched_before) {
+        const Asset *component = world.IsValid(entity) ? world.TryGetConst<Asset>(entity) : nullptr;
+        if (component != nullptr && world.Has<Drawn>(entity) && !world.Has<Runtime>(entity) &&
+            !world.IsChanged<Asset>(entity, since) && !world.IsChanged<Drawn>(entity, since)) {
+          MOSAIC_TRY(visit(entity, *component));
+        }
       }
     }
     for (auto [entity, reference] :
@@ -736,6 +823,11 @@ struct MeshAssets::Impl {
       }
       return true;
     });
+    /* What is written from here on is newer than this. */
+    seen_tick = world.CurrentTick();
+    (void)world.AdvanceTick();
+    seen_world = world.InstanceId();
+    visit_all = false;
     return {};
   }
 
@@ -765,7 +857,10 @@ struct MeshAssets::Impl {
     textures.clear();
     runtime.clear();
     mesh_owners.clear();
+    material_owners.clear();
     reported.clear();
+    watched.clear();
+    visit_all = true;
   }
 
   rhi::RhiDevice &device;
@@ -783,7 +878,14 @@ struct MeshAssets::Impl {
   std::unordered_map<const assets::LoadedMesh *, RuntimeEntry> runtime{};
   MaterialHandle default_material{};
   u64 update_count = 0u;
-  std::vector<MeshOwner> mesh_owners{}; /* by handle index */
+  std::vector<MeshOwner> mesh_owners{};           /* by handle index */
+  std::vector<MaterialEntry *> material_owners{}; /* by handle index */
+  /* What the next Update has to look at besides what has changed since the last one. */
+  std::vector<ecs::Entity> watched{};
+  bool visit_all = true;
+  u64 seen_world = 0u; /* InstanceId of the world of the last Update */
+  u32 seen_tick = 0u;
+  u64 unload_count = 0u;
   std::unordered_set<std::string> reported{};
   assets::AsyncAssetLoader loader{};
 };
@@ -880,14 +982,29 @@ VoidResult MeshAssets::SetMaterial(std::string_view path, const MaterialAsset &m
 }
 
 void MeshAssets::Unload(const ecs::World &world) {
-  std::unordered_set<std::string_view> meshes;
-  std::unordered_set<std::string_view> named;
-  for (auto [entity, component] : world.View<const ecs::MeshAssetComponent>()) {
-    meshes.insert(component.mesh.path);
-    named.insert(component.material.path);
+  const u64 now = ++impl_->unload_count;
+  const auto keep = [&](const ecs::MeshAssetComponent &component,
+                        const ecs::RenderMeshRefComponent &drawn) {
+    if (ModelEntry *model = impl_->FindModel(component.mesh.path, drawn.mesh)) {
+      model->named = now;
+    }
+    if (component.material.path.empty()) {
+      return;
+    }
+    if (MaterialEntry *material = impl_->FindMaterial(component.material.path, drawn.material)) {
+      material->named = now;
+    }
+  };
+  for (auto [entity, component, drawn] :
+       world.View<const ecs::MeshAssetComponent, const ecs::RenderMeshRefComponent>()) {
+    keep(component, drawn);
+  }
+  for (auto [entity, component] :
+       world.View<const ecs::MeshAssetComponent, ecs::Without<ecs::RenderMeshRefComponent>>()) {
+    keep(component, {});
   }
   std::erase_if(impl_->models, [&](auto &item) {
-    if (meshes.contains(item.first)) {
+    if (item.second.named == now) {
       return false;
     }
     impl_->Cancel(item.second.state);
@@ -896,13 +1013,14 @@ void MeshAssets::Unload(const ecs::World &world) {
   });
   std::unordered_set<TextureKey, TextureKeyHash> used;
   std::erase_if(impl_->materials, [&](auto &item) {
-    if (named.contains(item.first)) {
+    if (item.second.named == now) {
       const auto keys = TextureKeys(item.second.asset);
       used.insert(keys.begin(), keys.end());
       return false;
     }
     impl_->Cancel(item.second.state);
     (void)impl_->scene.DestroyMaterial(item.second.handle);
+    impl_->material_owners[item.second.handle.index] = nullptr;
     return true;
   });
   std::erase_if(impl_->textures, [&](auto &item) {

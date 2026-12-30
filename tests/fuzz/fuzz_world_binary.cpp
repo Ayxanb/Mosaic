@@ -47,9 +47,9 @@ void RunSmokeCorpusOnce() {
     return;
   ran = true;
 
-  /* WorldSerializer ("MOSW" v1 and v2 seeds with multi-entity components,
+  /* WorldSerializer ("MOSW" v1, v2 and v3 seeds with multi-entity components,
    * reflected vectors, and ChildOf relations). */
-  std::vector<std::uint8_t> mosw_v2;
+  std::vector<std::uint8_t> mosw_v3;
   {
     mosaic::ecs::World seed_world;
     const mosaic::ecs::Entity root = seed_world.Spawn();
@@ -67,14 +67,18 @@ void RunSmokeCorpusOnce() {
         child, FuzzInventoryComponent{.label = "pack", .counts = {1u, 2u}});
     seed_world.AddRelation<mosaic::ecs::ChildOf>(child, root);
 
-    mosaic::serialize::SaveWorldToBlob(seed_world, FuzzRegistry(), mosw_v2);
+    seed_world.SetOrigin({4096.0, 0.0, -8192.0});
+    mosaic::serialize::SaveWorldToBlob(seed_world, FuzzRegistry(), mosw_v3);
   }
-  std::vector<std::uint8_t> mosw_v1 = mosw_v2;
+  std::vector<std::uint8_t> mosw_v2 = mosw_v3;
+  if (mosw_v2.size() >= 5u)
+    mosw_v2[4] = 2u;
+  std::vector<std::uint8_t> mosw_v1 = mosw_v3;
   if (mosw_v1.size() >= 6u) {
     mosw_v1[4] = 1u;
     mosw_v1[5] = 0u;
   }
-  const std::array<std::span<const std::uint8_t>, 2> world_seeds{mosw_v2, mosw_v1};
+  const std::array<std::span<const std::uint8_t>, 3> world_seeds{mosw_v3, mosw_v2, mosw_v1};
   mosaic::fuzz::RunMutatedCorpus(0x4D4F5357574F524Cull, world_seeds, 4u, 256u,
                                  FuzzWorldSerializerBytes);
 }

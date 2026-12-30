@@ -175,7 +175,7 @@ struct Forward3DStats {
   GpuScene::FrameStats forward{};
   GpuScene::FrameStats forward_transparent{};
   u32 objects_considered = 0u;
-  /// Objects handed to the GPU cull.
+  /// Objects handed to the GPU cull: those in the camera's frustum.
   u32 cull_submitted = 0u;
   /// Lights passed in, before the clustered pass caps them.
   u32 lights = 0u;
@@ -301,6 +301,8 @@ private:
 
   /// Temporal state, advanced only by frames that were submitted.
   glm::mat4 prev_view_proj_{1.0f};
+  /// RenderCameraDesc::world_origin that prev_view_proj_ is relative to.
+  glm::dvec3 prev_origin_{0.0};
   bool has_history_ = false;
   bool hzb_built_ = false;
   u32 jitter_index_ = 0u;

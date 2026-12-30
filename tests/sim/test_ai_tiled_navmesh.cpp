@@ -20,6 +20,7 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/resource_context.hpp>
 #include <mosaic/ecs/world.hpp>
+#include <mosaic/ecs/world_origin.hpp>
 
 using namespace mosaic;
 using mosaic::ai::NavArea;
@@ -704,4 +705,68 @@ TEST_CASE("TiledNavMesh takes geometry from a provider and avoids expensive area
   filter.SetAreaCost(NavArea::Water, 50.0f);
   CHECK(filter.GetAreaCost(NavArea::Water) == doctest::Approx(50.0f));
   CHECK(northmost(filter) > 15.0f);
+}
+
+TEST_CASE("TiledNavMesh and its agents follow the origin of the world") {
+  /* The same field, reached through coordinates that start 1000 m further on. */
+  const glm::vec3 shift(1000.0f, 0.0f, -500.0f);
+  const TiledNavMesh reference = MakeField();
+  std::vector<glm::vec3> expected;
+  REQUIRE(reference.FindPath({2.0f, 0.0f, 2.0f}, {21.0f, 0.0f, 20.0f}, expected));
+
+  mosaic::ecs::World world;
+  mosaic::ecs::ResourceContext resources;
+  resources.Add<TiledNavMesh>(mosaic::kEngineModuleId, MakeField());
+  TiledNavMesh &mesh = *resources.TryGet<TiledNavMesh>();
+  const mosaic::ecs::Entity walker = world.Create();
+  mosaic::ecs::AddTransform(world, walker).position = {2.0f, 0.0f, 2.0f};
+  world.Add<mosaic::ai::NavMeshAgentComponent>(walker).SetTarget({21.0f, 0.0f, 20.0f});
+  mosaic::ai::NavigationSystem navigation;
+  mosaic::ecs::CommandBuffer commands;
+  mosaic::ecs::SystemContext context{&world, commands, resources, 0.1f, 0.1f, 1.0f, 1u};
+  for (int i = 0; i < 10; ++i)
+    navigation.Execute(context);
+  const u64 version = mesh.Version();
+
+  mosaic::world::ShiftOrigin(world, shift);
+  for (int i = 0; i < 100; ++i)
+    navigation.Execute(context);
+  const auto &agent = world.GetConst<mosaic::ai::NavMeshAgentComponent>(walker);
+  const glm::vec3 arrived = world.GetConst<mosaic::ecs::TransformComponent>(walker).position;
+  CHECK(agent.Done());
+  CHECK(glm::length(arrived + shift - glm::vec3(21.0f, 0.0f, 20.0f)) < 0.5f);
+  CHECK(mesh.Version() == version); /* nothing was rebuilt */
+
+  /* Every way in and out of the mesh uses the new coordinates. */
+  std::vector<glm::vec3> path;
+  REQUIRE(mesh.FindPath(glm::vec3(2.0f, 0.0f, 2.0f) - shift, glm::vec3(21.0f, 0.0f, 20.0f) - shift,
+                        path));
+  REQUIRE(path.size() == expected.size());
+  for (std::size_t i = 0u; i < path.size(); ++i)
+    CHECK(glm::length(path[i] + shift - expected[i]) < 0.01f);
+  glm::vec3 nearest{};
+  REQUIRE(mesh.FindNearestPoint(glm::vec3(5.0f, 0.5f, 5.0f) - shift, glm::vec3(1.0f), nearest));
+  CHECK(glm::length(nearest + shift - glm::vec3(5.0f, nearest.y, 5.0f)) < 0.01f);
+  glm::vec3 slid{};
+  REQUIRE(mesh.MoveAlongSurface(glm::vec3(5.0f, 0.0f, 5.0f) - shift,
+                                glm::vec3(6.0f, 0.0f, 5.0f) - shift, slid));
+  CHECK(slid.x + shift.x == doctest::Approx(6.0f).epsilon(0.001));
+  NavRaycastHit hit{};
+  CHECK_FALSE(
+      mesh.Raycast(glm::vec3(5.0f, 0.0f, 5.0f) - shift, glm::vec3(9.0f, 0.0f, 5.0f) - shift, &hit));
+  CHECK(mesh.WorldToTile(glm::vec3(23.0f, 0.0f, 1.0f) - shift) ==
+        reference.WorldToTile({23.0f, 0.0f, 1.0f}));
+  std::vector<glm::vec3> vertices;
+  std::vector<u32> indices;
+  mesh.DebugTriangles(vertices, indices);
+  REQUIRE_FALSE(vertices.empty());
+  CHECK(vertices.front().x < -900.0f);
+
+  /* An obstacle placed now blocks the way where it was placed. */
+  NavObstacle wall = MakeBox(11.0f, 13.0f, -1.0f, 25.0f);
+  wall.box = {.min = wall.box.min - shift, .max = wall.box.max - shift};
+  (void)mesh.AddObstacle(wall);
+  mesh.FlushPendingBuilds();
+  CHECK(mesh.FindPathEx(glm::vec3(2.0f, 0.0f, 2.0f) - shift, glm::vec3(21.0f, 0.0f, 20.0f) - shift,
+                        path) != NavPathStatus::Complete);
 }

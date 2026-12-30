@@ -5,6 +5,7 @@
 #include <vector>
 
 #include <mosaic/assets/mesh_loader.hpp>
+#include <mosaic/assets/mesh_lods.hpp>
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 #include <mosaic/base/reflect.hpp>
@@ -130,7 +131,8 @@ struct MeshLod {
   f32 max_distance = 0.0f;
 };
 
-/// One draw submission. Every pass picks the level of a non-empty LOD chain with SelectLodMesh.
+/// One draw submission. Every pass picks the level of a non-empty LOD chain with SelectLodMesh. An
+/// object without one gets that of its mesh, if GpuScene::SetMeshLods() gave it any.
 struct RenderObject {
   glm::mat4 model{1.0f};
   MeshHandle mesh{};
@@ -226,7 +228,7 @@ public:
 
   /// Replaces geometry of any size with new host-visible buffers, destroying owned ones once the
   /// GPU is done with them; the handle stays valid. A pooled mesh leaves the mega-buffer, an
-  /// external mesh becomes owned.
+  /// external mesh becomes owned. Levels of detail are gone, also after UpdateMeshStaged.
   [[nodiscard]] VoidResult UpdateMeshDynamic(rhi::RhiDevice &device, MeshHandle mesh,
                                              std::span<const assets::MeshVertex> vertices,
                                              std::span<const u32> indices);
@@ -241,6 +243,16 @@ public:
                                             rhi::CommandEncoder &encoder, MeshHandle mesh,
                                             std::span<const assets::MeshVertex> vertices,
                                             std::span<const u32> indices);
+
+  /// Draws every object of an uploaded mesh with one of these ranges of its indices, chosen so that
+  /// MeshLodRange::error stays below a pixel on a screen of 1080 lines. The first starts at index 0
+  /// and is also what the mesh itself draws from now on; the errors must not decrease. An empty
+  /// span goes back to all of the indices. The levels are released with the mesh.
+  [[nodiscard]] VoidResult SetMeshLods(MeshHandle mesh,
+                                       std::span<const assets::MeshLodRange> levels);
+  /// The chain that Submit() gives to objects of the mesh, empty if there is none. Valid until a
+  /// mesh is registered or changed.
+  [[nodiscard]] std::span<const MeshLod> MeshLods(MeshHandle mesh) const noexcept;
 
   /// Destroys owned buffers (deferred) and frees the slot. A pooled mesh defers its mega-buffer
   /// ranges via RecycleMegaRanges until GPU work reading those buffers completes, without stalling.
@@ -291,7 +303,19 @@ private:
     std::array<u64, 3> fences{};
   };
 
+  /// The levels of a mesh. All but the first are meshes of their own that share its buffers.
+  struct MeshLevels {
+    std::array<MeshLod, kMaxMeshLods> lods{};
+    u32 count = 0u;
+    u32 index_count = 0u;  // of all levels together
+    bool borrowed = false; // the mesh is a level of another one
+  };
+
   [[nodiscard]] MeshHandle AllocateMeshSlot(const GpuMesh &gpu_mesh);
+  void FreeMeshSlot(u32 idx);
+  /// Whether the handle is live and not one of the levels, which only change with their mesh.
+  [[nodiscard]] bool IsChangeable(MeshHandle mesh) const noexcept;
+  void DropLevels(u32 idx);
   [[nodiscard]] MaterialHandle AllocateMaterialSlot(const GpuMaterial &mat);
   [[nodiscard]] static bool TryAllocRange(std::vector<FreeRange> &ranges, u32 count,
                                           u32 &out_offset) noexcept;
@@ -312,7 +336,7 @@ private:
   void ReleaseMegaBuffers(rhi::RhiDevice &device) noexcept;
   void ReleaseRegistries() noexcept;
   /// Defers mega-buffer ranges until GPU work reading those buffers completes, without stalling.
-  [[nodiscard]] VoidResult RecycleMegaRanges(rhi::RhiDevice &device, const GpuMesh &mesh);
+  [[nodiscard]] VoidResult RecycleMegaRanges(rhi::RhiDevice &device, u32 idx);
 
   rhi::RhiDevice *device_ = nullptr;
   rhi::BoundBuffer mega_vb_{};
@@ -327,6 +351,7 @@ private:
   std::vector<PendingRange> pending_vertex_frees_;
   std::vector<PendingRange> pending_index_frees_;
   std::vector<GpuMesh> meshes_;
+  std::vector<MeshLevels> mesh_levels_; // parallel to meshes_
   std::vector<u8> mesh_alive_;
   std::vector<u32> mesh_versions_;
   std::vector<u32> free_mesh_slots_;

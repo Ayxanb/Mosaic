@@ -158,6 +158,7 @@ def audit_sdk_layout(prefix: Path) -> list[str]:
         "include/zconf.h",
         "include/Recast.h",
         "include/DetourNavMesh.h",
+        "include/meshoptimizer.h",
     )
     for rel in leaked_headers:
         if (prefix / rel).exists():

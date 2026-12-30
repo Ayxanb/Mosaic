@@ -203,6 +203,30 @@ public:
     SwapRemove(src_row);
   }
 
+  /// Appends every element to `dst`, a column of the same type, as added at `tick`, and leaves this
+  /// one empty.
+  void MoveAllTo(ArchetypeColumn &dst, u32 tick) {
+    if (size_ == 0u)
+      return;
+    const u64 needed = static_cast<u64>(dst.size_) + size_;
+    MOSAIC_CHECK(needed <= std::numeric_limits<u32>::max() / 2u,
+                 "ArchetypeColumn::MoveAllTo: u32 capacity overflow");
+    if (needed > dst.capacity_)
+      dst.Reserve(std::max(static_cast<u32>(needed), dst.capacity_ * 2u));
+    if (info_.trivially_relocatable) {
+      std::memcpy(dst.ElementPtr(dst.size_), data_, static_cast<size_t>(size_) * info_.size);
+    } else {
+      for (u32 row = 0u; row < size_; ++row)
+        info_.move_construct(dst.ElementPtr(dst.size_ + row), ElementPtr(row));
+    }
+    dst.size_ = static_cast<u32>(needed);
+    dst.added_ticks_.resize(needed, tick);
+    dst.changed_ticks_.resize(needed, tick);
+    dst.max_added_tick_ = MaxChangeTick(dst.max_added_tick_, tick);
+    UpdateMaxChangedTick(dst.max_changed_tick_, tick);
+    Clear();
+  }
+
   /// Destroys element at `row` and moves the last element into its slot.
   void SwapRemove(u32 row) noexcept {
     MOSAIC_ASSERT(row < size_, "ArchetypeColumn::SwapRemove out of bounds");

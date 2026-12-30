@@ -1,10 +1,12 @@
 include(deps/Zlib)
+include(deps/Meshoptimizer)
 
 set(_assets_private_deps $<BUILD_INTERFACE:vendor::zlib>
+    $<BUILD_INTERFACE:vendor::meshoptimizer>
     $<BUILD_INTERFACE:vendor::stb> $<BUILD_INTERFACE:vendor::cgltf>
     $<BUILD_INTERFACE:mosaic_json_internal>)
 if(NOT MOSAIC_SHARED_LIBS)
-  set(_assets_private_deps vendor::zlib
+  set(_assets_private_deps vendor::zlib vendor::meshoptimizer
       $<BUILD_INTERFACE:vendor::stb> $<BUILD_INTERFACE:vendor::cgltf>
       $<BUILD_INTERFACE:mosaic_json_internal>)
 endif()
@@ -36,6 +38,7 @@ mosaic_add_module(
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/async_asset_loader.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/mesh_component.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/mesh_loader.hpp"
+    "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/mesh_lods.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/pack_manifest.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/procedural_mesh.hpp"
     "${MOSAIC_ENGINE_ROOT}/include/mosaic/assets/skeleton.hpp"
@@ -49,6 +52,7 @@ mosaic_add_module(
     async_asset_loader.cpp
     mesh_loader.cpp
     mesh_loader_gltf.cpp
+    mesh_lods.cpp
     ${_assets_importer_sources}
     procedural_mesh.cpp
     text_table.cpp

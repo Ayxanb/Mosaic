@@ -10,6 +10,7 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/entity.hpp>
 #include <mosaic/ecs/system_scheduler.hpp>
+#include <mosaic/ecs/world_origin.hpp>
 #include <mosaic/math/math.hpp>
 
 namespace mosaic::ai {
@@ -108,6 +109,9 @@ struct MOSAIC_AI_API PerceptionSystem final : ecs::System {
 
   [[nodiscard]] ecs::SystemDescription Describe() const override;
   void Execute(ecs::SystemContext &ctx) override;
+
+private:
+  world::OriginTracker origin_{};
 };
 
 } // namespace mosaic::ai

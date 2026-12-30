@@ -46,7 +46,8 @@ MOSAIC_SERIALIZE_API void SaveWorldToBlob(const ecs::World &world, const TypeReg
 /// migrating older component schemas and remapping entity references and relations. Entities are
 /// created with new handles, their index order matching the order they were saved in.
 /// HierarchyComponent links and ecs::ChildOf edges are restored in agreement: either implies the
-/// other.
+/// other. A world without entities takes over the ecs::World::Origin() of the saved one; in any
+/// other, the loaded transforms are converted to the origin it has.
 ///
 /// Fails with InvalidArgument for a truncated, corrupt or inconsistent blob and UnsupportedFormat
 /// for a newer format or schema version. Entities created by a failed load are destroyed.

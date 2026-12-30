@@ -82,6 +82,9 @@ struct MeshAssetsConfig {
   /// One that is larger still loads.
   u64 upload_bytes_per_update = 32ull * 1024ull * 1024ull;
   u32 max_concurrent_loads = 2u;
+  /// Makes levels of detail for detailed meshes while they load, see GpuScene::SetMeshLods(). They
+  /// take about half of the memory of the indices on top. Meshes that a skeleton moves get none.
+  bool generate_lods = true;
 };
 
 /// Loads what MeshAssetComponents name and binds it to their entities. Files are read and decoded
@@ -108,7 +111,8 @@ public:
   /// Starts loading what is newly named, uploads what has been loaded and updates the entities.
   /// Call it once a frame, outside BeginFrame and EndFrame and before
   /// EcsRenderSync::SubmitRenderables. A file that does not load is logged once and is no error
-  /// here, see LoadError.
+  /// here, see LoadError. Entities that are drawn and have not changed cost next to nothing; to
+  /// tell them apart it advances the change tick of the world.
   [[nodiscard]] VoidResult Update(ecs::World &world);
 
   /// Files being read or waiting for their upload.

@@ -9,6 +9,7 @@
 #include <mosaic/ecs/relations.hpp>
 
 #include "document_links.hpp"
+#include "scene_contents.hpp"
 #include "scene_log.hpp"
 
 namespace mosaic::scene {
@@ -33,9 +34,8 @@ void RollbackCreatedEntities(mosaic::ecs::World &world, std::span<const mosaic::
 
 } /* anonymous namespace */
 
-Result<SceneLoadResult> InstantiateScene(mosaic::ecs::World &world, JsonView scene_view,
-                                         const TypeRegistry &registry) {
-  const nlohmann::json &scene_json = JsonAccess::Raw(scene_view);
+Result<SceneContents> ReadSceneContents(mosaic::ecs::World &world, const nlohmann::json &scene_json,
+                                        const TypeRegistry &registry) {
   if (!scene_json.is_object()) {
     return std::unexpected(Error{ErrorCategory::ParseFailure, "Scene JSON root must be an object"});
   }
@@ -46,7 +46,8 @@ Result<SceneLoadResult> InstantiateScene(mosaic::ecs::World &world, JsonView sce
         Error{ErrorCategory::UnsupportedFormat, "Unsupported scene schema_version " + it->dump()});
   }
 
-  SceneLoadResult result{};
+  SceneContents contents{};
+  SceneLoadResult &result = contents.scene;
 
   /* Decode optional pack version metadata. */
   if (scene_json.contains("packs")) {
@@ -73,7 +74,7 @@ Result<SceneLoadResult> InstantiateScene(mosaic::ecs::World &world, JsonView sce
   }
 
   if (!scene_json.contains("entities")) {
-    return result;
+    return contents;
   }
 
   const auto &entities_json = scene_json.at("entities");
@@ -87,8 +88,7 @@ Result<SceneLoadResult> InstantiateScene(mosaic::ecs::World &world, JsonView sce
   name_to_index.reserve(entities_json.size());
   std::vector<EntityReference> references;
 
-  /* Pass 1: Create entities and deserialize (and migrate if needed) all
-   * components. */
+  /* Create entities and deserialize (and migrate if needed) all components. */
   for (size_t i = 0u; i < entities_json.size(); ++i) {
     const auto &ent_json = entities_json[i];
     if (!ent_json.is_object()) {
@@ -136,17 +136,29 @@ Result<SceneLoadResult> InstantiateScene(mosaic::ecs::World &world, JsonView sce
     }
   }
 
-  /* Pass 2: Link the entities, now that all of them exist. */
-  if (VoidResult linked = LinkEntities(world, registry, entities_json,
-                                       {result.entities, name_to_index}, references);
-      !linked) {
+  Result<DocumentLinks> links = ResolveLinks(registry, entities_json, name_to_index, references);
+  if (!links) {
+    RollbackCreatedEntities(world, result.entities);
+    return std::unexpected(std::move(links.error()));
+  }
+  contents.links = std::move(*links);
+  return contents;
+}
+
+Result<SceneLoadResult> InstantiateScene(mosaic::ecs::World &world, JsonView scene_view,
+                                         const TypeRegistry &registry) {
+  MOSAIC_TRY_ASSIGN(SceneContents contents,
+                    ReadSceneContents(world, JsonAccess::Raw(scene_view), registry));
+  SceneLoadResult &result = contents.scene;
+  /* Now that all of the entities exist. */
+  if (VoidResult linked = ApplyLinks(world, contents.links, result.entities); !linked) {
     RollbackCreatedEntities(world, result.entities);
     return std::unexpected(std::move(linked.error()));
   }
 
   MOSAIC_LOG_DEBUG(logcat::LogScene, "Instantiated scene: {} entities, {} migrations applied",
                    result.entities.size(), result.migrations_applied);
-  return result;
+  return std::move(result);
 }
 
 Result<SceneLoadResult> InstantiateSceneFromJsonText(mosaic::ecs::World &world,

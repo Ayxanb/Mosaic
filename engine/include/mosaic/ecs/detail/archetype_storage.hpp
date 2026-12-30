@@ -172,6 +172,30 @@ public:
     return BatchAllocation{.archetype_id = dst_id, .row = dst_row};
   }
 
+  /// Takes over every entity of `source` with its components. `moved` holds the entity here for
+  /// each entity index there, new to this storage. `source` must be cleared afterwards.
+  void MoveAllFrom(ArchetypeStorage &source, std::span<const Entity> moved, u32 tick) {
+    for (Archetype &src : source.archetypes_) {
+      if (src.entities.empty())
+        continue;
+      for (const ArchetypeColumn &column : src.columns)
+        RegisterTypeInfo(column.TypeInfo());
+      const u32 dst_id = FindOrCreateArchetype(src.types);
+      Archetype &dst = archetypes_[dst_id];
+      for (size_t c = 0u; c < src.columns.size(); ++c)
+        src.columns[c].MoveAllTo(dst.columns[c], tick);
+      if (!src.columns.empty())
+        dst.NotifyChanged(tick);
+      for (const Entity old : src.entities) {
+        const Entity e = moved[old.index];
+        if (e.index >= records_.size())
+          records_.resize(static_cast<size_t>(e.index) + 1u);
+        records_[e.index] = EntityRecord{.archetype_id = dst_id, .row = dst.Count()};
+        dst.entities.push_back(e);
+      }
+    }
+  }
+
   /// Removes component `id` from `e` via O(1) graph transition edge.
   void RemoveById(Entity e, ComponentId id) noexcept {
     if (e.index >= records_.size())

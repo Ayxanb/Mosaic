@@ -44,6 +44,7 @@ mosaic_add_test_sources(assets
   assets/test_loaders_and_cook.cpp
   assets/test_mesh_clip_import.cpp
   assets/test_mesh_gltf.cpp
+  assets/test_mesh_simplify.cpp
   assets/test_text_table.cpp
 )
 
@@ -93,6 +94,7 @@ if(MOSAIC_ENABLE_ECS)
     ecs/test_scheduler_graph.cpp
     ecs/test_scheduler_modules.cpp
     ecs/test_world_hierarchy.cpp
+    ecs/test_world_origin.cpp
   )
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::ecs
@@ -109,6 +111,7 @@ if(MOSAIC_ENABLE_SCENE)
     ecs/test_world_serializer.cpp
     ecs/test_prefab.cpp
     ecs/test_hot_reload_binding.cpp
+    ecs/test_scene_loader.cpp
   )
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::scene
@@ -142,7 +145,9 @@ if(MOSAIC_ENABLE_GFX_3D)
     gfx/test_pass_contract.cpp
     gfx/test_forward_3d_pipeline.cpp
     gfx/test_ecs_render_sync.cpp
+    gfx/test_render_scale.cpp
     gfx/test_mesh_assets.cpp
+    gfx/test_mesh_lods.cpp
     gfx/test_world_passes.cpp
   )
   if(MOSAIC_ENABLE_SCENE)
@@ -388,6 +393,13 @@ if(MOSAIC_BUILD_BENCHMARKS AND TARGET mosaic::scene)
     mosaic::build_config
     vendor::doctest
   )
+  if(TARGET mosaic::gfx_3d)
+    target_sources(mosaic_bench PRIVATE bench/test_scale_bench.cpp)
+    target_link_libraries(mosaic_bench PRIVATE mosaic::gfx_3d)
+    if(TARGET mosaic_slang_shaders)
+      add_dependencies(mosaic_bench mosaic_slang_shaders)
+    endif()
+  endif()
   add_test(NAME mosaic_benchmarks COMMAND mosaic_bench --no-intro --no-version)
   set_tests_properties(mosaic_benchmarks PROPERTIES LABELS "benchmark")
 endif()

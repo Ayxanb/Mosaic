@@ -18,6 +18,7 @@ Vendored code lives under `engine/vendor/`. Fetched code is pinned in `cmake/dep
 | GLM | 1.0.1 | `engine/vendor/glm/` |
 | nlohmann/json | 3.11.3 | `engine/vendor/nlohmann/` |
 | cgltf | 1.15 | `engine/vendor/cgltf/` |
+| meshoptimizer | 1.3 | `engine/vendor/meshoptimizer/` (simplification, vertex cache, overdraw and vertex fetch only) |
 | Vulkan Memory Allocator | 3.3.0 | `engine/vendor/vma/` |
 | miniaudio | 0.11.26 | `engine/vendor/miniaudio/` |
 | stb_image, stb_image_write | 2.30, 1.16 | `engine/vendor/stb/include/` |

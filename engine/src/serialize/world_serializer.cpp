@@ -15,6 +15,7 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/relations.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
+#include <mosaic/ecs/world_origin.hpp>
 
 #include <mosaic_internal/json_access.hpp>
 
@@ -26,7 +27,8 @@ MOSAIC_LOG_CATEGORY(LogSerialize, "Serialize", ::mosaic::logging::Priority::Trac
 
 constexpr u32 kWorldBlobMagic = 0x57534F4Du; /* "MOSW" little-endian */
 constexpr u32 kWorldBlobVersionV1 = 1u;
-constexpr u32 kWorldBlobVersion = 2u; /* v2 appends entity relation chunks */
+constexpr u32 kWorldBlobVersionV2 = 2u; /* appends entity relation chunks */
+constexpr u32 kWorldBlobVersion = 3u;   /* appends the origin of the world */
 constexpr u32 kInvalidSlot = U32_MAX;
 constexpr u32 kMaxEntityCount = 10'000'000u;
 constexpr u32 kMaxUnbackedEntityCount = 65'536u;
@@ -1007,6 +1009,8 @@ void SaveWorldToBlob(const ecs::World &world, const TypeRegistry &registry,
     PutBytes(body, rc.edges.data(), rc.edges.size() * sizeof(RelationEdgeSlot));
   }
 
+  PutPod(body, world.Origin());
+
   WorldBlobHeader hdr{};
   hdr.entity_count = static_cast<u32>(sorted_entities.size());
   hdr.component_chunk_count = chunk_count;
@@ -1161,7 +1165,7 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
   }
 
   std::vector<ParsedRelationChunk> relation_chunks;
-  if (hdr.format_version >= kWorldBlobVersion) {
+  if (hdr.format_version >= kWorldBlobVersionV2) {
     u32 relation_chunk_count = 0u;
     if (!ReadPod(body, cursor, relation_chunk_count)) {
       return std::unexpected(
@@ -1212,11 +1216,21 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
     }
   }
 
+  glm::dvec3 origin(0.0);
+  if (hdr.format_version >= kWorldBlobVersion) {
+    if (!ReadPod(body, cursor, origin)) {
+      return std::unexpected(Error{ErrorCategory::InvalidArgument, "Truncated world origin"});
+    }
+    if (!std::isfinite(origin.x) || !std::isfinite(origin.y) || !std::isfinite(origin.z)) {
+      return std::unexpected(Error{ErrorCategory::InvalidArgument, "Non-finite world origin"});
+    }
+  }
   if (cursor != body.size()) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "Trailing bytes in world blob"});
   }
 
   /* Pass 2: Spawn fresh entities and decode all registered component chunks. */
+  const bool into_empty_world = world.EntityCount() == 0u;
   std::vector<ecs::Entity> slot_to_entity;
   slot_to_entity.reserve(hdr.entity_count);
   for (u32 i = 0u; i < hdr.entity_count; ++i) {
@@ -1478,6 +1492,11 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
   if (!slot_to_entity.empty()) {
     world::EnsureHierarchyHooks(world);
     world.Hierarchy().NotifyDirty();
+  }
+  if (into_empty_world) {
+    world.SetOrigin(origin);
+  } else if (origin != world.Origin()) {
+    world::detail::TranslateTrees(world, slot_to_entity, glm::vec3(origin - world.Origin()));
   }
 
   return summary;

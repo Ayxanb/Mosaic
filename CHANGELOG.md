@@ -31,6 +31,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - `gfx_3d::RegisterSceneComponents`, the names that scenes use for lights, cameras and meshes.
 - Preset `win-mingw-shared-profile`: optimized engine DLLs, for an optimized editor that loads game code.
 - Editor: the UI of a playing world is drawn in the viewport and takes the pointer and the keys; "Use as Startup Scene"; new code projects can also be built as a program that runs without the editor.
+- `scene::SceneLoader` loads scenes into a running world and unloads them: reading, parsing and creating entities happen on background jobs, and the entities arrive in one frame.
+- `ecs::World::MoveEntitiesFrom` moves all entities of another world over, with their components and relations, for worlds that were filled on another thread.
+- `world::ShiftOrigin` and `World::Origin()` move the origin of the coordinates, so that `f32` positions stay precise far from where the world began. Navigation, perception, audio, the renderer and binary saves follow, physics bodies not yet; `world::OriginTracker` helps a game move positions of its own.
+- Static models get levels of detail while they load, without any work in the game: `gfx_3d::MeshAssets` makes them in the background (`MeshAssetsConfig::generate_lods`), and `GpuScene::Submit` uses them. `assets::AppendMeshLods` and `GpuScene::SetMeshLods` do the same for other meshes.
+- Moving entities have motion vectors by default, taken from `WorldTransformComponent::prev_world`, and `gfx_3d::RenderCameraDesc::world_origin` lets the renderer follow the origin of the world.
 
 ### Changed
 
@@ -52,6 +57,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - Shaders are named without the file extension: `"shaders/fade.fragment"` instead of `"shaders/fade.fragment.spv"`. This applies to `gfx::LoadShaderModule`, the `ShaderPipeline` descriptors, whose `*_spv` fields are now `*_shader`, the `shader_path` fields of the compute passes, and `ShaderHotReloader`, whose event has `name` instead of `filename`. `rhi::DeviceCaps` has the `shader_format` and `shader_extension` of the device, and `gfx::ValidateShaderBlockSizes` takes the caps.
 - An example is built only when every module it uses is enabled.
 - `engine/modules.json` lists every module with the modules it requires, and the CMake options, build order, SDK dependencies and layering check follow it. Turning a module off also turns off the modules that need it instead of failing. An RHI backend is a directory with a `backend.cmake`.
+- Waiting for a `jobsystem::Counter` runs background jobs on the waiting thread only if that counter has had some. A frame no longer stalls because the main thread picked up a texture decode or a navigation tile while it waited for something short.
+- Binary saves (`MOSW`) have version 3, which holds the origin of the world. Versions 1 and 2 still load.
+- `gfx_3d::MeshAssets::Update` looks only at entities that are new, changed or still waiting for their file, instead of every one in the world.
+- `gfx_3d::GpuCullPass` rejects objects outside the view and outside the shadow cascades on the CPU, in parallel. `out_submitted`, `LastBatchCount` and `total_indices` count only what reaches the GPU.
 
 ### Deprecated
 
@@ -67,6 +76,7 @@ These still work, and will be removed in the next minor release after this one.
 - The macros `LOG_*`, `PROFILE_*` and `REFLECT_*`; write `MOSAIC_` in front of them. Define `MOSAIC_NO_UNPREFIXED_MACROS` to leave the old names out, for example when another library has the same ones.
 - `TransformComponent::dirty`, which has no effect any more; remove the assignments.
 - `ecs::World::SparseStorage`, `ArchetypeStorageMutable`, `NotifyComponentAddedById`, `StorageOwners`, `RebindComponent` and `RemoveHooksIf`, which are internals of the engine; use `View`, `TryGet` and `Add`.
+- `gfx_3d::PrevTransformCache` and the functions that take one. Leave the argument out: the renderer takes the previous matrix from `WorldTransformComponent::prev_world`.
 
 ### Removed
 

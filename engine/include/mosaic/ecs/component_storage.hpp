@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -77,6 +78,17 @@ public:
     for (const auto &array : arrays_)
       if (array)
         array->Remove(entity.index);
+  }
+
+  /// Takes over every component of `source`; `moved` holds the owner here for each entity index
+  /// there.
+  void MoveAllFrom(ComponentStorage &source, std::span<const Entity> moved, u32 tick) {
+    for (size_t id = 0u; id < source.arrays_.size(); ++id) {
+      if (!source.arrays_[id] || source.arrays_[id]->size() == 0u)
+        continue;
+      EnsureSlot(static_cast<ComponentId>(id));
+      source.arrays_[id]->MoveAllTo(arrays_[id], moved, tick);
+    }
   }
 
   /// Deep copy; fails when a component type cannot be copied.

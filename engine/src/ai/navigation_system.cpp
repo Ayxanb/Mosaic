@@ -80,9 +80,19 @@ void NavigationSystem::Execute(ecs::SystemContext &ctx) {
   auto &world = *ctx.world;
   const f32 dt = (std::isfinite(ctx.dt) && ctx.dt > 0.0f) ? ctx.dt : 0.0f;
 
+  if (const glm::vec3 moved = origin_.Moved(world); moved != glm::vec3(0.0f)) {
+    for (auto [entity, agent] : world.View<NavMeshAgentComponent>()) {
+      agent.target -= moved;
+      for (glm::vec3 &waypoint : agent.path)
+        waypoint -= moved;
+    }
+  }
+
   /* Automatically pump asynchronous dirty-tile rebuilds before repathing so
      games never stall on manual polling. */
   TiledNavMesh *mutable_mesh = ctx.resources.TryGet<TiledNavMesh>();
+  if (mutable_mesh)
+    mutable_mesh->SetOrigin(world.Origin());
   if (mutable_mesh && mutable_mesh->IsValid() && auto_pump_navmesh) {
     (void)mutable_mesh->Pump(max_tile_dispatches_per_frame, max_tile_commits_per_frame);
   }

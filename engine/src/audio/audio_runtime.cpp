@@ -271,6 +271,17 @@ struct AudioFrame {
 };
 
 struct Runtime::Impl {
+  /* The mixer keeps the coordinates of the first origin it was given, so that nothing it plays has
+     to move with the world. */
+  mutable std::mutex origin_mutex; /* a leaf */
+  std::optional<glm::dvec3> mixer_origin;
+  glm::vec3 to_mixer{0.0f};
+
+  [[nodiscard]] glm::vec3 ToMixer() const {
+    const std::lock_guard lock(origin_mutex);
+    return to_mixer;
+  }
+
   AssetsVfs vfs = {};
   ma_context context = {};
   bool has_context = false;
@@ -1278,8 +1289,10 @@ void Runtime::Update(ecs::World &world, const glm::vec3 &listener_pos,
   /* Snapshot the listener + every source on this (simulation) thread -
      read-only over the World, zero file I/O and zero PCM decoding on the main
      thread - then hand the frame to the audio thread to apply. */
+  SetOrigin(world.Origin());
+  const glm::vec3 to_mixer = impl_->ToMixer();
   AudioFrame frame;
-  frame.listener_pos = listener_pos;
+  frame.listener_pos = listener_pos + to_mixer;
   frame.listener_fwd = listener_fwd;
   frame.listener_up = listener_up;
 
@@ -1324,11 +1337,19 @@ void Runtime::Update(ecs::World &world, const glm::vec3 &listener_pos,
         const f32 amount = occlusion->amount(occlusion->context, e, listener_pos, s.position);
         s.occlusion = std::max(s.occlusion, SanitizeOcclusion(amount));
       }
+      s.position += to_mixer;
     }
     frame.sources.push_back(std::move(s));
   }
 
   Submit(*impl_, std::move(frame));
+}
+
+void Runtime::SetOrigin(const glm::dvec3 &origin) {
+  const std::lock_guard lock(impl_->origin_mutex);
+  if (!impl_->mixer_origin)
+    impl_->mixer_origin = origin;
+  impl_->to_mixer = glm::vec3(origin - *impl_->mixer_origin);
 }
 
 VoiceHandle Runtime::PlayOneShot3D(const OneShot3DDesc &desc) {
@@ -1338,6 +1359,7 @@ VoiceHandle Runtime::PlayOneShot3D(const OneShot3DDesc &desc) {
 
   const bool should_stream = desc.stream || desc.bus == ecs::AudioBus::Music;
   QueuedOneShot play{desc, {}, {}};
+  play.desc.position += impl_->ToMixer();
 
   if (!should_stream) {
     std::lock_guard<std::mutex> lk(impl_->sources);

@@ -13,6 +13,7 @@
 #include <mosaic/base/reflect.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/system_scheduler.hpp>
+#include <mosaic/ecs/world_origin.hpp>
 
 namespace mosaic::ai {
 
@@ -107,7 +108,8 @@ MOSAIC_REFLECT_END()
 
 namespace mosaic::ai {
 
-/// Pumps the TiledNavMesh resource, repaths agents whose corridor changed and steers them.
+/// Pumps the TiledNavMesh resource, repaths agents whose corridor changed and steers them. When the
+/// origin of the world moves, the mesh and the paths of the agents follow.
 /// max_repaths_per_frame 0 means unlimited; the AI module sets 32.
 struct MOSAIC_AI_API NavigationSystem final : ecs::System {
   u32 max_repaths_per_frame = 0u;
@@ -117,6 +119,9 @@ struct MOSAIC_AI_API NavigationSystem final : ecs::System {
 
   [[nodiscard]] ecs::SystemDescription Describe() const override;
   void Execute(ecs::SystemContext &ctx) override;
+
+private:
+  world::OriginTracker origin_{};
 };
 
 } // namespace mosaic::ai

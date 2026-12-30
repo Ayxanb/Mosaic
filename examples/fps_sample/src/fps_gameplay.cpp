@@ -166,7 +166,7 @@ void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
     }
   }
 
-  mosaic::world::UpdateTransforms(world, host.FrameState().fixed_step_count, true);
+  mosaic::world::UpdateTransforms(world, host.FrameState().fixed_step_count, false);
 }
 
 void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFrameState &frame) {

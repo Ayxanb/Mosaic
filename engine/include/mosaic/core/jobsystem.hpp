@@ -19,7 +19,7 @@ void Execute(Job &);
 enum class Priority : u8 {
   High = 0,       // Frame-critical work (physics, culling, render extraction)
   Normal = 1,     // Gameplay & default simulation tasks
-  Background = 2, // Asset decode, streaming I/O, low-priority background work
+  Background = 2, // Asset decode, streaming I/O; a thread that waits for other work never runs it
   Count = 3,
 };
 
@@ -64,7 +64,9 @@ struct Counter {
   MOSAIC_CORE_API void Dispatch(u32 work_count, u32 group_size, JobFn fn,
                                 Priority priority = Priority::Normal);
   /// Blocks until the count reaches zero, running other queued jobs meanwhile on workers and the
-  /// main thread, so waiting inside a job does not deadlock.
+  /// main thread, so waiting inside a job does not deadlock. Background jobs are among them only if
+  /// this counter has had some, so that waiting for the work of a frame does not take longer than
+  /// that work.
   MOSAIC_CORE_API void Wait();
 
 private:
@@ -73,6 +75,7 @@ private:
   void WaitInternal(bool in_shutdown);
   MOSAIC_CORE_API bool FinishJob() noexcept;
   std::atomic<u64> pending{0};
+  std::atomic<bool> has_background{false};
 };
 
 /// Starts `worker_count` threads, hardware concurrency minus one (at least one) for 0. The calling

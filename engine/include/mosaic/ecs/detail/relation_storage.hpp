@@ -135,6 +135,18 @@ public:
 
   void Clear() noexcept { tables_.clear(); }
 
+  /// Adds every edge of `source`; `moved` holds the entity here for each entity index there.
+  void AddAllFrom(const RelationStorage &source, std::span<const Entity> moved) {
+    for (size_t rel = 0u; rel < source.tables_.size(); ++rel) {
+      for (const Slot &slot : source.tables_[rel].outgoing) {
+        if (!slot.owner.IsValid())
+          continue;
+        for (const Entity target : slot.peers)
+          Add(static_cast<RelationId>(rel), moved[slot.owner.index], moved[target.index]);
+      }
+    }
+  }
+
   [[nodiscard]] RelationStorage Clone() const { return *this; }
 
 private:

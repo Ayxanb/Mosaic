@@ -60,13 +60,13 @@ public:
   /// module: their callbacks live in its code.
   MOSAIC_SERIALIZE_API void UnregisterModule(u16 module_id);
 
-  [[nodiscard]] MOSAIC_SERIALIZE_API const ComponentTypeDesc *
   /// Descriptor of a component by stable name, or null.
+  [[nodiscard]] MOSAIC_SERIALIZE_API const ComponentTypeDesc *
   Find(std::string_view stable_name) const noexcept;
   /// Descriptor of a component by runtime id, or null.
   [[nodiscard]] MOSAIC_SERIALIZE_API const ComponentTypeDesc *FindById(u32 type_id) const noexcept;
-  [[nodiscard]] MOSAIC_SERIALIZE_API const RelationTypeDesc *
   /// Descriptor of a relation by stable name, or null; invalidated by registration.
+  [[nodiscard]] MOSAIC_SERIALIZE_API const RelationTypeDesc *
   FindRelation(std::string_view stable_name) const noexcept;
 
   /// In registration order.

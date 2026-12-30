@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -33,6 +34,10 @@ struct BaseSparseSet {
   virtual std::vector<Entity> &GetEntities() noexcept = 0;
   virtual const std::vector<Entity> &GetEntities() const noexcept = 0;
   [[nodiscard]] virtual Result<std::unique_ptr<BaseSparseSet>> Clone() const = 0;
+  /// Moves every component into `dst`, a set of the same type or null for a new one, as added at
+  /// `tick`. `moved` holds the owner there for each entity index here.
+  virtual void MoveAllTo(std::unique_ptr<BaseSparseSet> &dst, std::span<const Entity> moved,
+                         u32 tick) = 0;
   /// An address inside the code image that instantiated this set.
   [[nodiscard]] virtual const void *CodeAddress() const noexcept = 0;
 };
@@ -253,6 +258,18 @@ template <typename T> struct SparseSet final : BaseSparseSet {
       }
       return std::unique_ptr<BaseSparseSet>(std::make_unique<SparseSet<T>>());
     }
+  }
+
+  void MoveAllTo(std::unique_ptr<BaseSparseSet> &dst, std::span<const Entity> moved,
+                 u32 tick) override {
+    if (!dst)
+      dst = std::make_unique<SparseSet<T>>();
+    MOSAIC_CHECK(dst->element_size == sizeof(T) && dst->element_align == alignof(T),
+                 "Two component types share an id: rename one of them");
+    auto &target = static_cast<SparseSet<T> &>(*dst);
+    for (size_t slot = 0u; slot < dense.size(); ++slot)
+      target.AddWithTick(moved[entities[slot].index], tick, std::move(dense[slot]));
+    *this = SparseSet<T>{};
   }
 
   [[nodiscard]] MOSAIC_INLINE u64 GetDenseIndex(Entity e) const noexcept {

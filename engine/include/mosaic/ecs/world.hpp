@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include <glm/vec3.hpp>
+
 #include <mosaic/ecs/component_id.hpp>
 #include <mosaic/ecs/component_storage.hpp>
 #include <mosaic/ecs/component_traits.hpp>
@@ -78,6 +80,13 @@ public:
 
   /// Process-unique id of this world's contents; Clear() assigns a new one.
   [[nodiscard]] u64 InstanceId() const noexcept { return instance_id_; }
+
+  /// Where the (0, 0, 0) of this world's positions lies, in absolute metres. world::ShiftOrigin()
+  /// moves it together with what the world holds. Whoever remembers positions between frames
+  /// compares it with the value seen last.
+  [[nodiscard]] const glm::dvec3 &Origin() const noexcept { return origin_; }
+  /// Moves nothing, so meant for a world that is still empty.
+  void SetOrigin(const glm::dvec3 &origin) noexcept { origin_ = origin; }
 
   /// Change tick stamped on additions and mutable accesses; never 0. Starts at 1.
   [[nodiscard]] u32 CurrentTick() const noexcept {
@@ -154,18 +163,15 @@ public:
 
   [[nodiscard]] EntityBuilder Spawn() { return EntityBuilder(*this, Create()); }
 
-  /// Single-transition entity creation: attaches all Archetype components in
-  /// one direct archetype-table allocation (zero intermediate migrations) and
-  /// all Sparse components into their SparseSets.
   struct DefaultComponent;
 
+  /// Creates an entity with all its components at once: archetype components are placed directly in
+  /// the target archetype, without intermediate migrations.
   template <typename... Components>
     requires(sizeof...(Components) > 0u &&
              (ComponentType<std::remove_cvref_t<Components>> && ...) &&
              !(sizeof...(Components) == 1u &&
                (std::convertible_to<Components, std::span<const DefaultComponent>> && ...)))
-  /// Creates an entity with all its components at once: archetype components are placed directly in
-  /// the target archetype, without intermediate migrations.
   [[nodiscard]] Entity CreateWith(Components &&...values) {
     static_assert(sizeof...(Components) > 0u, "CreateWith requires at least one component");
     static_assert(detail::AreTypesUnique<std::remove_cvref_t<Components>...>::value,
@@ -436,8 +442,8 @@ public:
   /// Preallocates entity bookkeeping.
   void ReserveEntities(u64 count) { entities_.Reserve(count); }
 
-  /// Removes every entity, component, relation and lifecycle hook. Component ids remain, and the
-  /// change tick keeps counting so that systems' last_run_tick stays valid.
+  /// Removes every entity, component, relation and lifecycle hook. Component ids and the origin
+  /// remain, and the change tick keeps counting so that systems' last_run_tick stays valid.
   void Clear() {
     AssertNoActiveQueries("World::Clear");
     archetypes_.Clear();
@@ -450,6 +456,42 @@ public:
     on_component_removed_hooks_.clear();
     destroying_entities_.clear();
     instance_id_ = detail::NextWorldInstanceId();
+  }
+
+  /// Moves every entity of `source` here, with its components and relations, and clears `source` as
+  /// Clear() does. Its cost is that of copying the memory, so a world that another thread has
+  /// filled can join a running one within a frame. Returns the new entity for each entity index in
+  /// `source`, InvalidEntity where none was alive.
+  ///
+  /// Entity handles inside components, such as the links of HierarchyComponent, still name the old
+  /// entities. `relink`, called with what this function returns once all components have arrived,
+  /// is the place to replace them. The components count as added now, and the added hooks of this
+  /// world run after `relink`. Positions are not converted between different origins.
+  template <typename Fn> std::vector<Entity> MoveEntitiesFrom(World &source, Fn &&relink) {
+    AssertNoActiveQueries("World::MoveEntitiesFrom");
+    source.AssertNoActiveQueries("World::MoveEntitiesFrom");
+    MOSAIC_CHECK(this != &source, "ecs::World::MoveEntitiesFrom requires another world");
+    std::vector<Entity> moved;
+    for (const Entity old : source.Entities()) {
+      if (old.index >= moved.size())
+        moved.resize(static_cast<size_t>(old.index) + 1u, InvalidEntity);
+      moved[old.index] = old;
+    }
+    /* In index order, so that the order of the new entities does not depend on what the source
+       destroyed before. */
+    for (Entity &entity : moved)
+      if (entity.IsValid())
+        entity = entities_.Create();
+    archetypes_.MoveAllFrom(source.archetypes_, moved, CurrentTick());
+    sparse_.MoveAllFrom(source.sparse_, moved, CurrentTick());
+    relations_.AddAllFrom(source.relations_, moved);
+    source.Clear();
+    relink(std::span<const Entity>(moved));
+    RunAddedHooks(moved);
+    return moved;
+  }
+  std::vector<Entity> MoveEntitiesFrom(World &source) {
+    return MoveEntitiesFrom(source, [](std::span<const Entity>) {});
   }
 
   /// Attaches T, constructed from `args`. A dead entity or an already attached T is fatal, as is a
@@ -765,8 +807,8 @@ public:
   [[nodiscard]] HierarchyCache &Hierarchy() noexcept { return hierarchy_; }
   [[nodiscard]] const HierarchyCache &Hierarchy() const noexcept { return hierarchy_; }
 
-  /// Copies entities, components, relations and the tick; hooks are left to CopyHooks. Fails when a
-  /// component type cannot be copied.
+  /// Copies entities, components, relations, tick and origin; hooks are left to CopyHooks. Fails
+  /// when a component type cannot be copied.
   [[nodiscard]] Result<World> CloneEntityState() const {
     Result<detail::ArchetypeStorage> cloned_archetypes = archetypes_.Clone();
     if (!cloned_archetypes)
@@ -781,6 +823,7 @@ public:
     copy.relations_ = relations_.Clone();
     copy.world_tick_ = CurrentTick();
     copy.swept_tick_ = swept_tick_;
+    copy.origin_ = origin_;
     return copy;
   }
 
@@ -826,6 +869,23 @@ private:
       hook.fn(*this, entity, hook.user_data);
     }
     return true;
+  }
+
+  void RunAddedHooks(std::span<const Entity> entities) {
+    std::vector<ComponentId> ids;
+    for (const auto &[id, hooks] : on_component_added_hooks_)
+      if (!hooks.empty())
+        ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    const u64 start_instance_id = instance_id_;
+    for (const ComponentId id : ids) {
+      for (const Entity entity : entities) {
+        if (instance_id_ != start_instance_id)
+          return;
+        if (HasById(entity, id))
+          InvokeComponentHooks(on_component_added_hooks_, id, entity, true);
+      }
+    }
   }
 
   template <ComponentType T, typename... Args>
@@ -916,6 +976,7 @@ private:
   std::unordered_map<ComponentId, std::vector<HookEntry>> on_component_added_hooks_;
   std::unordered_map<ComponentId, std::vector<HookEntry>> on_component_removed_hooks_;
   std::vector<Entity> destroying_entities_;
+  glm::dvec3 origin_{0.0};
   u64 instance_id_ = 0u;
   mutable u32 world_tick_ = 1u;
   u32 swept_tick_ = 1u;

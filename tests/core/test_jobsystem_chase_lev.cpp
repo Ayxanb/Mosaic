@@ -107,6 +107,51 @@ TEST_CASE("JobSystem supports all priority lanes and main-thread pinned queue") 
   CHECK(main_ran.load() == 8);
 }
 
+TEST_CASE("Waiting for frame work never runs a background job on the waiting thread") {
+  const ScopedJobSystem pool(2);
+
+  /* One worker is held by a background job and the other by the frame's, so that only the waiting
+     thread could take the queued background job. */
+  std::atomic<bool> release{false};
+  std::atomic<bool> held{false};
+  std::atomic<bool> started{false};
+  std::atomic<bool> ran_on_main{false};
+  std::atomic<int> background_ran{0};
+  jobsystem::Counter background;
+  background.Submit(
+      [&](const jobsystem::JobArgs &) {
+        held.store(true);
+        while (!release.load())
+          std::this_thread::yield();
+      },
+      jobsystem::Priority::Background);
+  while (!held.load())
+    std::this_thread::yield();
+
+  jobsystem::Counter frame;
+  frame.Submit([&](const jobsystem::JobArgs &) {
+    started.store(true);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  });
+  while (!started.load())
+    std::this_thread::yield();
+  for (int i = 0; i < 4; ++i) {
+    background.Submit(
+        [&](const jobsystem::JobArgs &) {
+          if (jobsystem::IsMainThread())
+            ran_on_main.store(true);
+          background_ran.fetch_add(1);
+        },
+        jobsystem::Priority::Background);
+  }
+  frame.Wait();
+  CHECK_FALSE(ran_on_main.load());
+
+  release.store(true);
+  background.Wait();
+  CHECK(background_ran.load() == 4);
+}
+
 #if defined(MOSAIC_ENABLE_PHYSICS) && MOSAIC_ENABLE_PHYSICS
 TEST_CASE("Jolt Physics steps cleanly through the central Chase-Lev job system") {
   const ScopedJobSystem pool(2);

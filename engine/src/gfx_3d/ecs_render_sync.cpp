@@ -20,54 +20,56 @@ namespace {
   return fallback;
 }
 
+[[nodiscard]] bool IsDrawable(const ecs::RenderMeshRefComponent &ref) noexcept {
+  return ref.visible && ref.mesh.IsValid() && ref.material.IsValid();
+}
+
+[[nodiscard]] RenderObject MakeRenderObject(const ecs::RenderMeshRefComponent &ref,
+                                            const glm::mat4 &model) noexcept {
+  return {
+      .model = model,
+      .mesh = ref.mesh,
+      .material = ref.material,
+      .casts_shadow = ref.casts_shadow,
+      .layer_mask = ref.layer_mask,
+  };
+}
+
 } /* namespace */
 
-u32 EcsRenderSync::SubmitRenderables(ecs::World &world, GpuScene &scene, bool clear_queue,
-                                     PrevTransformCache *prev_cache) {
+u32 EcsRenderSync::SubmitRenderables(ecs::World &world, GpuScene &scene, bool clear_queue) {
   if (clear_queue) {
     scene.ClearQueue();
   }
-  if (prev_cache != nullptr) {
-    prev_cache->curr_models.clear();
-  }
-
-  auto emit_object = [&](ecs::Entity entity, const ecs::RenderMeshRefComponent &ref,
-                         const glm::mat4 &model) {
-    RenderObject obj{
-        .model = model,
-        .mesh = ref.mesh,
-        .material = ref.material,
-        .casts_shadow = ref.casts_shadow,
-        .layer_mask = ref.layer_mask,
-    };
-    if (prev_cache != nullptr) {
-      const u64 key = static_cast<u64>(entity.index) | (static_cast<u64>(entity.version) << 32u);
-      if (const auto it = prev_cache->prev_models.find(key); it != prev_cache->prev_models.end()) {
-        obj.prev_model = it->second;
-        obj.has_prev_model = true;
-      }
-      prev_cache->curr_models[key] = model;
-    }
-    scene.Submit(obj);
-  };
 
   u32 submitted = 0u;
   /* Fast path: entities with precomputed WorldTransformComponent. */
   for (auto [entity, ref, wt] :
        world.View<const ecs::RenderMeshRefComponent, const ecs::WorldTransformComponent>()) {
-    if (!ref.visible || !ref.mesh.IsValid() || !ref.material.IsValid()) {
-      continue;
+    const bool moved = wt.prev_world != wt.world;
+    if (IsDrawable(ref)) {
+      RenderObject obj = MakeRenderObject(ref, wt.world);
+      /* The identity is what prev_world holds before the first update of a new entity, which would
+         streak in from the origin. */
+      if (moved && wt.prev_world != glm::mat4{1.0f}) {
+        obj.prev_model = wt.prev_world;
+        obj.has_prev_model = true;
+      }
+      scene.Submit(obj);
+      ++submitted;
     }
-    emit_object(entity, ref, wt.world);
-    ++submitted;
+    if (moved) {
+      if (auto *drawn = world.TryGetUnmarked<ecs::WorldTransformComponent>(entity)) {
+        drawn->prev_world = drawn->world;
+      }
+    }
   }
 
   /* Fallback for renderables without a WorldTransformComponent. */
-  for (auto [entity, ref] : world.View<const ecs::RenderMeshRefComponent>()) {
-    if (world.Has<ecs::WorldTransformComponent>(entity)) {
-      continue;
-    }
-    if (!ref.visible || !ref.mesh.IsValid() || !ref.material.IsValid()) {
+  for (auto [entity, ref] :
+       world
+           .View<const ecs::RenderMeshRefComponent, ecs::Without<ecs::WorldTransformComponent>>()) {
+    if (!IsDrawable(ref)) {
       continue;
     }
 
@@ -75,16 +77,16 @@ u32 EcsRenderSync::SubmitRenderables(ecs::World &world, GpuScene &scene, bool cl
     if (const auto *tr = world.TryGetConst<ecs::TransformComponent>(entity)) {
       model = ComposeLocalMatrix(*tr);
     }
-    emit_object(entity, ref, model);
+    scene.Submit(MakeRenderObject(ref, model));
     ++submitted;
   }
 
-  if (prev_cache != nullptr) {
-    prev_cache->prev_models.swap(prev_cache->curr_models);
-    prev_cache->curr_models.clear();
-  }
-
   return submitted;
+}
+
+u32 EcsRenderSync::SubmitRenderables(ecs::World &world, GpuScene &scene, bool clear_queue,
+                                     PrevTransformCache * /*prev_cache*/) {
+  return SubmitRenderables(world, scene, clear_queue);
 }
 
 u32 EcsRenderSync::ExtractLights(ecs::World &world, std::vector<GpuLight> &out_lights,
@@ -221,18 +223,28 @@ bool EcsRenderSync::ExtractActiveCamera(ecs::World &world, f32 aspect,
   out_camera.fovy_rad = best_cam->fov;
   out_camera.near_z = best_cam->near_plane;
   out_camera.far_z = best_cam->far_plane;
+  out_camera.world_origin = world.Origin();
   return true;
 }
 
 EcsSyncStats EcsRenderSync::SyncFrame(ecs::World &world, GpuScene &scene,
                                       std::vector<GpuLight> &out_lights, f32 aspect,
-                                      EcsFrameInputs &out_frame, PrevTransformCache *prev_cache) {
+                                      EcsFrameInputs &out_frame) {
   EcsSyncStats stats{};
-  stats.renderables_submitted = SubmitRenderables(world, scene, true, prev_cache);
+  stats.renderables_submitted = SubmitRenderables(world, scene, true);
   stats.lights_extracted = ExtractLightsAndSun(world, out_lights, out_frame.sun, true);
   stats.camera_found = ExtractActiveCamera(world, aspect, out_frame.camera);
+  /* A game that fills in its own camera still gets the origin that it is relative to. */
+  out_frame.camera.world_origin = world.Origin();
   out_frame.lights = std::span<const GpuLight>(out_lights);
   return stats;
+}
+
+EcsSyncStats EcsRenderSync::SyncFrame(ecs::World &world, GpuScene &scene,
+                                      std::vector<GpuLight> &out_lights, f32 aspect,
+                                      EcsFrameInputs &out_frame,
+                                      PrevTransformCache * /*prev_cache*/) {
+  return SyncFrame(world, scene, out_lights, aspect, out_frame);
 }
 
 } /* namespace mosaic::gfx_3d */

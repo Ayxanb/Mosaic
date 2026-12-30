@@ -150,6 +150,8 @@ struct NavRaycastHit {
 };
 
 struct TiledNavMeshConfig {
+  /// The ecs::World::Origin() that world_bounds, and all positions before SetOrigin(), refer to.
+  glm::dvec3 origin{0.0};
   world::AABB world_bounds{.min = {-64.0f, -16.0f, -64.0f}, .max = {64.0f, 48.0f, 64.0f}};
   i32 tile_size = 32; // voxels per tile edge
   u32 max_tiles = 1024u;
@@ -170,8 +172,8 @@ struct TiledNavMeshStats {
 
 /// Move-only tiled navmesh. Edits mark tiles dirty, background jobs rebuild them and
 /// CommitCompletedTiles swaps them in. Members are internally locked, so queries are safe from
-/// workers during builds; moving or destroying it is not. A default-constructed or moved-from mesh
-/// ignores edits and finds nothing.
+/// workers during builds; SetOrigin(), moving or destroying it is not. A default-constructed or
+/// moved-from mesh ignores edits and finds nothing.
 class TiledNavMesh {
 public:
   MOSAIC_AI_API TiledNavMesh() noexcept;
@@ -184,6 +186,10 @@ public:
   [[nodiscard]] MOSAIC_AI_API static Result<TiledNavMesh> Create(const TiledNavMeshConfig &cfg);
 
   [[nodiscard]] bool IsValid() const noexcept { return impl_ != nullptr; }
+
+  /// Every position passed in or handed out from now on refers to this ecs::World::Origin().
+  /// Nothing is rebuilt. NavigationSystem keeps it up to date.
+  MOSAIC_AI_API void SetOrigin(const glm::dvec3 &origin) noexcept;
 
   /// Sets the geometry source, replacing static geometry. Does not mark tiles dirty.
   MOSAIC_AI_API void SetGeometryProvider(NavGeometryProvider provider);

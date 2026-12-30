@@ -130,6 +130,8 @@ A material file is a JSON object with the fields of `gfx_3d::MaterialAsset`, all
 
 `Reload(path)` reads a changed file again, and `SetMaterial` shows values that are still being edited. `Unload(world)` releases what the world no longer names.
 
+Meshes from 1024 triangles up also get up to three coarser levels of detail while they load, and each frame draws the coarsest one whose error stays small on the screen. Skinned meshes, built-in shapes and instanced batches always use the full mesh. `MeshAssetsConfig::generate_lods = false` turns it off; for meshes you upload yourself, call `assets::AppendMeshLods` before `UploadMesh` and hand its result to `GpuScene::SetMeshLods`.
+
 ### Meshes made while running
 
 Terrain and other geometry that no file has goes into an `ecs::RuntimeMeshComponent`, beside a `MeshAssetComponent` that gives the material. It works the same in the editor's play mode and needs no GPU device:
