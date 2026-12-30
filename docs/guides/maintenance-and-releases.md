@@ -19,7 +19,7 @@ Vendored code lives under `engine/vendor/`. Fetched code is pinned in `cmake/dep
 | nlohmann/json | 3.11.3 | `engine/vendor/nlohmann/` |
 | cgltf | 1.15 | `engine/vendor/cgltf/` |
 | Vulkan Memory Allocator | 3.3.0 | `engine/vendor/vma/` |
-| miniaudio | 0.11.25 | `engine/vendor/miniaudio/` |
+| miniaudio | 0.11.26 | `engine/vendor/miniaudio/` |
 | stb_image, stb_image_write | 2.30, 1.16 | `engine/vendor/stb/include/` |
 | stb_truetype (Dear ImGui variant) | 1.26 | `engine/vendor/stb/include/imstb_truetype.h` |
 | stb_vorbis | 1.25 | `engine/vendor/stb/stb_vorbis.c` |
