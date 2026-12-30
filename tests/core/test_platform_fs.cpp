@@ -3,7 +3,10 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include <atomic>
+#include <chrono>
 #include <filesystem>
+#include <fstream>
+#include <mutex>
 #include <thread>
 
 using namespace mosaic;
@@ -183,13 +186,41 @@ TEST_CASE("platform::fs WriteFileAtomic takes relative paths and replaces the ol
   fs::remove_all(root, ec);
 }
 
+TEST_CASE("platform::fs WriteFileAtomic outlasts a program that has the older file open briefly") {
+  const fs::path dir = TempDir();
+  const fs::path target = dir / "state.bin";
+  const std::string older = "older";
+  const std::string newer = "newer content";
+  REQUIRE(platform::fs::WriteFileAtomic(target, std::as_bytes(std::span{older})));
+
+  /* On Windows a stream does not share deletion, so that nothing can replace the file. */
+  std::ifstream held(target, std::ios::binary);
+  REQUIRE(held.is_open());
+  std::thread release([&] {
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    held.close();
+  });
+  const VoidResult written = platform::fs::WriteFileAtomic(target, std::as_bytes(std::span{newer}));
+  release.join();
+  INFO((written ? std::string() : written.error().message));
+  CHECK(written.has_value());
+  std::string text;
+  REQUIRE(platform::fs::ReadTextFile(target, &text));
+  CHECK(text == newer);
+  CHECK(std::distance(fs::directory_iterator(dir), fs::directory_iterator()) == 1);
+
+  std::error_code ec;
+  fs::remove_all(dir, ec);
+}
+
 TEST_CASE("platform::fs WriteFileAtomic handles concurrent writers to the same path cleanly") {
   const fs::path dir = TempDir();
   const fs::path target = dir / "shared_state.bin";
 
   constexpr int kThreads = 8;
   constexpr int kIters = 20;
-  std::atomic<u32> failures{0u};
+  std::mutex errors_mutex;
+  std::string errors;
   std::vector<std::thread> writers;
   writers.reserve(kThreads);
 
@@ -199,8 +230,9 @@ TEST_CASE("platform::fs WriteFileAtomic handles concurrent writers to the same p
       const std::string payload(512u, fill);
       const auto bytes = std::as_bytes(std::span{payload.data(), payload.size()});
       for (int i = 0; i < kIters; ++i) {
-        if (!platform::fs::WriteFileAtomic(target, bytes)) {
-          failures.fetch_add(1u, std::memory_order_relaxed);
+        if (const VoidResult written = platform::fs::WriteFileAtomic(target, bytes); !written) {
+          const std::lock_guard lock(errors_mutex);
+          errors += written.error().message + "\n";
         }
       }
     });
@@ -208,7 +240,7 @@ TEST_CASE("platform::fs WriteFileAtomic handles concurrent writers to the same p
   for (auto &th : writers)
     th.join();
 
-  CHECK(failures.load() == 0u);
+  CHECK(errors == "");
 
   std::string final_text;
   REQUIRE(platform::fs::ReadTextFile(target, &final_text));

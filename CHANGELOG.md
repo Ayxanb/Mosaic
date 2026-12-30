@@ -77,6 +77,7 @@ These still work, and will be removed in the next minor release after this one.
 
 ### Fixed
 
+- `platform::fs::WriteFileAtomic` on Windows waits up to half a second for a program, such as a virus scanner, that has the older file open. Before, saving could fail at random.
 - Editor: a `library` in `game.json` with a drive letter is refused on Linux too, not only on Windows.
 - Editor: it compiles on Linux with GCC 14.
 - Components, resources, services and events whose types have the same name in the anonymous namespaces of two files no longer share an id and corrupt each other. An ECS component id that is reused with another size or alignment aborts.
