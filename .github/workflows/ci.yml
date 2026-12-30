@@ -283,7 +283,6 @@ jobs:
           if ($proc.ExitCode -ne 0) {
             throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
           }
-          Remove-Item -Force $installer
           if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
             throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
           }
@@ -349,7 +348,6 @@ jobs:
           if ($proc.ExitCode -ne 0) {
             throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
           }
-          Remove-Item -Force $installer
           if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
             throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
           }
@@ -440,7 +438,6 @@ jobs:
           if ($proc.ExitCode -ne 0) {
             throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
           }
-          Remove-Item -Force $installer
           if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
             throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
           }
@@ -499,7 +496,6 @@ jobs:
           if ($proc.ExitCode -ne 0) {
             throw "Vulkan SDK installer exited with code $($proc.ExitCode)"
           }
-          Remove-Item -Force $installer
           if (-not (Test-Path "$sdkDir\Include\vulkan\vulkan_core.h")) {
             throw "Vulkan SDK headers missing at $sdkDir\Include\vulkan\vulkan_core.h"
           }
