@@ -43,6 +43,9 @@ CONSUMER_EXES: dict[str, str] = {
     "mosaic-game": "mosaic_game",
 }
 
+# Consumers that are also installed as a player would get them, and run there.
+SHIPPED = ("standalone", *CONSUMER_SOURCES)
+
 # Consumers that open a window. They end by themselves and save a screenshot with WINDOWED_ARGS.
 WINDOWED = ("mosaic-game",)
 WINDOWED_ARGS = ("--max-frames", "30", "--screenshot", "shot.png", "--screenshot-frame", "20")
@@ -265,7 +268,7 @@ def verify_prefix(
             *toolchain,
         )
         run("cmake", "--build", out, "--parallel", "3")
-        if name in CONSUMER_SOURCES:
+        if name in SHIPPED:
             verify_shipped(name, out, work / f"dist-{name}", suffix, windowed)
         else:
             # A SHARED SDK keeps its DLLs in bin/; elsewhere the build RPATH finds them.

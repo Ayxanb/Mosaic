@@ -148,7 +148,9 @@ namespace fs = std::filesystem;
       "\n"
       "# The project as a program of its own, without the editor. Not part of the usual build:\n"
       "#   cmake --build --preset dev --target standalone\n"
-      "# makes standalone/ in the build directory, which has all that it needs to run.\n"
+      "# makes standalone/ in the build directory, to try it. After that,\n"
+      "#   cmake --install build/dev --prefix dist\n"
+      "# writes a folder that runs on another computer.\n"
       "if(TARGET mosaic::standalone)\n"
       "  add_executable(standalone EXCLUDE_FROM_ALL ${{GAME_SOURCES}} standalone/main.cpp)\n"
       "  set_target_properties(standalone PROPERTIES\n"
@@ -158,7 +160,7 @@ namespace fs = std::filesystem;
       "  target_compile_options(standalone PRIVATE $<TARGET_PROPERTY:game,COMPILE_OPTIONS>)\n"
       "  target_link_libraries(standalone PRIVATE\n"
       "    $<TARGET_PROPERTY:game,LINK_LIBRARIES> mosaic::standalone)\n"
-      "  mosaic_deploy_app(standalone PROJECT \"${{CMAKE_CURRENT_SOURCE_DIR}}\")\n"
+      "  mosaic_add_game_content(standalone PROJECT \"${{CMAKE_CURRENT_SOURCE_DIR}}\")\n"
       "endif()\n",
       source_dir, source_dir, source_dir);
 }

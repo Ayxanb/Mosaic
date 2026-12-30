@@ -113,10 +113,12 @@ should begin with, choose "Use as Startup Scene", and run in the project directo
 ```powershell
 cmake --preset dev
 cmake --build --preset dev --target standalone
+cmake --install build/dev --prefix dist
 ```
 
-`build/dev/standalone/` then has the program and all it needs. For a release, configure another build
-directory with `CMAKE_BUILD_TYPE=Release` and a static SDK (`win-mingw-shipping`) in `CMAKE_PREFIX_PATH`.
+`build/dev/standalone/` then has the program, to try it, and `dist/` is the folder to give to others, with
+the libraries it loads and Mosaic's license notices. For a release, configure another build directory with
+`CMAKE_BUILD_TYPE=Release` and a static SDK (`win-mingw-shipping`) in `CMAKE_PREFIX_PATH`.
 A code project made by an earlier version lacks the target; copy it from the `CMakeLists.txt` of a new one.
 
 The editor asks once, in every run, before it loads a project's library or runs its build commands, and
