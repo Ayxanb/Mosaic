@@ -48,7 +48,7 @@ Runnable onboarding and playable samples built with the Mosaic engine. All compi
 ./build/linux-vulkan-debug/bin/mosaic_hello_2d
 ```
 
-Graphical samples support `--screenshot <file.png>` for frame capture (for example, to generate documentation previews under `docs/media/`).
+Graphical samples support `--screenshot <file.png>` for frame capture.
 
 ## Sample Controls (`fps_sample` & `tps_sample`)
 

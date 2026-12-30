@@ -64,7 +64,7 @@ Pushing a tag starts `.github/workflows/release.yml`, which builds, checks and p
 1. Start from a clean `main` with green CI.
 2. Set the version in `VERSION`.
 3. In [CHANGELOG.md](../../CHANGELOG.md), rename `## [Unreleased]` to `## [x.y.z] - YYYY-MM-DD` and add a new empty `## [Unreleased]` above it. Check that every breaking change has migration steps.
-4. For a new minor version (or major, from 1.0.0), update `host_api` in the engine pack, the sample packs and the documentation. The built-in modules use `mosaic::HostApiRange()` and need no edit.
+4. For a new minor version (or major, from 1.0.0), update `host_api` in the engine pack, the editor's packs, the sample and template packs and the documentation, and the version in every `find_package(Mosaic x.y)`: in `editor/`, `templates/`, `tests/sdk_consumers/`, and the project files that `editor/src/modules/editor_core/code_project.cpp` writes. `git grep` for the old version finds the rest. The built-in modules use `mosaic::HostApiRange()` and need no edit.
 5. Remove declarations whose [deprecation period](../reference/versioning-and-abi.md#deprecation) has ended.
 6. Refresh `THIRD_PARTY_LICENSES.md`.
 7. Run `python scripts/verify.py --checks-only`, then the Windows presets `win-mingw-debug`, `win-mingw-headless` and `win-mingw-shared-debug`, and on Linux the presets CI runs.

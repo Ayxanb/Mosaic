@@ -17,7 +17,7 @@ Directions planned beyond `0.2.0` (subject to Manifesto axioms—one stack per c
 - **Networking.** Built-in transport and state replication module(s) layered over the existing headless server runtime (`examples/dedicated_server`).
 - **Additional RHI backends.** Native Direct3D 12 and Metal backends consuming the DXIL and Metal shaders `mosaic-cook` already compiles.
 - **Platform expansion.** CI-verified macOS (MoltenVK / Metal) and console ports.
-- **Editor evolution.** Continued expansion of [`editor/`](../editor/README.md) over the public SDK (graph zoom, dockable build output, GPU timing correlation with frame-graph passes, and Linux/macOS editor CI).
+- **Editor evolution.** Continued expansion of [`editor/`](../editor/README.md) over the public SDK (dockable build output, GPU timing correlation with frame-graph passes, and Linux/macOS editor CI).
 
 ## Criteria for 1.0.0
 
