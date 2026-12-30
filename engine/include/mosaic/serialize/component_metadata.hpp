@@ -55,9 +55,9 @@ enum class ComponentFieldType : u8 {
   EntityRef, // ecs::Entity
   String,    // std::string
   Path,      // std::string hinted as a path; encoded like String
-  Blob,      // trivially-copyable fallback (un-REFLECT_ENUM'd enums, small structs)
-  Enum,      // a REFLECT_ENUM'd enum - serialized by enumerator NAME hash, not raw
-             // value, so reordering the REFLECT_ENUM list can never change what a
+  Blob,      // trivially-copyable fallback (un-MOSAIC_REFLECT_ENUM'd enums, small structs)
+  Enum,      // a MOSAIC_REFLECT_ENUM'd enum - serialized by enumerator NAME hash, not raw
+             // value, so reordering the MOSAIC_REFLECT_ENUM list can never change what a
              // saved value deserializes to (see enum_hash/enum_from_hash below).
   AssetRef,  // Bare 128-bit AssetGuid. Resolving AssetRef wrappers use the blob
              // codec.
@@ -87,13 +87,13 @@ struct ComponentFieldDesc {
   bool (*array_read)(void *field_ptr, const u8 *data, u64 size,
                      const ecs::codec::CodecEntityRemap *remap) = nullptr;
 
-  /// Enum fields only: FNV-1a 64 hash of the current value's REFLECT_ENUM name
+  /// Enum fields only: FNV-1a 64 hash of the current value's MOSAIC_REFLECT_ENUM name
   /// (0 if the value has no registered name), and the reverse - write the value
   /// whose name hashes to `hash`, leaving the field untouched if nothing
   /// matches. Null for non-enum fields.
   u64 (*enum_hash)(const void *field_ptr) = nullptr;
   void (*enum_from_hash)(void *field_ptr, u64 hash) = nullptr;
-  /// Enum fields and lists of enums: every REFLECT_ENUM name in declaration order.
+  /// Enum fields and lists of enums: every MOSAIC_REFLECT_ENUM name in declaration order.
   /// ComponentNameHash of a name is the hash the two functions above use.
   std::vector<std::string> enumerators;
   /// std::vector fields only: the JSON form of a new element. Fails when elements have none.

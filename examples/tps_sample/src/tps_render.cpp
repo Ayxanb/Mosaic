@@ -369,7 +369,7 @@ void RunOnRender(TpsSampleState &state, mosaic::RuntimeHost &host,
     return;
   }
   {
-    PROFILE_SCOPE("TpsSample::Render");
+    MOSAIC_PROFILE_SCOPE("TpsSample::Render");
     auto &rhi = *state.rhi;
     auto &world = state.ecs_runtime.GetWorld();
     const u32 sw_w = state.render_ctx.Width();

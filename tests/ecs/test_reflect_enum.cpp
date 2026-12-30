@@ -12,12 +12,12 @@ using mosaic::EnumValue;
 
 /* Non-contiguous values on purpose: lookups must be by value, not by index. */
 enum class Color : u8 { Red = 0, Green = 5, Blue = 200 };
-REFLECT_ENUM(Color, Red, Green, Blue)
+MOSAIC_REFLECT_ENUM(Color, Red, Green, Blue)
 
-/* An enum without REFLECT_ENUM stays "not reflected". */
+/* An enum without MOSAIC_REFLECT_ENUM stays "not reflected". */
 enum class Unregistered : u8 { A, B };
 
-TEST_CASE("REFLECT_ENUM exposes entries and reflected flag") {
+TEST_CASE("MOSAIC_REFLECT_ENUM exposes entries and reflected flag") {
   CHECK(EnumReflect<Color>::reflected);
   CHECK(EnumReflect<Color>::Entries().size() == 3);
   CHECK_FALSE(EnumReflect<Unregistered>::reflected);
@@ -52,23 +52,23 @@ TEST_CASE("EnumValue rejects unknown names and leaves the output untouched") {
   CHECK(u == Unregistered::B);
 }
 
-/* Two REFLECT_ENUM'd types with the same enumerator NAMES but different
-   ordinals - stands in for a REFLECT_ENUM list reordered between builds (the
+/* Two MOSAIC_REFLECT_ENUM'd types with the same enumerator NAMES but different
+   ordinals - stands in for a MOSAIC_REFLECT_ENUM list reordered between builds (the
    exact scenario the REFLECTED codec's enum-by-name storage exists to survive).
  */
 enum class RankA : u8 { Bronze = 0, Silver = 1, Gold = 2 };
-REFLECT_ENUM(RankA, Bronze, Silver, Gold)
+MOSAIC_REFLECT_ENUM(RankA, Bronze, Silver, Gold)
 enum class RankB : u8 { Gold = 0, Silver = 1, Bronze = 2 };
-REFLECT_ENUM(RankB, Gold, Silver, Bronze)
+MOSAIC_REFLECT_ENUM(RankB, Gold, Silver, Bronze)
 
 struct RankHolderA {
   RankA rank = RankA::Bronze;
 };
-REFLECT_COMPONENT(RankHolderA, rank)
+MOSAIC_REFLECT_COMPONENT(RankHolderA, rank)
 struct RankHolderB {
   RankB rank = RankB::Bronze;
 };
-REFLECT_COMPONENT(RankHolderB, rank)
+MOSAIC_REFLECT_COMPONENT(RankHolderB, rank)
 
 TEST_CASE("Reflected enum fields hash by name, immune to enumerator reordering") {
   using mosaic::serialize::ComponentFieldType;

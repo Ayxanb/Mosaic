@@ -36,14 +36,14 @@ struct CrowdAgentComponent {
 
 } // namespace mosaic::ai
 
-REFLECT_BEGIN(::mosaic::ai::CrowdAgentComponent)
-REFLECT_FIELD(radius)
-REFLECT_FIELD(max_speed)
-REFLECT_FIELD(neighbor_radius)
-REFLECT_FIELD(avoidance_weight)
-REFLECT_FIELD(group_mask)
-REFLECT_FIELD(active)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ai::CrowdAgentComponent)
+MOSAIC_REFLECT_FIELD(radius)
+MOSAIC_REFLECT_FIELD(max_speed)
+MOSAIC_REFLECT_FIELD(neighbor_radius)
+MOSAIC_REFLECT_FIELD(avoidance_weight)
+MOSAIC_REFLECT_FIELD(group_mask)
+MOSAIC_REFLECT_FIELD(active)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ai {
 
@@ -64,14 +64,14 @@ struct PerceptionComponent {
 
 } // namespace mosaic::ai
 
-REFLECT_BEGIN(::mosaic::ai::PerceptionComponent)
-REFLECT_FIELD(sight_range)
-REFLECT_FIELD(sight_half_angle_rad)
-REFLECT_FIELD(hearing_range)
-REFLECT_FIELD(team_id)
-REFLECT_FIELD(target_team_mask)
-REFLECT_FIELD(memory_duration)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ai::PerceptionComponent)
+MOSAIC_REFLECT_FIELD(sight_range)
+MOSAIC_REFLECT_FIELD(sight_half_angle_rad)
+MOSAIC_REFLECT_FIELD(hearing_range)
+MOSAIC_REFLECT_FIELD(team_id)
+MOSAIC_REFLECT_FIELD(target_team_mask)
+MOSAIC_REFLECT_FIELD(memory_duration)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ai {
 
@@ -85,11 +85,11 @@ struct PerceptionTargetComponent {
 
 } // namespace mosaic::ai
 
-REFLECT_BEGIN(::mosaic::ai::PerceptionTargetComponent)
-REFLECT_FIELD(team_id)
-REFLECT_FIELD(noise_radius)
-REFLECT_FIELD(detectable)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ai::PerceptionTargetComponent)
+MOSAIC_REFLECT_FIELD(team_id)
+MOSAIC_REFLECT_FIELD(noise_radius)
+MOSAIC_REFLECT_FIELD(detectable)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ai {
 

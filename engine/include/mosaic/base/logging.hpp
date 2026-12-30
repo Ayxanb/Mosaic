@@ -1,7 +1,7 @@
 #pragma once
 
 // Leveled, categorized std::format logging interface: Priority, LogCategory,
-// the LOG_* macros, Flush(), lock-free crash breadcrumbs, and the declarations
+// the MOSAIC_LOG_* macros, Flush(), lock-free crash breadcrumbs, and the declarations
 // of Initialize/Shutdown, the file sink, level specs and the category registry.
 // The sinks are implemented in mosaic::core.
 //
@@ -9,11 +9,11 @@
 // scope with MOSAIC_LOG_CATEGORY and log through it:
 //
 // MOSAIC_LOG_CATEGORY(LogAudio, "Audio", ::mosaic::logging::Priority::Trace);
-// LOG_WARN(LogAudio, "Device lost; continuing in silent mode");
+// MOSAIC_LOG_WARN(LogAudio, "Device lost; continuing in silent mode");
 //
 // Format strings are compile-time checked std::format_string literals. Text
 // that is already formatted (driver messages, OS error strings) goes through
-// LOG_TEXT. Messages carry no trailing newline.
+// MOSAIC_LOG_TEXT. Messages carry no trailing newline.
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 #include <mosaic/base/path_arg.hpp>
@@ -176,8 +176,8 @@ MOSAIC_BASE_API void LogV(const LogCategory &cat, Priority priority, SourceLoc l
 MOSAIC_BASE_API void LogText(const LogCategory &cat, Priority priority, SourceLoc loc,
                              std::string_view text);
 
-/// Flushes every sink, runs the fatal hook (crash dump) and aborts. Called by LOG_FATAL after the
-/// message is enqueued.
+/// Flushes every sink, runs the fatal hook (crash dump) and aborts. Called by MOSAIC_LOG_FATAL
+/// after the message is enqueued.
 [[noreturn]] MOSAIC_BASE_API void FatalTerminate() noexcept;
 
 /// Returns true at most once per `interval_ms` for the call site owning `last_ms` (steady clock,
@@ -208,7 +208,7 @@ void LogFormatted(const LogCategory &cat, Priority priority, SourceLoc loc,
   } while (0)
 
 /// Already-formatted text (e.g. a driver-supplied message).
-#define LOG_TEXT(cat, priority, text)                                                              \
+#define MOSAIC_LOG_TEXT(cat, priority, text)                                                       \
   do {                                                                                             \
     if ((cat).IsEnabled(priority)) {                                                               \
       ::mosaic::logging::detail::LogText(                                                          \
@@ -218,7 +218,7 @@ void LogFormatted(const LogCategory &cat, Priority priority, SourceLoc loc,
   } while (0)
 
 /// Logs the first time this call site is reached while enabled; later hits are dropped.
-#define LOG_ONCE(cat, priority, fmt, ...)                                                          \
+#define MOSAIC_LOG_ONCE(cat, priority, fmt, ...)                                                   \
   do {                                                                                             \
     static ::std::atomic<bool> mosaic_log_once_fired_{false};                                      \
     if ((cat).IsEnabled(priority) &&                                                               \
@@ -230,7 +230,7 @@ void LogFormatted(const LogCategory &cat, Priority priority, SourceLoc loc,
   } while (0)
 
 /// Logs at most once every `seconds` for this call site.
-#define LOG_EVERY_SEC(cat, priority, seconds, fmt, ...)                                            \
+#define MOSAIC_LOG_EVERY_SEC(cat, priority, seconds, fmt, ...)                                     \
   do {                                                                                             \
     static ::std::atomic<::u64> mosaic_log_last_ms_{0u};                                           \
     if ((cat).IsEnabled(priority) &&                                                               \
@@ -245,24 +245,24 @@ void LogFormatted(const LogCategory &cat, Priority priority, SourceLoc loc,
 /// Trace and Debug compile out of release builds (the compile-time ceiling); Info and above are
 /// always compiled and filtered at runtime.
 #if defined(MOSAIC_DEBUG) || !defined(NDEBUG)
-#define LOG_TRACE(cat, msg, ...)                                                                   \
+#define MOSAIC_LOG_TRACE(cat, msg, ...)                                                            \
   MOSAIC_LOG((cat), ::mosaic::logging::Priority::Trace, msg __VA_OPT__(, ) __VA_ARGS__)
-#define LOG_DEBUG(cat, msg, ...)                                                                   \
+#define MOSAIC_LOG_DEBUG(cat, msg, ...)                                                            \
   MOSAIC_LOG((cat), ::mosaic::logging::Priority::Debug, msg __VA_OPT__(, ) __VA_ARGS__)
 #else
-#define LOG_TRACE(cat, msg, ...) ((void)0)
-#define LOG_DEBUG(cat, msg, ...) ((void)0)
+#define MOSAIC_LOG_TRACE(cat, msg, ...) ((void)0)
+#define MOSAIC_LOG_DEBUG(cat, msg, ...) ((void)0)
 #endif
 
-#define LOG_INFO(cat, msg, ...)                                                                    \
+#define MOSAIC_LOG_INFO(cat, msg, ...)                                                             \
   MOSAIC_LOG((cat), ::mosaic::logging::Priority::Info, msg __VA_OPT__(, ) __VA_ARGS__)
-#define LOG_WARN(cat, msg, ...)                                                                    \
+#define MOSAIC_LOG_WARN(cat, msg, ...)                                                             \
   MOSAIC_LOG((cat), ::mosaic::logging::Priority::Warning, msg __VA_OPT__(, ) __VA_ARGS__)
-#define LOG_ERROR(cat, msg, ...)                                                                   \
+#define MOSAIC_LOG_ERROR(cat, msg, ...)                                                            \
   MOSAIC_LOG((cat), ::mosaic::logging::Priority::Error, msg __VA_OPT__(, ) __VA_ARGS__)
 
 /// Unrecoverable: logs, flushes, writes a crash dump and aborts. Never returns.
-#define LOG_FATAL(cat, msg, ...)                                                                   \
+#define MOSAIC_LOG_FATAL(cat, msg, ...)                                                            \
   do {                                                                                             \
     ::mosaic::logging::detail::LogFormatted(                                                       \
         (cat), ::mosaic::logging::Priority::Fatal,                                                 \
@@ -272,3 +272,28 @@ void LogFormatted(const LogCategory &cat, Priority priority, SourceLoc loc,
   } while (0)
 
 } // namespace mosaic::logging
+
+/// The names without the prefix, for one more release. Define MOSAIC_NO_UNPREFIXED_MACROS to leave
+/// them out, for example when another library has macros of the same name.
+#ifndef MOSAIC_NO_UNPREFIXED_MACROS
+#define LOG_TEXT MOSAIC_LOG_TEXT
+#define LOG_ONCE MOSAIC_LOG_ONCE
+#define LOG_EVERY_SEC MOSAIC_LOG_EVERY_SEC
+#define LOG_TRACE MOSAIC_LOG_TRACE
+#define LOG_DEBUG MOSAIC_LOG_DEBUG
+#define LOG_INFO MOSAIC_LOG_INFO
+#define LOG_WARN MOSAIC_LOG_WARN
+#define LOG_ERROR MOSAIC_LOG_ERROR
+#define LOG_FATAL MOSAIC_LOG_FATAL
+#ifdef __clang__
+#pragma clang deprecated(LOG_TEXT, "use MOSAIC_LOG_TEXT")
+#pragma clang deprecated(LOG_ONCE, "use MOSAIC_LOG_ONCE")
+#pragma clang deprecated(LOG_EVERY_SEC, "use MOSAIC_LOG_EVERY_SEC")
+#pragma clang deprecated(LOG_TRACE, "use MOSAIC_LOG_TRACE")
+#pragma clang deprecated(LOG_DEBUG, "use MOSAIC_LOG_DEBUG")
+#pragma clang deprecated(LOG_INFO, "use MOSAIC_LOG_INFO")
+#pragma clang deprecated(LOG_WARN, "use MOSAIC_LOG_WARN")
+#pragma clang deprecated(LOG_ERROR, "use MOSAIC_LOG_ERROR")
+#pragma clang deprecated(LOG_FATAL, "use MOSAIC_LOG_FATAL")
+#endif
+#endif

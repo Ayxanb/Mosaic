@@ -150,7 +150,7 @@ VoidResult CVarRegistry::SaveToFile(PathArg path) {
         std::move(saved).error().WithContext("Saving cvars to '" + std::string(path.Utf8()) + "'"));
   }
 
-  LOG_INFO(logcat::LogCVar, "Saved {} cvars to '{}'", values.size(), path.Utf8());
+  MOSAIC_LOG_INFO(logcat::LogCVar, "Saved {} cvars to '{}'", values.size(), path.Utf8());
   return {};
 }
 
@@ -197,7 +197,7 @@ VoidResult CVarRegistry::LoadFromFile(PathArg path) {
   }
 
   if (applied > 0)
-    LOG_INFO(logcat::LogCVar, "Loaded {} cvars from '{}'", applied, path.Utf8());
+    MOSAIC_LOG_INFO(logcat::LogCVar, "Loaded {} cvars from '{}'", applied, path.Utf8());
   if (!rejected.empty()) {
     return std::unexpected(
         Error{ErrorCategory::ParseFailure, std::move(rejected)}.WithContext(context));

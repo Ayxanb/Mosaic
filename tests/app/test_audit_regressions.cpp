@@ -35,7 +35,7 @@ struct AuditCodecPayload {
   std::vector<mosaic::u32> values;
   mosaic::u32 count = 0u;
 };
-REFLECT_COMPONENT(::AuditCodecPayload, label, values, count)
+MOSAIC_REFLECT_COMPONENT(::AuditCodecPayload, label, values, count)
 #endif
 
 using namespace mosaic;

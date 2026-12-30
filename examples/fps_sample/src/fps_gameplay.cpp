@@ -85,7 +85,7 @@ glm::vec3 FpsSampleState::FreeSpawnPoint(const SentinelBotComponent &bot,
 
 void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
   EnsureProfilerFrameStarted();
-  PROFILE_SCOPE("FpsSample::OnFixedUpdate");
+  MOSAIC_PROFILE_SCOPE("FpsSample::OnFixedUpdate");
 
   auto &world = ecs_runtime.GetWorld();
   const f32 step_dt = static_cast<f32>(fixed_dt);
@@ -171,7 +171,7 @@ void FpsSampleState::OnFixedUpdate(mosaic::RuntimeHost &host, f64 fixed_dt) {
 
 void FpsSampleState::OnUpdate(mosaic::RuntimeHost &host, const mosaic::RuntimeFrameState &frame) {
   EnsureProfilerFrameStarted();
-  PROFILE_SCOPE("FpsSample::OnUpdate");
+  MOSAIC_PROFILE_SCOPE("FpsSample::OnUpdate");
 
   frame_time_history.PushFrameMs(static_cast<f32>(frame.frame_dt * 1000.0));
   const f32 dt = std::min(static_cast<f32>(frame.frame_dt), 0.05f);

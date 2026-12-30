@@ -162,9 +162,9 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const SwapchainDesc &desc
     old->retired_swapchain = true;
     old->needs_resize = true;
   }
-  LOG_DEBUG(logcat::LogRhi, "Swapchain {} at {}x{}, {} images requested",
-            retire_old ? "recreated" : "created", extent.width, extent.height,
-            create.minImageCount);
+  MOSAIC_LOG_DEBUG(logcat::LogRhi, "Swapchain {} at {}x{}, {} images requested",
+                   retire_old ? "recreated" : "created", extent.width, extent.height,
+                   create.minImageCount);
   object.texture = {.format = SwapchainFormat(target->format),
                     .width = extent.width,
                     .height = extent.height,

@@ -153,7 +153,7 @@ void InspectorPanel::Report(const VoidResult &result) {
     return;
   }
   error_ = result.error().message;
-  LOG_WARN(LogInspector, "{}", error_);
+  MOSAIC_LOG_WARN(LogInspector, "{}", error_);
 }
 
 void InspectorPanel::SealWhenReleased() {

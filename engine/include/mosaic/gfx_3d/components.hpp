@@ -33,19 +33,19 @@ struct LightComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_ENUM(::mosaic::rhi::LightType, DIRECTIONAL, POINT, SPOT)
+MOSAIC_REFLECT_ENUM(::mosaic::rhi::LightType, DIRECTIONAL, POINT, SPOT)
 
-REFLECT_BEGIN(::mosaic::ecs::LightComponent)
-REFLECT_FIELD(type)
-REFLECT_FIELD_AS(color, Color)
-REFLECT_FIELD_META(intensity, .min = 0.0)
-REFLECT_FIELD_META(range, .min = 0.0)
-REFLECT_FIELD_META(inner_cone_angle, .hint = FieldHint::Angle, .min = 0.0,
-                   .max = glm::radians(89.0))
-REFLECT_FIELD_META(outer_cone_angle, .hint = FieldHint::Angle, .min = 0.0,
-                   .max = glm::radians(89.0))
-REFLECT_FIELD(enabled)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::LightComponent)
+MOSAIC_REFLECT_FIELD(type)
+MOSAIC_REFLECT_FIELD_AS(color, Color)
+MOSAIC_REFLECT_FIELD_META(intensity, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(range, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(inner_cone_angle, .hint = FieldHint::Angle, .min = 0.0,
+                          .max = glm::radians(89.0))
+MOSAIC_REFLECT_FIELD_META(outer_cone_angle, .hint = FieldHint::Angle, .min = 0.0,
+                          .max = glm::radians(89.0))
+MOSAIC_REFLECT_FIELD(enabled)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -122,21 +122,21 @@ struct CameraComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_ENUM(::mosaic::ecs::CameraComponent::Projection, Perspective, Orthographic)
+MOSAIC_REFLECT_ENUM(::mosaic::ecs::CameraComponent::Projection, Perspective, Orthographic)
 
-REFLECT_BEGIN(::mosaic::ecs::CameraComponent)
-REFLECT_FIELD(position)
-REFLECT_FIELD_AS(yaw, Angle)
-REFLECT_FIELD_META(pitch, .hint = FieldHint::Angle, .min = glm::radians(-89.0),
-                   .max = glm::radians(89.0))
-REFLECT_FIELD(projection)
-REFLECT_FIELD_META(fov, .hint = FieldHint::Angle, .min = glm::radians(1.0),
-                   .max = glm::radians(170.0))
-REFLECT_FIELD_META(ortho_size, .min = 0.001)
-REFLECT_FIELD_META(near_plane, .min = 0.001)
-REFLECT_FIELD_META(far_plane, .min = 0.001)
-REFLECT_FIELD(priority)
-REFLECT_FIELD(active)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::CameraComponent)
+MOSAIC_REFLECT_FIELD(position)
+MOSAIC_REFLECT_FIELD_AS(yaw, Angle)
+MOSAIC_REFLECT_FIELD_META(pitch, .hint = FieldHint::Angle, .min = glm::radians(-89.0),
+                          .max = glm::radians(89.0))
+MOSAIC_REFLECT_FIELD(projection)
+MOSAIC_REFLECT_FIELD_META(fov, .hint = FieldHint::Angle, .min = glm::radians(1.0),
+                          .max = glm::radians(170.0))
+MOSAIC_REFLECT_FIELD_META(ortho_size, .min = 0.001)
+MOSAIC_REFLECT_FIELD_META(near_plane, .min = 0.001)
+MOSAIC_REFLECT_FIELD_META(far_plane, .min = 0.001)
+MOSAIC_REFLECT_FIELD(priority)
+MOSAIC_REFLECT_FIELD(active)
+MOSAIC_REFLECT_END()
 
 // Camera controllers belong to the application.

@@ -12,7 +12,7 @@
 #include <mosaic/base/reflect.hpp>
 #include <mosaic/gfx/shader_pipeline.hpp>
 
-REFLECT_ENUM(::mosaic::gfx::MaterialBlendMode, Opaque, AlphaClip, AlphaBlend, Additive)
+MOSAIC_REFLECT_ENUM(::mosaic::gfx::MaterialBlendMode, Opaque, AlphaClip, AlphaBlend, Additive)
 
 namespace mosaic {
 class Assets;
@@ -68,27 +68,27 @@ struct MaterialAsset {
 
 } // namespace mosaic::gfx_3d
 
-REFLECT_BEGIN(::mosaic::gfx_3d::MaterialAsset)
-REFLECT_FIELD(schema_version)
-REFLECT_FIELD_AS(base_color, Color)
-REFLECT_FIELD_META(metallic, .min = 0.0, .max = 1.0)
-REFLECT_FIELD_META(roughness, .min = 0.0, .max = 1.0)
-REFLECT_FIELD_AS(emissive_color, Color)
-REFLECT_FIELD_META(emissive_strength, .min = 0.0)
-REFLECT_FIELD_META(albedo_map, .hint = FieldHint::Path, .asset = "texture")
-REFLECT_FIELD_META(normal_map, .hint = FieldHint::Path, .asset = "texture")
-REFLECT_FIELD_META(orm_map, .hint = FieldHint::Path, .label = "Occlusion, roughness, metallic",
-                   .asset = "texture")
-REFLECT_FIELD_META(emissive_map, .hint = FieldHint::Path, .asset = "texture")
-REFLECT_FIELD_META(height_map, .hint = FieldHint::Path, .asset = "texture")
-REFLECT_FIELD_META(normal_scale, .min = 0.0)
-REFLECT_FIELD_META(uv_scale, .min = 0.0)
-REFLECT_FIELD(blend_mode)
-REFLECT_FIELD_META(alpha_cutoff, .min = 0.0, .max = 1.0)
-REFLECT_FIELD(double_sided)
-REFLECT_FIELD(receive_shadows)
-REFLECT_FIELD(apply_fog)
-REFLECT_FIELD_META(displacement_scale, .min = 0.0)
-REFLECT_FIELD_META(tessellation_factor, .min = 0.0)
-REFLECT_FIELD_META(parallax_scale, .min = 0.0)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::gfx_3d::MaterialAsset)
+MOSAIC_REFLECT_FIELD(schema_version)
+MOSAIC_REFLECT_FIELD_AS(base_color, Color)
+MOSAIC_REFLECT_FIELD_META(metallic, .min = 0.0, .max = 1.0)
+MOSAIC_REFLECT_FIELD_META(roughness, .min = 0.0, .max = 1.0)
+MOSAIC_REFLECT_FIELD_AS(emissive_color, Color)
+MOSAIC_REFLECT_FIELD_META(emissive_strength, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(albedo_map, .hint = FieldHint::Path, .asset = "texture")
+MOSAIC_REFLECT_FIELD_META(normal_map, .hint = FieldHint::Path, .asset = "texture")
+MOSAIC_REFLECT_FIELD_META(orm_map, .hint = FieldHint::Path,
+                          .label = "Occlusion, roughness, metallic", .asset = "texture")
+MOSAIC_REFLECT_FIELD_META(emissive_map, .hint = FieldHint::Path, .asset = "texture")
+MOSAIC_REFLECT_FIELD_META(height_map, .hint = FieldHint::Path, .asset = "texture")
+MOSAIC_REFLECT_FIELD_META(normal_scale, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(uv_scale, .min = 0.0)
+MOSAIC_REFLECT_FIELD(blend_mode)
+MOSAIC_REFLECT_FIELD_META(alpha_cutoff, .min = 0.0, .max = 1.0)
+MOSAIC_REFLECT_FIELD(double_sided)
+MOSAIC_REFLECT_FIELD(receive_shadows)
+MOSAIC_REFLECT_FIELD(apply_fog)
+MOSAIC_REFLECT_FIELD_META(displacement_scale, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(tessellation_factor, .min = 0.0)
+MOSAIC_REFLECT_FIELD_META(parallax_scale, .min = 0.0)
+MOSAIC_REFLECT_END()

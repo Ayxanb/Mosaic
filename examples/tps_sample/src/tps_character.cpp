@@ -489,7 +489,7 @@ void ApplyPlayerAnimation(TpsSampleState &state) {
 }
 
 void RunOnFixedUpdate(TpsSampleState &state, mosaic::RuntimeHost &host, f64 fixed_dt) {
-  PROFILE_SCOPE("TpsSample::FixedUpdate");
+  MOSAIC_PROFILE_SCOPE("TpsSample::FixedUpdate");
   auto &world = state.ecs_runtime.GetWorld();
   const f32 fdt = static_cast<f32>(fixed_dt);
   /* The host has already run this step's modules: locomotion, physics,
@@ -615,7 +615,7 @@ void RunOnFixedUpdate(TpsSampleState &state, mosaic::RuntimeHost &host, f64 fixe
 void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
                  const mosaic::RuntimeFrameState &frame) {
   state.cpu_profile_frame_open = true;
-  PROFILE_SCOPE("TpsSample::Update");
+  MOSAIC_PROFILE_SCOPE("TpsSample::Update");
 
   const f32 dt = std::min(static_cast<f32>(frame.frame_dt), 0.05f);
   state.frame_time_history.PushFrameMs(static_cast<f32>(frame.frame_dt * 1000.0));

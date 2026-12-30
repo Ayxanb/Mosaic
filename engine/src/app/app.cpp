@@ -57,19 +57,19 @@ constexpr std::string_view OsName() noexcept {
 /* Session banner: everything a bug report needs to identify the build and host. */
 void LogSessionBanner(const AppConfig &cfg, u32 workers) {
   const EngineVersion version = GetEngineVersion();
-  LOG_INFO(logcat::LogApp, "Mosaic {} ({}, git {}) built with {}", version.string,
-           MOSAIC_BUILD_CONFIG, version.git_sha, CompilerName());
+  MOSAIC_LOG_INFO(logcat::LogApp, "Mosaic {} ({}, git {}) built with {}", version.string,
+                  MOSAIC_BUILD_CONFIG, version.git_sha, CompilerName());
   std::error_code ec;
   const std::filesystem::path cwd = std::filesystem::current_path(ec);
-  LOG_INFO(logcat::LogApp, "Host: {}, {} hardware threads, {} job workers; cwd '{}'", OsName(),
-           std::thread::hardware_concurrency(), workers,
-           ec ? std::string("?") : cwd.generic_string());
+  MOSAIC_LOG_INFO(logcat::LogApp, "Host: {}, {} hardware threads, {} job workers; cwd '{}'",
+                  OsName(), std::thread::hardware_concurrency(), workers,
+                  ec ? std::string("?") : cwd.generic_string());
   if (!cfg.command_line.empty()) {
-    LOG_INFO(logcat::LogApp, "Command line: {}", cfg.command_line);
+    MOSAIC_LOG_INFO(logcat::LogApp, "Command line: {}", cfg.command_line);
   }
   const std::string log_path = logging::LogFilePath();
   if (!log_path.empty()) {
-    LOG_INFO(logcat::LogApp, "Log file: '{}'", log_path);
+    MOSAIC_LOG_INFO(logcat::LogApp, "Log file: '{}'", log_path);
   }
 }
 
@@ -382,8 +382,8 @@ Result<App> App::Create(const AppConfig &cfg) {
     logging::SetCurrentThreadName("main");
     if (!cfg.log_file.empty()) {
       if (auto opened = logging::SetLogFile(cfg.log_file); !opened) {
-        LOG_WARN(logcat::LogApp, "Log file '{}' unavailable: {}; logging to console only",
-                 cfg.log_file, opened.error().message);
+        MOSAIC_LOG_WARN(logcat::LogApp, "Log file '{}' unavailable: {}; logging to console only",
+                        cfg.log_file, opened.error().message);
       }
     }
   }
@@ -428,8 +428,8 @@ Result<App> App::Create(const AppConfig &cfg) {
   if (!registry)
     return std::unexpected(registry.error());
   const auto elapsed = std::chrono::steady_clock::now() - create_start;
-  LOG_INFO(logcat::LogApp, "App ready in {} ms",
-           std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+  MOSAIC_LOG_INFO(logcat::LogApp, "App ready in {} ms",
+                  std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
   return app;
 }
 
@@ -495,7 +495,7 @@ VoidResult App::Shutdown() noexcept {
     return {};
   }
   shutdown_ = true;
-  LOG_INFO(logcat::LogApp, "Shutting down after {} fixed steps", step_count_);
+  MOSAIC_LOG_INFO(logcat::LogApp, "Shutting down after {} fixed steps", step_count_);
   ReleaseJobSystemIfAcquired();
   ResetWorkerFrameArenas(0u);
   ResetWorkerFrameArenas(1u);

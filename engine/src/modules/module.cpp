@@ -293,7 +293,8 @@ VoidResult ModuleManager::Activate(App &app, const ActivationPlan &plan) {
     owned_.push_back(std::make_unique<ModuleDesc>(*mod));
     active_.push_back(owned_.back().get());
     ids_.push_back(id);
-    LOG_INFO(logcat::LogModules, "Activated module '{}' v{}", mod->id, ToString(mod->version));
+    MOSAIC_LOG_INFO(logcat::LogModules, "Activated module '{}' v{}", mod->id,
+                    ToString(mod->version));
   }
 
   return {};
@@ -331,13 +332,13 @@ VoidResult ModuleManager::DeactivateAll(App &app) {
         first_error = std::move(res);
       } else if (!res) {
         /* Only the first error is returned; later ones would be lost. */
-        LOG_WARN(logcat::LogModules, "Deactivating module '{}' failed: {}", mod->id,
-                 res.error().message);
+        MOSAIC_LOG_WARN(logcat::LogModules, "Deactivating module '{}' failed: {}", mod->id,
+                        res.error().message);
       }
     }
   }
   if (!to_deactivate.empty()) {
-    LOG_INFO(logcat::LogModules, "Deactivated {} modules", to_deactivate.size());
+    MOSAIC_LOG_INFO(logcat::LogModules, "Deactivated {} modules", to_deactivate.size());
   }
 
   return first_error;

@@ -708,7 +708,7 @@ VoidResult FrameGraph::Execute(PassContext &ctx, const FrameDebugHooks *hooks) {
       if (hooks != nullptr && hooks->dump_graph_sink != nullptr) {
         hooks->dump_graph_sink(last_dump_);
       } else {
-        LOG_INFO(logcat::LogRender, "Frame graph: {}", last_dump_);
+        MOSAIC_LOG_INFO(logcat::LogRender, "Frame graph: {}", last_dump_);
       }
     }
   }

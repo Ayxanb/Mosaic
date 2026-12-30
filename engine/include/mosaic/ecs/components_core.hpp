@@ -34,9 +34,9 @@ struct NameComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::NameComponent)
-REFLECT_FIELD(name)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::NameComponent)
+MOSAIC_REFLECT_FIELD(name)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -53,11 +53,11 @@ struct HierarchyComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::HierarchyComponent)
-REFLECT_FIELD(parent)
-REFLECT_FIELD(first_child)
-REFLECT_FIELD(next_sibling)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::HierarchyComponent)
+MOSAIC_REFLECT_FIELD(parent)
+MOSAIC_REFLECT_FIELD(first_child)
+MOSAIC_REFLECT_FIELD(next_sibling)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -72,9 +72,9 @@ struct FolderComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::FolderComponent)
-REFLECT_FIELD_AS(label_color, Color)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::FolderComponent)
+MOSAIC_REFLECT_FIELD_AS(label_color, Color)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -96,14 +96,14 @@ MOSAIC_ALLOW_DEPRECATED_END
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::TransformComponent)
-REFLECT_FIELD(position)
-REFLECT_FIELD(rotation)
-REFLECT_FIELD(scale)
-REFLECT_FIELD_META(use_local_matrix,
-                   .tooltip = "Use local_matrix instead of position, rotation and scale")
-REFLECT_FIELD(local_matrix)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::TransformComponent)
+MOSAIC_REFLECT_FIELD(position)
+MOSAIC_REFLECT_FIELD(rotation)
+MOSAIC_REFLECT_FIELD(scale)
+MOSAIC_REFLECT_FIELD_META(use_local_matrix,
+                          .tooltip = "Use local_matrix instead of position, rotation and scale")
+MOSAIC_REFLECT_FIELD(local_matrix)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -133,7 +133,7 @@ inline TransformComponent &AddTransform(World &world, Entity entity, Args &&...a
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::WorldTransformComponent)
-REFLECT_FIELD(local)
-REFLECT_FIELD(world)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::WorldTransformComponent)
+MOSAIC_REFLECT_FIELD(local)
+MOSAIC_REFLECT_FIELD(world)
+MOSAIC_REFLECT_END()

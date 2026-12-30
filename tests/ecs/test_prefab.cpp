@@ -41,8 +41,8 @@ mosaic::JsonValue Json(std::string_view text) {
 
 } /* anonymous namespace */
 
-REFLECT_COMPONENT(ReflectedStatsComponent, active, health, armor, move_speed, weight, label, bounds,
-                  aim_dir, tint, orientation, faction, layer)
+MOSAIC_REFLECT_COMPONENT(ReflectedStatsComponent, active, health, armor, move_speed, weight, label,
+                         bounds, aim_dir, tint, orientation, faction, layer)
 
 TEST_SUITE("ScenePrefab") {
 

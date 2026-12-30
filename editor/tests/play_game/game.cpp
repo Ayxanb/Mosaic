@@ -18,13 +18,13 @@ struct Spinner {
 #endif
 };
 
-REFLECT_BEGIN(Spinner)
-REFLECT_FIELD(speed)
-REFLECT_FIELD(turns)
+MOSAIC_REFLECT_BEGIN(Spinner)
+MOSAIC_REFLECT_FIELD(speed)
+MOSAIC_REFLECT_FIELD(turns)
 #if PLAY_GAME_REVISION >= 2
-REFLECT_FIELD(extra)
+MOSAIC_REFLECT_FIELD(extra)
 #endif
-REFLECT_END()
+MOSAIC_REFLECT_END()
 
 namespace {
 

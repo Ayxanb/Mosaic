@@ -548,8 +548,9 @@ Result<PackManifest> Assets::MountPack(std::string_view dir_or_zip_sv, SemVer ho
   if (!mounted) {
     return std::unexpected(std::move(mounted.error()));
   }
-  LOG_INFO(logcat::LogPacks, "Mounted pack '{}' v{} from '{}' (load order {})", out_manifest.id,
-           ToString(out_manifest.version), dir_or_zip_sv, out_manifest.load_order);
+  MOSAIC_LOG_INFO(logcat::LogPacks, "Mounted pack '{}' v{} from '{}' (load order {})",
+                  out_manifest.id, ToString(out_manifest.version), dir_or_zip_sv,
+                  out_manifest.load_order);
   return out_manifest;
 }
 

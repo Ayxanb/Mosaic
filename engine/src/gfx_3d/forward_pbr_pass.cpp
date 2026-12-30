@@ -325,7 +325,8 @@ VoidResult ForwardPbrPass::RecreateForFormat(rhi::RhiDevice &device, rhi::Format
     if (auto tr = device.CreateGraphicsPipeline(tdesc); tr) {
       opaque_tess = *tr;
     } else {
-      LOG_WARN(logcat::LogRender3D, "Tessellated pipeline creation failed: {}", tr.error().message);
+      MOSAIC_LOG_WARN(logcat::LogRender3D, "Tessellated pipeline creation failed: {}",
+                      tr.error().message);
     }
   }
 

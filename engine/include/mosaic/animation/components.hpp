@@ -58,14 +58,14 @@ struct AnimatorComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::AnimatorComponent)
-REFLECT_FIELD_META(source_model_path, .asset = "mesh")
-REFLECT_FIELD(current_clip)
-REFLECT_FIELD(time)
-REFLECT_FIELD(speed)
-REFLECT_FIELD(looping)
-REFLECT_FIELD(playing)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::AnimatorComponent)
+MOSAIC_REFLECT_FIELD_META(source_model_path, .asset = "mesh")
+MOSAIC_REFLECT_FIELD(current_clip)
+MOSAIC_REFLECT_FIELD(time)
+MOSAIC_REFLECT_FIELD(speed)
+MOSAIC_REFLECT_FIELD(looping)
+MOSAIC_REFLECT_FIELD(playing)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::ecs {
 
@@ -84,6 +84,6 @@ struct AnimationGraphComponent {
 } // namespace mosaic::ecs
 
 // Only the .animgraph asset path persists; the loaded graph + live instance are runtime.
-REFLECT_BEGIN(::mosaic::ecs::AnimationGraphComponent)
-REFLECT_FIELD_META(graph_path, .asset = "animgraph")
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::AnimationGraphComponent)
+MOSAIC_REFLECT_FIELD_META(graph_path, .asset = "animgraph")
+MOSAIC_REFLECT_END()

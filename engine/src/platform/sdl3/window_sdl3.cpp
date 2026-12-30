@@ -69,7 +69,8 @@ bool EnsureVideoInit() {
   if (s_video_inited)
     return true;
   if (!SDL_InitSubSystem(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
-    LOG_ERROR(::mosaic::logcat::LogWindow, "Initializing SDL video failed: {}", SDL_GetError());
+    MOSAIC_LOG_ERROR(::mosaic::logcat::LogWindow, "Initializing SDL video failed: {}",
+                     SDL_GetError());
     return false;
   }
   s_video_inited = true;
@@ -425,8 +426,8 @@ WindowHandle Open(const Desc &desc) {
 
   SDL_Window *sdl = SDL_CreateWindow(desc.title.c_str(), win_w, win_h, flags);
   if (!sdl) {
-    LOG_ERROR(::mosaic::logcat::LogWindow, "Creating window '{}' ({}x{}) failed: {}", desc.title,
-              win_w, win_h, SDL_GetError());
+    MOSAIC_LOG_ERROR(::mosaic::logcat::LogWindow, "Creating window '{}' ({}x{}) failed: {}",
+                     desc.title, win_w, win_h, SDL_GetError());
     return WindowHandle{};
   }
 

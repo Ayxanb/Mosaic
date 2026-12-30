@@ -50,7 +50,7 @@ struct PlayerSettings {
   bool vsync = true;
   std::string language = "en";
 };
-REFLECT_COMPONENT(PlayerSettings, fullscreen, vsync, language)
+MOSAIC_REFLECT_COMPONENT(PlayerSettings, fullscreen, vsync, language)
 
 namespace {
 
@@ -142,7 +142,7 @@ struct Game {
     player_dir = platform::fs::UserDataDir(kTitle);
     const auto report = [](const VoidResult &loaded) {
       if (!loaded && loaded.error().category != ErrorCategory::FileNotFound) {
-        LOG_WARN(LogGame, "{}", loaded.error().message);
+        MOSAIC_LOG_WARN(LogGame, "{}", loaded.error().message);
       }
     };
     report(core::LoadJson(settings, player_dir + "/settings.json"));
@@ -156,7 +156,7 @@ struct Game {
       return actions.SaveBindings(player_dir + "/keys.json");
     };
     if (auto saved = save(); !saved) {
-      LOG_WARN(LogGame, "{}", saved.error().message);
+      MOSAIC_LOG_WARN(LogGame, "{}", saved.error().message);
     }
   }
 
@@ -384,7 +384,7 @@ struct Game {
       break;
     case MenuItem::Vsync:
       if (auto changed = graphics->render.SetVsync(*graphics->device, !settings.vsync); !changed) {
-        LOG_WARN(LogGame, "{}", changed.error().message);
+        MOSAIC_LOG_WARN(LogGame, "{}", changed.error().message);
       }
       settings.vsync = graphics->render.Vsync();
       SavePlayerFiles();
@@ -417,7 +417,7 @@ struct Game {
     const bool last = current == languages.end() || current + 1 == languages.end();
     settings.language = last ? languages.front() : *(current + 1);
     if (auto loaded = LoadLanguage(); !loaded) {
-      LOG_WARN(LogGame, "{}", loaded.error().message);
+      MOSAIC_LOG_WARN(LogGame, "{}", loaded.error().message);
     }
     SavePlayerFiles();
     UpdateScore();

@@ -13,6 +13,6 @@ struct Velocity {
 
 } /* namespace server */
 
-REFLECT_BEGIN(server::Velocity)
-REFLECT_FIELD(value)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(server::Velocity)
+MOSAIC_REFLECT_FIELD(value)
+MOSAIC_REFLECT_END()

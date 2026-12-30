@@ -129,7 +129,7 @@ Mosaic treats the base game as **Pack #0**—every content source (base game, ex
 
 - **`Assets`, `ZipPack` & `MountPackSet`:** Mounts `.zip` archives and loose development directories behind a canonical, case-sensitive POSIX VFS with symlink/traversal containment. `Assets::MountPackSet` resolves pack manifests (`pack.json`), dependency graphs, conflict checks, and load order in one step; JSON files compose top-down via RFC 7396 JSON Merge Patch (`$append`, `$prepend`, `$remove`, `$mixins`).
 - **Loaders & `AssetCache`:** `LoadMesh` imports rigid and skeletal PBR assets (`.glb`, `.gltf`, `.fbx`, `.obj`, plus standalone Mixamo clips); the functions in `texture_loader.hpp` decode RGBA8 images and hardware-compressed GPU textures including **`.ktx2`** (alongside DDS/BCn) with mip chains; `AssetCache<Tag, T>` provides thread-safe generational caching without holding locks during decode I/O.
-- **Scene & Binary Persistence (`mosaic::serialize`, `mosaic::scene`):** one app-owned `serialize::TypeRegistry` drives JSON scenes, prefabs and schema migration; reflection-driven **`serialize::SaveWorldToBlob` / `LoadWorldFromBlob`** (`REFLECT_BEGIN` / `REFLECT_FIELD`) are the single versioned, FNV-1a-verified binary world save/load path.
+- **Scene & Binary Persistence (`mosaic::serialize`, `mosaic::scene`):** one app-owned `serialize::TypeRegistry` drives JSON scenes, prefabs and schema migration; reflection-driven **`serialize::SaveWorldToBlob` / `LoadWorldFromBlob`** (`MOSAIC_REFLECT_BEGIN` / `MOSAIC_REFLECT_FIELD`) are the single versioned, FNV-1a-verified binary world save/load path.
 
 ## 7. Simulation Subsystems: Physics, Animation, AI, Spatial & Audio
 

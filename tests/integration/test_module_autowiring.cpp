@@ -584,12 +584,12 @@ struct DegreesCharacter {
 
 } /* namespace */
 
-REFLECT_BEGIN(DegreesCollider)
-REFLECT_FIELD(rotation_euler_deg)
-REFLECT_END()
-REFLECT_BEGIN(DegreesCharacter)
-REFLECT_FIELD(max_slope_deg)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(DegreesCollider)
+MOSAIC_REFLECT_FIELD(rotation_euler_deg)
+MOSAIC_REFLECT_END()
+MOSAIC_REFLECT_BEGIN(DegreesCharacter)
+MOSAIC_REFLECT_FIELD(max_slope_deg)
+MOSAIC_REFLECT_END()
 
 TEST_CASE("Physics schema 1 degree fields load as radians from scenes and binary state") {
   auto app_res = mosaic::App::Create(MakeTestAppConfig());

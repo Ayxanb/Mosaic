@@ -260,8 +260,9 @@ VoidResult TargetPool::PlaceTransient(rhi::RhiDevice &device,
       group.heap = *heap;
       heaps_.push_back({.handle = *heap, .size = group.desc.size});
     } else {
-      LOG_WARN(logcat::LogRender, "Transient heap of {} bytes failed, using dedicated targets: {}",
-               group.desc.size, heap.error().message);
+      MOSAIC_LOG_WARN(logcat::LogRender,
+                      "Transient heap of {} bytes failed, using dedicated targets: {}",
+                      group.desc.size, heap.error().message);
     }
   }
 
@@ -276,15 +277,16 @@ VoidResult TargetPool::PlaceTransient(rhi::RhiDevice &device,
       if (placed) {
         continue;
       }
-      LOG_WARN(logcat::LogRender, "Placing target '{}' failed, using a dedicated texture: {}",
-               requests[i].name, placed.error().message);
+      MOSAIC_LOG_WARN(logcat::LogRender,
+                      "Placing target '{}' failed, using a dedicated texture: {}", requests[i].name,
+                      placed.error().message);
     }
     MOSAIC_TRY(Create(device, requests[i].name, descs[i], {}));
   }
   ReleaseUnusedHeaps(device);
   placed_ = std::move(requests);
-  LOG_INFO(logcat::LogRender, "Render targets: {} bytes, {} without aliasing", EstimatedBytes(),
-           UnaliasedBytes());
+  MOSAIC_LOG_INFO(logcat::LogRender, "Render targets: {} bytes, {} without aliasing",
+                  EstimatedBytes(), UnaliasedBytes());
   return {};
 }
 

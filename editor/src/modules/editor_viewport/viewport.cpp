@@ -300,7 +300,7 @@ void Viewport::LoadAssets() {
   // What was loading before this Update may have failed in it.
   const bool loading = meshes_->PendingCount() > 0u;
   if (VoidResult updated = meshes_->Update(document_.World()); !updated) {
-    LOG_WARN(LogViewport, "Meshes were not updated: {}", updated.error().message);
+    MOSAIC_LOG_WARN(LogViewport, "Meshes were not updated: {}", updated.error().message);
   }
   if (loading) {
     ReportFailures();
@@ -310,7 +310,8 @@ void Viewport::LoadAssets() {
 void Viewport::StepGame() {
   if (game_assets_) {
     if (VoidResult updated = game_assets_->Update(); !updated) {
-      LOG_WARN(LogViewport, "The game's images were not updated: {}", updated.error().message);
+      MOSAIC_LOG_WARN(LogViewport, "The game's images were not updated: {}",
+                      updated.error().message);
     }
   }
   auto *game = app_.Query<ui::AppView>();
@@ -356,7 +357,7 @@ bool Viewport::PrepareGameUi() {
   };
   if (const VoidResult created = create(); !created) {
     game_ui_failed_ = true;
-    LOG_ERROR(LogViewport, "The game's UI cannot be drawn: {}", created.error().message);
+    MOSAIC_LOG_ERROR(LogViewport, "The game's UI cannot be drawn: {}", created.error().message);
     return false;
   }
   return true;
@@ -396,7 +397,7 @@ void Viewport::CreateModel(const ModelRead &read) {
       command ? undo_.Execute(std::move(*command)) : VoidResult(std::unexpected(command.error()));
   undo_.Seal();
   if (!created) {
-    LOG_WARN(LogViewport, "'{}' was not added: {}", read.path, created.error().message);
+    MOSAIC_LOG_WARN(LogViewport, "'{}' was not added: {}", read.path, created.error().message);
   }
 }
 
@@ -445,7 +446,7 @@ void Viewport::Drop(size_t index, std::string_view path, ImVec2 mouse) {
   }
   VoidResult assigned = AssignMaterial(Context(), undo_, directory_.IdOf(hit->entity), path);
   if (!assigned) {
-    LOG_WARN(LogViewport, "The material was not assigned: {}", assigned.error().message);
+    MOSAIC_LOG_WARN(LogViewport, "The material was not assigned: {}", assigned.error().message);
   }
 }
 
@@ -844,7 +845,7 @@ bool Viewport::Manipulate(size_t index, const ThemeTokens &theme, f32 scale) {
       gizmo_drag_->undo_position = undo_.Position();
       moved = true;
     } else {
-      LOG_WARN(LogViewport, "The drag was not applied: {}", applied.error().message);
+      MOSAIC_LOG_WARN(LogViewport, "The drag was not applied: {}", applied.error().message);
     }
   }
   if (!held) {
@@ -872,7 +873,7 @@ void Viewport::EndGizmoDrag(bool cancel) {
       restored = undo_.Undo();
     }
     if (!restored) {
-      LOG_WARN(LogViewport, "The drag was not taken back: {}", restored.error().message);
+      MOSAIC_LOG_WARN(LogViewport, "The drag was not taken back: {}", restored.error().message);
     }
   }
   undo_.Seal();

@@ -4,7 +4,7 @@
 #include <vector>
 
 #include <mosaic/base/defines.hpp>
-#include <mosaic/base/reflect.hpp> /* REFLECT_COMPONENT */
+#include <mosaic/base/reflect.hpp> /* MOSAIC_REFLECT_COMPONENT */
 #include <mosaic/ecs/reflect_codec.hpp>
 #include <mosaic/math/math.hpp>
 
@@ -18,7 +18,7 @@ struct Item {
   glm::vec3 tint{0.0f};
   std::vector<u32> tags;
 };
-REFLECT_COMPONENT(::Item, name, qty, tint, tags)
+MOSAIC_REFLECT_COMPONENT(::Item, name, qty, tint, tags)
 
 /* A component carrying a list of nested structs. */
 struct Inventory {
@@ -26,7 +26,7 @@ struct Inventory {
   std::vector<Item> items;
   f32 gold = 0.0f;
 };
-REFLECT_COMPONENT(::Inventory, owner, items, gold)
+MOSAIC_REFLECT_COMPONENT(::Inventory, owner, items, gold)
 
 /* Same field NAMES as Inventory but reordered, with `items` dropped and a new
  * field. */
@@ -35,7 +35,7 @@ struct InventoryV2 {
   std::string owner;
   i32 brand_new = 42;
 };
-REFLECT_COMPONENT(::InventoryV2, gold, owner, brand_new)
+MOSAIC_REFLECT_COMPONENT(::InventoryV2, gold, owner, brand_new)
 
 TEST_CASE("codec round-trips a component with vector<struct>") {
   Inventory inv;
@@ -91,7 +91,7 @@ struct Squad {
   mosaic::ecs::Entity leader;
   std::vector<mosaic::ecs::Entity> members;
 };
-REFLECT_COMPONENT(::Squad, label, leader, members)
+MOSAIC_REFLECT_COMPONENT(::Squad, label, leader, members)
 
 static mosaic::ecs::Entity Ent(u32 index, u32 version) {
   mosaic::ecs::Entity e;

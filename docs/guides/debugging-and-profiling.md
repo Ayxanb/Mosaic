@@ -16,7 +16,7 @@ Headers: `<mosaic/base/logging.hpp>` (macros, categories, lifecycle, sinks, file
 
 ```mermaid
 flowchart LR
-    C["LOG_* call"] --> L{"category level allows it?"}
+    C["MOSAIC_LOG_* call"] --> L{"category level allows it?"}
     L -->|no| X["arguments not evaluated"]
     L -->|yes| Q["queue"] --> T["logger thread"] --> S["console, log file, debugger"]
     Q --> B["breadcrumb ring, copied into crash dumps"]
@@ -28,7 +28,7 @@ Every log call names a category. Each module declares its own in a private heade
 
 ```cpp
 MOSAIC_LOG_CATEGORY(LogAudio, "Audio", ::mosaic::logging::Priority::Trace);
-LOG_WARN(logcat::LogAudio, "Audio engine init failed: {} ({}); continuing in silent mode", desc, code);
+MOSAIC_LOG_WARN(logcat::LogAudio, "Audio engine init failed: {} ({}); continuing in silent mode", desc, code);
 ```
 
 Your game declares its own category the same way:
@@ -39,18 +39,18 @@ Your game declares its own category the same way:
 MOSAIC_LOG_CATEGORY(LogGame, "Game", ::mosaic::logging::Priority::Info);
 
 void ReportWave(u32 wave, u32 enemies) {
-  LOG_INFO(LogGame, "Wave {} started with {} enemies", wave, enemies);
+  MOSAIC_LOG_INFO(LogGame, "Wave {} started with {} enemies", wave, enemies);
   if (enemies == 0u) {
-    LOG_EVERY_SEC(LogGame, ::mosaic::logging::Priority::Warning, 5, "Wave {} is empty", wave);
+    MOSAIC_LOG_EVERY_SEC(LogGame, ::mosaic::logging::Priority::Warning, 5, "Wave {} is empty", wave);
   }
 }
 ```
 
 - Change levels for a session with `--log=<spec>`, for example `--log=info,Rhi:debug,Audio:warn`. A bare level sets the global floor; `Category:level` sets one category. `--log-level=<level>` is the bare-level form. Unknown categories are rejected with the list of valid names. At runtime, call `logging::ApplyLevelSpec`.
-- `LOG_TRACE` and `LOG_DEBUG` are compiled out of release builds. Disabled calls never evaluate their arguments.
-- `LOG_ONCE(cat, prio, ...)` logs the first time a call site is reached. `LOG_EVERY_SEC(cat, prio, secs, ...)` rate-limits a call site. Use them for anything that can repeat every frame.
-- `LOG_TEXT(cat, prio, text)` passes already-formatted text (driver or OS messages) through unchanged.
-- `LOG_FATAL` never returns: it flushes, writes a crash dump when the crash reporter is installed, and aborts. `MOSAIC_CHECK` failures take the same path in every build. `MOSAIC_ASSERT` is the C `assert`, removed from release builds, and `MOSAIC_VERIFY` only logs and returns `false`.
+- `MOSAIC_LOG_TRACE` and `MOSAIC_LOG_DEBUG` are compiled out of release builds. Disabled calls never evaluate their arguments.
+- `MOSAIC_LOG_ONCE(cat, prio, ...)` logs the first time a call site is reached. `MOSAIC_LOG_EVERY_SEC(cat, prio, secs, ...)` rate-limits a call site. Use them for anything that can repeat every frame.
+- `MOSAIC_LOG_TEXT(cat, prio, text)` passes already-formatted text (driver or OS messages) through unchanged.
+- `MOSAIC_LOG_FATAL` never returns: it flushes, writes a crash dump when the crash reporter is installed, and aborts. `MOSAIC_CHECK` failures take the same path in every build. `MOSAIC_ASSERT` is the C `assert`, removed from release builds, and `MOSAIC_VERIFY` only logs and returns `false`.
 
 ### Where to log
 
@@ -80,7 +80,7 @@ Log where an error is **handled or dropped**, never where it is created. A funct
 
 ## 2. Profiling
 
-- **CPU Scopes (Tracy):** Enable `-DMOSAIC_ENABLE_TRACY=ON`, then instrument with `PROFILE_ZONE()`, `PROFILE_ZONE_N("name")`, `PROFILE_ZONE_NC("name", color)`, `PROFILE_SCOPE("name")`, `PROFILE_FRAME()`, `PROFILE_PLOT("name", value)`, and `PROFILE_MESSAGE(text, len)` (`<mosaic/core/profiler.hpp>`; zone/plot names must have static lifetime). Compiles to zero-cost no-ops when `MOSAIC_ENABLE_TRACY=OFF`.
+- **CPU Scopes (Tracy):** Enable `-DMOSAIC_ENABLE_TRACY=ON`, then instrument with `MOSAIC_PROFILE_ZONE()`, `MOSAIC_PROFILE_ZONE_N("name")`, `MOSAIC_PROFILE_ZONE_NC("name", color)`, `MOSAIC_PROFILE_SCOPE("name")`, `MOSAIC_PROFILE_FRAME()`, `MOSAIC_PROFILE_PLOT("name", value)`, and `MOSAIC_PROFILE_MESSAGE(text, len)` (`<mosaic/core/profiler.hpp>`; zone/plot names must have static lifetime). Compiles to zero-cost no-ops when `MOSAIC_ENABLE_TRACY=OFF`.
 - **Frame Metrics:** `<mosaic/stats/frame_stats.hpp>` provides `FrameTimeHistory` (`p50`, `p95`, `p99`, budget overruns).
 - **GPU Pass Timestamps:** Enable `RenderContextConfig::enable_gpu_profiler = true` and read `render_ctx.LastGpuTimings()`; they are a few frames old, and `LastGpuTimingsFrame()` tells which frame they measured. `LastPresentMs()` is the time that `EndFrame` waited to present. Use `mosaic::gfx::ScopedGpuTimestamp` (`<mosaic/gfx/rhi_pass_utils.hpp>`) strictly outside `BeginRendering` / `EndRendering`.
 
@@ -96,11 +96,11 @@ Log where an error is **handled or dropped**, never where it is created. A funct
 MOSAIC_LOG_CATEGORY(LogPerf, "Perf", ::mosaic::logging::Priority::Info);
 
 void TrackFrame(mosaic::stats::FrameTimeHistory &history, u64 frame_index, f64 frame_dt) {
-  PROFILE_SCOPE("TrackFrame");
+  MOSAIC_PROFILE_SCOPE("TrackFrame");
   history.PushFrameMs(static_cast<f32>(frame_dt * 1000.0), 16.6f);
   const auto p = history.ComputePercentiles();
   if (frame_index % 120u == 0u) { /* percentiles cover the last 240 frames */
-    LOG_INFO(LogPerf, "p50 {} ms, p99 {} ms, {} over budget", p.p50_ms, p.p99_ms,
+    MOSAIC_LOG_INFO(LogPerf, "p50 {} ms, p99 {} ms, {} over budget", p.p50_ms, p.p99_ms,
              p.budget_overruns);
   }
 }

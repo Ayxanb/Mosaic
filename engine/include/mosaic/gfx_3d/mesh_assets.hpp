@@ -66,14 +66,14 @@ struct MeshAssetComponent {
 
 } // namespace mosaic::ecs
 
-REFLECT_BEGIN(::mosaic::ecs::MeshAssetComponent)
-REFLECT_FIELD_META(mesh, .asset = "mesh")
-REFLECT_FIELD(submesh)
-REFLECT_FIELD_META(material, .asset = "material")
-REFLECT_FIELD(visible)
-REFLECT_FIELD(casts_shadow)
-REFLECT_FIELD(layer_mask)
-REFLECT_END()
+MOSAIC_REFLECT_BEGIN(::mosaic::ecs::MeshAssetComponent)
+MOSAIC_REFLECT_FIELD_META(mesh, .asset = "mesh")
+MOSAIC_REFLECT_FIELD(submesh)
+MOSAIC_REFLECT_FIELD_META(material, .asset = "material")
+MOSAIC_REFLECT_FIELD(visible)
+MOSAIC_REFLECT_FIELD(casts_shadow)
+MOSAIC_REFLECT_FIELD(layer_mask)
+MOSAIC_REFLECT_END()
 
 namespace mosaic::gfx_3d {
 

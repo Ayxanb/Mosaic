@@ -480,7 +480,7 @@ VoidResult RuntimeHost::Run(const RuntimeHostConfig &cfg, RuntimeHostCallbacks c
    * RenderContextConfig::frame_graph. */
   if (app_->DumpGraphs() && app_->MainSchedule().Compile()) {
     for (const std::string &stage : app_->MainSchedule().CompiledOrder())
-      LOG_INFO(logcat::LogApp, "Schedule stage: {}", stage);
+      MOSAIC_LOG_INFO(logcat::LogApp, "Schedule stage: {}", stage);
   }
 
   FixedTimestepClock clock;
@@ -601,7 +601,7 @@ VoidResult RuntimeHost::Run(const RuntimeHostConfig &cfg, RuntimeHostCallbacks c
         }
       }
     }
-    PROFILE_FRAME();
+    MOSAIC_PROFILE_FRAME();
   }
 
   if (callbacks.on_shutdown) {

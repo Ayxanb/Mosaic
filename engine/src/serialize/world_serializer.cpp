@@ -572,8 +572,9 @@ template <std::size_t N> [[nodiscard]] bool ReadFloats(const nlohmann::json &val
     const u64 hash = val.get<u64>();
     f.enum_from_hash(dst, hash);
     if (f.enum_hash(dst) != hash)
-      LOG_WARN(LogSerialize,
-               "Enum field '{}' has a saved value without a name here; using the default", f.name);
+      MOSAIC_LOG_WARN(LogSerialize,
+                      "Enum field '{}' has a saved value without a name here; using the default",
+                      f.name);
     return true;
   }
   case ComponentFieldType::AssetRef: {
@@ -1298,7 +1299,8 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
           continue;
 
         const u8 *src = rec + bf.offset;
-        /* An enum that got its REFLECT_ENUM after the blob was written: the blob has its value. */
+        /* An enum that got its MOSAIC_REFLECT_ENUM after the blob was written: the blob has its
+         * value. */
         if (f->type == ComponentFieldType::Enum &&
             bf.type == static_cast<u8>(ComponentFieldType::Blob) && bf.stored_size == f->size) {
           std::memcpy(obj + f->offset, src, f->size);
@@ -1340,7 +1342,7 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
             f->enum_from_hash(obj + f->offset, hash);
             if (f->enum_hash && f->enum_hash(obj + f->offset) != hash &&
                 warned_enums.insert(f).second)
-              LOG_WARN(
+              MOSAIC_LOG_WARN(
                   LogSerialize,
                   "Enum field '{}.{}' has a saved value without a name here; using the default",
                   chunk.stable_name, f->name);
