@@ -46,6 +46,7 @@ FORBIDDEN_HEADERS = (
     "/vulkan/",
     "/SDL3/",
     "/miniaudio.h",
+    "/meshoptimizer.h",
     "/assimp/",
     "/tracy/",
     "/volk.h",

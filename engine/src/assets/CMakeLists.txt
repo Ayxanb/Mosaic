@@ -1,4 +1,5 @@
 include(deps/Zlib)
+include(deps/Meshoptimizer)
 
 set(_assets_private_deps $<BUILD_INTERFACE:vendor::zlib>
     $<BUILD_INTERFACE:vendor::stb> $<BUILD_INTERFACE:vendor::cgltf>
