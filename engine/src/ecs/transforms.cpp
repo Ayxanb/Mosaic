@@ -1,5 +1,6 @@
 #include <algorithm>
-#include <atomic>
+#include <array>
+#include <cstring>
 #include <vector>
 #include <glm/gtc/quaternion.hpp>
 #include <mosaic/core/jobsystem.hpp>
@@ -96,7 +97,6 @@ void SetWorldPose(ecs::World &world, ecs::Entity e, const glm::vec3 &pos, const 
   tr->position = local_pos;
   tr->rotation = local_rot;
   tr->use_local_matrix = false;
-  tr->dirty = true;
 }
 
 void RebuildHierarchyDepthLevels(ecs::World &world) {
@@ -187,66 +187,48 @@ void RebuildHierarchyDepthLevels(ecs::World &world) {
   h.rebuilt_version = rebuilding_version;
 }
 
+/* Composes every local matrix and keeps those that differ from the last update, so a plain write to
+   TransformComponent is enough to move an entity. */
 void UpdateLocalTransforms(ecs::World &world, u64 frame_index) {
-  std::atomic<bool> any_dirty{false};
   using Local = ecs::TransformComponent;
   using Computed = ecs::WorldTransformComponent;
-  /* Iterate read-only first so clean tables and unchanged rows are never marked
-     dirty in ECS change detection. */
-  std::vector<size_t> dirty_rows;
+  std::vector<u8> changed;
   world.View<const Local, const Computed>().ForEachTable(
-      [&](std::span<const ecs::Entity> entities, std::span<const Local> local_ro,
+      [&](std::span<const ecs::Entity> entities, std::span<const Local> local,
           std::span<const Computed> computed_ro) {
-        dirty_rows.clear();
-        for (size_t row = 0; row < local_ro.size(); ++row) {
-          if (local_ro[row].dirty)
-            dirty_rows.push_back(row);
-        }
-        if (dirty_rows.empty())
-          return;
-
-        any_dirty.store(true, std::memory_order_relaxed);
-        Local *local_ptr = world.TryGetUnmarked<Local>(entities[0]);
+        /* Unmarked, so that rows that stay the same do not count as changed. */
         Computed *computed_ptr = world.TryGetUnmarked<Computed>(entities[0]);
-        if (!local_ptr || !computed_ptr)
+        if (!computed_ptr)
           return;
-        std::span<Local> local(local_ptr, local_ro.size());
-        std::span<Computed> computed(computed_ptr, computed_ro.size());
+        const std::span<Computed> computed(computed_ptr, computed_ro.size());
+        changed.assign(local.size(), 0u);
 
-        constexpr size_t rows_per_job = 256;
+        constexpr size_t rows_per_block = 64;
+        constexpr size_t rows_per_job = 4 * rows_per_block;
         const auto process = [&](u32 job) {
-          size_t row = static_cast<size_t>(job) * rows_per_job;
-          const size_t end = std::min(row + rows_per_job, local.size());
-          const auto finish = [&](size_t index) {
-            auto &destination = computed[index];
-            destination.last_update_frame = frame_index;
-            local[index].dirty = false;
-            if (!world.Has<ecs::HierarchyComponent>(entities[index]))
-              destination.world = destination.local;
-          };
-
-          while (row < end) {
-            if (!local[row].dirty) {
-              ++row;
-              continue;
+          std::array<glm::mat4, rows_per_block> composed;
+          const size_t first = static_cast<size_t>(job) * rows_per_job;
+          const size_t last = std::min(first + rows_per_job, local.size());
+          for (size_t block = first; block < last; block += rows_per_block) {
+            const size_t count = std::min(rows_per_block, last - block);
+            core::simd::ComposeTrs(
+                {std::as_bytes(local.subspan(block, count)), sizeof(Local),
+                 offsetof(Local, position), offsetof(Local, rotation), offsetof(Local, scale)},
+                {std::as_writable_bytes(std::span(composed).first(count)), sizeof(glm::mat4), 0u});
+            for (size_t i = 0; i < count; ++i) {
+              const Local &source = local[block + i];
+              Computed &target = computed[block + i];
+              const glm::mat4 &matrix = source.use_local_matrix ? source.local_matrix : composed[i];
+              /* Bitwise, so that a NaN does not differ from itself on every update. */
+              if (target.last_update_frame != Computed::kNeverUpdated &&
+                  std::memcmp(&target.local, &matrix, sizeof(matrix)) == 0)
+                continue;
+              target.local = matrix;
+              target.last_update_frame = frame_index;
+              if (!world.Has<ecs::HierarchyComponent>(entities[block + i]))
+                target.world = matrix;
+              changed[block + i] = 1u;
             }
-            if (local[row].use_local_matrix) {
-              computed[row].local = local[row].local_matrix;
-              finish(row++);
-              continue;
-            }
-
-            const size_t first = row++;
-            while (row < end && local[row].dirty && !local[row].use_local_matrix)
-              ++row;
-            const size_t count = row - first;
-            core::simd::ComposeTrs({std::as_bytes(local.subspan(first, count)), sizeof(Local),
-                                    offsetof(Local, position), offsetof(Local, rotation),
-                                    offsetof(Local, scale)},
-                                   {std::as_writable_bytes(computed.subspan(first, count)),
-                                    sizeof(Computed), offsetof(Computed, local)});
-            for (size_t index = first; index < row; ++index)
-              finish(index);
           }
         };
         const auto jobs = static_cast<u32>(1 + (local.size() - 1) / rows_per_job);
@@ -255,24 +237,21 @@ void UpdateLocalTransforms(ecs::World &world, u64 frame_index) {
         else
           jobsystem::ParallelFor(0, jobs, 1, process);
 
-        /* Mark only the actually updated rows changed on the calling thread. */
-        for (const size_t row : dirty_rows) {
+        /* On the calling thread, because the ticks are not atomic. */
+        for (size_t row = 0; row < changed.size(); ++row) {
+          if (changed[row] == 0u)
+            continue;
           world.MarkChanged<Local>(entities[row]);
           world.MarkChanged<Computed>(entities[row]);
         }
       });
 
   world.View<const Local, ecs::Without<Computed>>().ForEachTable(
-      [&](std::span<const ecs::Entity> entities, std::span<const Local> local) {
-        for (size_t row = 0; row < local.size(); ++row) {
-          if (!local[row].dirty)
-            continue;
-          any_dirty.store(true, std::memory_order_relaxed);
-          LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Warning, 10u,
-                        "Entity {}v{} has TransformComponent but no WorldTransformComponent; "
-                        "it will not render",
-                        entities[row].index, entities[row].version);
-        }
+      [&](std::span<const ecs::Entity> entities, std::span<const Local>) {
+        LOG_EVERY_SEC(logcat::LogECS, ::mosaic::logging::Priority::Warning, 10u,
+                      "Entity {}v{} has TransformComponent but no WorldTransformComponent; "
+                      "it will not render",
+                      entities[0].index, entities[0].version);
       });
 }
 

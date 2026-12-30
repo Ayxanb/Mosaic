@@ -6,8 +6,8 @@
 namespace mosaic::world {
 
 /// Recomputes WorldTransformComponent from TransformComponent through the hierarchy for entities
-/// whose transform is dirty or whose parent moved, and clears the dirty flags. `frame_index` must
-/// differ between updates. With `capture_previous`, prev_world first takes the old world matrix;
+/// whose transform differs from the last update or whose parent moved. `frame_index` must differ
+/// between updates. With `capture_previous`, prev_world first takes the old world matrix;
 /// pass it once per frame so later propagation keeps that history. Entities deeper than
 /// HierarchyCache::MAX_DEPTH keep stale transforms. Uses the job system and needs exclusive access
 /// to `world`.
@@ -23,7 +23,7 @@ MOSAIC_ECS_API void DecomposeTRS(const glm::mat4 &matrix, glm::vec3 &position, g
 [[nodiscard]] MOSAIC_ECS_API bool GetWorldPose(ecs::World &world, ecs::Entity entity,
                                                glm::vec3 &position, glm::quat &rotation);
 /// Writes the local transform that yields the given world pose, using the parent's last computed
-/// WorldTransformComponent, and marks it dirty. No-op without a TransformComponent.
+/// WorldTransformComponent. No-op without a TransformComponent.
 MOSAIC_ECS_API void SetWorldPose(ecs::World &world, ecs::Entity entity, const glm::vec3 &position,
                                  const glm::quat &rotation);
 

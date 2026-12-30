@@ -14,7 +14,7 @@
 
 **Where are the logs?** For `RuntimeHost` programs, `logs/<app_name>.log` in the user data directory: under `%LOCALAPPDATA%` on Windows and `$XDG_DATA_HOME` or `~/.local/share` on Linux.
 
-**I moved an entity and nothing changed.** Write `TransformComponent` and set `dirty = true`. World matrices are updated by `mosaic::world::UpdateTransforms`.
+**I moved an entity and nothing changed.** Write `TransformComponent`, not `WorldTransformComponent`, and call `mosaic::world::UpdateTransforms` afterwards: it computes the world matrices.
 
 **A physics body jumps back to where it was.** The simulation owns it. Move it with `physics::Scene::Teleport`.
 

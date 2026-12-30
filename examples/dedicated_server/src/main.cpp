@@ -79,7 +79,6 @@ public:
     for (auto [entity, transform, velocity] :
          context.world->View<ecs::TransformComponent, const server::Velocity>()) {
       transform.position += velocity.value * context.dt;
-      transform.dirty = true;
     }
   }
 };

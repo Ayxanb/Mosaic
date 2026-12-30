@@ -185,7 +185,6 @@ struct Hello3DState {
       cube_tr.position.z += kMoveSpeed * dt;
     }
     cube_tr.rotation = glm::angleAxis(spin_angle, glm::normalize(glm::vec3(0.35f, 1.0f, 0.15f)));
-    cube_tr.dirty = true;
 
     mosaic::world::UpdateTransforms(ecs.GetWorld(), frame.frame_index, true);
   }

@@ -59,8 +59,7 @@ bool TrySetParent(ecs::World &world, ecs::Entity child, ecs::Entity parent) {
   }
 
   ch->parent = parent;
-  if (auto *local = world.TryGet<ecs::TransformComponent>(child))
-    local->dirty = true;
+  detail::InvalidateWorldTransform(world, child);
   ch->next_sibling = ecs::InvalidEntity;
 
   if (parent.IsValid()) {

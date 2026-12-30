@@ -41,6 +41,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SDK no longer defines `JSON_NOEXCEPTION`, `JSON_HAS_FILESYSTEM` and `JSON_HAS_EXPERIMENTAL_FILESYSTEM` in projects that use it. A project that relied on them for its own nlohmann/json defines them itself.
 - `templates/mosaic-game` keeps its rules in ECS systems that run in fixed steps with the physics module, instead of moving everything in `OnUpdate`. Its GPU objects are destroyed in the right order by themselves.
 - `mosaic::u8`, `mosaic::f32` and the other number types are declared in `<mosaic/base/defines.hpp>`, not only in `<mosaic/app/schedule.hpp>`.
+- Writing `TransformComponent` is enough to move an entity: `world::UpdateTransforms` finds what changed.
 - miniaudio is now 0.11.26, with fixes to its decoders, its asynchronous loading and the playback of sounds up to their end.
 - `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.
 - `DecalPass`, `OutlinePass` and `Particle3DPass` are created from a descriptor, like the other passes.
@@ -63,6 +64,7 @@ These still work, and will be removed in the next minor release after this one.
 - `platform::g_platform_state`, and with it `PlatformState`, `WindowState` and `InputState`; call the functions of `mosaic::input` and `mosaic::window`.
 - The overloads of `physics::Scene::RayCast`, `RayCastAll`, `SweepSphere`, `OverlapSphere` and `OverlapBox` that take a `layer_mask`; pass `physics::QueryFilter{.layer_mask = mask}`.
 - `RigidbodyComponent::is_sensor`; set `ColliderComponent::is_trigger`, which does the same. Scenes that contain `is_sensor` still load.
+- `TransformComponent::dirty`, which has no effect any more; remove the assignments.
 - `ecs::World::SparseStorage`, `ArchetypeStorageMutable`, `NotifyComponentAddedById`, `StorageOwners`, `RebindComponent` and `RemoveHooksIf`, which are internals of the engine; use `View`, `TryGet` and `Add`.
 
 ### Removed

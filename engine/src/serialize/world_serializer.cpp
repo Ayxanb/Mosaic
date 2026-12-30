@@ -1447,7 +1447,7 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
   }
 
   /* Pass 3: Post-load invariants - ensure TransformComponent entities carry
-     WorldTransformComponent and dirty=true, then reconcile the hierarchy. */
+     WorldTransformComponent and are computed anew, then reconcile the hierarchy. */
   for (const ecs::Entity e : slot_to_entity) {
     if (auto *tr = world.TryGet<ecs::TransformComponent>(e)) {
       if (!IsFiniteMat4(tr->local_matrix)) {
@@ -1455,10 +1455,10 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
         return std::unexpected(
             Error{ErrorCategory::InvalidArgument, "Non-finite local_matrix in TransformComponent"});
       }
-      tr->dirty = true;
-      if (!world.Has<ecs::WorldTransformComponent>(e)) {
-        (void)world.Add<ecs::WorldTransformComponent>(e);
-      }
+      auto *computed = world.TryGet<ecs::WorldTransformComponent>(e);
+      if (!computed)
+        computed = &world.Add<ecs::WorldTransformComponent>(e);
+      computed->last_update_frame = ecs::WorldTransformComponent::kNeverUpdated;
     }
     if (const auto *wt = world.TryGetConst<ecs::WorldTransformComponent>(e)) {
       if (!IsFiniteMat4(wt->local) || !IsFiniteMat4(wt->world)) {
