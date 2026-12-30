@@ -2,6 +2,8 @@
 
 #include <mosaic/base/path_arg.hpp>
 
+#include <utility>
+
 namespace tps_sample {
 
 mosaic::animation::AnimGraphAsset BuildTpsLocomotionGraph(f32 walk_speed, f32 sprint_speed) {
@@ -153,7 +155,9 @@ bool TryLoadMixamoCharacter(const mosaic::Assets &assets, MixamoCharacter &out,
   out.auto_scale = 1.80f / height;
   out.ground_offset_y = -min_p.y * out.auto_scale;
   const glm::vec3 center = 0.5f * (min_p + max_p);
-  const glm::vec3 half_ext = 0.5f * (max_p - min_p) * 1.35f;
+  /* The same to every side, because a ragdoll lies in any direction. */
+  const glm::vec3 size = max_p - min_p;
+  const glm::vec3 half_ext{0.5f * std::max({size.x, size.y, size.z}) * 1.35f};
   out.aabb_min = center - half_ext;
   out.aabb_max = center + half_ext;
 
@@ -445,7 +449,9 @@ void ApplyPlayerAnimation(TpsSampleState &state) {
   if (state.mixamo.loaded) {
     if (world.IsValid(state.player_entity) &&
         world.Has<mosaic::ecs::SkeletonComponent>(state.player_entity)) {
-      auto &skel_c = world.Get<mosaic::ecs::SkeletonComponent>(state.player_entity);
+      const auto &skel_c =
+          std::as_const(world).Get<mosaic::ecs::SkeletonComponent>(state.player_entity);
+      state.skin_palette_copy = skel_c.current_palette;
       if (auto *ag = world.TryGet<mosaic::ecs::AnimationGraphComponent>(state.player_entity)) {
         for (const mosaic::animation::AnimNotify &nev : ag->context.notifies) {
           if (nev.slot != "upper_body")
@@ -462,27 +468,24 @@ void ApplyPlayerAnimation(TpsSampleState &state) {
           }
         }
 
-        if (state.mixamo.head_joint_index != U32_MAX &&
+        /* The palette of a ragdoll, also while it blends back, is not made from this pose. */
+        const auto *ragdoll = world.TryGetConst<mosaic::ecs::RagdollComponent>(state.player_entity);
+        const bool animated =
+            ragdoll == nullptr || (ragdoll->parts.empty() && ragdoll->blend_time <= 0.0f);
+        state.head_aim_weight = animated ? std::min(state.head_aim_weight + 0.02f, 0.45f) : 0.0f;
+        if (animated && state.mixamo.head_joint_index != U32_MAX &&
             ag->context.output.Size() == skel_c.skeleton.JointCount()) {
-          const f32 skel_y = state.feet_y + state.mixamo.ground_offset_y;
-          glm::mat4 char_world = glm::translate(
-              glm::mat4(1.0f), glm::vec3(state.player_pos.x, skel_y, state.player_pos.z));
-          char_world = glm::rotate(char_world, state.char_yaw + kCharacterModelYawOffset,
-                                   glm::vec3(0.0f, 1.0f, 0.0f));
-          char_world = glm::scale(char_world, glm::vec3(state.mixamo.auto_scale));
-          const glm::mat4 skel_world = char_world * skel_c.skeleton.global_inverse;
           const glm::vec3 aim_world =
               state.player_pos + glm::vec3(0.0f, state.eye_height, 0.0f) + state.cam_fwd * 12.0f;
           const glm::vec3 aim_model =
-              glm::vec3(glm::inverse(skel_world) * glm::vec4(aim_world, 1.0f));
-          mosaic::animation::SolveLookAt(skel_c.skeleton, ag->context.output,
-                                         state.mixamo.head_joint_index, aim_model,
-                                         mosaic::animation::kImportedRigForward, 0.45f, 0.7f);
+              glm::vec3(glm::inverse(ag->context.character_world) * glm::vec4(aim_world, 1.0f));
+          mosaic::animation::SolveLookAt(
+              skel_c.skeleton, ag->context.output, state.mixamo.head_joint_index, aim_model,
+              mosaic::animation::kImportedRigForward, state.head_aim_weight, 0.7f);
           mosaic::animation::BuildSkinningPalette(skel_c.skeleton, ag->context.output,
-                                                  skel_c.current_palette);
+                                                  state.skin_palette_copy);
         }
       }
-      state.skin_palette_copy = skel_c.current_palette;
       state.skin_palette_dirty = true;
     }
   }
@@ -527,8 +530,10 @@ void RunOnFixedUpdate(TpsSampleState &state, mosaic::RuntimeHost &host, f64 fixe
                  world.Has<mosaic::ecs::RigidbodyComponent>(ev.other_entity)) {
         const auto &rb = world.Get<mosaic::ecs::RigidbodyComponent>(ev.other_entity);
         if (rb.motion_type == mosaic::ecs::MotionType::Dynamic) {
-          state.physics_scene->AddImpulse(world, ev.other_entity,
-                                          glm::vec3(0.0f, kBoostPadImpulseY, 0.0f));
+          /* Less for light bodies, so that it does not tear a ragdoll by its hands. */
+          state.physics_scene->AddImpulse(
+              world, ev.other_entity,
+              glm::vec3(0.0f, std::min(kBoostPadImpulseY, rb.mass * 12.5f), 0.0f));
         }
       }
       if (world.IsValid(hit_pad->visual) && world.Has<RenderVisual>(hit_pad->visual)) {
@@ -676,6 +681,9 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
     state.active_viewpoint =
         (state.active_viewpoint + 1u) % static_cast<u32>(kShowcaseViewpoints.size());
     const auto &vp = kShowcaseViewpoints[state.active_viewpoint];
+    if (auto *ragdoll = world.TryGet<mosaic::ecs::RagdollComponent>(state.player_entity)) {
+      ragdoll->mode = mosaic::ecs::RagdollMode::Off;
+    }
     state.physics_scene->Teleport(world, state.player_entity, vp.pos,
                                   glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
     state.player_pos = vp.pos;
@@ -736,6 +744,15 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
     mosaic::world::UpdateTransforms(world, frame.frame_index, true);
   }
 
+  bool limp = false;
+  if (auto *ragdoll = world.TryGet<mosaic::ecs::RagdollComponent>(state.player_entity)) {
+    limp = ragdoll->mode != mosaic::ecs::RagdollMode::Off;
+    if (mosaic::input::IsKeyPressed(mosaic::input::Keys::X)) {
+      limp = !limp;
+      ragdoll->mode = limp ? mosaic::ecs::RagdollMode::Limp : mosaic::ecs::RagdollMode::Off;
+    }
+  }
+
   const bool cursor_locked = mosaic::input::IsCursorLocked();
   if (!cursor_locked && mosaic::input::IsButtonPressed(mosaic::input::Buttons::Left)) {
     mosaic::input::SetCursorLocked(true);
@@ -779,6 +796,9 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
   if (mosaic::input::IsKeyDown(mosaic::input::Keys::A)) {
     move_dir -= flat_right;
   }
+  if (limp) {
+    move_dir = glm::vec3(0.0f);
+  }
   const bool crouching = mosaic::input::IsKeyDown(mosaic::input::Keys::C) ||
                          mosaic::input::IsKeyDown(mosaic::input::Keys::LControl) ||
                          mosaic::input::IsKeyDown(mosaic::input::Keys::Control);
@@ -805,7 +825,7 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
       cc.velocity.z *= std::max(0.0f, 1.0f - 12.0f * dt);
     }
 
-    if ((cc.grounded || cc.coyote_timer > 0.0f) &&
+    if (!limp && (cc.grounded || cc.coyote_timer > 0.0f) &&
         state.actions->ConsumeBufferedAction(state.jump_action_id, kJumpBufferWindowSec)) {
       cc.velocity.y = kJumpSpeed;
       PlayCue(state, "audio/jump.wav");
@@ -848,17 +868,21 @@ void RunOnUpdate(TpsSampleState &state, mosaic::RuntimeHost &host,
     const f32 target_yaw = std::atan2(-md.x, -md.z);
     const f32 delta = WrapAngleRad(target_yaw - state.char_yaw);
     state.char_yaw = WrapAngleRad(state.char_yaw + delta * std::min(1.0f, dt * 12.0f));
-  } else if (state.recoil > 0.1f) {
+  } else if (!limp && state.recoil > 0.1f) {
     const f32 aim_yaw = std::atan2(-flat_fwd.x, -flat_fwd.z);
     const f32 delta = WrapAngleRad(aim_yaw - state.char_yaw);
     state.char_yaw = WrapAngleRad(state.char_yaw + delta * std::min(1.0f, dt * 14.0f));
+  }
+
+  if (auto *skel_c = world.TryGet<mosaic::ecs::SkeletonComponent>(state.player_entity)) {
+    skel_c->mesh_to_entity = state.CharacterMeshToEntity();
   }
 
   if (world.IsValid(state.player_entity) &&
       world.Has<mosaic::animation::LocomotionComponent>(state.player_entity)) {
     auto &loco = world.Get<mosaic::animation::LocomotionComponent>(state.player_entity);
     loco.velocity = state.char_vel;
-    loco.grounded = state.char_grounded;
+    loco.grounded = state.char_grounded || limp; /* the controller is off meanwhile */
     loco.crouching = state.char_crouching;
     loco.target_yaw = state.char_yaw;
     if (jumped_this_frame) {

@@ -3,6 +3,7 @@
    FrameGraph + GpuScene + composable opt-in passes with:
    - Mixamo FBX/glTF skeletal character & locomotion clip loading via Assimp +
      Mosaic AnimGraph + LocomotionSystem + LookAt IK + Montage Notifies +
+     foot placement on stairs and ramps + ragdoll (X) +
      GPU compute skinning as an explicit FrameGraph pass.
    - Full Rendering Showcase (all opt-in from game code, zero engine hardcoding):
      * Hardware Tessellation + Heightmap Displacement (V / F11) on subdivided

@@ -24,7 +24,7 @@ Runnable onboarding and playable samples built with the Mosaic engine. All compi
 |---|---|---|
 | `vulkan_sandbox/` | `mosaic_vulkan_sandbox` | Feature sandbox exercising the Vulkan 1.4 bindless RHI and composable 3D passes |
 | `fps_sample/` | `mosaic_fps_sample` | First-person arena sample with physics, weapons, lighting toggles, and mod support (`--mod overdrive_patch`) |
-| `tps_sample/` | `mosaic_tps_sample` | Third-person orbit-camera sample with unified movement, animation, and live rendering toggles |
+| `tps_sample/` | `mosaic_tps_sample` | Third-person orbit-camera sample with unified movement, animation, foot placement, a ragdoll, and live rendering toggles |
 
 `common/` holds shared helpers reused by the samples.
 
@@ -62,6 +62,7 @@ Both playable 3D samples share unified movement and live rendering toggles:
 | `LMB` / `RMB` | Primary fire / Physics projectile that goes off after 3 s | Primary fire / Physics projectile |
 | Gamepad `RB` / `LB` / `A` | Fire / Projectile / Jump, with rumble | - |
 | `E` | - | Upper body gesture |
+| `X` | - | Ragdoll on / off |
 | `R` | Reset arena state | Reset arena state |
 | `F1` | Debug draw | Debug draw |
 | `F2` / `F3` / `F4` | Bloom / Clustered lights / SSAO | Bloom / Clustered lights / SSAO |

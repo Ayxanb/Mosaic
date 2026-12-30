@@ -59,8 +59,8 @@ if(MOSAIC_ENABLE_SLANG_SHADERS)
   mosaic_add_example(vulkan_sandbox mosaic_cook mosaic::ecs mosaic::gfx_3d)
   mosaic_add_example(fps_sample mosaic_cook mosaic::ai mosaic::audio mosaic::ecs mosaic::gfx_3d
     mosaic::input mosaic::physics mosaic::scene mosaic::stats)
-  mosaic_add_example(tps_sample mosaic_cook mosaic::ai mosaic::animation mosaic::audio mosaic::ecs
-    mosaic::gfx_3d mosaic::input mosaic::physics mosaic::stats)
+  mosaic_add_example(tps_sample mosaic_cook mosaic::ai mosaic::anim_physics mosaic::animation
+    mosaic::audio mosaic::ecs mosaic::gfx_3d mosaic::input mosaic::physics mosaic::stats)
 endif()
 mosaic_add_example(dedicated_server mosaic::ecs mosaic::scene)
 
