@@ -1,4 +1,5 @@
 #include <mosaic/assets/async_asset_loader.hpp>
+#include <mosaic/assets/detail/file_change_injection.hpp>
 #include <mosaic/base/hash.hpp>
 
 #include <algorithm>
@@ -700,10 +701,10 @@ u32 AsyncAssetLoader::PollHotReloads(f32 dt_seconds) {
   return static_cast<u32>(ready_paths.size());
 }
 
-void AsyncAssetLoader::NotifyFileChangedForTest(std::string relative_path) {
+void detail::FileChangeInjection::Notify(AsyncAssetLoader &loader, std::string relative_path) {
   std::string normalized = NormalizeRelativePath(std::move(relative_path));
-  std::lock_guard<std::mutex> lock(impl_->reload_mutex);
-  impl_->QueueReloadLocked(std::move(normalized));
+  std::lock_guard<std::mutex> lock(loader.impl_->reload_mutex);
+  loader.impl_->QueueReloadLocked(std::move(normalized));
 }
 
 } /* namespace mosaic::assets */

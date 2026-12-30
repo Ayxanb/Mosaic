@@ -62,6 +62,10 @@ struct AsyncLoaderLimits {
   u32 max_ready = 256u;
 };
 
+namespace detail {
+struct FileChangeInjection;
+}
+
 /// Runs loader functions on mosaic::jobsystem background jobs and delivers results on whichever
 /// thread calls PollCompletions, normally the main thread. Members are thread-safe. Loader
 /// functions run on workers and must not throw; completion callbacks and reload listeners run
@@ -173,7 +177,7 @@ public:
   /// has been quiet for `debounce_seconds`. Fails with InvalidArgument for a negative delay,
   /// FileNotFound if the directory cannot be watched and UnsupportedFormat in builds without
   /// MOSAIC_ENABLE_FILE_WATCHER.
-  VoidResult WatchDirectory(PathArg dir, f32 debounce_seconds = 0.15f);
+  [[nodiscard]] VoidResult WatchDirectory(PathArg dir, f32 debounce_seconds = 0.15f);
 
   /// Also discards changes not yet dispatched.
   void StopWatching();
@@ -190,10 +194,8 @@ public:
   /// path now due, in sorted order. Returns the number of paths.
   u32 PollHotReloads(f32 dt_seconds);
 
-  /// Test hook that feeds the debouncer without a filesystem event.
-  void NotifyFileChangedForTest(std::string relative_path);
-
 private:
+  friend struct detail::FileChangeInjection;
   AsyncRequestId RequestErased(std::string virtual_path, TypeId type_tag, ErasedLoaderFn loader_fn,
                                ErasedCompleteFn on_complete, LoadPriority priority,
                                bool allow_dedup);

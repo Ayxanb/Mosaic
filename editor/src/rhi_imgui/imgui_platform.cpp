@@ -171,7 +171,7 @@ struct ImGuiPlatform::Impl {
   // The SDK queues text apart from its events. Draining it before every key and button keeps the
   // order in which both arrived.
   void FlushText() {
-    for (const u32 codepoint : input::DrainTextInput())
+    for (const u32 codepoint : input::GetTextInput())
       io->AddInputCharacter(codepoint);
     input::ClearTextInput();
   }

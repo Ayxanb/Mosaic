@@ -17,17 +17,6 @@
 
 namespace mosaic {
 
-using ::f32;
-using ::f64;
-using ::i16;
-using ::i32;
-using ::i64;
-using ::i8;
-using ::u16;
-using ::u32;
-using ::u64;
-using ::u8;
-
 class App;
 
 /// How often a stage runs under RuntimeHost, in the order the host runs them: FrameBegin once
@@ -62,32 +51,33 @@ public:
   /// Adds a stage that must run before the stages named in `before` and after those in `after`; the
   /// named stages may be added later. Fails with InvalidArgument on an empty or duplicate name.
   /// Invalidates the compiled order.
-  VoidResult AddStage(std::string_view name, std::span<const std::string_view> before = {},
-                      std::span<const std::string_view> after = {},
-                      StageCadence cadence = StageCadence::Fixed);
+  [[nodiscard]] VoidResult AddStage(std::string_view name,
+                                    std::span<const std::string_view> before = {},
+                                    std::span<const std::string_view> after = {},
+                                    StageCadence cadence = StageCadence::Fixed);
   /// Removes a stage with its systems and invalidates the compiled order. Fails with
   /// InvalidArgument when unknown. Stages that still name it make Compile() fail.
-  VoidResult RemoveStage(std::string_view stage_name);
+  [[nodiscard]] VoidResult RemoveStage(std::string_view stage_name);
 
   /// Appends a system to an existing stage without recompiling. Fails with InvalidArgument on an
   /// empty name, a null callback, an unknown stage or a name already used in that stage.
-  VoidResult AddSystem(std::string_view stage_name, std::string_view system_name, SystemFn fn,
-                       bool parallel_safe = false);
-  VoidResult AddSystem(std::string_view stage_name, std::string_view system_name, SystemFn fn,
-                       SystemAccess access);
+  [[nodiscard]] VoidResult AddSystem(std::string_view stage_name, std::string_view system_name,
+                                     SystemFn fn, bool parallel_safe = false);
+  [[nodiscard]] VoidResult AddSystem(std::string_view stage_name, std::string_view system_name,
+                                     SystemFn fn, SystemAccess access);
   /// Fails with InvalidArgument when the stage or system is unknown.
-  VoidResult RemoveSystem(std::string_view stage_name, std::string_view system_name);
+  [[nodiscard]] VoidResult RemoveSystem(std::string_view stage_name, std::string_view system_name);
 
   /// Orders the stages; unrelated stages are ordered by cadence, then registration. Fails with
   /// InvalidArgument on a cycle, an unknown dependency, or a stage that must follow one of a later
   /// cadence.
-  VoidResult Compile();
+  [[nodiscard]] VoidResult Compile();
   /// Runs every stage once in compiled order, stopping at the first failing system; a parallel
   /// batch finishes and reports its first failure in registration order. Fails with InvalidArgument
   /// when not compiled.
-  VoidResult RunAll(App &app);
+  [[nodiscard]] VoidResult RunAll(App &app);
   /// RunAll() restricted to the stages of one cadence.
-  VoidResult Run(App &app, StageCadence cadence);
+  [[nodiscard]] VoidResult Run(App &app, StageCadence cadence);
 
   /// Stage names in execution order; empty when not compiled.
   [[nodiscard]] std::vector<std::string> CompiledOrder() const;
@@ -115,7 +105,7 @@ private:
   };
 
   static bool HasConflict(const SystemAccess &a, const SystemAccess &b) noexcept;
-  static VoidResult RunStageEntry(StageEntry &stage, App &app);
+  [[nodiscard]] static VoidResult RunStageEntry(StageEntry &stage, App &app);
 
   std::vector<StageEntry> stages_;
   std::unordered_map<std::string, std::size_t, base::TransparentStringHash,
@@ -158,6 +148,6 @@ private:
 /// Adds any missing standard stage: Input (FrameBegin); PreUpdate, Physics, Update (Fixed);
 /// FrameUpdate (Frame); Render, Present (Render). Each added stage runs after its predecessor in
 /// that list.
-MOSAIC_APP_API VoidResult RegisterRealtimeStages(Schedule &schedule);
+[[nodiscard]] MOSAIC_APP_API VoidResult RegisterRealtimeStages(Schedule &schedule);
 
 } // namespace mosaic

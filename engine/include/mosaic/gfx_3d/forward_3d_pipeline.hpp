@@ -54,10 +54,10 @@ struct Forward3DConfig {
   bool debug_draw = true;
   bool hud = true;
   /// World passes, the only features that are off by default.
-  bool enable_water = false;
-  bool enable_decals = false;
-  bool enable_outlines = false;
-  bool enable_particles_3d = false;
+  bool water = false;
+  bool decals = false;
+  bool outlines = false;
+  bool particles_3d = false;
   /// Width and height in texels of one shadow cascade; the atlas is twice as large on each side.
   u32 csm_resolution = 1024u;
   /// Taa and Fxaa are also skipped if their shaders were not available at Create.
@@ -146,7 +146,7 @@ struct Forward3DFrameInput {
   /// Adds passes over the output, after post and before the HUD.
   Forward3DHook before_hud{};
 
-  /// Opt-in Phase 3 world passes (empty spans incur zero GPU work).
+  /// World passes, each drawn only if its Forward3DConfig flag is set. An empty span costs nothing.
   std::span<const WaterSurfaceInstance> water_surfaces{};
   std::span<const GpuDecalData> decals{};
   std::span<const OutlineObject> outline_targets{};
@@ -246,6 +246,7 @@ public:
   [[nodiscard]] const Forward3DStats &Stats() const noexcept { return stats_; }
 
   /// The owned passes, for custom pipelines and shader reload; null when the feature is off.
+  /// Advanced API, like the pass classes.
   [[nodiscard]] ForwardPbrPass *Pbr() noexcept { return IsValid() ? &pbr_ : nullptr; }
   [[nodiscard]] SkyDomePass *Sky() noexcept { return sky_.IsValid() ? &sky_ : nullptr; }
   [[nodiscard]] CascadeShadowPass *Shadows() noexcept {

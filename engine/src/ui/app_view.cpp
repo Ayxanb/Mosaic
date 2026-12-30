@@ -42,8 +42,8 @@ void StepAppView(ecs::World &world, AppView &view, const AppViewInput &input) {
   }
   if (input.keyboard) {
     frame.shift_held = input::IsKeyHeldRaw(input::Keys::Shift);
-    frame.key_events = input::DrainRawKeyEvents();
-    frame.text_codepoints = input::DrainTextInput();
+    frame.key_events = input::GetRawKeyEvents();
+    frame.text_codepoints = input::GetTextInput();
     frame.composition = &input::GetTextComposition();
   }
   view.ui = StepUI(world, frame);

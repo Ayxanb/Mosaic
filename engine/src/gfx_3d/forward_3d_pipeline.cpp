@@ -117,10 +117,10 @@ void Forward3DPipeline::AttachHotReload(gfx::ShaderHotReloader &reloader) {
   use(cfg.hdr_post, "tonemap_post", {Vertex, Fragment});
   use(cfg.hdr_post, "taa_resolve", {Vertex, Fragment});
   use(cfg.hdr_post, "fxaa_cas_post", {Vertex, Fragment});
-  use(cfg.enable_water, "water_surface", {Vertex, Fragment});
-  use(cfg.enable_decals, "decal", {Vertex, Fragment});
-  use(cfg.enable_outlines, "outline", {Vertex, Fragment});
-  use(cfg.enable_particles_3d, "particle_3d", {Vertex, Fragment});
+  use(cfg.water, "water_surface", {Vertex, Fragment});
+  use(cfg.decals, "decal", {Vertex, Fragment});
+  use(cfg.outlines, "outline", {Vertex, Fragment});
+  use(cfg.particles_3d, "particle_3d", {Vertex, Fragment});
   use(cfg.debug_draw, "debug_line", {Vertex, Fragment});
   use(cfg.hud, "ui_quad", {Vertex, Fragment});
 }
@@ -166,19 +166,19 @@ VoidResult Forward3DPipeline::Init(rhi::RhiDevice &device, const Assets &assets,
   if (cfg.ssao) {
     MOSAIC_TRY(Adopt(ssao_, SsaoPass::Create(device, assets)));
   }
-  if (cfg.enable_water) {
+  if (cfg.water) {
     MOSAIC_TRY(Adopt(reflection_uniforms_, FrameUniformBuffer::Create(device)));
     MOSAIC_TRY(
         Adopt(water_, WaterSurfacePass::Create(device, assets, {.color_format = scene_format})));
   }
-  if (cfg.enable_decals) {
+  if (cfg.decals) {
     MOSAIC_TRY(Adopt(decals_, DecalPass::Create(device, assets, {.color_format = scene_format})));
   }
-  if (cfg.enable_outlines) {
+  if (cfg.outlines) {
     MOSAIC_TRY(
         Adopt(outlines_, OutlinePass::Create(device, assets, {.color_format = scene_format})));
   }
-  if (cfg.enable_particles_3d) {
+  if (cfg.particles_3d) {
     MOSAIC_TRY(Adopt(particles_3d_,
                      Particle3DPass::Create(device, assets, {.color_format = scene_format})));
   }

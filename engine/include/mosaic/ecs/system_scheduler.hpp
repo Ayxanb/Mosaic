@@ -57,11 +57,11 @@ struct MOSAIC_ECS_API SystemScheduler {
   /// context.world. `context` is copied per system, and the change ticks in the copy are filled in
   /// here. With context.deterministic, systems run one at a time on the calling thread in a fixed
   /// topological order.
-  VoidResult Run(SystemDomain domain, SystemPhase phase, SystemContext &context,
-                 const ExecutionFilter &filter = {});
+  [[nodiscard]] VoidResult Run(SystemDomain domain, SystemPhase phase, SystemContext &context,
+                               const ExecutionFilter &filter = {});
   /// Run() of a named stage; an unknown name succeeds without doing anything.
-  VoidResult Run(SystemDomain domain, std::string_view stage_name, SystemContext &context,
-                 const ExecutionFilter &filter = {});
+  [[nodiscard]] VoidResult Run(SystemDomain domain, std::string_view stage_name,
+                               SystemContext &context, const ExecutionFilter &filter = {});
 
   /// Topological layers of node indices, for diagnostics. Invalidated by Build(),
   /// UnregisterModule() and Clear().
@@ -150,7 +150,7 @@ private:
     u32 frames = 0u;
   };
 
-  VoidResult BuildPhase(SystemDomain domain, StageId stage, CompiledPhaseDag &out);
+  [[nodiscard]] VoidResult BuildPhase(SystemDomain domain, StageId stage, CompiledPhaseDag &out);
   void ExecuteSingleNode(u32 global_idx, const SystemContext &base_context);
   void AdvanceProfileWindow(SystemDomain domain, u64 frame);
 

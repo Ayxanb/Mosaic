@@ -82,10 +82,10 @@ TEST_CASE("Forward3DPipeline defaults keep Phase 3 passes off with zero allocati
   test::StubShaders shaders;
 
   const Forward3DConfig default_cfg{};
-  CHECK_FALSE(default_cfg.enable_water);
-  CHECK_FALSE(default_cfg.enable_decals);
-  CHECK_FALSE(default_cfg.enable_outlines);
-  CHECK_FALSE(default_cfg.enable_particles_3d);
+  CHECK_FALSE(default_cfg.water);
+  CHECK_FALSE(default_cfg.decals);
+  CHECK_FALSE(default_cfg.outlines);
+  CHECK_FALSE(default_cfg.particles_3d);
 
   auto pipe = Forward3DPipeline::Create(**dev, shaders.Get(), default_cfg);
   REQUIRE(pipe.has_value());
@@ -108,10 +108,10 @@ TEST_CASE("Forward3DPipeline Phase 3 passes skip when empty and run when populat
               .has_value());
 
   Forward3DConfig cfg{};
-  cfg.enable_water = true;
-  cfg.enable_decals = true;
-  cfg.enable_outlines = true;
-  cfg.enable_particles_3d = true;
+  cfg.water = true;
+  cfg.decals = true;
+  cfg.outlines = true;
+  cfg.particles_3d = true;
   cfg.shadows = false;
   cfg.ssao = false;
   cfg.gpu_culling = false;

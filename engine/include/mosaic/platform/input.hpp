@@ -33,9 +33,12 @@ MOSAIC_PLATFORM_API bool IsMouseCaptured();
 MOSAIC_PLATFORM_API void SetCaptureGamepad(bool capture);
 MOSAIC_PLATFORM_API bool IsGamepadCaptured();
 
-/// UTF-32 codepoints typed since the last Update or ClearTextInput. Does not clear; the view is
-/// valid until the next event pump, Update or clear.
-MOSAIC_PLATFORM_API std::span<const u32> DrainTextInput();
+/// UTF-32 codepoints typed since the last Update or ClearTextInput. The view is valid until the
+/// next event pump, Update or clear.
+[[nodiscard]] MOSAIC_PLATFORM_API std::span<const u32> GetTextInput();
+[[deprecated("use GetTextInput")]] inline std::span<const u32> DrainTextInput() {
+  return GetTextInput();
+}
 MOSAIC_PLATFORM_API void ClearTextInput();
 
 /// Active IME pre-edit composition state (empty and inactive when not composing).
@@ -54,7 +57,11 @@ struct RawKeyEvent {
   bool pressed = false;
   bool repeat = false;
 };
-MOSAIC_PLATFORM_API std::span<const RawKeyEvent> DrainRawKeyEvents();
+/// Key events since the last Update or ClearRawKeyEvents. The view is valid as for GetTextInput.
+[[nodiscard]] MOSAIC_PLATFORM_API std::span<const RawKeyEvent> GetRawKeyEvents();
+[[deprecated("use GetRawKeyEvents")]] inline std::span<const RawKeyEvent> DrainRawKeyEvents() {
+  return GetRawKeyEvents();
+}
 MOSAIC_PLATFORM_API void ClearRawKeyEvents();
 
 enum class CursorShape : u8 {
@@ -171,7 +178,8 @@ MOSAIC_INLINE void GetMousePosition(i32 *x, i32 *y) {
   *y = platform::g_platform_state.input.mouse_y;
 }
 
-MOSAIC_INLINE void GetPreviousMousePosition(i32 *x, i32 *y) {
+[[deprecated("keep the result of GetMousePosition from the frame before")]] MOSAIC_INLINE void
+GetPreviousMousePosition(i32 *x, i32 *y) {
   if (!MOSAIC_VERIFY(x && y, "GetPreviousMousePosition: parameters must not be null."))
     return;
   *x = platform::g_platform_state.input.prev_mouse_x;
@@ -180,7 +188,8 @@ MOSAIC_INLINE void GetPreviousMousePosition(i32 *x, i32 *y) {
 
 /// Movement delta since the previous frame (current - previous position). Capture-agnostic -
 /// callers checking capture should do so themselves.
-MOSAIC_INLINE void GetMouseDelta(i32 *dx, i32 *dy) {
+[[deprecated("use GetMouseDeltaF, which follows mouse capture")]] MOSAIC_INLINE void
+GetMouseDelta(i32 *dx, i32 *dy) {
   if (!MOSAIC_VERIFY(dx && dy, "GetMouseDelta: parameters must not be null."))
     return;
   *dx = platform::g_platform_state.input.mouse_x - platform::g_platform_state.input.prev_mouse_x;
@@ -214,7 +223,8 @@ MOSAIC_INLINE i32 GetMouseHWheelDelta() {
   return IsMouseCaptured() ? 0 : platform::g_platform_state.input.hwheel_delta;
 }
 
-namespace internal {
+/// How the window backend, RuntimeHost and tests feed input.
+namespace detail {
 MOSAIC_PLATFORM_API void ProcessKey(Keys key, bool pressed);
 MOSAIC_PLATFORM_API void ProcessButton(Buttons btn, bool pressed);
 MOSAIC_PLATFORM_API void ProcessMouseMove(i32 x, i32 y);
@@ -227,6 +237,6 @@ MOSAIC_PLATFORM_API void ProcessRawKeyEvent(Keys key, bool pressed, bool repeat)
 /// Zeroes all key and button state - call on focus loss so held keys don't stay "down" while the
 /// engine window is inactive.
 MOSAIC_PLATFORM_API void ResetState();
-} // namespace internal
+} // namespace detail
 
 } // namespace mosaic::input

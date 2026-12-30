@@ -84,7 +84,7 @@ public:
 
   /// Registers a non-owned service under T; the caller keeps it alive until Unprovide() or the App
   /// is destroyed. Fails with InvalidArgument on null or when T is already registered.
-  template <typename T> VoidResult Provide(T *service) {
+  template <typename T> [[nodiscard]] VoidResult Provide(T *service) {
     if (service == nullptr) {
       return std::unexpected(Error{ErrorCategory::InvalidArgument, "Cannot provide null service"});
     }
@@ -238,20 +238,20 @@ public:
   ///
   /// Fails with InvalidArgument unless dt_seconds is finite and positive, or after Shutdown();
   /// otherwise returns the compile error or the first system error.
-  VoidResult StepFixed(f64 dt_seconds);
+  [[nodiscard]] VoidResult StepFixed(f64 dt_seconds);
   /// Runs the stages of one cadence; RuntimeHost drives frames through this. Only
   /// StageCadence::Fixed advances StepCount() and, outside a host frame, resets the arenas.
   ///
   /// `dt_seconds` is the fixed step for Fixed and the frame time (possibly 0) for the others.
   /// Errors are as for StepFixed().
-  VoidResult RunStages(StageCadence cadence, f64 dt_seconds);
+  [[nodiscard]] VoidResult RunStages(StageCadence cadence, f64 dt_seconds);
 
   /// Keeps the first recorded error for Shutdown() to return. Thread-safe.
   void RecordError(Error err);
 
   /// Waits for detached jobs, destroys owned resources and stops what Create() started. Returns the
   /// recorded error, if any. Later calls only repeat that result.
-  VoidResult Shutdown() noexcept;
+  [[nodiscard]] VoidResult Shutdown() noexcept;
 
 private:
   struct OwnedResource {

@@ -231,7 +231,7 @@ While a menu or text field owns the input, capture it:
 | `mosaic::input::SetCaptureMouse(true)` | Buttons and wheel report nothing. The mouse position stays readable; mouse delta is zero unless the cursor is locked |
 | `mosaic::input::SetCaptureGamepad(true)` | Actions do not see gamepads. The raw `Gamepad*` functions keep reporting, so the UI can navigate with the pad |
 
-The flags are global and stay set until you clear them. The UI can still read the keyboard and mouse buttons with `IsKeyHeldRaw` and `IsButtonHeldRaw`. Typed text is queued for `DrainTextInput` (clear it with `ClearTextInput`).
+The flags are global and stay set until you clear them. The UI can still read the keyboard and mouse buttons with `IsKeyHeldRaw` and `IsButtonHeldRaw`. Typed text is queued for `GetTextInput` (clear it with `ClearTextInput`).
 
 ## 4. Skeletal Animation & GPU Skinning (`mosaic::animation`, `mosaic::anim_gfx`)
 

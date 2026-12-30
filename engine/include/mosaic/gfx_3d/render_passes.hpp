@@ -1,5 +1,7 @@
 #pragma once
 
+// Advanced API: may change in a minor release. See docs/reference/versioning-and-abi.md.
+
 #include <array>
 #include <string_view>
 #include <vector>

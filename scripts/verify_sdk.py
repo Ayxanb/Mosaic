@@ -189,6 +189,32 @@ def audit_sdk_layout(prefix: Path) -> list[str]:
     return errors
 
 
+def verify_build_type_check(prefix: Path, project: Path, out: Path, toolchain: list[str]) -> None:
+    """Check that find_package refuses a project of the other build type, and says why."""
+    other = "Release" if "-DCMAKE_BUILD_TYPE=Debug" in toolchain else "Debug"
+    result = subprocess.run(
+        (
+            "cmake",
+            "-S",
+            project,
+            "-B",
+            out,
+            "-G",
+            "Ninja",
+            f"-DCMAKE_PREFIX_PATH={prefix}",
+            "-DCMAKE_FIND_USE_PACKAGE_REGISTRY=OFF",
+            *toolchain,
+            f"-DCMAKE_BUILD_TYPE={other}",
+        ),
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if result.returncode == 0 or "This Mosaic SDK is" not in result.stderr:
+        raise RuntimeError(f"a {other} project was not refused:\n{result.stderr}")
+    print("PASS refuses a", other, "project", flush=True)
+
+
 def verify_prefix(
     prefix: Path,
     build: Path,
@@ -245,6 +271,8 @@ def verify_prefix(
             # A SHARED SDK keeps its DLLs in bin/; elsewhere the build RPATH finds them.
             run(out / f"{consumer_binary(name)}{suffix}", cwd=out, path_prefix=prefix / "bin")
         print("PASS", name, flush=True)
+    if names:
+        verify_build_type_check(prefix, work / "src" / names[0], work / "build-other", toolchain)
 
 
 def main():

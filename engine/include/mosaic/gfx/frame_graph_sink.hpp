@@ -47,7 +47,7 @@ public:
   void BeginPass(std::string_view name, rhi::QueueType queue,
                  std::span<const rhi::PassAttachmentDesc> attachments) override;
   void EndPass() override;
-  VoidResult FinishFrame() override;
+  [[nodiscard]] VoidResult FinishFrame() override;
   void AbortFrame() override;
 
   /// Counters since Reset. Barriers are batched and flushed at the next BeginPass or FinishFrame.

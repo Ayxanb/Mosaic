@@ -12,6 +12,7 @@
 
 #include <mosaic/assets/asset_cache.hpp>
 #include <mosaic/assets/async_asset_loader.hpp>
+#include <mosaic/assets/detail/file_change_injection.hpp>
 
 namespace {
 
@@ -291,11 +292,11 @@ TEST_SUITE("AsyncAssetLoader") {
     CHECK(listener_id != 0u);
 
     /* Burst of rapid saves resets the debounce window (default 0.15s). */
-    loader.NotifyFileChangedForTest("textures\\brick.png");
+    mosaic::assets::detail::FileChangeInjection::Notify(loader, "textures\\brick.png");
     CHECK(loader.PollHotReloads(0.08f) == 0u);
-    loader.NotifyFileChangedForTest("textures/brick.png");
+    mosaic::assets::detail::FileChangeInjection::Notify(loader, "textures/brick.png");
     CHECK(loader.PollHotReloads(0.08f) == 0u);
-    loader.NotifyFileChangedForTest("textures/brick.png");
+    mosaic::assets::detail::FileChangeInjection::Notify(loader, "textures/brick.png");
     CHECK(loader.PollHotReloads(0.08f) == 0u);
     CHECK(reloaded_paths.empty());
 
@@ -312,7 +313,7 @@ TEST_SUITE("AsyncAssetLoader") {
 
     /* Removing the listener stops further notifications. */
     loader.RemoveReloadListener(listener_id);
-    loader.NotifyFileChangedForTest("textures/brick.png");
+    mosaic::assets::detail::FileChangeInjection::Notify(loader, "textures/brick.png");
     CHECK(loader.PollHotReloads(0.20f) == 1u);
     CHECK(reloaded_paths.size() == 1u);
   }
@@ -509,8 +510,8 @@ TEST_SUITE("AsyncAssetLoader") {
     });
     second = loader.AddReloadListener([&](std::string_view) { ++second_calls; });
 
-    loader.NotifyFileChangedForTest("a.txt");
-    loader.NotifyFileChangedForTest("b.txt");
+    mosaic::assets::detail::FileChangeInjection::Notify(loader, "a.txt");
+    mosaic::assets::detail::FileChangeInjection::Notify(loader, "b.txt");
     CHECK(loader.PollHotReloads(1.0f) == 2u);
     CHECK(first_calls == 2u);
     CHECK(second_calls == 0u);
