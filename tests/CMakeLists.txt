@@ -94,6 +94,7 @@ if(MOSAIC_ENABLE_ECS)
     ecs/test_scheduler_modules.cpp
     ecs/test_world_hierarchy.cpp
   )
+    ecs/test_world_origin.cpp
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::ecs
     mosaic::serialize

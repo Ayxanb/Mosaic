@@ -7,5 +7,6 @@ mosaic_add_module(
     system_scheduler.cpp
     transforms.cpp
     world_hierarchy.cpp
+    world_origin.cpp
   PUBLIC_DEPS mosaic::core mosaic::app
 )

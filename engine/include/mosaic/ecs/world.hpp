@@ -13,6 +13,8 @@
 #include <utility>
 #include <vector>
 
+#include <glm/vec3.hpp>
+
 #include <mosaic/ecs/component_id.hpp>
 #include <mosaic/ecs/component_storage.hpp>
 #include <mosaic/ecs/component_traits.hpp>
@@ -78,6 +80,13 @@ public:
 
   /// Process-unique id of this world's contents; Clear() assigns a new one.
   [[nodiscard]] u64 InstanceId() const noexcept { return instance_id_; }
+
+  /// Where the (0, 0, 0) of this world's positions lies, in absolute metres. world::ShiftOrigin()
+  /// moves it together with what the world holds. Whoever remembers positions between frames
+  /// compares it with the value seen last.
+  [[nodiscard]] const glm::dvec3 &Origin() const noexcept { return origin_; }
+  /// Moves nothing, so meant for a world that is still empty.
+  void SetOrigin(const glm::dvec3 &origin) noexcept { origin_ = origin; }
 
   /// Change tick stamped on additions and mutable accesses; never 0. Starts at 1.
   [[nodiscard]] u32 CurrentTick() const noexcept {
@@ -156,6 +165,8 @@ public:
 
   struct DefaultComponent;
 
+  /// Creates an entity with all its components at once: archetype components are placed directly in
+  /// the target archetype, without intermediate migrations.
   template <typename... Components>
     requires(sizeof...(Components) > 0u &&
              (ComponentType<std::remove_cvref_t<Components>> && ...) &&
@@ -163,8 +174,6 @@ public:
                (std::convertible_to<Components, std::span<const DefaultComponent>> && ...)))
   [[nodiscard]] Entity CreateWith(Components &&...values) {
     static_assert(sizeof...(Components) > 0u, "CreateWith requires at least one component");
-  /// Creates an entity with all its components at once: archetype components are placed directly in
-  /// the target archetype, without intermediate migrations.
     static_assert(detail::AreTypesUnique<std::remove_cvref_t<Components>...>::value,
                   "CreateWith requires unique component types");
     const Entity e = Create();
@@ -433,8 +442,8 @@ public:
   /// Preallocates entity bookkeeping.
   void ReserveEntities(u64 count) { entities_.Reserve(count); }
 
-  /// Removes every entity, component, relation and lifecycle hook. Component ids remain, and the
-  /// change tick keeps counting so that systems' last_run_tick stays valid.
+  /// Removes every entity, component, relation and lifecycle hook. Component ids and the origin
+  /// remain, and the change tick keeps counting so that systems' last_run_tick stays valid.
   void Clear() {
     AssertNoActiveQueries("World::Clear");
     archetypes_.Clear();
@@ -449,15 +458,6 @@ public:
     instance_id_ = detail::NextWorldInstanceId();
   }
 
-  /// Attaches T, constructed from `args`. A dead entity or an already attached T is fatal, as is a
-  /// hook that removes it again.
-  template <ComponentType T, typename... Args> T &Add(Entity entity, Args &&...args) {
-    AssertNoActiveQueries("World::Add");
-    MOSAIC_CHECK(IsValid(entity), "ecs::World::Add requires a live entity");
-    T *result = nullptr;
-    if constexpr (ComponentStorageMode<T>() == StorageMode::Archetype) {
-      result = &archetypes_.Add<T>(entity, CurrentTick(), std::forward<Args>(args)...);
-    } else {
   /// Moves every entity of `source` here, with its components and relations, and clears `source` as
   /// Clear() does. Its cost is that of copying the memory, so a world that another thread has
   /// filled can join a running one within a frame. Returns the new entity for each entity index in
@@ -494,6 +494,15 @@ public:
     return MoveEntitiesFrom(source, [](std::span<const Entity>) {});
   }
 
+  /// Attaches T, constructed from `args`. A dead entity or an already attached T is fatal, as is a
+  /// hook that removes it again.
+  template <ComponentType T, typename... Args> T &Add(Entity entity, Args &&...args) {
+    AssertNoActiveQueries("World::Add");
+    MOSAIC_CHECK(IsValid(entity), "ecs::World::Add requires a live entity");
+    T *result = nullptr;
+    if constexpr (ComponentStorageMode<T>() == StorageMode::Archetype) {
+      result = &archetypes_.Add<T>(entity, CurrentTick(), std::forward<Args>(args)...);
+    } else {
       result = &sparse_.GetOrCreate<T>(ComponentIdFor<T>())
                     .AddWithTick(entity, CurrentTick(), std::forward<Args>(args)...);
     }
@@ -798,8 +807,8 @@ public:
   [[nodiscard]] HierarchyCache &Hierarchy() noexcept { return hierarchy_; }
   [[nodiscard]] const HierarchyCache &Hierarchy() const noexcept { return hierarchy_; }
 
-  /// Copies entities, components, relations and the tick; hooks are left to CopyHooks. Fails when a
-  /// component type cannot be copied.
+  /// Copies entities, components, relations, tick and origin; hooks are left to CopyHooks. Fails
+  /// when a component type cannot be copied.
   [[nodiscard]] Result<World> CloneEntityState() const {
     Result<detail::ArchetypeStorage> cloned_archetypes = archetypes_.Clone();
     if (!cloned_archetypes)
@@ -814,6 +823,7 @@ public:
     copy.relations_ = relations_.Clone();
     copy.world_tick_ = CurrentTick();
     copy.swept_tick_ = swept_tick_;
+    copy.origin_ = origin_;
     return copy;
   }
 
@@ -861,16 +871,6 @@ private:
     return true;
   }
 
-  template <ComponentType T, typename... Args>
-  void AddSparseDiscard(Entity entity, Args &&...args) {
-    AssertNoActiveQueries("World::Add");
-    MOSAIC_CHECK(IsValid(entity), "ecs::World::Add requires a live entity");
-    sparse_.GetOrCreate<T>(ComponentIdFor<T>())
-        .AddWithTick(entity, CurrentTick(), std::forward<Args>(args)...);
-    if (!on_component_added_hooks_.empty())
-      InvokeComponentHooks(on_component_added_hooks_, ComponentIdFor<T>(), entity, true);
-  }
-
   void RunAddedHooks(std::span<const Entity> entities) {
     std::vector<ComponentId> ids;
     for (const auto &[id, hooks] : on_component_added_hooks_)
@@ -886,6 +886,16 @@ private:
           InvokeComponentHooks(on_component_added_hooks_, id, entity, true);
       }
     }
+  }
+
+  template <ComponentType T, typename... Args>
+  void AddSparseDiscard(Entity entity, Args &&...args) {
+    AssertNoActiveQueries("World::Add");
+    MOSAIC_CHECK(IsValid(entity), "ecs::World::Add requires a live entity");
+    sparse_.GetOrCreate<T>(ComponentIdFor<T>())
+        .AddWithTick(entity, CurrentTick(), std::forward<Args>(args)...);
+    if (!on_component_added_hooks_.empty())
+      InvokeComponentHooks(on_component_added_hooks_, ComponentIdFor<T>(), entity, true);
   }
 
   template <typename T> void AttachBatchSparse(Entity e, T &&value) {
@@ -966,6 +976,7 @@ private:
   std::unordered_map<ComponentId, std::vector<HookEntry>> on_component_added_hooks_;
   std::unordered_map<ComponentId, std::vector<HookEntry>> on_component_removed_hooks_;
   std::vector<Entity> destroying_entities_;
+  glm::dvec3 origin_{0.0};
   u64 instance_id_ = 0u;
   mutable u32 world_tick_ = 1u;
   u32 swept_tick_ = 1u;
