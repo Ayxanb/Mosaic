@@ -20,9 +20,12 @@ class Assets;
 
 namespace mosaic::gfx_2d {
 
+class Scene2DAssets;
+
 /// Creation descriptor for Renderer2DPass; see HudDesc.
 struct Renderer2DPassDesc {
   rhi::Format target_format = rhi::Format::B8G8R8A8_UNORM_SRGB;
+  bool encode_srgb = false;
 };
 
 /// Per-frame inputs of Renderer2DPass. scene is copied, but what its callbacks and font_atlas refer
@@ -39,6 +42,9 @@ struct Renderer2DInput {
   /// Optional StagingUploader paired with scene.unicode_font; flushes dirty atlas glyphs before
   /// BeginRendering so newly rasterized characters appear on the same frame.
   gfx::StagingUploader *font_uploader = nullptr;
+  /// Finds the textures and fonts that components name, in place of the callbacks of scene, and
+  /// gives the sampler if scene has none.
+  Scene2DAssets *assets = nullptr;
   /// Runs during EndFrame after the world is submitted, to add primitives.
   std::function<void(gfx::HudRenderer &)> overlay_hook{};
 };

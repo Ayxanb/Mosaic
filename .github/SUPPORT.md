@@ -38,4 +38,4 @@ Headless builds need no Vulkan, SDL3 or window system.
 
 ## CI Coverage
 
-CI machines have no hardware GPU; `win-mingw-profile` and hardware GPU runs are local only. For the full per-job CI matrix (Linux Null RHI, headless, Lavapipe, Windows LLVM-MinGW, MSVC, shipping, and weekly fuzzing), see [CI Baselines](../docs/reference/ci-baselines.md). For setup and presets, see [Install & Build](../docs/getting-started/install-and-build.md).
+CI machines have no hardware GPU; `win-mingw-profile`, `win-mingw-shared-profile` and hardware GPU runs are local only. For the full per-job CI matrix (Linux Null RHI, headless, Lavapipe, Windows LLVM-MinGW, MSVC, shipping, and weekly fuzzing), see [CI Baselines](../docs/reference/ci-baselines.md). For setup and presets, see [Install & Build](../docs/getting-started/install-and-build.md).

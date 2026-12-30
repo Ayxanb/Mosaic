@@ -1,0 +1,6 @@
+{
+  "schema_version": 1,
+  "entities": [
+    {"name": "Crate", "components": {"transform": {"position": [0, 2, 0]}}}
+  ]
+}

@@ -1,0 +1,50 @@
+# Release Handoff: 0.3.0
+
+Working notes for the 0.3.0 release, planned for 2027-01-03. They state what a merged pull request or a log shows. The version steps are in the [release checklist](docs/guides/maintenance-and-releases.md#release-checklist), and all user-visible changes in the [changelog](CHANGELOG.md).
+
+0.3.0 is a minor release. 1.0.0 keeps the criteria in the [roadmap](docs/ROADMAP.md#criteria-for-100).
+
+## Earlier unfinished work
+
+| Work | How it was resolved |
+|---|---|
+| Engine audit, critical findings C-1 to C-10 | #12, each with a regression test or a reproducer |
+| Audit findings C-11, H-1, H-2, H-3, H-5, H-6, H-9, H-10 | #13 |
+| The other P2 and P3 audit findings | #14. The macOS port is postponed |
+| Runtime, ECS and spatial safety (#8, #9, #11) | Combined with `main` and merged as #20 |
+| One module table, game packaging, a windowed game template | #15 |
+| Player settings, translated text, gamepad menus | #16 |
+| Editor stability and interface | #17, with a test follow-up in #19 |
+| One-command setup on Windows and Linux | #18 |
+
+## API decisions
+
+- Type identity has one source, `mosaic::TypeIdOf`; `base::TypeNameHash` is gone (#12).
+- `engine/modules.json` is the only list of modules. Turning one off also turns off those that need it (#15).
+- `ActionMap::LoadBindings` keeps the bindings that a file does not name (#16).
+- `ecs::CommandBuffer::CreateDeferred` stays removed; pass the components to `Create` (#14, #20).
+
+Deferred: networking, Direct3D 12 and Metal backends, macOS and console ports. See the [roadmap](docs/ROADMAP.md#planned-future-capabilities).
+
+## Verification
+
+| What | Result | Source |
+|---|---|---|
+| CI and Editor CI on `main` | Passed at b5fa350 | GitHub Actions, 2026-12-29 |
+| Setup from source on Windows and Linux, with the editor tests on Linux | Passed at def3cc7 | Setup workflow, 2026-12-29 |
+| Weekly jobs: Linux shipping, shared Vulkan, Tracy with deterministic FP, benchmarks | Passed at 861848d. On `main` at b5fa350 the shipping check failed, as CI kept the Vulkan SDK inside the checkout and its path got into the program | CI runs started by hand, 2026-12-30 |
+| One-command setup on Windows 11, with the SDK, the editor and `templates/mosaic-starter` | Passed with the engine and editor of b5fa350, in two runs, as the first was stopped for lack of memory | Local log, 2026-12-30 |
+| Editor on Windows, Debug, shared SDK | 19 of 19 tests; render checks looked at | #17 |
+| Menu of `templates/mosaic-game`, with simulated keys | Passed | #16 |
+| Four samples, 3,000 frames each | No memory growth | #16 |
+
+## Known issues and risks
+
+- 0.3.0 breaks the source API of 0.2.0. The changelog lists what was removed.
+- Packs with `host_api` `^0.2.0` and projects with `find_package(Mosaic 0.2)` need the new version.
+- The libFuzzer job has no passing run yet. On 2026-12-28 the world fuzzer did not compile, which #12 fixed.
+- No CI machine has a hardware GPU. Local runs used one GPU (#17), and fullscreen was checked by hand on one Intel GPU (#15).
+- Not tested: macOS, a physical gamepad, runs of several hours, Debian (#16, #17, #18).
+- The published 0.2.0 Windows SDK does not link with Clang 22. `setup.py --release` installs the matching compiler (#18).
+- Two function-local types with the same name and layout share a type id under Clang (#12).
+- More limits of the editor are in [its own list](editor/docs/KNOWN_LIMITS.md).
