@@ -1,5 +1,9 @@
 #include <doctest.h>
 
+#include <memory>
+#include <string>
+#include <vector>
+
 #include <mosaic/ecs/command_buffer.hpp>
 #include <mosaic/ecs/profiling.hpp>
 #include <mosaic/ecs/system_scheduler.hpp>
@@ -534,4 +538,87 @@ TEST_CASE(
     CHECK_FALSE(world.IsValid(e));
     CHECK(second_hooks == 0);
   }
+}
+
+namespace {
+
+struct MoveOnly {
+  std::unique_ptr<int> value;
+};
+
+struct SparseLabel {
+  static constexpr mosaic::ecs::StorageMode kStorageMode = mosaic::ecs::StorageMode::Sparse;
+  std::string text;
+};
+
+struct Owns {};
+
+} /* namespace */
+
+TEST_CASE("World::MoveEntitiesFrom takes over components, relations and nothing else") {
+  mosaic::ecs::World target;
+  const mosaic::ecs::Entity resident = target.CreateWith(Position{.x = 1}, SparseLabel{"resident"});
+  int added = 0;
+  target.RegisterOnComponentAdded<Position>(
+      [](mosaic::ecs::World &world, mosaic::ecs::Entity entity, void *count) {
+        CHECK(world.Has<Position>(entity));
+        ++*static_cast<int *>(count);
+      },
+      &added);
+
+  mosaic::ecs::World source;
+  int source_hooks = 0;
+  source.RegisterOnDestroy(
+      [](mosaic::ecs::World &, mosaic::ecs::Entity, void *count) { ++*static_cast<int *>(count); },
+      &source_hooks);
+  const mosaic::ecs::Entity gone = source.Create();
+  std::vector<mosaic::ecs::Entity> old;
+  for (int i = 0; i < 100; ++i) {
+    old.push_back(source.CreateWith(Position{.x = 100 + i}, MoveOnly{std::make_unique<int>(i)}));
+    if (i % 2 == 0)
+      source.Add<SparseLabel>(old.back(), SparseLabel{"label " + std::to_string(i)});
+    if (i % 10 == 0)
+      source.Add<Velocity>(old.back(), Velocity{.x = i});
+  }
+  const mosaic::ecs::Entity bare = source.Create();
+  source.Destroy(gone);
+  source_hooks = 0;
+  source.AddRelation<Owns>(old[3], old[7]);
+
+  const mosaic::u32 before = target.CurrentTick();
+  target.AdvanceTick();
+  const std::vector<mosaic::ecs::Entity> moved = target.MoveEntitiesFrom(source);
+
+  CHECK(source.EntityCount() == 0u);
+  CHECK(source_hooks == 0);
+  CHECK(target.EntityCount() == 102u);
+  CHECK(added == 100);
+  CHECK_FALSE(moved[gone.index].IsValid());
+  REQUIRE(target.IsValid(moved[bare.index]));
+  for (int i = 0; i < 100; ++i) {
+    const mosaic::ecs::Entity entity = moved[old[i].index];
+    REQUIRE(target.IsValid(entity));
+    CHECK(target.GetConst<Position>(entity).x == 100 + i);
+    CHECK(*target.GetConst<MoveOnly>(entity).value == i);
+    CHECK(target.Has<SparseLabel>(entity) == (i % 2 == 0));
+    if (i % 2 == 0)
+      CHECK(target.GetConst<SparseLabel>(entity).text == "label " + std::to_string(i));
+    CHECK(target.Has<Velocity>(entity) == (i % 10 == 0));
+    CHECK(target.IsAdded<Position>(entity, before));
+  }
+  CHECK(target.HasRelation<Owns>(moved[old[3].index], moved[old[7].index]));
+  CHECK(target.GetConst<Position>(resident).x == 1);
+  CHECK(target.GetConst<SparseLabel>(resident).text == "resident");
+  CHECK_FALSE(target.IsAdded<Position>(resident, before));
+
+  /* The entities live on like any other: they move between archetypes and are destroyed. */
+  target.Remove<Velocity>(moved[old[10].index]);
+  CHECK(target.GetConst<Position>(moved[old[10].index]).x == 110);
+  target.Destroy(moved[old[11].index]);
+  CHECK(target.GetConst<Position>(moved[old[99].index]).x == 199);
+
+  /* The source can be filled and moved again. */
+  const mosaic::ecs::Entity again = source.CreateWith(Position{.x = 7});
+  const std::vector<mosaic::ecs::Entity> second = target.MoveEntitiesFrom(source);
+  CHECK(target.GetConst<Position>(second[again.index]).x == 7);
 }

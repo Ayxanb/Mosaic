@@ -458,6 +458,42 @@ public:
     if constexpr (ComponentStorageMode<T>() == StorageMode::Archetype) {
       result = &archetypes_.Add<T>(entity, CurrentTick(), std::forward<Args>(args)...);
     } else {
+  /// Moves every entity of `source` here, with its components and relations, and clears `source` as
+  /// Clear() does. Its cost is that of copying the memory, so a world that another thread has
+  /// filled can join a running one within a frame. Returns the new entity for each entity index in
+  /// `source`, InvalidEntity where none was alive.
+  ///
+  /// Entity handles inside components, such as the links of HierarchyComponent, still name the old
+  /// entities. `relink`, called with what this function returns once all components have arrived,
+  /// is the place to replace them. The components count as added now, and the added hooks of this
+  /// world run after `relink`. Positions are not converted between different origins.
+  template <typename Fn> std::vector<Entity> MoveEntitiesFrom(World &source, Fn &&relink) {
+    AssertNoActiveQueries("World::MoveEntitiesFrom");
+    source.AssertNoActiveQueries("World::MoveEntitiesFrom");
+    MOSAIC_CHECK(this != &source, "ecs::World::MoveEntitiesFrom requires another world");
+    std::vector<Entity> moved;
+    for (const Entity old : source.Entities()) {
+      if (old.index >= moved.size())
+        moved.resize(static_cast<size_t>(old.index) + 1u, InvalidEntity);
+      moved[old.index] = old;
+    }
+    /* In index order, so that the order of the new entities does not depend on what the source
+       destroyed before. */
+    for (Entity &entity : moved)
+      if (entity.IsValid())
+        entity = entities_.Create();
+    archetypes_.MoveAllFrom(source.archetypes_, moved, CurrentTick());
+    sparse_.MoveAllFrom(source.sparse_, moved, CurrentTick());
+    relations_.AddAllFrom(source.relations_, moved);
+    source.Clear();
+    relink(std::span<const Entity>(moved));
+    RunAddedHooks(moved);
+    return moved;
+  }
+  std::vector<Entity> MoveEntitiesFrom(World &source) {
+    return MoveEntitiesFrom(source, [](std::span<const Entity>) {});
+  }
+
       result = &sparse_.GetOrCreate<T>(ComponentIdFor<T>())
                     .AddWithTick(entity, CurrentTick(), std::forward<Args>(args)...);
     }
@@ -833,6 +869,23 @@ private:
         .AddWithTick(entity, CurrentTick(), std::forward<Args>(args)...);
     if (!on_component_added_hooks_.empty())
       InvokeComponentHooks(on_component_added_hooks_, ComponentIdFor<T>(), entity, true);
+  }
+
+  void RunAddedHooks(std::span<const Entity> entities) {
+    std::vector<ComponentId> ids;
+    for (const auto &[id, hooks] : on_component_added_hooks_)
+      if (!hooks.empty())
+        ids.push_back(id);
+    std::sort(ids.begin(), ids.end());
+    const u64 start_instance_id = instance_id_;
+    for (const ComponentId id : ids) {
+      for (const Entity entity : entities) {
+        if (instance_id_ != start_instance_id)
+          return;
+        if (HasById(entity, id))
+          InvokeComponentHooks(on_component_added_hooks_, id, entity, true);
+      }
+    }
   }
 
   template <typename T> void AttachBatchSparse(Entity e, T &&value) {
