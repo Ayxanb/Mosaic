@@ -138,6 +138,7 @@ if(TARGET mosaic::cook AND NOT TARGET mosaic_cook)
 endif()
 include("${CMAKE_CURRENT_LIST_DIR}/MosaicGame.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/SlangShaders.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/DeployApp.cmake")
 
 foreach(_mosaic_comp IN LISTS Mosaic_FIND_COMPONENTS)
   if(TARGET "mosaic::${_mosaic_comp}")

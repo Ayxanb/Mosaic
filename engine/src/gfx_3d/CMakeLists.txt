@@ -18,9 +18,11 @@ mosaic_add_module(
     outline_pass.cpp
     particle_3d_pass.cpp
     post_process_pass.cpp
+    scene_components.cpp
     shadow_pass.cpp
     sky_dome_pass.cpp
     ssao_pass.cpp
     water_surface_pass.cpp
   PUBLIC_DEPS mosaic::gfx mosaic::ecs mosaic::spatial
+  PRIVATE_DEPS mosaic::serialize
 )

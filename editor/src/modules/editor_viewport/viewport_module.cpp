@@ -16,6 +16,7 @@
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/gfx_3d/components.hpp>
 #include <mosaic/gfx_3d/mesh_assets.hpp>
+#include <mosaic/gfx_3d/scene_components.hpp>
 #include <mosaic/platform/input.hpp>
 #include <mosaic/serialize/type_registry.hpp>
 
@@ -327,9 +328,7 @@ void Remove(App &app) {
 
 [[nodiscard]] VoidResult Register(App &app) {
   serialize::TypeRegistry &types = *app.Query<serialize::TypeRegistry>();
-  MOSAIC_TRY(types.Register<ecs::LightComponent>("light", "Light", "Rendering"));
-  MOSAIC_TRY(types.Register<ecs::CameraComponent>("camera", "Camera", "Rendering"));
-  MOSAIC_TRY(types.Register<ecs::MeshAssetComponent>("mesh", "Mesh", "Rendering"));
+  MOSAIC_TRY(gfx_3d::RegisterSceneComponents(types));
   cvar::CVarRegistry &variables = *app.Query<cvar::CVarRegistry>();
   MOSAIC_TRY(variables.Register<bool>(kIcons, "Icons for entities without a mesh", "Viewport", true,
                                       false, true));

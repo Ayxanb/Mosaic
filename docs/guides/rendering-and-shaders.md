@@ -130,6 +130,33 @@ A material file is a JSON object with the fields of `gfx_3d::MaterialAsset`, all
 
 `Reload(path)` reads a changed file again, and `SetMaterial` shows values that are still being edited. `Unload(world)` releases what the world no longer names.
 
+### Meshes made while running
+
+Terrain and other geometry that no file has goes into an `ecs::RuntimeMeshComponent`, beside a `MeshAssetComponent` that gives the material. It works the same in the editor's play mode and needs no GPU device:
+
+```cpp
+#include <mosaic/gfx_3d/mesh_assets.hpp>
+
+void Show(mosaic::ecs::World &world, mosaic::ecs::Entity entity,
+          std::vector<mosaic::assets::MeshVertex> vertices, std::vector<u32> indices) {
+  if (!world.TryGet<mosaic::ecs::MeshAssetComponent>(entity)) {
+    world.Add<mosaic::ecs::MeshAssetComponent>(entity, {.material = "materials/ground.mat.json"});
+  }
+  const mosaic::gfx_3d::RuntimeMesh mesh(std::move(vertices), std::move(indices));
+  if (auto *shown = world.TryGet<mosaic::ecs::RuntimeMeshComponent>(entity)) {
+    shown->mesh = mesh;
+  } else {
+    world.Add<mosaic::ecs::RuntimeMeshComponent>(entity, {.mesh = mesh});
+  }
+}
+```
+
+A `RuntimeMesh` never changes. To change what is drawn, assign a new one; the old one is drawn until the new one is on the GPU. It can be made on any thread, so large surfaces are best split into chunks that are meshed on jobs. `MeshAssetsConfig::upload_bytes_per_update` spreads many new chunks over several frames. Scenes do not save it.
+
+### 2D and UI on top of a 3D frame
+
+Add a `gfx_2d::Renderer2DPass` in the `before_hud` hook, with `clear_target = false`. `gfx_2d::Scene2DAssets` in `Renderer2DInput::assets` loads the textures and fonts that the components name. For a target that holds sRGB-encoded color in a `UNORM` format, create the pass with `encode_srgb`.
+
 ## 4. `Forward3DPipeline`
 
 `<mosaic/gfx_3d/forward_3d_pipeline.hpp>` owns the 3D passes and the frame uniforms, and adds them in this order:

@@ -47,6 +47,8 @@ struct ProjectConfig {
 
   AssetDirectories asset_dirs{};
   std::string source_dir = "src";
+  /// Virtual path of the scene that the project begins with outside of the editor; empty for none.
+  std::string startup_scene{};
   std::vector<ProjectModuleEntry> modules{};
 
   /// Relative subdirectory inside assets/ for asset kinds, or source_dir for AssetKind::Code.

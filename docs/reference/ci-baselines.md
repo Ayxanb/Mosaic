@@ -48,7 +48,7 @@ These jobs run on pushes to `main`, on pull requests and when the workflow is st
 | Windows MSVC | builds `mosaic_tests` in `win-msvc-debug`, then the unit entries |
 | Windows shipping | builds `win-mingw-shipping`, inspects the binary with `check_binary.py`, and packages `mosaic_vulkan_sandbox` and `mosaic_fps_sample` with `package_release.py`. The packages are not run |
 
-The SDK consumers are the projects in `tests/sdk_consumers/` (headless, 2D, 3D with a consumer shader, physics, audio) plus `templates/mosaic-starter/` (`mosaic-starter`). Only those the installed SDK's features allow are built. Before building consumers, `scripts/verify_sdk.py` audits the installed SDK layout to reject `pkgconfig` directories, leaked vendor headers, dissolved legacy libraries, raw `vendor::` targets, and (for SHARED SDKs) `include/SDL3`, debug-suffixed duplicate libraries, and private vendor libraries such as Assimp or zlib.
+The SDK consumers are the projects in `tests/sdk_consumers/` (headless, 2D, 3D with a consumer shader, physics, audio, standalone) plus `templates/mosaic-starter/` (`mosaic-starter`). Only those the installed SDK's features allow are built. Before building consumers, `scripts/verify_sdk.py` audits the installed SDK layout to reject `pkgconfig` directories, leaked vendor headers, dissolved legacy libraries, raw `vendor::` targets, and (for SHARED SDKs) `include/SDL3`, debug-suffixed duplicate libraries, and private vendor libraries such as Assimp or zlib.
 
 Two jobs run weekly, and on a manual start; a scheduled run runs only these.
 
@@ -63,7 +63,7 @@ Two jobs run weekly, and on a manual start; a scheduled run runs only these.
 
 `linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds seeded from `tests/fuzz/corpus/<name>/`, and uploads crashing inputs as the `fuzz-artifacts` artifact.
 
-CI does not run `win-mingw-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
+CI does not run `win-mingw-profile` or `win-mingw-shared-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
 
 ## Editor CI
 
@@ -73,6 +73,16 @@ CI does not run `win-mingw-profile`, smoke runs on Windows, or anything on a har
 |---|---|
 | Editor Layer Checks | `ubuntu-24.04`: runs `python3 scripts/check_editor_layers.py` in `editor/` |
 | Editor Windows LLVM-MinGW Build & Tests | `windows-latest`: builds/caches the `win-mingw-shared-debug` SDK via `scripts/install_sdk.py`, configures and builds `editor/` with `win-mingw-debug`, verifies editor layering, and runs `ctest` |
+
+## Setup CI
+
+`.github/workflows/setup.yml` runs the one-command setup on pushes to `main` and pull requests touching `install.ps1`, `install.sh`, `scripts/setup.py`, `cmake/MosaicConfig.cmake.in` or `editor/`, and by hand:
+
+| Job | What it runs |
+|---|---|
+| Linux from source | `ubuntu-24.04`: `./install.sh`, then the editor tests with `linux-gcc14-debug`. The only job that builds the editor on Linux |
+| Windows from source | `windows-latest`: `install.ps1` |
+| Published SDK | Both systems: `python scripts/setup.py --release` |
 
 ## Golden frames
 

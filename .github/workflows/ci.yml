@@ -594,6 +594,10 @@ jobs:
       # The engine needs Vulkan 1.4 headers, which are newer than the distribution's.
       - name: Install Vulkan SDK headers and loader
         uses: humbletim/install-vulkan-sdk@v1.2
+        env:
+          # Outside the checkout: the loader's directory ends up in the run path of the binaries, and
+          # check_binary.py rejects a shipping binary that names the checkout.
+          VULKAN_SDK: ${{ runner.temp }}/vulkan-sdk
         with:
           version: ${{ env.VULKAN_SDK_VERSION }}
 

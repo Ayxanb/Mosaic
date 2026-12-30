@@ -8,6 +8,7 @@
 #include "modules/editor_core/asset_list.hpp"
 #include "modules/editor_core/asset_preview.hpp"
 #include "modules/editor_core/code_editor.hpp"
+#include "modules/editor_core/code_project.hpp"
 #include "modules/editor_core/command_registry.hpp"
 #include "modules/editor_core/entity_clipboard.hpp"
 #include "modules/editor_core/entity_commands.hpp"
@@ -46,6 +47,21 @@ namespace {
                   "Changes made while playing are not kept.");
   }
   return playing;
+}
+
+/// Virtual path of the open scene; empty if it is not a file of the project.
+[[nodiscard]] std::string OpenSceneInProject(App &app) {
+  return ProjectVirtualPath(*app.Query<ProjectManager>(), app.Query<SceneDocument>()->Path());
+}
+
+[[nodiscard]] VoidResult UseAsStartupScene(App &app) {
+  const std::string path = OpenSceneInProject(app);
+  MOSAIC_TRY(SetStartupScene(*app.Query<ProjectManager>(), path));
+  if (auto *notices = app.Query<Notifications>()) {
+    notices->Post("project.startup_scene", NoticeLevel::Info, "The project now begins with " + path,
+                  "Outside of the editor, once its program is built again.");
+  }
+  return {};
 }
 
 [[nodiscard]] VoidResult AddFileCommands(CommandRegistry &commands) {
@@ -100,6 +116,12 @@ namespace {
                            .enabled = &HasDialogs,
                            .needs = "This system has no file dialogs.",
                            .run = [](App &app) { return Files(app).ChooseNewProject(); }}));
+  MOSAIC_TRY(commands.Add({.id = "project.startup_scene",
+                           .title = "Use as Startup Scene",
+                           .category = "Project",
+                           .enabled = [](App &app) { return !OpenSceneInProject(app).empty(); },
+                           .needs = "Open a scene that is saved in the project first.",
+                           .run = &UseAsStartupScene}));
   return commands.Add({.id = "project.close",
                        .title = "Close Project",
                        .category = "Project",

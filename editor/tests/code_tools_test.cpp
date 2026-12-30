@@ -224,6 +224,19 @@ TEST_CASE("code project: scaffolding, modules, validation, and C++ templates") {
   CHECK(hdr.find("modules/core_stats/core_stats_module.hpp") != std::string::npos);
   CHECK(hdr.find("modules/combat/combat_module.hpp") != std::string::npos);
 
+  // The program that runs the project without the editor.
+  CHECK(fs::is_regular_file(game / "standalone" / "main.cpp"));
+  CHECK(hdr.contains("kStartupScene = \"\";"));
+  const std::string scene = "assets/scenes/start.scene.json";
+  CHECK(ProjectVirtualPath(project, Utf8(game / "assets" / "scenes" / "start.scene.json")) ==
+        scene);
+  CHECK(ProjectVirtualPath(project, Utf8(dir / "start.scene.json")).empty());
+  CHECK(ProjectVirtualPath(project, "").empty());
+  REQUIRE(SetStartupScene(project, scene).has_value());
+  CHECK(ReadAll(game / "source" / "game_modules.hpp").contains("= \"" + scene + "\";"));
+  project.ReloadConfig();
+  CHECK(project.Config().startup_scene == scene);
+
   // Disabling a dependency breaks validation and is refused.
   CHECK_FALSE(SetProjectModuleEnabled(project, "core_stats", false).has_value());
   REQUIRE(SetProjectModuleEnabled(project, "combat", false).has_value());
