@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <span>
+#include <tuple>
 #include <vector>
 
 namespace mosaic::ui {
@@ -452,6 +453,57 @@ void ArrangeUI(ecs::World &world, glm::vec2 viewport_px) {
 
 namespace {
 
+constexpr u32 kMaxClipWalk = 64u;
+
+/* False where a scroll box around the widget cuts it off, as the renderer does. */
+[[nodiscard]] bool IsPointerOver(const ecs::World &world, ecs::Entity entity,
+                                 const UIFrameInput &input) {
+  glm::vec2 pos{0.0f}, sz{0.0f};
+  const auto inside = [&] {
+    return HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
+  };
+  if (!ResolveRect(world, entity, input.viewport_px, pos, sz) || !inside())
+    return false;
+  const auto *node = world.TryGet<ecs::UINodeComponent>(entity);
+  for (u32 steps = 0u; node && node->parent != ecs::InvalidEntity && steps < kMaxClipWalk;
+       ++steps) {
+    const ecs::Entity parent = node->parent;
+    if (world.Has<ecs::UIScrollBoxComponent>(parent) &&
+        ResolveRect(world, parent, input.viewport_px, pos, sz) && sz.x > 0.0f && sz.y > 0.0f &&
+        !inside())
+      return false;
+    node = world.TryGet<ecs::UINodeComponent>(parent);
+  }
+  return true;
+}
+
+/* The control under the pointer that is drawn last. The renderer sorts by layer, then by kind in
+   the order below, then by entity index. */
+[[nodiscard]] ecs::Entity TopmostControl(const ecs::World &world, const UIFrameInput &input) {
+  ecs::Entity top = ecs::InvalidEntity;
+  std::tuple<i32, u32, u32> top_order;
+  const auto consider = [&]<typename Widget>(u32 kind) {
+    for (auto [entity, widget] : world.View<const Widget>()) {
+      const std::tuple order{widget.layer, kind, entity.index};
+      if (widget.active && (top == ecs::InvalidEntity || order > top_order) &&
+          IsPointerOver(world, entity, input)) {
+        top = entity;
+        top_order = order;
+      }
+    }
+  };
+  consider.template operator()<ecs::ButtonComponent>(0u);
+  consider.template operator()<ecs::UICheckboxComponent>(1u);
+  consider.template operator()<ecs::UISliderComponent>(2u);
+  consider.template operator()<ecs::UITextInputComponent>(3u);
+  return top;
+}
+
+[[nodiscard]] bool IsControl(const ecs::World &world, ecs::Entity entity) {
+  return world.Has<ecs::ButtonComponent>(entity) || world.Has<ecs::UICheckboxComponent>(entity) ||
+         world.Has<ecs::UISliderComponent>(entity) || world.Has<ecs::UITextInputComponent>(entity);
+}
+
 struct Focusable {
   ecs::Entity entity = ecs::InvalidEntity;
   i32 tab_index = 0;
@@ -489,17 +541,10 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
 
   UIFrameResult result{};
 
-  /* Also gives the rect, which every widget has. */
-  const auto hovers = [&](ecs::Entity entity, glm::vec2 &pos, glm::vec2 &sz) {
-    return ResolveRect(world, entity, input.viewport_px, pos, sz) &&
-           HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
-  };
-
   if (input.wheel_delta != 0 || input.hwheel_delta != 0) {
     bool any_scrolled = false;
     for (auto [entity, sb] : world.View<ecs::UIScrollBoxComponent>()) {
-      glm::vec2 pos{0.0f}, sz{0.0f};
-      if (!hovers(entity, pos, sz))
+      if (!IsPointerOver(world, entity, input))
         continue;
       const f32 step = (sb.wheel_step_px > 0.0f) ? sb.wheel_step_px : input.scroll_step_px;
       if (sb.scroll_y && input.wheel_delta != 0 && step > 0.0f) {
@@ -515,6 +560,8 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     if (any_scrolled)
       ArrangeUI(world, input.viewport_px);
   }
+
+  const ecs::Entity hovered = TopmostControl(world, input);
 
   /* A click or Tab moves the focus. */
   std::vector<Focusable> focusables;
@@ -533,10 +580,11 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
 
   if (input.mouse_down) {
     for (const auto &[entity, tab_index] : focusables) {
-      glm::vec2 pos{0.0f}, sz{0.0f};
-      if (hovers(entity, pos, sz))
+      if (!IsControl(world, entity) && IsPointerOver(world, entity, input))
         current_focus = entity;
     }
+    if (const auto *foc = world.TryGet<ecs::UIFocusableComponent>(hovered); foc && foc->enabled)
+      current_focus = hovered;
   }
 
   for (const auto &ke : input.key_events) {
@@ -589,13 +637,13 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
       widget.hovered = widget.pressed = widget.was_down = false;
       return false;
     }
-    glm::vec2 pos{0.0f}, sz{0.0f};
-    widget.hovered = hovers(entity, pos, sz);
+    widget.hovered = entity == hovered;
     if (widget.hovered || widget.pressed)
       result.want_capture_mouse = true;
 
     const bool released = widget.pressed && !input.mouse_down && widget.hovered;
-    widget.pressed = widget.hovered && input.mouse_down && (widget.pressed || !widget.was_down);
+    /* Stays pressed while the pointer is elsewhere, so that coming back still clicks. */
+    widget.pressed = input.mouse_down && (widget.pressed || (widget.hovered && !widget.was_down));
     widget.was_down = input.mouse_down;
 
     const bool by_key = entity == current_focus && activated;
@@ -624,8 +672,7 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
       sl.hovered = sl.dragging = sl.was_down = false;
       continue;
     }
-    glm::vec2 pos{0.0f}, sz{0.0f};
-    sl.hovered = hovers(entity, pos, sz);
+    sl.hovered = entity == hovered;
     if (sl.hovered || sl.dragging)
       result.want_capture_mouse = true;
     if (sl.hovered && input.mouse_down && !sl.was_down)
@@ -639,7 +686,9 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     const f32 old_val = sl.value;
     f32 new_val = std::clamp(sl.value, lo, hi);
 
-    if (sl.dragging && sz.x > 0.0f && hi > lo) {
+    glm::vec2 pos{0.0f}, sz{0.0f};
+    if (sl.dragging && ResolveRect(world, entity, input.viewport_px, pos, sz) && sz.x > 0.0f &&
+        hi > lo) {
       const f32 t = std::clamp((input.mouse_px.x - pos.x) / sz.x, 0.0f, 1.0f);
       new_val = lo + t * (hi - lo);
     }
@@ -674,8 +723,7 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
       ti.composition_text.clear();
       continue;
     }
-    glm::vec2 pos{0.0f}, sz{0.0f};
-    ti.hovered = hovers(entity, pos, sz);
+    ti.hovered = entity == hovered;
     if (ti.hovered)
       result.want_capture_mouse = true;
 

@@ -29,9 +29,14 @@ VkResult CreateBinary(VkDevice device, VkSemaphore *semaphore) {
 /* Out-of-date swapchains cannot be recreated while the surface is 0x0 (minimized
    windows on Windows/X11); report that as ZeroExtent so callers skip instead of resize.
    A failed query falls back to OutOfDate and lets the resize surface the error. */
-SwapchainStatus OutOfDateStatus(VkPhysicalDevice physical, VkSurfaceKHR surface) {
+SwapchainStatus OutOfDateStatus(VkPhysicalDevice physical, VulkanSurface &surface) {
+  if (surface.lost)
+    return SwapchainStatus::OutOfDate;
   VkSurfaceCapabilitiesKHR capabilities{};
-  if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface, &capabilities) == VK_SUCCESS &&
+  const auto result =
+      vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical, surface.handle, &capabilities);
+  surface.lost = result == VK_ERROR_SURFACE_LOST_KHR;
+  if (result == VK_SUCCESS &&
       (capabilities.currentExtent.width == 0u || capabilities.currentExtent.height == 0u))
     return SwapchainStatus::ZeroExtent;
   return SwapchainStatus::OutOfDate;
@@ -65,11 +70,19 @@ VulkanBackend::CreateSurface(window::WindowHandle window) const {
 
 VoidResult VulkanBackend::Create(VulkanObject &object, const SwapchainDesc &desc,
                                  VulkanObject *old) {
-  if (old) {
+  if (old && !old->surface->lost) {
     object.surface = old->surface;
-  } else if (desc.window == surface->window) {
+  } else if (!old && desc.window == surface->window && !surface->lost) {
     object.surface = surface;
   } else {
+    /* A window can have only one swapchain that is not retired, and a retired one can only be
+       replaced on its own surface. */
+    if (old && old->swapchain) {
+      vkDestroySwapchainKHR(device, old->swapchain, nullptr);
+      old->swapchain = VK_NULL_HANDLE;
+      old->retired_swapchain = true;
+      old->needs_resize = true;
+    }
     MOSAIC_TRY_ASSIGN(object.surface, CreateSurface(desc.window));
     VkBool32 presentable = VK_FALSE;
     const auto queried = vkGetPhysicalDeviceSurfaceSupportKHR(
@@ -78,6 +91,8 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const SwapchainDesc &desc
       return VkError(queried, "Query Vulkan presentation queue");
     if (!presentable)
       return Failure("The graphics queue cannot present to this window");
+    if (desc.window == surface->window)
+      surface = object.surface;
   }
   const VkSurfaceKHR target_surface = object.surface->handle;
   VkSurfaceCapabilitiesKHR capabilities{};
@@ -239,7 +254,7 @@ void VulkanBackend::RecycleBorrowed(NativeObject &swapchain, std::unique_ptr<Nat
 Result<NativeAcquisition> VulkanBackend::Acquire(NativeObject &native, u64 timeout) {
   auto &sc = static_cast<VulkanObject &>(native);
   if (sc.needs_resize)
-    return NativeAcquisition{.status = OutOfDateStatus(physical, sc.surface->handle)};
+    return NativeAcquisition{.status = OutOfDateStatus(physical, *sc.surface)};
   const u32 slot_idx = sc.acquire_cursor % VulkanObject::kAcquireRingSize;
   if (sc.acquire_consumed[slot_idx]) {
     const auto start = std::chrono::steady_clock::now();
@@ -265,9 +280,10 @@ Result<NativeAcquisition> VulkanBackend::Acquire(NativeObject &native, u64 timeo
     sc.active_image = InvalidIndex;
     if (result == VK_TIMEOUT || result == VK_NOT_READY)
       return NativeAcquisition{.status = SwapchainStatus::Timeout};
-    if (result == VK_ERROR_OUT_OF_DATE_KHR) {
+    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR) {
       sc.needs_resize = true;
-      return NativeAcquisition{.status = OutOfDateStatus(physical, sc.surface->handle)};
+      sc.surface->lost = result == VK_ERROR_SURFACE_LOST_KHR;
+      return NativeAcquisition{.status = OutOfDateStatus(physical, *sc.surface)};
     }
     return VkError(result, "Acquire Vulkan swapchain image");
   }
@@ -341,9 +357,11 @@ Result<SwapchainStatus> VulkanBackend::Present(NativeObject &native, bool &relea
   if (result == VK_SUBOPTIMAL_KHR || result == VK_ERROR_OUT_OF_DATE_KHR ||
       result == VK_ERROR_SURFACE_LOST_KHR)
     sc.needs_resize = true;
+  if (result == VK_ERROR_SURFACE_LOST_KHR)
+    sc.surface->lost = true;
   if (result == VK_SUBOPTIMAL_KHR)
     return SwapchainStatus::Suboptimal;
-  if (result == VK_ERROR_OUT_OF_DATE_KHR)
+  if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_ERROR_SURFACE_LOST_KHR)
     return SwapchainStatus::OutOfDate;
   return VkError(result, "Present Vulkan swapchain image");
 }

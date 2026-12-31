@@ -1,9 +1,11 @@
 #include <doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -792,6 +794,35 @@ TEST_CASE("LoadWorldFromBlob rejects migrated integers that do not fit their fie
 
   ecs::World dst;
   CHECK_FALSE(serialize::LoadWorldFromBlob(dst, v2, blob).has_value());
+  CHECK(dst.EntityCount() == 0u);
+}
+
+TEST_CASE("LoadWorldFromBlob rejects two records for one entity") {
+  mosaic::ecs::World src;
+  for (int i = 0; i < 2; ++i)
+    src.Add<LabelComponent>(src.Create());
+  mosaic::serialize::TypeRegistry reg;
+  REQUIRE(reg.Register(mosaic::serialize::DescribeComponent<LabelComponent>(
+                           "test.label", "Label", "Tests", mosaic::serialize::kCompSnapshot))
+              .has_value());
+  std::vector<u8> blob;
+  mosaic::serialize::SaveWorldToBlob(src, reg, blob);
+
+  /* The record count and the owner slots 0 and 1. */
+  const std::array<u32, 3> records{2u, 0u, 1u};
+  const auto bytes = std::as_bytes(std::span{records});
+  const auto found = std::ranges::search(std::as_bytes(std::span{blob}).subspan(24u), bytes);
+  REQUIRE_FALSE(found.empty());
+  const auto offset =
+      static_cast<std::size_t>(reinterpret_cast<const u8 *>(found.data()) - blob.data());
+  std::memset(blob.data() + offset + 8u, 0, 4u);
+  const u64 payload_hash = mosaic::base::Fnv1a64Bytes(blob.data() + 24u, blob.size() - 24u);
+  std::memcpy(blob.data() + 16u, &payload_hash, 8u);
+
+  mosaic::ecs::World dst;
+  const auto loaded = mosaic::serialize::LoadWorldFromBlob(dst, reg, blob);
+  REQUIRE_FALSE(loaded.has_value());
+  CHECK(loaded.error().message == "Two component records have the same owner slot");
   CHECK(dst.EntityCount() == 0u);
 }
 

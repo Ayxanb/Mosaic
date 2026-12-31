@@ -517,8 +517,9 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
                               viewport_px);
       }
       const bool clipped = PushWidgetClip(world, hud, it.entity, ecs::InvalidEntity, viewport_px);
-      const glm::vec4 col =
-          btn->pressed ? btn->press_color : (btn->hovered ? btn->hover_color : btn->normal_color);
+      const glm::vec4 col = !btn->hovered  ? btn->normal_color
+                            : btn->pressed ? btn->press_color
+                                           : btn->hover_color;
       hud.DrawRect(pos.x, pos.y, sz.x, sz.y, col);
       DrawFocusRingIfFocused(world, hud, it.entity, pos, sz,
                              btn->hover_color.a > 0.0f ? btn->hover_color : btn->normal_color);
@@ -550,7 +551,7 @@ u32 SubmitScene2D(const ecs::World &world, gfx::HudRenderer &hud, const Scene2DD
       const f32 box_y = pos.y + 0.5f * (sz.y - side);
       if (cb->box_color.a > 0.0f) {
         hud.DrawRect(pos.x, box_y, side, side,
-                     ModulateStateColor(cb->box_color, cb->hovered, cb->pressed));
+                     ModulateStateColor(cb->box_color, cb->hovered, cb->hovered && cb->pressed));
       }
       if (cb->checked && cb->check_color.a > 0.0f) {
         const f32 inset = std::min(side * 0.4f, std::max(2.0f, side * 0.22f));

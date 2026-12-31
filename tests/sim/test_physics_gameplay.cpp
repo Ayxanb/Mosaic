@@ -813,6 +813,34 @@ TEST_SUITE("PhysicsGameplay") {
     scene.Shutdown();
   }
 
+  TEST_CASE("A step that needs more temporary memory than configured still runs") {
+    mosaic::physics::PhysicsConfig config;
+    config.temp_allocator_bytes = 1u; /* raised to the smallest size, 1 MiB */
+    mosaic::physics::Scene scene;
+    REQUIRE(scene.Initialize(config));
+
+    mosaic::ecs::World world;
+    const auto add_box = [&](const glm::vec3 &position, mosaic::ecs::MotionType motion,
+                             const glm::vec3 &half_extents) {
+      const mosaic::ecs::Entity e = world.Create();
+      mosaic::ecs::AddTransform(world, e).position = position;
+      auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
+      col.shape = mosaic::ecs::ColliderShape::Box;
+      col.half_extents = half_extents;
+      world.Add<mosaic::ecs::RigidbodyComponent>(e).motion_type = motion;
+      return e;
+    };
+    add_box({0.0f, -0.5f, 0.0f}, mosaic::ecs::MotionType::Static, {50.0f, 0.5f, 50.0f});
+    const mosaic::ecs::Entity box =
+        add_box({0.0f, 0.5f, 0.0f}, mosaic::ecs::MotionType::Dynamic, glm::vec3(0.5f));
+    mosaic::world::UpdateTransforms(world, 1u);
+
+    for (int i = 0; i < 30; ++i)
+      scene.StepFixed(world, 1.0f / 60.0f);
+    CHECK(world.Get<mosaic::ecs::TransformComponent>(box).position.y ==
+          doctest::Approx(0.5f).epsilon(0.05));
+  }
+
   TEST_CASE("Scene::Initialize rejects an impossible body budget") {
     mosaic::physics::Scene scene;
     const mosaic::VoidResult result = scene.Initialize(0xFFFFFFFFu, 1);
