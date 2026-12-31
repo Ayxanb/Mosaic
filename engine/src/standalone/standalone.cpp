@@ -18,6 +18,7 @@
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/base/logging.hpp>
 #include <mosaic/base/path_arg.hpp>
+#include <mosaic/core/json_reflect.hpp>
 #include <mosaic/ecs/ecs_runtime.hpp>
 #include <mosaic/ecs/transforms.hpp>
 #include <mosaic/gfx/frame_capture.hpp>
@@ -31,6 +32,7 @@
 #include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/gfx_3d/mesh_assets.hpp>
 #include <mosaic/gfx_3d/scene_components.hpp>
+#include <mosaic/platform/filesystem.hpp>
 #include <mosaic/platform/input.hpp>
 #include <mosaic/platform/process.hpp>
 #include <mosaic/platform/window.hpp>
@@ -116,6 +118,12 @@ constexpr std::string_view kSceneFlag = "--scene";
   return scene;
 }
 
+/* Empty when the system has no place for the data of a user. */
+[[nodiscard]] std::string SettingsPath(const std::string &title) {
+  const std::string directory = platform::fs::UserDataDir(title);
+  return directory.empty() ? directory : directory + "/settings.json";
+}
+
 [[nodiscard]] bool EncodesSrgb(rhi::Format format) noexcept {
   return format == rhi::Format::B8G8R8A8_UNORM_SRGB || format == rhi::Format::R8G8B8A8_UNORM_SRGB;
 }
@@ -137,10 +145,10 @@ struct Graphics {
     context.Destroy(*device);
   }
 
-  [[nodiscard]] VoidResult Create(const RuntimeHost &host, const Assets &assets) {
+  [[nodiscard]] VoidResult Create(const RuntimeHost &host, const Assets &assets, bool vsync) {
     MOSAIC_TRY(context.Initialize(*device, {.width = host.FrameState().window_width,
                                             .height = host.FrameState().window_height,
-                                            .vsync = true,
+                                            .vsync = vsync,
                                             .enable_gpu_profiler = false,
                                             .create_swapchain = true}));
     MOSAIC_TRY_ASSIGN(gfx::StagingUploader uploader, gfx::StagingUploader::Create(*device));
@@ -226,13 +234,57 @@ struct Graphics {
 struct Program {
   const RunConfig &config;
   std::string startup_scene{};
+  std::string settings_path{};
+  Settings settings{};
+  Settings applied_settings{};
   gfx::ScreenshotOption screenshot{};
   Assets assets{};
   ModuleManager engine_modules{};
   ModuleManager modules{};
   std::unique_ptr<Graphics> graphics{};
   bool started = false;
-  bool failed = false;
+  /* The message of the error that ended the program. */
+  std::optional<std::string> failure{};
+
+  void LoadSettings() {
+    settings = config.settings;
+    if (!screenshot.Requested()) {
+      settings_path = SettingsPath(config.title);
+    }
+    if (!settings_path.empty()) {
+      if (const VoidResult loaded = core::LoadJson(settings, settings_path);
+          !loaded && loaded.error().category != ErrorCategory::FileNotFound) {
+        MOSAIC_LOG_WARN(LogStandalone, "Ignoring the settings in '{}': {}", settings_path,
+                        loaded.error().message);
+      }
+    }
+    applied_settings = settings;
+  }
+
+  /* What the window refuses goes back to what it was. */
+  void ApplySettings(const RuntimeHost &host) {
+    if (settings == applied_settings) {
+      return;
+    }
+    if (graphics && settings.vsync != applied_settings.vsync) {
+      if (const VoidResult set = graphics->context.SetVsync(*graphics->device, settings.vsync);
+          !set) {
+        MOSAIC_LOG_WARN(LogStandalone, "Changing vsync failed: {}", set.error().message);
+        settings.vsync = applied_settings.vsync;
+      }
+    }
+    if (graphics && settings.fullscreen != applied_settings.fullscreen &&
+        !window::SetFullscreen(host.GetWindow(), settings.fullscreen)) {
+      MOSAIC_LOG_WARN(LogStandalone, "The window system refuses to change fullscreen");
+      settings.fullscreen = applied_settings.fullscreen;
+    }
+    applied_settings = settings;
+    if (!settings_path.empty()) {
+      if (const VoidResult saved = core::SaveJson(settings, settings_path); !saved) {
+        MOSAIC_LOG_WARN(LogStandalone, "Saving the settings failed: {}", saved.error().message);
+      }
+    }
+  }
 
   [[nodiscard]] VoidResult Start(RuntimeHost &host) {
     MOSAIC_TRY(MountContent(assets, config.content_directory));
@@ -243,12 +295,13 @@ struct Program {
                                                 .validation = false,
                                                 .app_name = host.Config().title}));
       graphics = std::make_unique<Graphics>(std::move(device));
-      MOSAIC_TRY(graphics->Create(host, assets));
+      MOSAIC_TRY(graphics->Create(host, assets, settings.vsync));
       MOSAIC_TRY(app.Provide(&*graphics->meshes));
     }
 
     MOSAIC_TRY(RegisterRealtimeStages(app.MainSchedule()));
     MOSAIC_TRY(app.Provide(&assets));
+    MOSAIC_TRY(app.Provide(&settings));
     MOSAIC_TRY_ASSIGN(auto *types, app.EmplaceResource<serialize::TypeRegistry>());
     MOSAIC_TRY(gfx_3d::RegisterSceneComponents(*types));
     MOSAIC_TRY_ASSIGN(auto *runtime, app.EmplaceResource<ecs::EcsRuntime>());
@@ -301,6 +354,7 @@ struct Program {
     App &app = host.GetApp();
     ecs::World &world = app.Query<ecs::EcsRuntime>()->GetWorld();
     world::UpdateTransforms(world, state.frame_index, false);
+    ApplySettings(host);
     if (!graphics) {
       return;
     }
@@ -312,6 +366,9 @@ struct Program {
   }
 
   void Stop(RuntimeHost &host) {
+    if (started) {
+      ApplySettings(host);
+    }
     App &app = host.GetApp();
     if (auto *runtime = app.Query<ecs::EcsRuntime>()) {
       runtime->Detach();
@@ -333,8 +390,9 @@ struct Program {
   }
 
   void Fail(RuntimeHost &host, const Error &error) {
-    if (!std::exchange(failed, true)) {
+    if (!failure) {
       Report(error);
+      failure = error.message;
     }
     host.RequestExit(1);
   }
@@ -361,10 +419,21 @@ int Run(const RunConfig &config, int argc, const char *const *argv) {
   }
 
   RuntimeHostConfig host_config{};
+  if (const VoidResult parsed = ParseRuntimeHostCliArgs(argc, argv, host_config); !parsed) {
+    Program::Report(parsed.error());
+    return 1;
+  }
+  const bool attended =
+      !host_config.headless && host_config.max_frames == 0u && !program.screenshot.Requested();
+  program.LoadSettings();
+
   host_config.title = config.title;
   host_config.width = config.width;
   host_config.height = config.height;
   host_config.fixed_frame_time = program.screenshot.Requested();
+  if (program.settings.fullscreen) {
+    host_config.window_flags = window::Flags::Fullscreen;
+  }
   /* One thread is this one; content is read on the others. */
   host_config.app_config.worker_threads = std::max(std::thread::hardware_concurrency(), 3u) - 1u;
 
@@ -383,9 +452,15 @@ int Run(const RunConfig &config, int argc, const char *const *argv) {
   RuntimeHost host;
   if (const VoidResult ran = host.Run(host_config, std::move(callbacks), argc, argv); !ran) {
     Program::Report(ran.error());
-    return 1;
+    program.failure = ran.error().message;
   }
-  return host.ExitCode();
+  if (!program.failure) {
+    return host.ExitCode();
+  }
+  if (attended) {
+    window::ShowError(config.title, *program.failure);
+  }
+  return 1;
 }
 
 } /* namespace mosaic::standalone */

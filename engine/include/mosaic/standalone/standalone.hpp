@@ -5,9 +5,18 @@
 
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/export.hpp>
+#include <mosaic/base/reflect.hpp>
 #include <mosaic/modules/module.hpp>
 
 namespace mosaic::standalone {
+
+/// What the player chooses about the window.
+struct Settings {
+  bool fullscreen = false;
+  bool vsync = true;
+
+  bool operator==(const Settings &) const = default;
+};
 
 /// What a program that shows one project is made of.
 struct RunConfig {
@@ -27,15 +36,21 @@ struct RunConfig {
   /// The project's own, activated after all of the engine's, whatever their load_order, and before
   /// the scene is read, so that it can have their components. Both are read only during Run.
   std::span<const ModuleDesc> modules{};
+  /// For a player who has not chosen any.
+  Settings settings{};
 };
 
 /// Opens a window, mounts the content, activates the modules, reads the scene and runs it until the
-/// program is to end. Returns what main() should return; errors go to the log and to stderr. Call
-/// it from the main thread.
+/// program is to end. Returns what main() should return; errors go to the log and to stderr. The
+/// one that ends the program is also shown in a dialog, except with --headless, --max-frames or
+/// --screenshot. Call it from the main thread.
 ///
 /// Modules find on the App: Assets, serialize::TypeRegistry, ecs::EcsRuntime with a
-/// world::TransformSystem, ui::AppView, and gfx_3d::MeshAssets unless headless. The world is drawn
-/// from its primary camera, with its 2D and UI components on top.
+/// world::TransformSystem, ui::AppView, Settings, and gfx_3d::MeshAssets unless headless. The world
+/// is drawn from its primary camera, with its 2D and UI components on top.
+///
+/// A module that changes the Settings on the App changes the window before the next frame. They are
+/// kept in `UserDataDir(title)/settings.json`, which --screenshot neither reads nor writes.
 ///
 /// Takes the arguments of RuntimeHost and ScreenshotOption, and `--scene=<virtual path>` to begin
 /// with another scene. With --headless there is no window and nothing is drawn.
@@ -43,3 +58,8 @@ struct RunConfig {
                                             const char *const *argv);
 
 } // namespace mosaic::standalone
+
+MOSAIC_REFLECT_BEGIN(mosaic::standalone::Settings)
+MOSAIC_REFLECT_FIELD(fullscreen)
+MOSAIC_REFLECT_FIELD(vsync)
+MOSAIC_REFLECT_END()
