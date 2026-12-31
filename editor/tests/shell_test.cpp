@@ -450,6 +450,10 @@ TEST_CASE("the layout key changes with the scale, the preset and the panels that
   const std::string with = LayoutKey(compose, panels, 1.0f);
   CHECK(with != without);
   CHECK(LayoutKey(compose, panels, 1.25f) != with);
+  // A layout saved at another scale still fits; one of other panels does not.
+  CHECK(SavedLayoutScale(LayoutKey(compose, panels, 1.25f), compose, panels) == 1.25f);
+  CHECK_FALSE(SavedLayoutScale(without, compose, panels));
+  CHECK_FALSE(SavedLayoutScale("", compose, panels));
   compose.right.size_px = 340.0f;
   CHECK(LayoutKey(compose, panels, 1.0f) != with);
 }

@@ -130,7 +130,8 @@ struct EditorShell::Impl {
   bool layout_drawn = false;
 
   f32 scale = 1.0f;
-  Spring sidebar_width{}; // at a UI scale of 1
+  f32 layout_scale = 1.0f; // of the sizes in the dock nodes
+  Spring sidebar_width{};  // at a UI scale of 1
   bool sidebar_placed = false;
   Drawer left_drawer{};  // the auto-hidden sidebar
   Drawer right_drawer{}; // the auto-hidden panels
@@ -656,7 +657,7 @@ void EditorShell::Impl::CaptureLayout() {
   const char *ini = ImGui::SaveIniSettingsToMemory(&size);
   WorkspaceState &entry = StateOf(*loaded);
   entry.layout.assign(ini, size);
-  entry.layout_key = LayoutKey(workspaces[*loaded], panels, scale);
+  entry.layout_key = LayoutKey(workspaces[*loaded], panels, layout_scale);
 }
 
 // Runs at the start of ImGui::NewFrame, the one point where docked windows can be swapped safely.
@@ -929,16 +930,25 @@ void EditorShell::Impl::DrawDock(const ShellContext &shell, UiFrame &ui, f32 lef
   BeginBare("##shell_dock", ImVec2(left, top), size, ImVec2(0.0f, 0.0f),
             ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNavFocus);
   const ImGuiID dockspace = ImGui::GetID("##shell_dockspace");
-  if (std::exchange(check_layout, false) &&
-      (ImGui::DockBuilderGetNode(dockspace) == nullptr ||
-       StateOf(shown_index).layout_key != LayoutKey(workspaces[shown_index], panels, scale))) {
-    MOSAIC_LOG_INFO(LogShell,
-                    "The saved layout of workspace '{}' is outdated; it starts from its file",
-                    workspaces[shown_index].id);
-    ImGui::DockBuilderRemoveNode(dockspace);
+  if (std::exchange(check_layout, false)) {
+    const std::optional<f32> saved =
+        SavedLayoutScale(StateOf(shown_index).layout_key, workspaces[shown_index], panels);
+    if (saved && ImGui::DockBuilderGetNode(dockspace) != nullptr) {
+      layout_scale = *saved;
+    } else {
+      MOSAIC_LOG_INFO(LogShell,
+                      "The saved layout of workspace '{}' is outdated; it starts from its file",
+                      workspaces[shown_index].id);
+      ImGui::DockBuilderRemoveNode(dockspace);
+    }
   }
-  if (ImGui::DockBuilderGetNode(dockspace) == nullptr)
+  if (ImGui::DockBuilderGetNode(dockspace) == nullptr) {
     BuildLayout(shell, dockspace, workspaces[shown_index], size);
+    layout_scale = scale;
+  } else if (layout_scale != scale) {
+    RescaleLayout(dockspace, scale / layout_scale);
+    layout_scale = scale;
+  }
   UpdateTabBars(panels, dockspace);
   // The gaps show the shell's background; a splitter shows only under the mouse. ImGui draws the
   // splitters of a dock space in the border color.

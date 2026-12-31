@@ -1,6 +1,7 @@
 #include "modules/editor_shell/dock_layout.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <format>
 #include <optional>
 #include <vector>
@@ -140,6 +141,26 @@ std::string LayoutKey(const Workspace &workspace, const UiRegistry &panels, f32 
   add(workspace.bottom.panels);
   key += std::format("{}/{}", workspace.bottom.size_px, workspace.bottom.fraction);
   return key;
+}
+
+std::optional<f32> SavedLayoutScale(std::string_view key, const Workspace &workspace,
+                                    const UiRegistry &panels) {
+  f32 scale = 0.0f;
+  const auto [end, error] = std::from_chars(key.data(), key.data() + key.size(), scale);
+  if (error != std::errc{} || !(scale > 0.0f) || LayoutKey(workspace, panels, scale) != key)
+    return std::nullopt;
+  return scale;
+}
+
+void RescaleLayout(ImGuiID dockspace, f32 ratio) {
+  const auto rescale = [ratio](const auto &self, ImGuiDockNode *node) -> void {
+    if (node == nullptr)
+      return;
+    node->SizeRef = ImVec2(node->SizeRef.x * ratio, node->SizeRef.y * ratio);
+    self(self, node->ChildNodes[0]);
+    self(self, node->ChildNodes[1]);
+  };
+  rescale(rescale, ImGui::DockBuilderGetNode(dockspace));
 }
 
 void ForgetPanelWindows(const UiRegistry &panels) {
