@@ -4,7 +4,7 @@ Intended direction, in order. It carries no dates and is not a commitment. Items
 
 Every item follows the [design rules](MANIFESTO.md): one way to do each thing, nothing unwired, and a real execution path that proves it.
 
-The latest release is `0.3.1`, with checked SDK archives for Windows and Linux.
+The latest release is `0.3.2`, with checked SDK archives for Windows and Linux.
 
 ## Next
 
@@ -12,7 +12,7 @@ The latest release is `0.3.1`, with checked SDK archives for Windows and Linux.
 
 ## Planned Future Capabilities
 
-Directions planned beyond `0.3.1` (one implementation per capability, proven in a real program):
+Directions planned beyond `0.3.2` (one implementation per capability, proven in a real program):
 
 - **Networking.** Built-in transport and state replication module(s) layered over the existing headless server runtime (`examples/dedicated_server`).
 - **Additional RHI backends.** Native Direct3D 12 and Metal backends consuming the DXIL and Metal shaders `mosaic-cook` already compiles.

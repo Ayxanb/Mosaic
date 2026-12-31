@@ -6,6 +6,19 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-31
+
+### Changed
+
+- First-party targets precompile the standard library headers, which makes a full build about a tenth faster. `MOSAIC_PCH=OFF` turns it off; it is off by default in projects that include Mosaic as a subdirectory.
+- The code of the engine and the editor is simpler and shorter, with the same behavior and public API.
+
+### Fixed
+
+- Physics: colliders with a mirrored scale are solid. Mesh colliders let bodies fall through, and boxes collapsed to a thin shape.
+- Logging: a fatal error reaches the crash handler even when a log sink is stuck, and a sink may log before `logging::Initialize`.
+- Editor: the behavior tree debugger no longer reads past its table of names for a node kind it does not know.
+
 ## [0.3.1] - 2026-12-31
 
 ### Fixed
