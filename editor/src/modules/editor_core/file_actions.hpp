@@ -36,6 +36,9 @@ public:
   void OpenScene(std::string file);
   /// Opens a scene of the project by its virtual path.
   void OpenSceneAsset(std::string_view path);
+  /// Opens a scene, material or animation graph of the project where it is edited. False when
+  /// nothing edits that kind of file.
+  [[nodiscard]] bool OpenAsset(const std::string &path);
   /// Opens the project in a directory and closes the scene of the previous one.
   void OpenProject(std::string directory);
   /// Makes a project in a directory, named after it, and opens it.

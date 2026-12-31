@@ -27,8 +27,6 @@ struct AssetHooks {
   std::function<void(const std::string &path)> open_anim_graph{};
   /// Opens the New C++ File dialog, optionally targeting `directory` (virtual path).
   std::function<void(const std::string &directory)> open_new_cpp_file{};
-  /// Opens the New Module dialog.
-  std::function<void()> open_new_module{};
   /// Opens Project & Code Settings at `tab` (0=Assets, 1=Code & Editor, 2=Modules).
   std::function<void(int tab)> open_project_settings{};
   /// Triggers an immediate asset browser rescan.

@@ -11,6 +11,7 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include "modules/editor_core/asset_drag.hpp"
+#include "modules/editor_core/asset_hooks.hpp"
 #include "modules/editor_core/file_dialogs.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
@@ -132,6 +133,21 @@ void FileActions::OpenSceneAsset(std::string_view path) {
     return;
   }
   OpenScene(std::move(file));
+}
+
+bool FileActions::OpenAsset(const std::string &path) {
+  const AssetHooks &hooks = *app_.Query<AssetHooks>();
+  const AssetKind kind = KindOfPath(path);
+  if (kind == AssetKind::Scene) {
+    OpenSceneAsset(path);
+  } else if (kind == AssetKind::Material && hooks.open_material) {
+    hooks.open_material(path);
+  } else if (kind == AssetKind::AnimGraph && hooks.open_anim_graph) {
+    hooks.open_anim_graph(path);
+  } else {
+    return false;
+  }
+  return true;
 }
 
 void FileActions::SceneRenamed(const AssetRename &rename) {

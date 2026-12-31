@@ -15,7 +15,6 @@
 #include <mosaic/ecs/components_core.hpp>
 
 #include "modules/editor_core/asset_drag.hpp"
-#include "modules/editor_core/asset_hooks.hpp"
 #include "modules/editor_core/asset_list.hpp"
 #include "modules/editor_core/asset_preview.hpp"
 #include "modules/editor_core/code_editor.hpp"
@@ -146,25 +145,16 @@ void CommandPalette::Pick(const ShellContext &context, const PaletteSources &sou
     context.app.Query<FileActions>()->OpenProject(entry.id);
     break;
   case Kind::Asset: {
-    const AssetKind kind = KindOfPath(entry.id);
-    const auto *hooks = context.app.Query<AssetHooks>();
-    if (kind == AssetKind::Scene) {
-      context.app.Query<FileActions>()->OpenSceneAsset(entry.id);
-    } else if (kind == AssetKind::Material && hooks && hooks->open_material) {
-      hooks->open_material(entry.id);
-    } else if (kind == AssetKind::AnimGraph && hooks && hooks->open_anim_graph) {
-      hooks->open_anim_graph(entry.id);
-    } else if (kind == AssetKind::Code) {
-      if (auto *editor = context.app.Query<CodeEditorService>(); editor && editor->IsConfigured()) {
-        if (const VoidResult opened = editor->OpenVirtualFile(sources.project, entry.id); !opened) {
-          context.notices.Post("palette.code", NoticeLevel::Error, "Cannot open in code editor",
-                               opened.error().message);
-        }
-      } else {
-        context.app.Query<AssetPreview>()->Show(entry.id);
-      }
-    } else {
+    if (context.app.Query<FileActions>()->OpenAsset(entry.id)) {
+      break;
+    }
+    auto *editor = context.app.Query<CodeEditorService>();
+    if (KindOfPath(entry.id) != AssetKind::Code || editor == nullptr || !editor->IsConfigured()) {
       context.app.Query<AssetPreview>()->Show(entry.id);
+    } else if (const VoidResult opened = editor->OpenVirtualFile(sources.project, entry.id);
+               !opened) {
+      context.notices.Post("palette.code", NoticeLevel::Error, "Cannot open in code editor",
+                           opened.error().message);
     }
     break;
   }

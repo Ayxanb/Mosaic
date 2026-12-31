@@ -35,7 +35,6 @@ VoidResult Deactivate(App &app) {
   }
   if (AssetHooks *hooks = app.Query<AssetHooks>()) {
     hooks->open_new_cpp_file = nullptr;
-    hooks->open_new_module = nullptr;
     hooks->open_project_settings = nullptr;
   }
   if (UiRegistry *panels = app.Query<UiRegistry>()) {
@@ -54,11 +53,6 @@ VoidResult Activate(App &app) {
     return std::unexpected(Error{
         ErrorCategory::InvalidArgument,
         "editor.code needs editor.core (ProjectManager, CommandRegistry, CodeEditorService)"});
-  }
-  if (std::ranges::any_of(kCommands,
-                          [&](const char *id) { return commands->Find(id) != nullptr; })) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "code tool commands already exist"});
   }
   MOSAIC_TRY_ASSIGN(CodeTools *const tools, app.EmplaceResource<CodeTools>(app));
   const auto added = [&]() -> VoidResult {
@@ -123,7 +117,6 @@ VoidResult Activate(App &app) {
                               }}));
     if (auto *hooks = app.Query<AssetHooks>()) {
       hooks->open_new_cpp_file = [tools](const std::string &dir) { tools->OpenNewCppFile(dir); };
-      hooks->open_new_module = [tools] { tools->OpenNewModule(); };
       hooks->open_project_settings = [tools](int tab) { tools->OpenSettings(tab); };
     }
     if (panels != nullptr) {
