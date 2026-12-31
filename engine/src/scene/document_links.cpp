@@ -28,7 +28,7 @@ namespace {
   if (target.is_string()) {
     const auto it = document.names.find(target.get_ref<const std::string &>());
     if (it != document.names.end())
-      return it->second;
+      return static_cast<u32>(it->second);
     return std::unexpected(
         Error{ErrorCategory::InvalidArgument, what + " names an unknown entity " + target.dump()});
   }
