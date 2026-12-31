@@ -281,8 +281,10 @@ void PropagateWorldTransforms(ecs::World &world, u64 frame_index) {
           wt->world = p_wt->world * wt->local;
           wt->last_update_frame = frame_index;
         }
-      } else if (wt->last_update_frame == frame_index) {
-        wt->world = wt->local;
+      } else {
+        if (wt->last_update_frame == frame_index) {
+          wt->world = wt->local;
+        }
       }
     };
 
