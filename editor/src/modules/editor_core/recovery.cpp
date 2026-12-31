@@ -252,14 +252,12 @@ void Recovery::Restore() {
     if (restored) {
       Remove(session.directory);
     }
-    if (auto *notices = app_.Query<Notifications>()) {
-      if (restored) {
-        notices->Post(kNotice, NoticeLevel::Success, "The unsaved changes are back",
-                      "Save them to keep them.");
-      } else {
-        notices->Post(kNotice, NoticeLevel::Error, "Not everything could be restored",
-                      restored.error().message);
-      }
+    if (restored) {
+      PostNotice(app_, kNotice, NoticeLevel::Success, "The unsaved changes are back",
+                 "Save them to keep them.");
+    } else {
+      PostNotice(app_, kNotice, NoticeLevel::Error, "Not everything could be restored",
+                 restored.error().message);
     }
   });
 }

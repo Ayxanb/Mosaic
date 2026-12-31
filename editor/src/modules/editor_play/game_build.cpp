@@ -21,9 +21,7 @@ namespace fs = std::filesystem;
 constexpr const char *kNotice = "build";
 
 void Notify(App &app, NoticeLevel level, std::string title, std::string detail = {}) {
-  if (auto *notices = app.Query<Notifications>()) {
-    notices->Post(kNotice, level, std::move(title), std::move(detail));
-  }
+  PostNotice(app, kNotice, level, std::move(title), std::move(detail));
 }
 
 // A name is looked up in PATH; a relative path means one inside the project.

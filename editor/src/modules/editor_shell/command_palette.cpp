@@ -75,14 +75,9 @@ void CommandPalette::Collect(const ShellContext &context, const PaletteSources &
   }
 
   if (sources.project.IsOpen()) {
-    const auto add = [&](const std::vector<std::string> &paths) {
-      for (const std::string &path : paths)
+    if (const auto paths = ProjectFiles(context.app)) {
+      for (const std::string &path : **paths)
         entries_.push_back({Kind::Asset, path, path});
-    };
-    if (const AssetList *kept = context.app.Query<AssetList>(); kept && kept->paths) {
-      add(*kept->paths);
-    } else if (const auto paths = sources.project.Files()) {
-      add(*paths);
     } else {
       context.notices.Post("palette.assets", NoticeLevel::Error, "Assets cannot be listed",
                            paths.error().message);

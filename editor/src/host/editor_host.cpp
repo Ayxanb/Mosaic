@@ -169,10 +169,8 @@ public:
       MOSAIC_LOG_ERROR(LogEditor, "Drawing the frame failed ({}/{}): {}",
                        consecutive_draw_failures_, kMaxConsecutiveDrawFailures,
                        drawn.error().message);
-      if (auto *notices = host.GetApp().Query<Notifications>()) {
-        notices->Post("host.render", NoticeLevel::Error, "Drawing the frame failed",
-                      drawn.error().message);
-      }
+      PostNotice(host.GetApp(), "host.render", NoticeLevel::Error, "Drawing the frame failed",
+                 drawn.error().message);
       if (consecutive_draw_failures_ >= kMaxConsecutiveDrawFailures) {
         gave_up_ = true;
         if (auto *recovery = host.GetApp().Query<Recovery>())

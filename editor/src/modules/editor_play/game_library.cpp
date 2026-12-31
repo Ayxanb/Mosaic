@@ -137,15 +137,11 @@ void GameLibrary::Answer(bool allowed) {
 }
 
 void GameLibrary::Report(const VoidResult &loaded) {
-  auto *notices = app_.Query<Notifications>();
-  if (notices == nullptr) {
-    return;
-  }
   if (loaded) {
-    notices->Post(kNotice, NoticeLevel::Success, "Game code loaded");
+    PostNotice(app_, kNotice, NoticeLevel::Success, "Game code loaded");
   } else {
-    notices->Post(kNotice, NoticeLevel::Error, "The game code cannot be loaded",
-                  loaded.error().message);
+    PostNotice(app_, kNotice, NoticeLevel::Error, "The game code cannot be loaded",
+               loaded.error().message);
   }
 }
 
@@ -171,9 +167,7 @@ void GameLibrary::FollowProject() {
     return ParseGameFile(text);
   }();
   if (!read) {
-    if (auto *notices = app_.Query<Notifications>()) {
-      notices->Post(kNotice, NoticeLevel::Error, "game.json cannot be read", read.error().message);
-    }
+    PostNotice(app_, kNotice, NoticeLevel::Error, "game.json cannot be read", read.error().message);
     return;
   }
   path_ = (root / PathFromUtf8<fs::path>(read->library)).lexically_normal();

@@ -1,5 +1,6 @@
 editor_add_library(core
   SOURCES
+    asset_list.cpp
     code_editor.cpp
     code_project.cpp
     command_registry.cpp

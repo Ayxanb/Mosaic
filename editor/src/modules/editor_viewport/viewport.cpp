@@ -364,17 +364,14 @@ bool Viewport::PrepareGameUi() {
 }
 
 void Viewport::ReportFailures() {
-  auto *notices = app_.Query<Notifications>();
   const auto report = [&](const std::string &path) {
     if (path.empty() || reported_.contains(path)) {
       return;
     }
     if (const Error *error = meshes_->LoadError(path)) {
       reported_.insert(path);
-      if (notices != nullptr) {
-        notices->Post("load:" + path, NoticeLevel::Error, "'" + path + "' did not load",
-                      error->message);
-      }
+      PostNotice(app_, "load:" + path, NoticeLevel::Error, "'" + path + "' did not load",
+                 error->message);
     }
   };
   for (auto [entity, component] : document_.World().View<const ecs::MeshAssetComponent>()) {
@@ -384,12 +381,9 @@ void Viewport::ReportFailures() {
 }
 
 void Viewport::CreateModel(const ModelRead &read) {
-  auto *notices = app_.Query<Notifications>();
   if (!read.parts) {
-    if (notices != nullptr) {
-      notices->Post("load:" + read.path, NoticeLevel::Error, "'" + read.path + "' did not load",
-                    read.parts.error().message);
-    }
+    PostNotice(app_, "load:" + read.path, NoticeLevel::Error, "'" + read.path + "' did not load",
+               read.parts.error().message);
     return;
   }
   auto command = MakeModel(Context(), read.path, *read.parts, read.position);
@@ -438,10 +432,8 @@ void Viewport::Drop(size_t index, std::string_view path, ImVec2 mouse) {
     return;
   }
   if (!hit || !world.Has<ecs::MeshAssetComponent>(hit->entity)) {
-    if (auto *notices = app_.Query<Notifications>()) {
-      notices->Post("material.drop", NoticeLevel::Info, "Drop a material onto a mesh",
-                    "The object needs a Mesh component.");
-    }
+    PostNotice(app_, "material.drop", NoticeLevel::Info, "Drop a material onto a mesh",
+               "The object needs a Mesh component.");
     return;
   }
   VoidResult assigned = AssignMaterial(Context(), undo_, directory_.IdOf(hit->entity), path);

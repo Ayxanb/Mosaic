@@ -92,11 +92,9 @@ void ProfilerPanel::Record() {
   if (captures_before_ && graphics_.capture == nullptr) {
     const bool written = renderdoc_.CaptureCount() > *captures_before_;
     captures_before_.reset();
-    if (auto *notices = app_.Query<Notifications>()) {
-      notices->Post(kCaptureNotice, written ? NoticeLevel::Success : NoticeLevel::Error,
-                    written ? "Frame captured" : "The frame was not captured",
-                    written ? "It is in RenderDoc's list of captures." : "");
-    }
+    PostNotice(app_, kCaptureNotice, written ? NoticeLevel::Success : NoticeLevel::Error,
+               written ? "Frame captured" : "The frame was not captured",
+               written ? "It is in RenderDoc's list of captures." : "");
   }
   const FrameTimes &times = graphics_.times;
   const u64 frame_idx = graphics_.render.FrameIndex();

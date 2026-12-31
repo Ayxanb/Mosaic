@@ -400,10 +400,8 @@ bool RequireCodeEditor(App &app) {
   if (editor != nullptr && editor->IsConfigured()) {
     return true;
   }
-  if (auto *notices = app.Query<Notifications>()) {
-    notices->Post("code_editor", NoticeLevel::Info, "No code editor configured",
-                  "Set an executable in Project & Code Settings.");
-  }
+  PostNotice(app, "code_editor", NoticeLevel::Info, "No code editor configured",
+             "Set an executable in Project & Code Settings.");
   if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_project_settings) {
     hooks->open_project_settings(1);
   }
@@ -416,9 +414,9 @@ void OpenInCodeEditor(App &app, std::string_view disk_path, u32 line) {
   }
   const VoidResult opened = app.Query<CodeEditorService>()->OpenFile(
       app.Query<ProjectManager>()->Root(), disk_path, line);
-  if (auto *notices = app.Query<Notifications>(); !opened && notices != nullptr) {
-    notices->Post("code_editor", NoticeLevel::Error, "Cannot open in code editor",
-                  opened.error().message);
+  if (!opened) {
+    PostNotice(app, "code_editor", NoticeLevel::Error, "Cannot open in code editor",
+               opened.error().message);
   }
 }
 

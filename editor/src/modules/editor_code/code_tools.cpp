@@ -248,21 +248,15 @@ CodeProjectOptions CodeTools::MakeCodeOptions() const {
 }
 
 void CodeTools::PostError(const char *title, const std::string &message) const {
-  if (auto *notices = app_.Query<Notifications>()) {
-    notices->Post(kNotice, NoticeLevel::Error, title, message);
-  }
+  PostNotice(app_, kNotice, NoticeLevel::Error, title, message);
 }
 
 void CodeTools::PostInfo(const char *title, const std::string &message) const {
-  if (auto *notices = app_.Query<Notifications>()) {
-    notices->Post(kNotice, NoticeLevel::Info, title, message);
-  }
+  PostNotice(app_, kNotice, NoticeLevel::Info, title, message);
 }
 
 void CodeTools::PostSuccess(const char *title, const std::string &message) const {
-  if (auto *notices = app_.Query<Notifications>()) {
-    notices->Post(kNotice, NoticeLevel::Success, title, message);
-  }
+  PostNotice(app_, kNotice, NoticeLevel::Success, title, message);
 }
 
 void CodeTools::RefreshAssets() const {

@@ -122,8 +122,8 @@ void ThemeStudio::ExportToFile() {
   }
   const VoidResult exported = Export(*file);
   Report("The theme was not exported", exported);
-  if (auto *notices = services_.app.Query<Notifications>(); exported && notices != nullptr) {
-    notices->Post(kDocument, NoticeLevel::Success, "Theme exported", *file);
+  if (exported) {
+    PostNotice(services_.app, kDocument, NoticeLevel::Success, "Theme exported", *file);
   }
 }
 

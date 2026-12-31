@@ -173,9 +173,7 @@ void AssetsPanel::Run(const char *command) {
     return;
   }
   MOSAIC_LOG_WARN(LogAssets, "{}", ran.error().message);
-  if (auto *notices = app_->Query<Notifications>()) {
-    notices->Post("assets", NoticeLevel::Error, "That did not work", ran.error().message);
-  }
+  PostNotice(*app_, "assets", NoticeLevel::Error, "That did not work", ran.error().message);
 }
 
 void AssetsPanel::RebuildWhenStale() {
@@ -233,22 +231,19 @@ void AssetsPanel::OpenInCodeEditor(std::string_view virtual_path, bool is_dir) {
     return;
   }
   auto *editor = app_->Query<CodeEditorService>();
-  auto *notices = app_->Query<Notifications>();
   const ProjectManager &project = *app_->Query<ProjectManager>();
   const std::string path =
       is_dir ? project.DiskDirectory(virtual_path) : project.DiskPath(virtual_path);
   if (path.empty()) {
-    if (notices != nullptr) {
-      notices->Post("assets", NoticeLevel::Error, "Cannot open in code editor",
-                    "It is only inside a .zip pack.");
-    }
+    PostNotice(*app_, "assets", NoticeLevel::Error, "Cannot open in code editor",
+               "It is only inside a .zip pack.");
     return;
   }
   const VoidResult opened =
       is_dir ? editor->OpenProject(path) : editor->OpenFile(project.Root(), path);
-  if (!opened && notices != nullptr) {
-    notices->Post("assets", NoticeLevel::Error, "Cannot open in code editor",
-                  opened.error().message);
+  if (!opened) {
+    PostNotice(*app_, "assets", NoticeLevel::Error, "Cannot open in code editor",
+               opened.error().message);
   }
 }
 
@@ -260,8 +255,8 @@ void AssetsPanel::ShowOnDisk(const AssetNode &node) {
                                ? VoidResult(std::unexpected(Error{ErrorCategory::FileNotFound,
                                                                   "it is only inside a .zip pack"}))
                                : platform::ShowInFileManager(path);
-  if (auto *notices = app_->Query<Notifications>(); notices != nullptr && !shown) {
-    notices->Post("assets", NoticeLevel::Error, "That did not work", shown.error().message);
+  if (!shown) {
+    PostNotice(*app_, "assets", NoticeLevel::Error, "That did not work", shown.error().message);
   }
 }
 
@@ -718,9 +713,7 @@ void AssetsPanel::Rename(std::string from, std::string to) {
   app_->Query<UnsavedChanges>()->GuardRename(
       [this, app = app_, from = std::move(from), to = std::move(to)] {
         const auto post = [app](NoticeLevel level, std::string title, std::string text) {
-          if (auto *notices = app->Query<Notifications>()) {
-            notices->Post("assets", level, std::move(title), std::move(text));
-          }
+          PostNotice(*app, "assets", level, std::move(title), std::move(text));
         };
         const Result<AssetRename> renamed = RenameAsset(
             *app->Query<ProjectManager>(), *app->Query<serialize::TypeRegistry>(), from, to);
@@ -747,7 +740,6 @@ void AssetsPanel::Rename(std::string from, std::string to) {
 
 void AssetsPanel::DrawModals() {
   const ProjectManager &project = *app_->Query<ProjectManager>();
-  Notifications *notices = app_->Query<Notifications>();
 
   if (std::exchange(open_create_modal_, false)) {
     ImGui::OpenPopup("Create Asset");
@@ -776,10 +768,8 @@ void AssetsPanel::DrawModals() {
               : project.Config().ResolveAssetPath(asset.kind, modal_input_.data(), asset.suffix);
       const VoidResult res = asset.create(project, path);
       if (!res) {
-        if (notices) {
-          notices->Post("assets", NoticeLevel::Error, "Could not create asset",
-                        res.error().message);
-        }
+        PostNotice(*app_, "assets", NoticeLevel::Error, "Could not create asset",
+                   res.error().message);
       } else {
         library_.Refresh();
         selected_ = path;
@@ -826,10 +816,8 @@ void AssetsPanel::DrawModals() {
     if (ImGui::Button("Delete")) {
       const VoidResult res = DeleteAsset(project, modal_target_);
       if (!res) {
-        if (notices) {
-          notices->Post("assets", NoticeLevel::Error, "Could not delete asset",
-                        res.error().message);
-        }
+        PostNotice(*app_, "assets", NoticeLevel::Error, "Could not delete asset",
+                   res.error().message);
       } else {
         library_.Refresh();
         if (selected_ == modal_target_) {

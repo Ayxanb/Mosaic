@@ -115,9 +115,8 @@ void OutlinerPanel::Report(const VoidResult &result) {
   if (result)
     return;
   MOSAIC_LOG_WARN(LogOutliner, "{}", result.error().message);
-  if (auto *notices = app_->Query<Notifications>())
-    notices->Post("outliner", NoticeLevel::Error, "The scene was not changed",
-                  result.error().message);
+  PostNotice(*app_, "outliner", NoticeLevel::Error, "The scene was not changed",
+             result.error().message);
 }
 
 void OutlinerPanel::Execute(std::unique_ptr<EditCommand> command) {

@@ -7,6 +7,10 @@
 
 #include <mosaic/base/defines.hpp>
 
+namespace mosaic {
+class App;
+}
+
 namespace mosaic::editor {
 
 enum class NoticeLevel : u8 { Info, Success, Warning, Error };
@@ -42,5 +46,9 @@ private:
   std::vector<Notice> notices_{};
   std::vector<Notice> leaving_{};
 };
+
+/// Posts to the Notifications of the App; without a shell there are none, and nothing happens.
+void PostNotice(App &app, std::string key, NoticeLevel level, std::string title,
+                std::string detail = {});
 
 } // namespace mosaic::editor

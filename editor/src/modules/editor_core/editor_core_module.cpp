@@ -57,10 +57,8 @@ namespace {
 [[nodiscard]] VoidResult UseAsStartupScene(App &app) {
   const std::string path = OpenSceneInProject(app);
   MOSAIC_TRY(SetStartupScene(*app.Query<ProjectManager>(), path));
-  if (auto *notices = app.Query<Notifications>()) {
-    notices->Post("project.startup_scene", NoticeLevel::Info, "The project now begins with " + path,
-                  "Outside of the editor, once its program is built again.");
-  }
+  PostNotice(app, "project.startup_scene", NoticeLevel::Info, "The project now begins with " + path,
+             "Outside of the editor, once its program is built again.");
   return {};
 }
 

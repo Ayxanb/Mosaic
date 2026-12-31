@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <utility>
 
+#include <mosaic/app/app.hpp>
+
 namespace mosaic::editor {
 
 void Notifications::RemoveIf(auto condition) {
@@ -40,6 +42,13 @@ void Notifications::Update(f32 delta_seconds) {
   RemoveIf([](const Notice &notice) {
     return notice.level != NoticeLevel::Error && notice.age_seconds >= kLifetimeSeconds;
   });
+}
+
+void PostNotice(App &app, std::string key, NoticeLevel level, std::string title,
+                std::string detail) {
+  if (auto *notices = app.Query<Notifications>()) {
+    notices->Post(std::move(key), level, std::move(title), std::move(detail));
+  }
 }
 
 } // namespace mosaic::editor
