@@ -16,21 +16,31 @@ struct ScoredCandidate {
   f32 score = 0.0f;
 };
 
+/* The child of node `i` that was running when the node was last ticked, or U32_MAX. */
+[[nodiscard]] u32 RunningChild(const BtContext &ctx, u32 i) {
+  return ctx.blackboard ? ctx.blackboard->GetNodeMemory(i, U32_MAX) : U32_MAX;
+}
+
+void SetRunningChild(BtContext &ctx, u32 i, u32 child) {
+  if (!ctx.blackboard)
+    return;
+  if (child == U32_MAX)
+    ctx.blackboard->ClearNodeMemory(i);
+  else
+    ctx.blackboard->SetNodeMemory(i, child);
+}
+
 void AbortSubtree(const std::vector<BtNode> &nodes, u32 i, BtContext &ctx, u32 depth = 0u) {
   if (i >= nodes.size() || depth >= 128u)
     return;
   const BtNode &n = nodes[i];
-
   switch (n.kind) {
   case BtNodeKind::Selector:
   case BtNodeKind::UtilitySelector:
   case BtNodeKind::Sequence: {
-    if (ctx.blackboard) {
-      const u32 active = ctx.blackboard->GetNodeMemory(i, U32_MAX);
-      ctx.blackboard->ClearNodeMemory(i);
-      if (active != U32_MAX)
-        AbortSubtree(nodes, active, ctx, depth + 1u);
-    }
+    const u32 active = RunningChild(ctx, i);
+    SetRunningChild(ctx, i, U32_MAX);
+    AbortSubtree(nodes, active, ctx, depth + 1u);
     break;
   }
 
@@ -70,57 +80,24 @@ BtStatus TickNode(const std::vector<BtNode> &nodes, u32 i, BtContext &ctx, u32 d
   case BtNodeKind::Condition:
     return (n.condition && n.condition(ctx)) ? BtStatus::Success : BtStatus::Failure;
 
-  case BtNodeKind::Sequence: {
-    const u32 prev_running = ctx.blackboard ? ctx.blackboard->GetNodeMemory(i, U32_MAX) : U32_MAX;
-    bool prev_ticked = false;
-    for (u32 c : n.children) {
-      const BtStatus s = TickNode(nodes, c, ctx, depth + 1);
-      if (c == prev_running)
-        prev_ticked = true;
-      if (s == BtStatus::Running) {
-        if (prev_running != U32_MAX && prev_running != c && !prev_ticked)
-          AbortSubtree(nodes, prev_running, ctx, depth + 1);
-        if (ctx.blackboard)
-          ctx.blackboard->SetNodeMemory(i, c);
-        return BtStatus::Running;
-      }
-      if (s != BtStatus::Success) {
-        if (prev_running != U32_MAX && prev_running != c && !prev_ticked)
-          AbortSubtree(nodes, prev_running, ctx, depth + 1);
-        if (ctx.blackboard)
-          ctx.blackboard->ClearNodeMemory(i);
-        return s;
-      }
-    }
-    if (ctx.blackboard)
-      ctx.blackboard->ClearNodeMemory(i);
-    return BtStatus::Success;
-  }
-
+  case BtNodeKind::Sequence:
   case BtNodeKind::Selector: {
-    const u32 prev_running = ctx.blackboard ? ctx.blackboard->GetNodeMemory(i, U32_MAX) : U32_MAX;
+    /* A sequence goes on past each success, a selector past each failure. */
+    const BtStatus go_on = n.kind == BtNodeKind::Sequence ? BtStatus::Success : BtStatus::Failure;
+    const u32 prev_running = RunningChild(ctx, i);
     bool prev_ticked = false;
     for (u32 c : n.children) {
       const BtStatus s = TickNode(nodes, c, ctx, depth + 1);
-      if (c == prev_running)
-        prev_ticked = true;
-      if (s != BtStatus::Failure) {
-        if (prev_running != U32_MAX && prev_running != c && !prev_ticked)
-          AbortSubtree(nodes, prev_running, ctx, depth + 1);
-        if (ctx.blackboard) {
-          if (s == BtStatus::Running)
-            ctx.blackboard->SetNodeMemory(i, c);
-          else
-            ctx.blackboard->ClearNodeMemory(i);
-        }
-        return s;
-      }
+      prev_ticked |= c == prev_running;
+      if (s == go_on)
+        continue;
+      if (!prev_ticked)
+        AbortSubtree(nodes, prev_running, ctx, depth + 1);
+      SetRunningChild(ctx, i, s == BtStatus::Running ? c : U32_MAX);
+      return s;
     }
-    if (prev_running != U32_MAX && !prev_ticked)
-      AbortSubtree(nodes, prev_running, ctx, depth + 1);
-    if (ctx.blackboard)
-      ctx.blackboard->ClearNodeMemory(i);
-    return BtStatus::Failure;
+    SetRunningChild(ctx, i, U32_MAX);
+    return go_on;
   }
 
   case BtNodeKind::Parallel: {
@@ -192,22 +169,17 @@ BtStatus TickNode(const std::vector<BtNode> &nodes, u32 i, BtContext &ctx, u32 d
     if (n.children.empty())
       return BtStatus::Failure;
 
-    const u32 active_child = ctx.blackboard ? ctx.blackboard->GetNodeMemory(i, U32_MAX) : U32_MAX;
+    const u32 active_child = RunningChild(ctx, i);
 
-    constexpr std::size_t kInlineCap = 32u;
-    std::array<ScoredCandidate, kInlineCap> stack_buf{};
-    std::vector<ScoredCandidate> heap_buf;
-    const bool use_heap = n.children.size() > kInlineCap;
-    if (use_heap)
-      heap_buf.reserve(n.children.size());
-    std::size_t count = 0u;
-
-    auto push_cand = [&](ScoredCandidate cand) {
-      if (use_heap)
-        heap_buf.push_back(cand);
-      else
-        stack_buf[count++] = cand;
-    };
+    std::array<ScoredCandidate, 32> inline_candidates;
+    std::vector<ScoredCandidate> heap_candidates;
+    ScoredCandidate *const begin = [&] {
+      if (n.children.size() <= inline_candidates.size())
+        return inline_candidates.data();
+      heap_candidates.resize(n.children.size());
+      return heap_candidates.data();
+    }();
+    ScoredCandidate *end = begin;
 
     for (u32 order = 0u; order < static_cast<u32>(n.children.size()); ++order) {
       const u32 c = n.children[order];
@@ -220,16 +192,14 @@ BtStatus TickNode(const std::vector<BtNode> &nodes, u32 i, BtContext &ctx, u32 d
           continue;
         if (c == active_child && cn.hysteresis_bonus > 0.0f)
           score += cn.hysteresis_bonus;
-        push_cand(ScoredCandidate{c, order, score});
+        *end++ = {c, order, score};
       } else {
         /* Bare fallback child inside UtilitySelector receives neutral 0.0
          * score. */
-        push_cand(ScoredCandidate{c, order, 0.0f});
+        *end++ = {c, order, 0.0f};
       }
     }
 
-    ScoredCandidate *begin = use_heap ? heap_buf.data() : stack_buf.data();
-    ScoredCandidate *end = begin + (use_heap ? heap_buf.size() : count);
     std::sort(begin, end, [](const ScoredCandidate &a, const ScoredCandidate &b) {
       return a.score != b.score ? a.score > b.score : a.order < b.order;
     });
@@ -237,28 +207,17 @@ BtStatus TickNode(const std::vector<BtNode> &nodes, u32 i, BtContext &ctx, u32 d
     bool active_ticked = false;
     for (const ScoredCandidate *it = begin; it != end; ++it) {
       const BtStatus s = TickNode(nodes, it->child, ctx, depth + 1);
-      if (it->child == active_child)
-        active_ticked = true;
-      if (s == BtStatus::Running) {
-        if (active_child != U32_MAX && active_child != it->child && !active_ticked)
-          AbortSubtree(nodes, active_child, ctx, depth + 1);
-        if (ctx.blackboard)
-          ctx.blackboard->SetNodeMemory(i, it->child);
-        return BtStatus::Running;
-      }
-      if (s == BtStatus::Success) {
-        if (active_child != U32_MAX && active_child != it->child && !active_ticked)
-          AbortSubtree(nodes, active_child, ctx, depth + 1);
-        if (ctx.blackboard)
-          ctx.blackboard->ClearNodeMemory(i);
-        return BtStatus::Success;
-      }
+      active_ticked |= it->child == active_child;
+      if (s == BtStatus::Failure)
+        continue;
+      if (!active_ticked)
+        AbortSubtree(nodes, active_child, ctx, depth + 1);
+      SetRunningChild(ctx, i, s == BtStatus::Running ? it->child : U32_MAX);
+      return s;
     }
 
-    if (active_child != U32_MAX)
-      AbortSubtree(nodes, active_child, ctx, depth + 1);
-    if (ctx.blackboard)
-      ctx.blackboard->ClearNodeMemory(i);
+    AbortSubtree(nodes, active_child, ctx, depth + 1);
+    SetRunningChild(ctx, i, U32_MAX);
     return BtStatus::Failure;
   }
   }
@@ -267,17 +226,9 @@ BtStatus TickNode(const std::vector<BtNode> &nodes, u32 i, BtContext &ctx, u32 d
 
 } /* anonymous namespace */
 
-BtStatus BehaviorTree::Tick(BtContext &ctx) const {
-  if (nodes.empty() || root == U32_MAX)
-    return BtStatus::Failure;
-  return TickNode(nodes, root, ctx);
-}
+BtStatus BehaviorTree::Tick(BtContext &ctx) const { return TickNode(nodes, root, ctx); }
 
-void BehaviorTree::Abort(BtContext &ctx) const {
-  if (nodes.empty() || root == U32_MAX)
-    return;
-  AbortSubtree(nodes, root, ctx);
-}
+void BehaviorTree::Abort(BtContext &ctx) const { AbortSubtree(nodes, root, ctx); }
 
 BtNode &BehaviorTreeBuilder::Emit(BtNodeKind kind) {
   const u32 idx = static_cast<u32>(nodes_.size());

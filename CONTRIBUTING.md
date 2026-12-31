@@ -3,10 +3,10 @@
 This document defines the repository layout, Git workflow, commit conventions, C++/Slang coding standards, source-tree hygiene rules, and pre-merge verification criteria for **Mosaic** contributors.
 
 Before making structural or API changes, read:
-- **[docs/MANIFESTO.md](docs/MANIFESTO.md)** — Core design axioms and ubiquitous vocabulary.
-- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)** — Acyclic module DAG, C++23 lock, runtime/asset/renderer contracts, and quality gates.
-- **[docs/guides/rendering-and-shaders.md](docs/guides/rendering-and-shaders.md)** — Bindless `set = 0` ABI, Reverse-Z conventions, pass transitions, and timestamp rules.
-- **[AGENTS.md](AGENTS.md)** — Workspace hygiene and build/verification rules.
+- **[docs/MANIFESTO.md](docs/MANIFESTO.md)**: Design rules and terms.
+- **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**: Acyclic module DAG, C++23 lock, runtime/asset/renderer contracts, and quality gates.
+- **[docs/guides/rendering-and-shaders.md](docs/guides/rendering-and-shaders.md)**: Bindless `set = 0` ABI, Reverse-Z conventions, pass transitions, and timestamp rules.
+- **[AGENTS.md](AGENTS.md)**: Workspace hygiene and build/verification rules.
 
 ## Repository Layout
 
@@ -14,7 +14,7 @@ Before making structural or API changes, read:
 |---|---|
 | `.github/` | CI workflows, issue/PR templates, [SECURITY.md](.github/SECURITY.md), [SUPPORT.md](.github/SUPPORT.md), and [CODE_OF_CONDUCT.md](.github/CODE_OF_CONDUCT.md) |
 | `cmake/` | Shared CMake 3.25+ build modules, platform/compiler flags, quality gates, and per-vendor `deps/` |
-| `docs/` | Portal, tutorials, guides, reference, architecture, manifesto, and roadmap ([docs/README.md](docs/README.md)) |
+| `docs/` | Portal, tutorials, guides, reference, architecture, design rules, and roadmap ([docs/README.md](docs/README.md)) |
 | `editor/` | Standalone desktop editor built against the public Mosaic SDK ([editor/README.md](editor/README.md)) |
 | `engine/include/mosaic/` | Public installed C++23 headers (standalone-compilable, zero vendor leakage) |
 | `engine/src/` | Private module implementations and per-module `CMakeLists.txt` targets |
@@ -44,12 +44,12 @@ Every first-party C++ and Slang file is automatically audited by `scripts/verify
 
 1. **Keep `main` clean and always green.** Never commit or push directly to `main`; every commit on `main` must configure, compile, and pass automated gates so `git bisect` remains reliable.
 2. **Branch from an up-to-date `main`** for every task using a short-lived prefixed branch:
-   - `feat/<topic>` — new engine capability or public API
-   - `fix/<topic>` — bug fix or regression repair
-   - `refactor/<topic>` — internal restructuring without behavioral change
-   - `build/<topic>` — CMake, presets, toolchain, or dependency changes
-   - `docs/<topic>` — updates to root or `docs/` documentation
-   - `chore/<topic>` — repository hygiene, scripts, formatting, or maintenance
+   - `feat/<topic>`: new engine capability or public API
+   - `fix/<topic>`: bug fix or regression repair
+   - `refactor/<topic>`: internal restructuring without behavioral change
+   - `build/<topic>`: CMake, presets, toolchain, or dependency changes
+   - `docs/<topic>`: updates to root or `docs/` documentation
+   - `chore/<topic>`: repository hygiene, scripts, formatting, or maintenance
 3. **Keep history linear and atomic.** Make small Conventional Commits, inspect `git status` and `git diff --cached` before committing, separate formatting/cleanup from behavioral changes, rebase onto `main`, squash WIP/fixup commits, and never commit placeholder messages (`wip`, `@`, `fixup`).
 4. **Verify, push, and merge via Pull Request.** Run `scripts/verify.py`, push without force-pushing (`git push -u origin <branch>`), merge into `main` via Pull Request after CI and review pass, and delete merged branches promptly.
 
@@ -77,7 +77,7 @@ All commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.
 | `test` | Adding or improving automated tests or fixtures |
 | `chore` | Repository hygiene, script maintenance, or non-production tooling |
 
-**Canonical scopes:**
+**Scopes:**
 - Mosaic modules: `base`, `core`, `math`, `platform`, `ecs`, `modules`, `assets`, `app`, `scene`, `rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `physics`, `audio`, `animation`, `anim_gfx`, `ai`, `input`, `serialize`, `spatial`, `standalone`, `stats`, `ui`
 - Repository areas: `build`, `ci`, `docs`, `editor`, `examples`, `repo`, `scripts`, `templates`, `tests`, `tools`, `vendor`
 

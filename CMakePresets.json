@@ -118,7 +118,8 @@
         "MOSAIC_ENABLE_AI": "OFF",
         "MOSAIC_ENABLE_INPUT": "OFF",
         "MOSAIC_ENABLE_STATS": "OFF",
-        "MOSAIC_ENABLE_SCENE": "OFF"
+        "MOSAIC_ENABLE_SCENE": "OFF",
+        "MOSAIC_PCH": "OFF"
       }
     },
     {

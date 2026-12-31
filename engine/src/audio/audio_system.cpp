@@ -2,6 +2,7 @@
 #include <mosaic/audio/components.hpp>
 #include <mosaic/ecs/components_core.hpp>
 
+#include <algorithm>
 #include <cctype>
 #include <string_view>
 
@@ -12,25 +13,8 @@ namespace mosaic::audio {
 namespace {
 
 [[nodiscard]] bool ContainsIgnoreCase(std::string_view haystack, std::string_view needle) noexcept {
-  if (needle.empty() || haystack.size() < needle.size()) {
-    return false;
-  }
-  const std::size_t limit = haystack.size() - needle.size();
-  for (std::size_t i = 0; i <= limit; ++i) {
-    bool match = true;
-    for (std::size_t j = 0; j < needle.size(); ++j) {
-      const auto a = static_cast<unsigned char>(haystack[i + j]);
-      const auto b = static_cast<unsigned char>(needle[j]);
-      if (std::tolower(a) != std::tolower(b)) {
-        match = false;
-        break;
-      }
-    }
-    if (match) {
-      return true;
-    }
-  }
-  return false;
+  const auto lower = [](char c) { return std::tolower(static_cast<unsigned char>(c)); };
+  return !std::ranges::search(haystack, needle, {}, lower, lower).empty();
 }
 
 /* Priority order for resolving the 3D audio listener without coupling audio to
@@ -48,54 +32,38 @@ namespace {
   return 0;
 }
 
-void ExtractPoseFromMatrix(const glm::mat4 &m, glm::vec3 &pos, glm::vec3 &fwd,
-                           glm::vec3 &up) noexcept {
-  pos = glm::vec3(m[3]);
-  const glm::vec3 raw_fwd = -glm::vec3(m[2]);
-  const glm::vec3 raw_up = glm::vec3(m[1]);
-  if (glm::dot(raw_fwd, raw_fwd) > 1e-8f) {
-    fwd = glm::normalize(raw_fwd);
-  }
-  if (glm::dot(raw_up, raw_up) > 1e-8f) {
-    up = glm::normalize(raw_up);
-  }
+/* Keeps `direction` where `value` has no length. */
+void SetDirection(glm::vec3 &direction, const glm::vec3 &value) noexcept {
+  if (glm::dot(value, value) > 1e-8f)
+    direction = glm::normalize(value);
 }
 
 void ExtractEntityPose(ecs::World &world, ecs::Entity entity, glm::vec3 &pos, glm::vec3 &fwd,
                        glm::vec3 &up) {
-  if (const auto *wt = world.TryGet<ecs::WorldTransformComponent>(entity)) {
-    ExtractPoseFromMatrix(wt->world, pos, fwd, up);
+  const auto *wt = world.TryGet<ecs::WorldTransformComponent>(entity);
+  const auto *tr = wt ? nullptr : world.TryGet<ecs::TransformComponent>(entity);
+  if (tr && !tr->use_local_matrix) {
+    pos = tr->position;
+    SetDirection(fwd, tr->rotation * glm::vec3(0.0f, 0.0f, -1.0f));
+    SetDirection(up, tr->rotation * glm::vec3(0.0f, 1.0f, 0.0f));
     return;
   }
-
-  if (const auto *tr = world.TryGet<ecs::TransformComponent>(entity)) {
-    if (tr->use_local_matrix) {
-      ExtractPoseFromMatrix(tr->local_matrix, pos, fwd, up);
-    } else {
-      pos = tr->position;
-      const glm::vec3 raw_fwd = tr->rotation * glm::vec3(0.0f, 0.0f, -1.0f);
-      const glm::vec3 raw_up = tr->rotation * glm::vec3(0.0f, 1.0f, 0.0f);
-      if (glm::dot(raw_fwd, raw_fwd) > 1e-8f) {
-        fwd = glm::normalize(raw_fwd);
-      }
-      if (glm::dot(raw_up, raw_up) > 1e-8f) {
-        up = glm::normalize(raw_up);
-      }
-    }
-  }
+  const glm::mat4 &matrix = wt ? wt->world : tr->local_matrix;
+  pos = glm::vec3(matrix[3]);
+  SetDirection(fwd, -glm::vec3(matrix[2]));
+  SetDirection(up, glm::vec3(matrix[1]));
 }
 
 /* Returns the listener's gain, 1 without an AudioListenerComponent. */
 f32 ResolveListenerPose(ecs::World &world, glm::vec3 &pos, glm::vec3 &fwd, glm::vec3 &up) {
+  const auto has_pose = [&world](ecs::Entity entity) {
+    return world.Has<ecs::WorldTransformComponent>(entity) ||
+           world.Has<ecs::TransformComponent>(entity);
+  };
   /* Prefer the first active AudioListenerComponent with a transform. */
   for (auto [entity, listener] : world.View<const ecs::AudioListenerComponent>()) {
-    if (!listener.active) {
+    if (!listener.active || !has_pose(entity))
       continue;
-    }
-    if (!world.Has<ecs::WorldTransformComponent>(entity) &&
-        !world.Has<ecs::TransformComponent>(entity)) {
-      continue;
-    }
     ExtractEntityPose(world, entity, pos, fwd, up);
     return listener.gain;
   }
@@ -107,13 +75,8 @@ f32 ResolveListenerPose(ecs::World &world, glm::vec3 &pos, glm::vec3 &fwd, glm::
 
   for (auto [entity, name] : world.View<const ecs::NameComponent>()) {
     const int prio = ListenerEntityPriority(name.Get());
-    if (prio <= best_priority) {
+    if (prio <= best_priority || !has_pose(entity))
       continue;
-    }
-    if (!world.Has<ecs::WorldTransformComponent>(entity) &&
-        !world.Has<ecs::TransformComponent>(entity)) {
-      continue;
-    }
     best_priority = prio;
     best_entity = entity;
   }

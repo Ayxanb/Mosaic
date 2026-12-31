@@ -12,7 +12,7 @@ Headers: `<mosaic/base/logging.hpp>` (macros, categories, lifecycle, sinks, file
 - Line format: `[HH:MM:SS.mmm] [LEVEL] [thread] [Category] message`. Errors and fatals also get ` (file.cpp:123)`. Messages longer than 511 bytes end with `...[+N bytes]`.
 - On Windows, lines also go to the debugger output window when a debugger is attached.
 - The Vulkan pipeline cache lives at `UserDataDir(DeviceDesc::app_name)/cache/pipeline.gcache`; pass the host title as `app_name` to keep it beside the logs. Delete the file to force pipelines to recompile.
-- Crash reports (written under `UserDataDir(app_name)/crashes` — minidumps on Windows, async-signal-safe crash logs with backtraces on POSIX; call `crash::InstallThreadStack()` on POSIX worker threads) include the last 64 lines from the lock-free breadcrumb ring (`ReadCrashBreadcrumbs`). The ring is safe to read in signal handlers.
+- Crash reports (written under `UserDataDir(app_name)/crashes`: minidumps on Windows, async-signal-safe crash logs with backtraces on POSIX; call `crash::InstallThreadStack()` on POSIX worker threads) include the last 64 lines from the lock-free breadcrumb ring (`ReadCrashBreadcrumbs`). The ring is safe to read in signal handlers.
 
 ```mermaid
 flowchart LR

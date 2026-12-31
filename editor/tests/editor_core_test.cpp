@@ -191,11 +191,6 @@ TEST_CASE("undo stack: a failing command leaves the history where it was") {
   CHECK_FALSE(stack.Redo());
   CHECK(stack.Position() == 1u);
   CHECK(text == "a");
-
-  // Record does not apply.
-  stack.Record(Letter(text, 'z'));
-  CHECK(text == "a");
-  CHECK(stack.Position() == 2u);
 }
 
 TEST_CASE("a group is one step and leaves nothing behind when a part of it fails") {
@@ -492,7 +487,7 @@ TEST_CASE("command registry: a disabled command says what it needs") {
   ready = false;
   const std::array focused{
       FocusedCommand{.id = "guarded", .enabled = [](App &) { return false; }, .run = run}};
-  commands.SetFocused(focused);
+  commands.SetFocused(&focused, focused);
   CHECK(commands.WhyDisabled(*app, "guarded") != "Open a project first.");
 }
 
@@ -574,7 +569,6 @@ TEST_CASE("log store: ring cap, counts, snapshot and clear") {
   store.Write(logging::Priority::Warning, "careful\r\n");
   store.Write(logging::Priority::Error, "boom");
   store.Write(logging::Priority::Fatal, "fatal");
-  CHECK(store.Size() == 4u);
   CHECK(store.WarnCount() == 1u);
   CHECK(store.ErrorCount() == 2u);
   const u64 rev = store.Revision();
@@ -589,10 +583,12 @@ TEST_CASE("log store: ring cap, counts, snapshot and clear") {
   for (size_t i = 0u; i < LogStore::kCapacity; ++i) {
     store.Write(logging::Priority::Info, "line");
   }
-  CHECK(store.Size() == LogStore::kCapacity);
+  store.Snapshot(entries);
+  CHECK(entries.size() == LogStore::kCapacity);
 
   store.Clear();
-  CHECK(store.Size() == 0u);
+  store.Snapshot(entries);
+  CHECK(entries.empty());
   CHECK(store.WarnCount() == 0u);
   CHECK(store.ErrorCount() == 0u);
   CHECK(store.Revision() > rev);

@@ -2,13 +2,11 @@
 
 #include <utility>
 
+#include "modules/editor_core/util.hpp"
+
 namespace mosaic::editor {
 
 namespace {
-
-[[nodiscard]] Error Nothing(const char *what) {
-  return Error{ErrorCategory::InvalidArgument, what};
-}
 
 class Group final : public EditCommand {
 public:
@@ -55,21 +53,7 @@ std::unique_ptr<EditCommand> MakeGroup(std::string label,
 }
 
 VoidResult UndoStack::Execute(std::unique_ptr<EditCommand> command) {
-  if (!command) {
-    return std::unexpected(Nothing("no command to execute"));
-  }
   MOSAIC_TRY(command->Apply());
-  Push(std::move(command));
-  return {};
-}
-
-void UndoStack::Record(std::unique_ptr<EditCommand> command) {
-  if (command) {
-    Push(std::move(command));
-  }
-}
-
-void UndoStack::Push(std::unique_ptr<EditCommand> command) {
   if (saved_at_ != kNoSavePoint && saved_at_ > position_) {
     saved_at_ = kNoSavePoint;
   }
@@ -81,7 +65,7 @@ void UndoStack::Push(std::unique_ptr<EditCommand> command) {
     if (command->MergeKey() != 0u && command->MergeKey() == top.MergeKey() &&
         top.MergeWith(*command)) {
       ++merges_;
-      return;
+      return {};
     }
   }
 
@@ -96,13 +80,14 @@ void UndoStack::Push(std::unique_ptr<EditCommand> command) {
       saved_at_ = saved_at_ == 0u ? kNoSavePoint : saved_at_ - 1u;
     }
   }
+  return {};
 }
 
 void UndoStack::Seal() noexcept { sealed_ = true; }
 
 VoidResult UndoStack::Undo() {
   if (!CanUndo()) {
-    return std::unexpected(Nothing("nothing to undo"));
+    return std::unexpected(Invalid("nothing to undo"));
   }
   MOSAIC_TRY(commands_[position_ - 1u]->Revert());
   --position_;
@@ -113,7 +98,7 @@ VoidResult UndoStack::Undo() {
 
 VoidResult UndoStack::Redo() {
   if (!CanRedo()) {
-    return std::unexpected(Nothing("nothing to redo"));
+    return std::unexpected(Invalid("nothing to redo"));
   }
   MOSAIC_TRY(commands_[position_]->Apply());
   ++position_;

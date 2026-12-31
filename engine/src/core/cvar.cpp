@@ -5,33 +5,18 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include <algorithm>
-#include <filesystem>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <vector>
 
 namespace mosaic::cvar {
-struct CVarPair {
-  std::string key;
-  std::string value;
-};
-
 struct CVarRegistryImpl {
   std::vector<std::shared_ptr<ICVar>> cvars;
   mosaic::base::StringMap<std::shared_ptr<ICVar>> lookup;
   std::mutex mutex;
 };
-
-std::shared_ptr<ICVar> FindLocked(CVarRegistryImpl &impl, const std::string_view name) {
-  const auto it = impl.lookup.find(name);
-
-  if (it == impl.lookup.end())
-    return nullptr;
-
-  return it->second;
-}
 
 CVarRegistry::CVarRegistry() : impl_(std::make_unique<CVarRegistryImpl>()) {}
 CVarRegistry::~CVarRegistry() = default;
@@ -39,7 +24,8 @@ CVarRegistry::~CVarRegistry() = default;
 template <class T>
 VoidResult CVarRegistry::Register(const char *name, const char *description, const char *category,
                                   T initial, T low, T high, CVarFlags flags) {
-  if (!name || !*name || !description || !category)
+  if (!name || !*name || !description || !category ||
+      (HasFlag(flags, CVarFlags::Clamp) && high < low))
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                  std::string("CVar '") + (name ? name : "") +
                                      "' needs a name, description, category and ordered limits"});
@@ -50,10 +36,6 @@ VoidResult CVarRegistry::Register(const char *name, const char *description, con
                 std::string("CVar '") + name + "' requires finite initial value and clamp bounds"});
     }
   }
-  if (HasFlag(flags, CVarFlags::Clamp) && high < low)
-    return std::unexpected(Error{ErrorCategory::InvalidArgument,
-                                 std::string("CVar '") + name +
-                                     "' needs a name, description, category and ordered limits"});
   auto var = std::make_shared<CVar<T>>(name, description, category, initial, low, high, flags);
   std::lock_guard lock(impl_->mutex);
   if (!impl_->lookup.emplace(name, var).second) {
@@ -87,70 +69,45 @@ void CVarRegistry::Unregister(std::string_view name) {
 }
 
 void CVarRegistry::ForEach(const InplaceFunction<void(ICVar &)> &fn) {
-  auto &impl = *impl_;
-
+  // Called without the lock, so that `fn` may use the registry.
   std::vector<std::shared_ptr<ICVar>> snapshot;
-
   {
-    std::scoped_lock lock{impl.mutex};
-    snapshot = impl.cvars;
+    std::scoped_lock lock{impl_->mutex};
+    snapshot = impl_->cvars;
   }
-
   for (const auto &cvar : snapshot)
     fn(*cvar);
 }
 
 std::shared_ptr<ICVar> CVarRegistry::Find(const std::string_view name) {
-  auto &impl = *impl_;
-  std::scoped_lock lock{impl.mutex};
-
-  return FindLocked(impl, name);
+  std::scoped_lock lock{impl_->mutex};
+  const auto it = impl_->lookup.find(name);
+  return it != impl_->lookup.end() ? it->second : nullptr;
 }
 
 u32 CVarRegistry::Count() const {
-  auto &impl = *impl_;
-  std::scoped_lock lock{impl.mutex};
-
-  return static_cast<u32>(impl.cvars.size());
+  std::scoped_lock lock{impl_->mutex};
+  return static_cast<u32>(impl_->cvars.size());
 }
 
 VoidResult CVarRegistry::SaveToFile(PathArg path) {
   if (path.Utf8().empty())
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "Saving cvars: empty path"});
 
-  std::vector<std::shared_ptr<ICVar>> snapshot;
-  {
-    auto &impl = *impl_;
-    std::scoped_lock lock{impl.mutex};
-    snapshot = impl.cvars;
-  }
-
-  std::vector<CVarPair> values;
-  values.reserve(snapshot.size());
-  for (const auto &cvar : snapshot) {
-    if (!HasFlag(cvar->Flags(), CVarFlags::Save))
-      continue;
-
-    values.push_back({.key = std::string{cvar->Name()}, .value = cvar->ToString()});
-  }
-
-  std::vector<mosaic::core::JsonFieldView> fields;
-  fields.reserve(values.size());
-  for (CVarPair &pair : values) {
-    fields.push_back(mosaic::core::JsonFieldView{
-        .name = pair.key.c_str(),
-        .type = mosaic::core::JsonFieldType::String,
-        .ptr = &pair.value,
-    });
-  }
-
-  const std::filesystem::path file = PathFromUtf8<std::filesystem::path>(path.Utf8());
-  if (VoidResult saved = mosaic::core::SaveJsonFields(fields, file); !saved) {
+  JsonValue values = JsonValue::Object();
+  ForEach([&values](ICVar &cvar) {
+    if (HasFlag(cvar.Flags(), CVarFlags::Save))
+      (void)values.Set(cvar.Name(), JsonValue(std::string_view(cvar.ToString())));
+  });
+  const std::string text = values.Dump(2) + '\n';
+  if (VoidResult saved =
+          mosaic::platform::fs::WriteFileAtomic(path, std::as_bytes(std::span(text)));
+      !saved) {
     return std::unexpected(
         std::move(saved).error().WithContext("Saving cvars to '" + std::string(path.Utf8()) + "'"));
   }
 
-  MOSAIC_LOG_INFO(logcat::LogCVar, "Saved {} cvars to '{}'", values.size(), path.Utf8());
+  MOSAIC_LOG_INFO(logcat::LogCVar, "Saved {} cvars to '{}'", values.View().Size(), path.Utf8());
   return {};
 }
 
@@ -166,31 +123,12 @@ VoidResult CVarRegistry::LoadFromFile(PathArg path) {
   u32 applied = 0;
   std::string rejected;
 
-  struct PendingLoad {
-    std::shared_ptr<ICVar> cvar;
-    std::string_view value;
-  };
-  std::vector<PendingLoad> pending;
-  pending.reserve(pairs.size());
-
-  {
-    auto &impl = *impl_;
-    std::scoped_lock lock{impl.mutex};
-
-    for (const auto &[name, value] : pairs) {
-      auto cvar = FindLocked(impl, name);
-      if (cvar == nullptr)
-        continue;
-      pending.push_back({std::move(cvar), value});
-    }
-  }
-
-  for (const PendingLoad &entry : pending) {
-    if (HasFlag(entry.cvar->Flags(), CVarFlags::ReadOnly))
+  for (const auto &[name, value] : pairs) {
+    const std::shared_ptr<ICVar> cvar = Find(name);
+    if (!cvar || HasFlag(cvar->Flags(), CVarFlags::ReadOnly) ||
+        !HasFlag(cvar->Flags(), CVarFlags::Save))
       continue;
-    if (!HasFlag(entry.cvar->Flags(), CVarFlags::Save))
-      continue;
-    if (VoidResult set = entry.cvar->FromString(entry.value); set)
+    if (VoidResult set = cvar->FromString(value); set)
       ++applied;
     else
       rejected += (rejected.empty() ? "" : "; ") + set.error().message;

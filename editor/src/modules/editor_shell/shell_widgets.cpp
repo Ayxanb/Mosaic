@@ -56,6 +56,10 @@ ImU32 Color(const glm::vec4 &color, f32 alpha) {
   return ImGui::GetColorU32(ImVec4(color.r, color.g, color.b, color.a * alpha));
 }
 
+f32 TextWidth(std::string_view text) {
+  return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
+}
+
 void CenteredText(ImDrawList &draw_list, ImVec2 min, ImVec2 max, ImU32 color,
                   std::string_view text) {
   const char *end = text.data() + text.size();
@@ -78,10 +82,9 @@ bool IconButton(const ShellContext &context, const char *id, const char *icon, I
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   const f32 rounding = ImGui::GetStyle().FrameRounding;
 
-  const f32 hover_t = AnimFloat(item_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 press_t =
-      AnimFloat(item_id ^ 0x85ebca6bu, (hovered && held) ? 1.0f : 0.0f, kPressSpeed);
-  const f32 on_t = AnimFloat(item_id ^ 0xc2b2ae35u, look.on ? 1.0f : 0.0f, kSelectSpeed);
+  const f32 hover_t = HoverFade(item_id, hovered);
+  const f32 press_t = PressFade(item_id, hovered && held);
+  const f32 on_t = SelectFade(item_id, look.on);
 
   if (look.filled && on_t < 0.99f) {
     draw_list.AddRectFilled(

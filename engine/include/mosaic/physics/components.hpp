@@ -148,7 +148,7 @@ namespace mosaic::ecs {
 /// procedurally generated geometry (voxel greedy mesh, marching cubes, runtime meshes) without a
 /// .gmesh cache file - the engine attaches no meaning to the data. Scenes and world blobs keep the
 /// geometry; games that rebuild it can remove the component before saving. Provide EITHER a
-/// compound box list (cheap & robust, ideal for blocky/voxel data) OR a triangle mesh / convex
+/// compound box list (cheap, suits blocky and voxel data) OR a triangle mesh / convex
 /// hull. Boxes take precedence when both are present; a triangle mesh forces a Static body (Jolt
 /// requirement), boxes may be dynamic.
 struct MeshColliderComponent {

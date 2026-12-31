@@ -11,12 +11,7 @@ namespace mosaic::events {
 struct Listener {
   void *owner = nullptr;
   detail::ErasedHandler handler;
-  u64 generation = 0u;
-};
-
-struct DispatchTarget {
-  void *owner = nullptr;
-  u64 generation = 0u;
+  u64 generation = 0u; /* unique to this registration */
 };
 
 struct Bus {
@@ -25,7 +20,6 @@ struct Bus {
   std::unordered_map<TypeId, u32> type_to_id;
   u32 next_id = 0;
   u64 next_generation = 1u;
-  bool initialized = false;
 };
 Bus &GetBus() {
   static Bus b;
@@ -47,9 +41,6 @@ u32 detail::RegisterEventTypeID(TypeId type) {
 }
 
 bool Initialize() {
-  Bus &b = GetBus();
-  std::scoped_lock lock(b.mutex);
-  b.initialized = true;
   MOSAIC_LOG_DEBUG(logcat::LogEvents, "Event bus started");
   return true;
 }
@@ -59,7 +50,6 @@ void Shutdown() {
   std::scoped_lock lock(b.mutex);
   for (auto &slot : b.per_type)
     slot.clear();
-  b.initialized = false;
   MOSAIC_LOG_DEBUG(logcat::LogEvents, "Event bus stopped");
 }
 
@@ -106,9 +96,7 @@ void UnregisterAll(void *listener) {
   Bus &b = GetBus();
   std::scoped_lock lock(b.mutex);
   for (auto &slot : b.per_type) {
-    slot.erase(std::remove_if(slot.begin(), slot.end(),
-                              [listener](const Listener &l) { return l.owner == listener; }),
-               slot.end());
+    std::erase_if(slot, [listener](const Listener &l) { return l.owner == listener; });
   }
 }
 
@@ -116,51 +104,34 @@ void detail::DispatchRaw(u32 type_id, const void *event) {
   Bus &b = GetBus();
 
   constexpr u64 kInlineCapacity = 32;
-  DispatchTarget inline_buffer[kInlineCapacity];
-  std::vector<DispatchTarget> heap_buffer;
-  const DispatchTarget *targets = nullptr;
+  u64 inline_buffer[kInlineCapacity];
+  std::vector<u64> heap_buffer;
+  u64 *generations = inline_buffer;
   u64 count = 0;
-
   {
     std::scoped_lock lock(b.mutex);
     if (type_id >= b.per_type.size())
       return;
     const auto &slot = b.per_type[type_id];
     count = slot.size();
-    if (count == 0u)
-      return;
-    if (count <= kInlineCapacity) {
-      for (u64 i = 0; i < count; ++i) {
-        inline_buffer[i] = {slot[i].owner, slot[i].generation};
-      }
-      targets = inline_buffer;
-    } else {
-      heap_buffer.reserve(count);
-      for (const Listener &l : slot) {
-        heap_buffer.push_back({l.owner, l.generation});
-      }
-      targets = heap_buffer.data();
+    if (count > kInlineCapacity) {
+      heap_buffer.resize(count);
+      generations = heap_buffer.data();
     }
+    for (u64 i = 0; i < count; ++i)
+      generations[i] = slot[i].generation;
   }
 
   for (u64 i = 0; i < count; ++i) {
     ErasedHandler handler;
-    bool alive = false;
     {
       std::scoped_lock lock(b.mutex);
-      if (type_id < b.per_type.size()) {
-        const auto &slot = b.per_type[type_id];
-        for (const Listener &l : slot) {
-          if (l.owner == targets[i].owner && l.generation == targets[i].generation) {
-            handler = l.handler;
-            alive = true;
-            break;
-          }
-        }
-      }
+      const auto &slot = b.per_type[type_id];
+      const auto it = std::ranges::find(slot, generations[i], &Listener::generation);
+      if (it == slot.end())
+        continue; /* an earlier handler removed it */
+      handler = it->handler;
     }
-    if (!alive)
-      continue;
     if (handler(event))
       return;
   }

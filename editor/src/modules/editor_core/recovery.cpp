@@ -16,6 +16,7 @@
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -27,11 +28,6 @@ namespace fs = std::filesystem;
 
 constexpr const char *kSessionFile = "session.json";
 constexpr const char *kNotice = "recovery";
-
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
 
 [[nodiscard]] std::string Text(JsonView object, std::string_view key) {
   const auto value = object.Find(key);
@@ -256,14 +252,12 @@ void Recovery::Restore() {
     if (restored) {
       Remove(session.directory);
     }
-    if (auto *notices = app_.Query<Notifications>()) {
-      if (restored) {
-        notices->Post(kNotice, NoticeLevel::Success, "The unsaved changes are back",
-                      "Save them to keep them.");
-      } else {
-        notices->Post(kNotice, NoticeLevel::Error, "Not everything could be restored",
-                      restored.error().message);
-      }
+    if (restored) {
+      PostNotice(app_, kNotice, NoticeLevel::Success, "The unsaved changes are back",
+                 "Save them to keep them.");
+    } else {
+      PostNotice(app_, kNotice, NoticeLevel::Error, "Not everything could be restored",
+                 restored.error().message);
     }
   });
 }

@@ -20,8 +20,6 @@ public:
   /// Needs a current ImGui context and an initialized event bus.
   [[nodiscard]] static Result<ImGuiPlatform> Create(window::WindowHandle window);
   void Destroy() noexcept;
-  [[nodiscard]] bool IsValid() const noexcept { return impl_ != nullptr; }
-
   /// Call right before ImGui::NewFrame. `width` and `height` are the frame's size in pixels, which
   /// is also ImGui's coordinate space; scaling happens through the style, not
   /// DisplayFramebufferScale.

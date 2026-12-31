@@ -1,13 +1,10 @@
 #include "modules/editor_assets/assets_panel.hpp"
 
 #include <algorithm>
-#include <filesystem>
-#include <ranges>
-#include <system_error>
+#include <array>
 #include <utility>
 
 #include <mosaic/app/app.hpp>
-#include <mosaic/base/path_arg.hpp>
 #include <mosaic/platform/process.hpp>
 #include <mosaic/serialize/type_registry.hpp>
 
@@ -73,6 +70,35 @@ void Glyph(ImDrawList &draw_list, ImVec2 min, ImVec2 size, ImU32 color, const ch
   return std::string(text.substr(0u, end)) + std::string(kDots);
 }
 
+// What the create menu offers.
+struct NewAsset {
+  AssetKind kind = AssetKind::Other;
+  const char *menu = nullptr;
+  const char *label = nullptr; // of the path in the dialog
+  const char *name = nullptr;  // of the file, until the user changes it
+  const char *suffix = "";
+  VoidResult (*create)(const ProjectManager &, std::string_view path) = nullptr;
+
+  [[nodiscard]] constexpr bool IsFolder() const noexcept { return kind == AssetKind::Other; }
+};
+constexpr std::array<NewAsset, 6> kNewAssets{{
+    {.menu = ICON_LC_FOLDER_PLUS "  New Folder...",
+     .label = "Folder path",
+     .name = "new_folder",
+     .create = &CreateAssetFolder},
+    {AssetKind::Scene, ICON_LC_CLAPPERBOARD "  New Scene...", "Scene path (.scene.json)",
+     "new_scene.scene.json", ".scene.json", &CreateSceneFile},
+    {AssetKind::Material, ICON_LC_PALETTE "  New Material...", "Material path (.mat.json)",
+     "new_material.mat.json", ".mat.json", &CreateMaterialFile},
+    {AssetKind::AnimGraph, ICON_LC_WORKFLOW "  New Animation Graph...",
+     "Animation graph path (.animgraph)", "new_graph.animgraph", ".animgraph",
+     &CreateAnimGraphFile},
+    {AssetKind::Prefab, ICON_LC_PACKAGE "  New Prefab...", "Prefab path (.prefab.json)",
+     "new_prefab.prefab.json", ".prefab.json", &CreatePrefabFile},
+    {AssetKind::Shader, ICON_LC_FILE_CODE "  New Shader...", "Shader path (.slang)",
+     "new_shader.slang", ".slang", &CreateShaderFile},
+}};
+
 [[nodiscard]] const char *MarkIcon(AssetMark mark) noexcept {
   return mark == AssetMark::Patched ? ICON_LC_DIFF : ICON_LC_LAYERS;
 }
@@ -89,6 +115,21 @@ void Glyph(ImDrawList &draw_list, ImVec2 min, ImVec2 size, ImU32 color, const ch
   ImGui::PopStyleColor();
   ImGui::SetItemTooltip("%s", tooltip);
   return pressed;
+}
+
+// The background of a row or cell; both shares are 0 to 1.
+void Highlight(ImDrawList &draw_list, ImVec2 min, ImVec2 max, f32 hovered, f32 selected) {
+  const f32 rounding = ImGui::GetStyle().FrameRounding;
+  if (hovered > 0.01f && selected < 0.99f) {
+    draw_list.AddRectFilled(
+        min, max,
+        MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_HeaderHovered), hovered * (1.0f - selected)),
+        rounding);
+  }
+  if (selected > 0.01f) {
+    draw_list.AddRectFilled(
+        min, max, MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_HeaderActive), selected), rounding);
+  }
 }
 
 void FileTooltip(const AssetSnapshot &snapshot, const AssetFile &file) {
@@ -111,6 +152,14 @@ std::string AssetsPanel::SelectedFile() const {
   return FindFile(library_.Snapshot()->index, selected_) != nullptr ? selected_ : std::string();
 }
 
+std::string AssetsPanel::SelectedDirectory() const {
+  if (SelectedFile().empty()) {
+    return selected_;
+  }
+  const size_t slash = selected_.rfind('/');
+  return slash == std::string::npos ? std::string() : selected_.substr(0u, slash);
+}
+
 void AssetsPanel::Reset() {
   directory_.clear();
   selected_.clear();
@@ -124,9 +173,7 @@ void AssetsPanel::Run(const char *command) {
     return;
   }
   MOSAIC_LOG_WARN(LogAssets, "{}", ran.error().message);
-  if (auto *notices = app_->Query<Notifications>()) {
-    notices->Post("assets", NoticeLevel::Error, "That did not work", ran.error().message);
-  }
+  PostNotice(*app_, "assets", NoticeLevel::Error, "That did not work", ran.error().message);
 }
 
 void AssetsPanel::RebuildWhenStale() {
@@ -170,14 +217,8 @@ void AssetsPanel::Open(const AssetNode &node) {
       open_.insert(node.path);
     }
     ++open_revision_;
-  } else if (KindOfPath(node.path) == AssetKind::Scene) {
-    app_->Query<FileActions>()->OpenSceneAsset(node.path);
-  } else if (const auto *hooks = app_->Query<AssetHooks>();
-             KindOfPath(node.path) == AssetKind::Material && hooks && hooks->open_material) {
-    hooks->open_material(node.path);
-  } else if (const auto *hooks = app_->Query<AssetHooks>();
-             KindOfPath(node.path) == AssetKind::AnimGraph && hooks && hooks->open_anim_graph) {
-    hooks->open_anim_graph(node.path);
+  } else if (app_->Query<FileActions>()->OpenAsset(node.path)) {
+    return;
   } else if (KindOfPath(node.path) == AssetKind::Code) {
     OpenInCodeEditor(node.path, false);
   } else {
@@ -190,76 +231,32 @@ void AssetsPanel::OpenInCodeEditor(std::string_view virtual_path, bool is_dir) {
     return;
   }
   auto *editor = app_->Query<CodeEditorService>();
-  auto *notices = app_->Query<Notifications>();
   const ProjectManager &project = *app_->Query<ProjectManager>();
-  std::string path;
-  if (!is_dir) {
-    path = project.DiskPath(virtual_path);
-  } else {
-    for (const ProjectPack &pack : project.Packs() | std::views::reverse) {
-      if (!path.empty() || pack.is_zip) {
-        continue;
-      }
-      std::string_view rel = virtual_path;
-      if (const std::string &prefix = pack.manifest.mount_prefix; !prefix.empty()) {
-        if (!rel.starts_with(prefix) || !rel.substr(prefix.size()).starts_with('/')) {
-          continue;
-        }
-        rel.remove_prefix(prefix.size() + 1u);
-      }
-      std::error_code ec;
-      const auto directory =
-          PathFromUtf8<std::filesystem::path>(pack.path) / PathFromUtf8<std::filesystem::path>(rel);
-      if (std::filesystem::is_directory(directory, ec)) {
-        const auto text = directory.u8string();
-        path.assign(text.begin(), text.end());
-      }
-    }
-  }
+  const std::string path =
+      is_dir ? project.DiskDirectory(virtual_path) : project.DiskPath(virtual_path);
   if (path.empty()) {
-    if (notices != nullptr) {
-      notices->Post("assets", NoticeLevel::Error, "Cannot open in code editor",
-                    "It is only inside a .zip pack.");
-    }
+    PostNotice(*app_, "assets", NoticeLevel::Error, "Cannot open in code editor",
+               "It is only inside a .zip pack.");
     return;
   }
   const VoidResult opened =
       is_dir ? editor->OpenProject(path) : editor->OpenFile(project.Root(), path);
-  if (!opened && notices != nullptr) {
-    notices->Post("assets", NoticeLevel::Error, "Cannot open in code editor",
-                  opened.error().message);
+  if (!opened) {
+    PostNotice(*app_, "assets", NoticeLevel::Error, "Cannot open in code editor",
+               opened.error().message);
   }
 }
 
 void AssetsPanel::ShowOnDisk(const AssetNode &node) {
   const ProjectManager &project = *app_->Query<ProjectManager>();
-  std::string path = node.file != kNoFile ? project.DiskPath(node.path) : std::string();
-  // A directory has no file of its own: the highest pack that has it on disk counts.
-  for (const ProjectPack &pack : project.Packs() | std::views::reverse) {
-    if (!path.empty() || pack.is_zip) {
-      continue;
-    }
-    std::string_view rel = node.path;
-    if (const std::string &prefix = pack.manifest.mount_prefix; !prefix.empty()) {
-      if (!rel.starts_with(prefix) || !rel.substr(prefix.size()).starts_with('/')) {
-        continue;
-      }
-      rel.remove_prefix(prefix.size() + 1u);
-    }
-    std::error_code ec;
-    const auto directory =
-        PathFromUtf8<std::filesystem::path>(pack.path) / PathFromUtf8<std::filesystem::path>(rel);
-    if (std::filesystem::is_directory(directory, ec)) {
-      const auto text = directory.u8string();
-      path.assign(text.begin(), text.end());
-    }
-  }
+  const std::string path =
+      node.file != kNoFile ? project.DiskPath(node.path) : project.DiskDirectory(node.path);
   const VoidResult shown = path.empty()
                                ? VoidResult(std::unexpected(Error{ErrorCategory::FileNotFound,
                                                                   "it is only inside a .zip pack"}))
                                : platform::ShowInFileManager(path);
-  if (auto *notices = app_->Query<Notifications>(); notices != nullptr && !shown) {
-    notices->Post("assets", NoticeLevel::Error, "That did not work", shown.error().message);
+  if (!shown) {
+    PostNotice(*app_, "assets", NoticeLevel::Error, "That did not work", shown.error().message);
   }
 }
 
@@ -299,7 +296,7 @@ void AssetsPanel::Interact(const AssetSnapshot &snapshot, const AssetNode &node)
         OpenInCodeEditor(node.path, false);
       }
     } else {
-      DrawCreateMenu(node.path, true);
+      DrawCreateMenu(node.path);
       ImGui::Separator();
       if (ImGui::MenuItem(ICON_LC_EXTERNAL_LINK "  Open Folder in Code Editor")) {
         OpenInCodeEditor(node.path, true);
@@ -353,20 +350,7 @@ void AssetsPanel::DrawToolbar() {
     ImGui::OpenPopup("##create_asset");
   }
   if (ImGui::BeginPopup("##create_asset")) {
-    std::string dir = directory_;
-    bool from_folder = !grid_ && !selected_.empty();
-    if (from_folder) {
-      const size_t slash = selected_.rfind('/');
-      if (SelectedFile().empty()) {
-        dir = selected_;
-      } else {
-        dir = slash == std::string::npos ? std::string() : selected_.substr(0u, slash);
-        from_folder = !dir.empty();
-      }
-    } else {
-      from_folder = !directory_.empty();
-    }
-    DrawCreateMenu(dir, from_folder);
+    DrawCreateMenu(!grid_ && !selected_.empty() ? SelectedDirectory() : directory_);
     ImGui::EndPopup();
   }
   ImGui::SameLine(0.0f, gap);
@@ -380,10 +364,7 @@ void AssetsPanel::DrawToolbar() {
     grid_ = !grid_;
     // The grid starts with the selected directory, or the one of the selected file.
     if (grid_ && !selected_.empty()) {
-      const size_t slash = selected_.rfind('/');
-      directory_ = SelectedFile().empty()       ? selected_
-                   : slash == std::string::npos ? std::string()
-                                                : selected_.substr(0u, slash);
+      directory_ = SelectedDirectory();
     }
   }
 }
@@ -448,19 +429,9 @@ void AssetsPanel::DrawRow(const AssetSnapshot &snapshot, const AssetRow &row) {
     Interact(snapshot, node);
   }
   const bool selected = selected_ == node.path;
-  const f32 hover_t = AnimFloat(row_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 sel_t = AnimFloat(row_id ^ 0xc2b2ae35u, selected ? 1.0f : 0.0f, kSelectSpeed);
-  if (hover_t > 0.01f && sel_t < 0.99f) {
-    draw_list.AddRectFilled(
-        min, max,
-        MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_HeaderHovered), hover_t * (1.0f - sel_t)),
-        ImGui::GetStyle().FrameRounding);
-  }
-  if (sel_t > 0.01f) {
-    draw_list.AddRectFilled(min, max,
-                            MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_HeaderActive), sel_t),
-                            ImGui::GetStyle().FrameRounding);
-  }
+  const f32 hover_t = HoverFade(row_id, hovered);
+  const f32 sel_t = SelectFade(row_id, selected);
+  Highlight(draw_list, min, max, hover_t, sel_t);
   if (const auto *theme_svc = app_->Query<ThemeService>()) {
     const ThemeTokens &theme = theme_svc->Current();
     if (sel_t > 0.01f) {
@@ -568,17 +539,10 @@ void AssetsPanel::DrawCell(const AssetSnapshot &snapshot, const AssetNode &node,
   const bool hovered = ImGui::IsItemHovered();
   Interact(snapshot, node);
   const bool selected = selected_ == node.path;
-  const f32 hover_t = AnimFloat(cell_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 sel_t = AnimFloat(cell_id ^ 0xc2b2ae35u, selected ? 1.0f : 0.0f, kSelectSpeed);
-  if (hover_t > 0.01f && sel_t < 0.99f) {
-    draw_list.AddRectFilled(
-        min, max,
-        MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_HeaderHovered), hover_t * (1.0f - sel_t)),
-        rounding);
-  }
+  const f32 hover_t = HoverFade(cell_id, hovered);
+  const f32 sel_t = SelectFade(cell_id, selected);
+  Highlight(draw_list, min, max, hover_t, sel_t);
   if (sel_t > 0.01f) {
-    draw_list.AddRectFilled(
-        min, max, MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_HeaderActive), sel_t), rounding);
     if (const auto *theme_svc = app_->Query<ThemeService>()) {
       draw_list.AddRect(min, max, WithAlphaU32(theme_svc->Current().colors.accent, 0.45f * sel_t),
                         rounding);
@@ -687,7 +651,7 @@ void AssetsPanel::Draw(UiFrame &ui) {
     }
     if (ImGui::BeginPopupContextWindow("##files_bg", ImGuiPopupFlags_MouseButtonRight |
                                                          ImGuiPopupFlags_NoOpenOverItems)) {
-      DrawCreateMenu(grid_ ? directory_ : std::string_view(), grid_ && !directory_.empty());
+      DrawCreateMenu(grid_ ? directory_ : std::string_view());
       ImGui::EndPopup();
     }
   }
@@ -695,54 +659,26 @@ void AssetsPanel::Draw(UiFrame &ui) {
   DrawModals();
 }
 
-void AssetsPanel::RequestCreate(int kind, std::string_view dir, bool from_folder) {
-  create_kind_ = kind;
-  const ProjectConfig &cfg = app_->Query<ProjectManager>()->Config();
-  AssetKind asset_kind = AssetKind::Other;
-  std::string_view default_name = "new_folder";
-  switch (kind) {
-  case 1:
-    asset_kind = AssetKind::Scene;
-    default_name = "new_scene.scene.json";
-    break;
-  case 2:
-    asset_kind = AssetKind::Material;
-    default_name = "new_material.mat.json";
-    break;
-  case 3:
-    asset_kind = AssetKind::AnimGraph;
-    default_name = "new_graph.animgraph";
-    break;
-  case 4:
-    asset_kind = AssetKind::Prefab;
-    default_name = "new_prefab.prefab.json";
-    break;
-  case 5:
-    asset_kind = AssetKind::Shader;
-    default_name = "new_shader.slang";
-    break;
-  default:
-    break;
+void AssetsPanel::RequestCreate(size_t what, std::string_view dir) {
+  const NewAsset &asset = kNewAssets[what];
+  creating_ = what;
+  std::string path(dir);
+  if (path.empty()) {
+    path = asset.IsFolder() ? std::string(ProjectConfig::kAssetsRoot)
+                            : app_->Query<ProjectManager>()->Config().AssetDirectory(asset.kind);
   }
-  const std::string target_dir = (from_folder && !dir.empty()) ? std::string(dir)
-                                 : kind == 0 ? std::string(ProjectConfig::kAssetsRoot)
-                                             : cfg.AssetDirectory(asset_kind);
-  std::string initial = target_dir;
-  if (!initial.empty()) {
-    initial.push_back('/');
-  }
-  initial.append(default_name);
-  modal_input_.fill('\0');
-  const size_t copy = std::min(initial.size(), modal_input_.size() - 1u);
-  std::copy_n(initial.data(), copy, modal_input_.data());
+  SetModalInput(path + "/" + asset.name);
   open_create_modal_ = true;
+}
+
+void AssetsPanel::SetModalInput(std::string_view text) {
+  modal_input_.fill('\0');
+  std::copy_n(text.data(), std::min(text.size(), modal_input_.size() - 1u), modal_input_.data());
 }
 
 void AssetsPanel::RequestRename(std::string_view path) {
   modal_target_.assign(path);
-  modal_input_.fill('\0');
-  const size_t copy = std::min(path.size(), modal_input_.size() - 1u);
-  std::copy_n(path.data(), copy, modal_input_.data());
+  SetModalInput(path);
   open_rename_modal_ = true;
 }
 
@@ -752,40 +688,20 @@ void AssetsPanel::RequestDelete(std::string_view path, bool is_dir) {
   open_delete_modal_ = true;
 }
 
-void AssetsPanel::DrawCreateMenu(std::string_view dir, bool from_folder) {
-  if (ImGui::MenuItem(ICON_LC_FOLDER_PLUS "  New Folder...")) {
-    RequestCreate(0, dir, from_folder);
+void AssetsPanel::DrawCreateMenu(std::string_view dir) {
+  for (size_t i = 0u; i < kNewAssets.size(); ++i) {
+    if (ImGui::MenuItem(kNewAssets[i].menu)) {
+      RequestCreate(i, dir);
+    }
   }
-  if (ImGui::MenuItem(ICON_LC_CLAPPERBOARD "  New Scene...")) {
-    RequestCreate(1, dir, from_folder);
-  }
-  if (ImGui::MenuItem(ICON_LC_PALETTE "  New Material...")) {
-    RequestCreate(2, dir, from_folder);
-  }
-  if (ImGui::MenuItem(ICON_LC_WORKFLOW "  New Animation Graph...")) {
-    RequestCreate(3, dir, from_folder);
-  }
-  if (ImGui::MenuItem(ICON_LC_PACKAGE "  New Prefab...")) {
-    RequestCreate(4, dir, from_folder);
-  }
-  if (ImGui::MenuItem(ICON_LC_FILE_CODE "  New Shader...")) {
-    RequestCreate(5, dir, from_folder);
-  }
-  const auto *hooks = app_->Query<AssetHooks>();
   ImGui::Separator();
   if (ImGui::MenuItem(ICON_LC_PUZZLE "  New Module...")) {
-    if (hooks && hooks->open_new_module) {
-      hooks->open_new_module();
-    } else {
-      Run("code.new_module");
-    }
+    Run("code.new_module");
   }
-  if (ImGui::MenuItem(ICON_LC_FILE_CODE_2 "  New C++ File...")) {
-    if (hooks && hooks->open_new_cpp_file) {
-      hooks->open_new_cpp_file(from_folder ? std::string(dir) : std::string());
-    } else {
-      Run("code.new_cpp_file");
-    }
+  const auto *hooks = app_->Query<AssetHooks>();
+  if (ImGui::MenuItem(ICON_LC_FILE_CODE_2 "  New C++ File...", nullptr, false,
+                      hooks->open_new_cpp_file != nullptr)) {
+    hooks->open_new_cpp_file(std::string(dir));
   }
 }
 
@@ -797,9 +713,7 @@ void AssetsPanel::Rename(std::string from, std::string to) {
   app_->Query<UnsavedChanges>()->GuardRename(
       [this, app = app_, from = std::move(from), to = std::move(to)] {
         const auto post = [app](NoticeLevel level, std::string title, std::string text) {
-          if (auto *notices = app->Query<Notifications>()) {
-            notices->Post("assets", level, std::move(title), std::move(text));
-          }
+          PostNotice(*app, "assets", level, std::move(title), std::move(text));
         };
         const Result<AssetRename> renamed = RenameAsset(
             *app->Query<ProjectManager>(), *app->Query<serialize::TypeRegistry>(), from, to);
@@ -826,48 +740,16 @@ void AssetsPanel::Rename(std::string from, std::string to) {
 
 void AssetsPanel::DrawModals() {
   const ProjectManager &project = *app_->Query<ProjectManager>();
-  Notifications *notices = app_->Query<Notifications>();
 
   if (std::exchange(open_create_modal_, false)) {
     ImGui::OpenPopup("Create Asset");
   }
   if (ImGui::BeginPopupModal("Create Asset", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-    AssetKind asset_kind = AssetKind::Other;
-    std::string_view suffix{};
-    const char *label = "Folder path";
-    switch (create_kind_) {
-    case 1:
-      asset_kind = AssetKind::Scene;
-      suffix = ".scene.json";
-      label = "Scene path (.scene.json)";
-      break;
-    case 2:
-      asset_kind = AssetKind::Material;
-      suffix = ".mat.json";
-      label = "Material path (.mat.json)";
-      break;
-    case 3:
-      asset_kind = AssetKind::AnimGraph;
-      suffix = ".animgraph";
-      label = "Animation graph path (.animgraph)";
-      break;
-    case 4:
-      asset_kind = AssetKind::Prefab;
-      suffix = ".prefab.json";
-      label = "Prefab path (.prefab.json)";
-      break;
-    case 5:
-      asset_kind = AssetKind::Shader;
-      suffix = ".slang";
-      label = "Shader path (.slang)";
-      break;
-    default:
-      break;
-    }
-    ImGui::TextUnformatted(label);
-    if (create_kind_ > 0) {
+    const NewAsset &asset = kNewAssets[creating_];
+    ImGui::TextUnformatted(asset.label);
+    if (!asset.IsFolder()) {
       ImGui::TextDisabled("Default directory: %s/",
-                          project.Config().AssetDirectory(asset_kind).c_str());
+                          project.Config().AssetDirectory(asset.kind).c_str());
     }
     if (ImGui::IsWindowAppearing()) {
       ImGui::SetKeyboardFocusHere();
@@ -880,32 +762,19 @@ void AssetsPanel::DrawModals() {
       ImGui::CloseCurrentPopup();
     }
     if (confirm) {
-      std::string path =
-          create_kind_ == 0
+      const std::string path =
+          asset.IsFolder()
               ? std::string(modal_input_.data())
-              : project.Config().ResolveAssetPath(asset_kind, modal_input_.data(), suffix);
-      const VoidResult res = create_kind_ == 0   ? CreateAssetFolder(project, path)
-                             : create_kind_ == 1 ? CreateSceneFile(project, path)
-                             : create_kind_ == 2 ? CreateMaterialFile(project, path)
-                             : create_kind_ == 3 ? CreateAnimGraphFile(project, path)
-                             : create_kind_ == 4 ? CreatePrefabFile(project, path)
-                                                 : CreateShaderFile(project, path);
+              : project.Config().ResolveAssetPath(asset.kind, modal_input_.data(), asset.suffix);
+      const VoidResult res = asset.create(project, path);
       if (!res) {
-        if (notices) {
-          notices->Post("assets", NoticeLevel::Error, "Could not create asset",
-                        res.error().message);
-        }
+        PostNotice(*app_, "assets", NoticeLevel::Error, "Could not create asset",
+                   res.error().message);
       } else {
         library_.Refresh();
         selected_ = path;
-        if (create_kind_ == 1) {
-          app_->Query<FileActions>()->OpenSceneAsset(path);
-        } else if (const auto *hooks = app_->Query<AssetHooks>();
-                   create_kind_ == 2 && hooks && hooks->open_material) {
-          hooks->open_material(path);
-        } else if (const auto *hooks = app_->Query<AssetHooks>();
-                   create_kind_ == 3 && hooks && hooks->open_anim_graph) {
-          hooks->open_anim_graph(path);
+        if (!asset.IsFolder()) {
+          (void)app_->Query<FileActions>()->OpenAsset(path);
         }
         ImGui::CloseCurrentPopup();
       }
@@ -947,10 +816,8 @@ void AssetsPanel::DrawModals() {
     if (ImGui::Button("Delete")) {
       const VoidResult res = DeleteAsset(project, modal_target_);
       if (!res) {
-        if (notices) {
-          notices->Post("assets", NoticeLevel::Error, "Could not delete asset",
-                        res.error().message);
-        }
+        PostNotice(*app_, "assets", NoticeLevel::Error, "Could not delete asset",
+                   res.error().message);
       } else {
         library_.Refresh();
         if (selected_ == modal_target_) {

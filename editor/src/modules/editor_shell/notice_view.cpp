@@ -185,17 +185,9 @@ void DrawNotices(const ShellContext &context) {
   }
   height = std::ceil(height);
 
-  ImGui::SetNextWindowPos(ImVec2(display.x - margin - width, display.y - margin - height));
-  ImGui::SetNextWindowSize(ImVec2(width, height));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
-  ImGui::Begin("##shell_notices", nullptr,
-               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
-                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoDocking |
-                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollWithMouse);
-  ImGui::PopStyleVar(3);
+  BeginBare("##shell_notices", ImVec2(display.x - margin - width, display.y - margin - height),
+            ImVec2(width, height), ImVec2(0.0f, 0.0f),
+            ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollWithMouse);
 
   const Notice *dismissed = nullptr;
   const ImVec2 bottom(ImGui::GetWindowPos().x, ImGui::GetWindowPos().y + height);

@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <deque>
 
 #include <cstdint>
@@ -94,7 +95,6 @@ struct VulkanObject final : NativeObject {
    * unavailable, preventing binary semaphore reuse before prior presents finish. */
   std::vector<VkSemaphore> present_ready;
   std::vector<u64> present_ready_submitted;
-  u32 present_ready_cursor = 0;
   u32 active_present_ready_idx = 0;
   u32 active_image = InvalidIndex;
   bool needs_resize = false;
@@ -103,23 +103,24 @@ struct VulkanObject final : NativeObject {
   bool release_consumed = false;
   std::vector<std::unique_ptr<NativeObject>> recycled_wrappers;
 
-  [[nodiscard]] VkSemaphore CurrentAcquire() const noexcept {
-    return acquire[active_acquire_idx % kAcquireRingSize];
-  }
+  [[nodiscard]] VkSemaphore CurrentAcquire() const noexcept { return acquire[active_acquire_idx]; }
   [[nodiscard]] u64 &CurrentAcquireConsumed() noexcept {
-    return acquire_consumed[active_acquire_idx % kAcquireRingSize];
+    return acquire_consumed[active_acquire_idx];
   }
   [[nodiscard]] VkSemaphore CurrentPresentReady() const noexcept {
-    if (!present_ready.empty())
-      return present_ready[active_present_ready_idx % present_ready.size()];
-    if (active_image != InvalidIndex && active_image < images.size())
-      return images[active_image].ready;
-    return VK_NULL_HANDLE;
+    return present_ready.empty() ? images[active_image].ready
+                                 : present_ready[active_present_ready_idx];
   }
   [[nodiscard]] u64 *CurrentPresentReadySubmitted() noexcept {
-    if (present_ready_submitted.empty())
-      return nullptr;
-    return &present_ready_submitted[active_present_ready_idx % present_ready_submitted.size()];
+    return present_ready_submitted.empty() ? nullptr
+                                           : &present_ready_submitted[active_present_ready_idx];
+  }
+  /* The last graphics timeline value that signals or waits for one of the semaphores. */
+  [[nodiscard]] u64 LastSemaphoreUse() const noexcept {
+    u64 last = std::ranges::max(acquire_consumed);
+    for (const u64 submitted : present_ready_submitted)
+      last = std::max(last, submitted);
+    return last;
   }
 };
 struct VulkanEncoder final : NativeEncoder {
@@ -151,10 +152,8 @@ public:
   VoidResult SyncMapped(NativeObject &, u64, u64, bool) override;
   Result<std::unique_ptr<NativeEncoder>> Begin(QueueType) override;
   VoidResult Record(NativeEncoder &, const Operation &, std::span<NativeObject *const>) override;
-  VoidResult Submit(QueueType, NativeEncoder *, u64, std::span<const NativeWait>,
+  VoidResult Submit(QueueType, std::span<NativeEncoder *const>, u64, std::span<const NativeWait>,
                     NativeObject *) override;
-  VoidResult SubmitBatch(QueueType, std::span<NativeEncoder *const>, u64,
-                         std::span<const NativeWait>, NativeObject *) override;
   Result<u64> Query(QueueType) override;
   Result<bool> Wait(QueueType, u64, u64) override;
   VoidResult Drain() override;
@@ -193,8 +192,10 @@ public:
   void LoadPipelineCache(std::string_view app_name);
   void SavePipelineCache() const;
   VoidResult SavePipelineCacheImpl() const;
-  void NotePipelineCompiled() noexcept;
-  void DestroyPipelineCache() noexcept;
+  /* `create(cache)` fills `object.pipeline`; `what` names the step in errors. */
+  template <typename CreateFn>
+  VoidResult CreatePipeline(VulkanObject &object, std::string_view what, std::string_view name,
+                            CreateFn create);
 
   VulkanQueue &Queue(QueueType type) { return queues[QueueIndex(canonical[QueueIndex(type)])]; }
   VkInstance instance = VK_NULL_HANDLE;
@@ -231,13 +232,10 @@ public:
   std::filesystem::path pipeline_cache_path;
   mutable std::mutex pipeline_cache_mutex_;
   std::atomic<u32> dirty_pipelines_{0};
-  bool pipeline_cache_control = false;
   std::mutex descriptor_mutex;
   std::array<std::deque<u32>, TableCount> free_slots;
   bool mirror_clamp = false;
-  bool anisotropy = false;
   bool fill_non_solid = false;
-  bool depth_clamp = false;
   bool independent_blend = false;
   bool depth_bias_clamp = false;
   PFN_vkReleaseSwapchainImagesKHR release_images = nullptr;

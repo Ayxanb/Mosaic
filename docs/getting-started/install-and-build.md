@@ -80,7 +80,7 @@ All presets live in `CMakePresets.json` and build strictly into `build/<preset>/
 | `win-mingw-headless` | Windows | Debug | Null | Zero-graphics server and CI verification |
 | `linux-gcc14-debug` | Linux | Debug | Null | Linux GCC 14 Null-RHI verification under `-fno-exceptions -fno-rtti` |
 | `linux-gcc14-headless` | Linux | Debug | Null | Zero-graphics server and CI verification; needs no SDL3, X11, or Wayland |
-| `linux-gcc14-modules-off` | Linux | Debug | Null | Checks that the build works without the audio, AI, input, stats and scene modules |
+| `linux-gcc14-modules-off` | Linux | Debug | Null | Checks that the build works without the audio, AI, input, stats and scene modules, and without precompiled headers |
 | `linux-gcc14-shared-debug` | Linux | Debug | Null | Engine modules as shared objects |
 | `linux-vulkan-debug` | Linux | Debug | Vulkan | Linux GCC 14 Vulkan graphical build + tests |
 | `linux-vulkan-shared-debug` | Linux | Debug | Vulkan | Linux Vulkan engine modules as shared objects |
@@ -176,6 +176,7 @@ Turning a module off also turns off every module that needs it, and CMake prints
 | `MOSAIC_BUILD_TESTS` | `ON` | `mosaic_tests` |
 | `MOSAIC_BUILD_TOOLS` | `ON` | `mosaic-cook`; the graphical samples need it |
 | `MOSAIC_DETERMINISTIC_FP` | `OFF` | Strict FP contraction (`-ffp-contract=off` / `/fp:strict`) |
+| `MOSAIC_PCH` | `ON` at top level | Precompile standard library headers for first-party targets |
 | `MOSAIC_RHI_BACKEND` | `vulkan` / `null` | `vulkan` when `RHI` + `GFX` are `ON`, else `null` |
 | `MOSAIC_LINK_MODE` | `STATIC` | `STATIC` or `SHARED` |
 

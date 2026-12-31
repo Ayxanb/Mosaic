@@ -114,7 +114,8 @@ std::string_view TreeNodeName(BtNodeKind kind) noexcept {
   constexpr std::array<std::string_view, 10> kNames{
       "Sequence", "Selector", "Parallel",  "Inverter",         "Succeeder",
       "Repeater", "Action",   "Condition", "Utility selector", "Option"};
-  return kNames[static_cast<size_t>(kind)];
+  const auto index = static_cast<size_t>(kind);
+  return index < kNames.size() ? kNames[index] : "Unknown";
 }
 
 std::string BlackboardText(const Blackboard::Value &value) {

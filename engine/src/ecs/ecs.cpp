@@ -47,9 +47,7 @@ template <typename Key> struct IdRegistry {
     std::scoped_lock lock(mutex);
     if (auto it = key_to_id.find(key); it != key_to_id.end())
       return it->second;
-    if (frozen_msg) {
-      MOSAIC_CHECK(!RegistriesFrozen(), frozen_msg);
-    }
+    MOSAIC_CHECK(!RegistriesFrozen(), frozen_msg);
     const u32 id = next_id++;
     key_to_id.emplace(key, id);
     return id;

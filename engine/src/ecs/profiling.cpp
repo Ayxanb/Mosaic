@@ -16,10 +16,11 @@ const bool g_profile_systems_enabled = std::getenv("MOSAIC_PROFILE_SYSTEMS") != 
  */
 thread_local f64 *t_node_parallel_accum = nullptr;
 
-/* Parse a positive env override, falling back to the profiled default. */
-u64 EnvPositiveU64(const char *name, u64 fallback) noexcept {
-  return ParsePositiveU64(std::getenv(name), fallback);
+/* The positive number in environment variable `name`, or the default entity count. */
+u64 EntityCountFromEnv(const char *name) noexcept {
+  return ParsePositiveU64(std::getenv(name), 4096);
 }
+
 } /* namespace */
 
 u64 ParsePositiveU64(const char *value, u64 fallback) noexcept {
@@ -50,11 +51,11 @@ f64 *CurrentNodeParallelAccum() noexcept { return t_node_parallel_accum; }
 void SetCurrentNodeParallelAccum(f64 *accum) noexcept { t_node_parallel_accum = accum; }
 
 u64 ParallelQueryMinEntities() noexcept {
-  static const u64 v = EnvPositiveU64("MOSAIC_QUERY_PARALLEL_MIN", 4096);
+  static const u64 v = EntityCountFromEnv("MOSAIC_QUERY_PARALLEL_MIN");
   return v;
 }
 u32 ParallelQueryChunkEntities() noexcept {
-  static const u32 v = ClampQueryChunkEntities(EnvPositiveU64("MOSAIC_QUERY_CHUNK_ENTITIES", 4096));
+  static const u32 v = ClampQueryChunkEntities(EntityCountFromEnv("MOSAIC_QUERY_CHUNK_ENTITIES"));
   return v;
 }
 

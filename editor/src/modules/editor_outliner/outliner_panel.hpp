@@ -76,7 +76,6 @@ private:
   std::array<char, ecs::NameComponent::MAX_NAME> name_{};
   bool focus_rename_ = false;
   bool rename_requested_ = false;
-  EditId pressed_alone_ = EditId::None; // was the only selection when the mouse went down on it
   EditId pressed_in_group_ = EditId::None;
   std::vector<EditId> dragged_{};
 };

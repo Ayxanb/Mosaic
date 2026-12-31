@@ -17,21 +17,13 @@
 #include "modules/editor_core/asset_hooks.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
 namespace {
 
 namespace fs = std::filesystem;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
-
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
 
 [[nodiscard]] std::string Lower(std::string_view text) {
   std::string out(text);
@@ -101,19 +93,6 @@ namespace fs = std::filesystem;
 }
 #endif
 
-void ReadStringArray(JsonView obj, std::string_view key, std::vector<std::string> &out) {
-  const auto field = obj.Find(key);
-  if (!field || !field->IsArray()) {
-    return;
-  }
-  out.clear();
-  for (u64 i = 0u; i < field->Size(); ++i) {
-    if (const auto s = field->At(i).AsString()) {
-      out.emplace_back(*s);
-    }
-  }
-}
-
 } // namespace
 
 Result<CodeEditorConfig> LoadCodeEditorConfig(std::string_view file) {
@@ -128,18 +107,10 @@ Result<CodeEditorConfig> LoadCodeEditorConfig(std::string_view file) {
     return std::unexpected(
         Error{ErrorCategory::ParseFailure, "code editor config must be a JSON object"});
   }
-  if (const auto exe = doc.Find("executable")) {
-    if (const auto s = exe->AsString()) {
-      cfg.executable.assign(*s);
-    }
-  }
-  if (const auto sdk = doc.Find("mosaic_sdk_dir")) {
-    if (const auto s = sdk->AsString()) {
-      cfg.mosaic_sdk_dir.assign(*s);
-    }
-  }
-  ReadStringArray(doc.View(), "file_args", cfg.file_args);
-  ReadStringArray(doc.View(), "project_args", cfg.project_args);
+  ReadString(doc.View(), "executable", cfg.executable);
+  ReadString(doc.View(), "mosaic_sdk_dir", cfg.mosaic_sdk_dir);
+  ReadStrings(doc.View(), "file_args", cfg.file_args);
+  ReadStrings(doc.View(), "project_args", cfg.project_args);
   return cfg;
 }
 
@@ -149,17 +120,15 @@ VoidResult SaveCodeEditorConfig(std::string_view file, const CodeEditorConfig &c
   (void)doc.Set("executable", JsonValue(std::string_view(config.executable)));
   (void)doc.Set("mosaic_sdk_dir", JsonValue(std::string_view(config.mosaic_sdk_dir)));
 
-  JsonValue file_args = JsonValue::Array();
-  for (const std::string &arg : config.file_args) {
-    (void)file_args.Push(JsonValue(std::string_view(arg)));
-  }
-  (void)doc.Set("file_args", std::move(file_args));
-
-  JsonValue project_args = JsonValue::Array();
-  for (const std::string &arg : config.project_args) {
-    (void)project_args.Push(JsonValue(std::string_view(arg)));
-  }
-  (void)doc.Set("project_args", std::move(project_args));
+  const auto add_strings = [&doc](std::string_view key, std::span<const std::string> strings) {
+    JsonValue array = JsonValue::Array();
+    for (const std::string &text : strings) {
+      (void)array.Push(JsonValue(std::string_view(text)));
+    }
+    (void)doc.Set(key, std::move(array));
+  };
+  add_strings("file_args", config.file_args);
+  add_strings("project_args", config.project_args);
 
   const fs::path target = PathFromUtf8<fs::path>(file);
   if (const fs::path parent = target.parent_path(); !parent.empty()) {
@@ -363,9 +332,6 @@ std::string JoinArgsLine(std::span<const std::string> args) {
 
 VoidResult CodeEditorService::SetSettingsFile(std::string file) {
   settings_file_ = std::move(file);
-  if (settings_file_.empty()) {
-    return {};
-  }
   MOSAIC_TRY_ASSIGN(config_, LoadCodeEditorConfig(settings_file_));
   return {};
 }
@@ -434,12 +400,10 @@ bool RequireCodeEditor(App &app) {
   if (editor != nullptr && editor->IsConfigured()) {
     return true;
   }
-  if (auto *notices = app.Query<Notifications>()) {
-    notices->Post("code_editor", NoticeLevel::Info, "No code editor configured",
-                  "Set an executable in Project & Code Settings.");
-  }
-  if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_project_settings) {
-    hooks->open_project_settings(1);
+  PostNotice(app, "code_editor", NoticeLevel::Info, "No code editor configured",
+             "Set an executable in Project & Code Settings.");
+  if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_editor_settings) {
+    hooks->open_editor_settings();
   }
   return false;
 }
@@ -450,9 +414,9 @@ void OpenInCodeEditor(App &app, std::string_view disk_path, u32 line) {
   }
   const VoidResult opened = app.Query<CodeEditorService>()->OpenFile(
       app.Query<ProjectManager>()->Root(), disk_path, line);
-  if (auto *notices = app.Query<Notifications>(); !opened && notices != nullptr) {
-    notices->Post("code_editor", NoticeLevel::Error, "Cannot open in code editor",
-                  opened.error().message);
+  if (!opened) {
+    PostNotice(app, "code_editor", NoticeLevel::Error, "Cannot open in code editor",
+               opened.error().message);
   }
 }
 

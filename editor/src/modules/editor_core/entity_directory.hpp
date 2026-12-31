@@ -1,6 +1,8 @@
 #pragma once
 
 #include <span>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -12,6 +14,12 @@ namespace mosaic::editor {
 /// Names an entity of the edited world for as long as the document is open, across deletion, undo
 /// and play mode, all of which change its ecs::Entity. 0 is "none".
 enum class EditId : u64 { None = 0u };
+
+/// The name of the entity, empty when it has none. Valid while the component is not changed.
+[[nodiscard]] std::string_view EntityName(const ecs::World &world, ecs::Entity entity) noexcept;
+
+/// What a list shows for the entity: its name, or "Entity" and its index.
+[[nodiscard]] std::string EntityLabel(const ecs::World &world, ecs::Entity entity);
 
 /// The two-way map between EditId and live entities of one world. Main thread only.
 class EntityDirectory {

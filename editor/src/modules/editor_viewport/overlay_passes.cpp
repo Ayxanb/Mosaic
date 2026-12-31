@@ -138,10 +138,7 @@ CreateOverlay(rhi::RhiDevice &device, const Assets &assets, std::string_view nam
       continue;
     }
     for (int corner = 0; corner < 8; ++corner) {
-      const glm::vec3 local((corner & 1) != 0 ? mesh->aabb_max.x : mesh->aabb_min.x,
-                            (corner & 2) != 0 ? mesh->aabb_max.y : mesh->aabb_min.y,
-                            (corner & 4) != 0 ? mesh->aabb_max.z : mesh->aabb_min.z);
-      const glm::vec4 clip = view_proj * selected.model * glm::vec4(local, 1.0f);
+      const glm::vec4 clip = view_proj * selected.model * glm::vec4(BoxCorner(*mesh, corner), 1.0f);
       if (clip.w <= 0.01f) {
         return all;
       }
@@ -163,6 +160,11 @@ CreateOverlay(rhi::RhiDevice &device, const Assets &assets, std::string_view nam
 
 } // namespace
 
+glm::vec3 BoxCorner(const gfx_3d::GpuMesh &mesh, int corner) noexcept {
+  return {(corner & 1) != 0 ? mesh.aabb_max.x : mesh.aabb_min.x,
+          (corner & 2) != 0 ? mesh.aabb_max.y : mesh.aabb_min.y,
+          (corner & 4) != 0 ? mesh.aabb_max.z : mesh.aabb_min.z};
+}
 Result<std::unique_ptr<OverlayPasses>> OverlayPasses::Create(rhi::RhiDevice &device,
                                                              const Assets &assets,
                                                              gfx::ShaderHotReloader &reloader) {

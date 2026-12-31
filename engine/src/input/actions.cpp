@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <format>
+#include <functional>
 #include <initializer_list>
 #include <string>
 #include <utility>
@@ -47,40 +49,34 @@ struct KeyBinding {
 };
 
 static bool ModifiersSatisfied(KeyModifiers required) noexcept {
-  if (required == KeyModifiers::None)
-    return true;
-  if (HasModifier(required, KeyModifiers::Shift)) {
-    if (!IsKeyDown(Keys::Shift) && !IsKeyDown(Keys::LShift) && !IsKeyDown(Keys::RShift))
-      return false;
-  }
-  if (HasModifier(required, KeyModifiers::Control)) {
-    if (!IsKeyDown(Keys::Control) && !IsKeyDown(Keys::LControl) && !IsKeyDown(Keys::RControl))
-      return false;
-  }
-  if (HasModifier(required, KeyModifiers::Alt)) {
-    if (!IsKeyDown(Keys::Alt) && !IsKeyDown(Keys::LAlt) && !IsKeyDown(Keys::RAlt))
-      return false;
-  }
-  return true;
+  const auto held = [required](KeyModifiers modifier, Keys any, Keys left, Keys right) {
+    return !HasModifier(required, modifier) || IsKeyDown(any) || IsKeyDown(left) ||
+           IsKeyDown(right);
+  };
+  return held(KeyModifiers::Shift, Keys::Shift, Keys::LShift, Keys::RShift) &&
+         held(KeyModifiers::Control, Keys::Control, Keys::LControl, Keys::RControl) &&
+         held(KeyModifiers::Alt, Keys::Alt, Keys::LAlt, Keys::RAlt);
 }
 
-static int ModifierBitCount(KeyModifiers mods) noexcept {
-  int count = 0;
-  if (HasModifier(mods, KeyModifiers::Shift))
-    ++count;
-  if (HasModifier(mods, KeyModifiers::Control))
-    ++count;
-  if (HasModifier(mods, KeyModifiers::Alt))
-    ++count;
-  return count;
+static int ModifierCount(KeyModifiers modifiers) noexcept {
+  return std::popcount(static_cast<u8>(modifiers));
 }
 
-struct ActionState {
-  std::string name;
-  u32 context = kGlobalContext;
+struct ActionBindings {
   std::vector<KeyBinding> keys;
   std::vector<Buttons> buttons;
   std::vector<GamepadButton> pad_buttons;
+
+  void Clear() {
+    keys.clear();
+    buttons.clear();
+    pad_buttons.clear();
+  }
+};
+
+struct ActionState : ActionBindings {
+  std::string name;
+  u32 context = kGlobalContext;
   bool down = false;
   bool prev = false;
   bool synthetic_down = false;
@@ -90,12 +86,11 @@ struct ActionState {
   f32 buffer_age = 0.0f;
 };
 
-struct AxisState {
-  std::string name;
-  u32 context = kGlobalContext;
+struct AxisBindings {
   struct KeyPair {
     Keys positive;
     Keys negative;
+    bool operator==(const KeyPair &) const noexcept = default;
   };
   struct PadAxis {
     GamepadAxis axis;
@@ -109,6 +104,17 @@ struct AxisState {
   std::vector<KeyPair> key_pairs;
   std::vector<PadAxis> pad_axes;
   std::vector<MouseAxisBinding> mouse_axes;
+
+  void Clear() {
+    key_pairs.clear();
+    pad_axes.clear();
+    mouse_axes.clear();
+  }
+};
+
+struct AxisState : AxisBindings {
+  std::string name;
+  u32 context = kGlobalContext;
   f32 value = 0.0f;
 };
 
@@ -190,20 +196,16 @@ constexpr std::size_t kMaxBindings = 32u;  /* one list of one entry */
 constexpr std::size_t kMaxNameLength = 128u;
 constexpr f32 kMaxScale = 1000.0f;
 
-struct ParsedAction {
+struct ParsedAction : ActionBindings {
   std::string name;
   std::string context;
-  std::vector<KeyBinding> keys;
-  std::vector<Buttons> buttons;
-  std::vector<GamepadButton> pad_buttons;
 };
-struct ParsedAxis {
+
+struct ParsedAxis : AxisBindings {
   std::string name;
   std::string context;
-  std::vector<AxisState::KeyPair> key_pairs;
-  std::vector<AxisState::PadAxis> pad_axes;
-  std::vector<AxisState::MouseAxisBinding> mouse_axes;
 };
+
 struct ParsedBindings {
   std::vector<ParsedAction> actions;
   std::vector<ParsedAxis> axes;
@@ -392,6 +394,13 @@ template <typename Fn>
 
 } /* namespace */
 
+template <typename T, typename Name = std::identity>
+[[nodiscard]] static u32 IndexOf(const std::vector<T> &items, std::string_view name,
+                                 Name name_of = {}) {
+  const auto it = std::ranges::find(items, name, name_of);
+  return it == items.end() ? kInvalidId : static_cast<u32>(it - items.begin());
+}
+
 ActionMap::ActionMap() : state_(std::make_unique<State>()) {}
 ActionMap::~ActionMap() = default;
 bool ActionMap::ContextActive(u32 ctx) {
@@ -408,13 +417,7 @@ u32 ActionMap::RegisterContext(std::string_view name) {
 }
 
 u32 ActionMap::FindContext(std::string_view name) {
-  if (name.empty())
-    return kGlobalContext;
-  const auto &v = state_->contexts;
-  for (u32 i = 0; i < v.size(); ++i)
-    if (v[i] == name)
-      return i;
-  return kInvalidId;
+  return IndexOf(state_->contexts, name); /* the global context has the empty name */
 }
 
 void ActionMap::SetActiveContext(u32 context) { state_->stack.back() = context; }
@@ -439,10 +442,9 @@ u32 ActionMap::RegisterAction(std::string_view name, u32 context) {
     state_->actions[id].context = context;
     return id;
   }
-  ActionState st;
-  st.name = std::string(name);
-  st.context = context;
-  state_->actions.push_back(std::move(st));
+  ActionState &added = state_->actions.emplace_back();
+  added.name = name;
+  added.context = context;
   return static_cast<u32>(state_->actions.size() - 1);
 }
 
@@ -451,28 +453,22 @@ u32 ActionMap::RegisterAxis(std::string_view name, u32 context) {
     state_->axes[id].context = context;
     return id;
   }
-  state_->axes.push_back(AxisState{std::string(name), context, {}, {}, {}, 0.0f});
+  AxisState &added = state_->axes.emplace_back();
+  added.name = name;
+  added.context = context;
   return static_cast<u32>(state_->axes.size() - 1);
 }
 
 u32 ActionMap::FindAction(std::string_view name) {
-  const auto &v = state_->actions;
-  for (u32 i = 0; i < v.size(); ++i)
-    if (v[i].name == name)
-      return i;
-  return kInvalidId;
+  return IndexOf(state_->actions, name, &ActionState::name);
 }
 
 u32 ActionMap::FindAxis(std::string_view name) {
-  const auto &v = state_->axes;
-  for (u32 i = 0; i < v.size(); ++i)
-    if (v[i].name == name)
-      return i;
-  return kInvalidId;
+  return IndexOf(state_->axes, name, &AxisState::name);
 }
 
 template <typename V, typename X> static void PushUnique(V &vec, const X &x) {
-  if (std::find(vec.begin(), vec.end(), x) == vec.end())
+  if (!std::ranges::contains(vec, x))
     vec.push_back(x);
 }
 
@@ -491,14 +487,10 @@ void ActionMap::BindGamepadButton(u32 action, GamepadButton button) {
     PushUnique(state_->actions[action].pad_buttons, button);
 }
 void ActionMap::BindAxisKeys(u32 axis, Keys positive, Keys negative) {
-  if (axis < state_->axes.size()) {
-    auto &pairs = state_->axes[axis].key_pairs;
-    for (const auto &kp : pairs)
-      if (kp.positive == positive && kp.negative == negative)
-        return;
-    pairs.push_back({positive, negative});
-  }
+  if (axis < state_->axes.size())
+    PushUnique(state_->axes[axis].key_pairs, AxisState::KeyPair{positive, negative});
 }
+
 void ActionMap::BindGamepadAxis(u32 axis, GamepadAxis pad_axis, f32 scale) {
   if (axis < state_->axes.size()) {
     auto &pads = state_->axes[axis].pad_axes;
@@ -526,16 +518,10 @@ void ActionMap::BindMouseAxis(u32 axis, MouseAxis mouse_axis, f32 scale, bool in
 }
 
 void ActionMap::ClearBindings() {
-  for (auto &a : state_->actions) {
-    a.keys.clear();
-    a.buttons.clear();
-    a.pad_buttons.clear();
-  }
-  for (auto &x : state_->axes) {
-    x.key_pairs.clear();
-    x.pad_axes.clear();
-    x.mouse_axes.clear();
-  }
+  for (ActionState &action : state_->actions)
+    action.Clear();
+  for (AxisState &axis : state_->axes)
+    axis.Clear();
 }
 
 std::vector<ActionBindingInfo> ActionMap::ListActions() {
@@ -566,17 +552,13 @@ void ActionMap::SetPrimaryAxisKeyBinding(u32 axis, Keys positive, Keys negative)
 }
 
 void ActionMap::SetPrimaryKeyBinding(u32 action, Keys key) {
-  if (action >= state_->actions.size())
-    return;
-  state_->actions[action].keys.clear();
-  state_->actions[action].keys.push_back(KeyBinding{key, KeyModifiers::None});
+  if (action < state_->actions.size())
+    state_->actions[action].keys = {KeyBinding{key, KeyModifiers::None}};
 }
 
 void ActionMap::SetPrimaryGamepadButtonBinding(u32 action, GamepadButton button) {
-  if (action >= state_->actions.size())
-    return;
-  state_->actions[action].pad_buttons.clear();
-  state_->actions[action].pad_buttons.push_back(button);
+  if (action < state_->actions.size())
+    state_->actions[action].pad_buttons = {button};
 }
 
 std::string KeyDisplayName(Keys key) {
@@ -594,81 +576,51 @@ std::string KeyDisplayName(Keys key) {
   switch (key) {
   case Keys::Escape:
     return "Esc";
-  case Keys::Space:
-    return "Space";
-  case Keys::Enter:
-    return "Enter";
-  case Keys::Backspace:
-    return "Backspace";
-  case Keys::Tab:
-    return "Tab";
   case Keys::CapsLock:
     return "Caps Lock";
-  case Keys::Shift:
-    return "Shift";
   case Keys::Control:
     return "Ctrl";
-  case Keys::Alt:
-    return "Alt";
-  case Keys::LShift:
-    return "LShift";
-  case Keys::RShift:
-    return "RShift";
   case Keys::LControl:
     return "LCtrl";
   case Keys::RControl:
     return "RCtrl";
-  case Keys::LAlt:
-    return "LAlt";
-  case Keys::RAlt:
-    return "RAlt";
-  case Keys::Insert:
-    return "Insert";
-  case Keys::Delete:
-    return "Delete";
-  case Keys::Home:
-    return "Home";
-  case Keys::End:
-    return "End";
   case Keys::PageUp:
     return "Page Up";
   case Keys::PageDown:
     return "Page Down";
+  case Keys::Space:
+  case Keys::Enter:
+  case Keys::Backspace:
+  case Keys::Tab:
+  case Keys::Shift:
+  case Keys::Alt:
+  case Keys::LShift:
+  case Keys::RShift:
+  case Keys::LAlt:
+  case Keys::RAlt:
+  case Keys::Insert:
+  case Keys::Delete:
+  case Keys::Home:
+  case Keys::End:
   case Keys::Left:
-    return "Left";
   case Keys::Right:
-    return "Right";
   case Keys::Up:
-    return "Up";
   case Keys::Down:
-    return "Down";
+    return EnumName(key);
   default:
-    break;
+    return k > 0xFFu ? std::format("0x{:04X}", k) : std::format("0x{:02X}", k);
   }
-  static constexpr char kHex[] = "0123456789ABCDEF";
-  char buf[7] = {'0', 'x', '\0', '\0', '\0', '\0', '\0'};
-  if (k > 0xFFu) {
-    buf[2] = kHex[(k >> 12) & 0xFu];
-    buf[3] = kHex[(k >> 8) & 0xFu];
-    buf[4] = kHex[(k >> 4) & 0xFu];
-    buf[5] = kHex[k & 0xFu];
-    return std::string(buf, 6u);
-  }
-  buf[2] = kHex[(k >> 4) & 0xFu];
-  buf[3] = kHex[k & 0xFu];
-  return std::string(buf, 4u);
 }
 
 std::string GamepadButtonDisplayName(GamepadButton button) {
   switch (button) {
   case GamepadButton::A:
-    return "A";
   case GamepadButton::B:
-    return "B";
   case GamepadButton::X:
-    return "X";
   case GamepadButton::Y:
-    return "Y";
+  case GamepadButton::Start:
+  case GamepadButton::Back:
+    return EnumName(button);
   case GamepadButton::DpadUp:
     return "D-Pad Up";
   case GamepadButton::DpadDown:
@@ -685,10 +637,6 @@ std::string GamepadButtonDisplayName(GamepadButton button) {
     return "LS";
   case GamepadButton::RightThumb:
     return "RS";
-  case GamepadButton::Start:
-    return "Start";
-  case GamepadButton::Back:
-    return "Back";
   default:
     return "-";
   }
@@ -711,52 +659,31 @@ bool PollAnyPressedKey(Keys &out) {
   /* Poll concrete bindable keys while excluding Escape (reserved for cancel),
    * unassigned keycodes, and composite modifier aliases (Shift/Control/Alt)
    * that would otherwise shadow LShift/RShift/LControl/RControl/LAlt/RAlt. */
-  for (u16 k = static_cast<u16>(Keys::A); k <= static_cast<u16>(Keys::Z); ++k) {
-    if (IsKeyPressed(static_cast<Keys>(k))) {
-      out = static_cast<Keys>(k);
-      return true;
-    }
-  }
-  for (u16 k = static_cast<u16>(Keys::Num0); k <= static_cast<u16>(Keys::Num9); ++k) {
-    if (IsKeyPressed(static_cast<Keys>(k))) {
-      out = static_cast<Keys>(k);
-      return true;
-    }
-  }
-  for (u16 k = static_cast<u16>(Keys::F1); k <= static_cast<u16>(Keys::F24); ++k) {
-    if (IsKeyPressed(static_cast<Keys>(k))) {
-      out = static_cast<Keys>(k);
-      return true;
-    }
-  }
-  for (u16 k = static_cast<u16>(Keys::Numpad0); k <= static_cast<u16>(Keys::NumpadDivide); ++k) {
-    if (k == static_cast<u16>(Keys::NumpadSeparator))
-      continue;
-    if (IsKeyPressed(static_cast<Keys>(k))) {
-      out = static_cast<Keys>(k);
-      return true;
-    }
-  }
-  static constexpr std::array<Keys, 33> kExtraKeys = {
-      Keys::Space,    Keys::Tab,       Keys::Enter,      Keys::Backspace, Keys::LShift,
-      Keys::RShift,   Keys::LControl,  Keys::RControl,   Keys::LAlt,      Keys::RAlt,
-      Keys::Insert,   Keys::Delete,    Keys::Home,       Keys::End,       Keys::PageUp,
-      Keys::PageDown, Keys::Left,      Keys::Right,      Keys::Up,        Keys::Down,
-      Keys::CapsLock, Keys::NumLock,   Keys::ScrollLock, Keys::Semicolon, Keys::Equals,
-      Keys::Comma,    Keys::Minus,     Keys::Period,     Keys::Slash,     Keys::Grave,
-      Keys::LBracket, Keys::Backslash, Keys::RBracket,
-  };
-  for (const Keys k : kExtraKeys) {
-    if (IsKeyPressed(k)) {
-      out = k;
-      return true;
-    }
-  }
-  if (IsKeyPressed(Keys::Apostrophe)) {
-    out = Keys::Apostrophe;
+  const auto pressed = [&out](Keys key) {
+    if (!IsKeyPressed(key))
+      return false;
+    out = key;
     return true;
-  }
-  return false;
+  };
+  const auto pressed_between = [&pressed](Keys first, Keys last) {
+    for (u16 k = static_cast<u16>(first); k <= static_cast<u16>(last); ++k)
+      if (static_cast<Keys>(k) != Keys::NumpadSeparator && pressed(static_cast<Keys>(k)))
+        return true;
+    return false;
+  };
+  static constexpr std::array kExtraKeys = {
+      Keys::Space,    Keys::Tab,       Keys::Enter,      Keys::Backspace,  Keys::LShift,
+      Keys::RShift,   Keys::LControl,  Keys::RControl,   Keys::LAlt,       Keys::RAlt,
+      Keys::Insert,   Keys::Delete,    Keys::Home,       Keys::End,        Keys::PageUp,
+      Keys::PageDown, Keys::Left,      Keys::Right,      Keys::Up,         Keys::Down,
+      Keys::CapsLock, Keys::NumLock,   Keys::ScrollLock, Keys::Semicolon,  Keys::Equals,
+      Keys::Comma,    Keys::Minus,     Keys::Period,     Keys::Slash,      Keys::Grave,
+      Keys::LBracket, Keys::Backslash, Keys::RBracket,   Keys::Apostrophe,
+  };
+  return pressed_between(Keys::A, Keys::Z) || pressed_between(Keys::Num0, Keys::Num9) ||
+         pressed_between(Keys::F1, Keys::F24) ||
+         pressed_between(Keys::Numpad0, Keys::NumpadDivide) ||
+         std::ranges::any_of(kExtraKeys, pressed);
 }
 
 bool ActionMap::ActionDown(u32 action) {
@@ -863,12 +790,7 @@ MouseDragState ActionMap::MouseDrag(Buttons button) const {
   return state_->drags[idx].state;
 }
 
-bool ActionMap::IsMouseDragging(Buttons button) const {
-  const std::size_t idx = static_cast<std::size_t>(button);
-  if (idx >= state_->drags.size())
-    return false;
-  return state_->drags[idx].state.active;
-}
+bool ActionMap::IsMouseDragging(Buttons button) const { return MouseDrag(button).active; }
 
 i32 ActionMap::MouseWheelDelta() const { return state_->wheel_delta; }
 
@@ -890,19 +812,8 @@ f32 ApplyAxisDeadzone(f32 raw_value, const GamepadDeadzoneConfig &cfg) {
 
 glm::vec2 ApplyRadialDeadzone(const glm::vec2 &raw_stick, const GamepadDeadzoneConfig &cfg) {
   const f32 mag = std::sqrt(raw_stick.x * raw_stick.x + raw_stick.y * raw_stick.y);
-  if (mag <= 0.0f)
-    return glm::vec2{0.0f, 0.0f};
-  const f32 inner = std::clamp(cfg.inner_deadzone, 0.0f, 1.0f);
-  if (mag <= inner)
-    return glm::vec2{0.0f, 0.0f};
-  const f32 outer = std::clamp(cfg.outer_deadzone, 0.0f, 1.0f);
-  const f32 exp = cfg.response_exponent > 0.0f ? cfg.response_exponent : 1.0f;
-  f32 scaled = 1.0f;
-  if (outer > inner && mag < outer) {
-    const f32 t = std::clamp((mag - inner) / (outer - inner), 0.0f, 1.0f);
-    scaled = std::pow(t, exp);
-  }
-  return (raw_stick / mag) * scaled;
+  const f32 scaled = ApplyAxisDeadzone(mag, cfg);
+  return scaled > 0.0f ? raw_stick / mag * scaled : glm::vec2{0.0f, 0.0f};
 }
 
 void ActionMap::UpdateActions() { UpdateActions(1.0f / 60.0f); }
@@ -910,62 +821,38 @@ void ActionMap::UpdateActions() { UpdateActions(1.0f / 60.0f); }
 void ActionMap::UpdateActions(f32 dt_seconds) {
   const f32 dt = dt_seconds > 0.0f ? dt_seconds : 0.0f;
 
-  auto highest_matching_mod_bits = [&](Keys key) noexcept -> int {
-    int best = -1;
-    for (const ActionState &other : state_->actions) {
-      if (!ContextActive(other.context))
+  /* The most modifiers in a held chord on `key`, or -1 without one: a chord hides the bindings of
+     the same key that ask for fewer. */
+  const auto held_chord_modifiers = [&](Keys key) noexcept -> int {
+    int most = -1;
+    for (const ActionState &action : state_->actions) {
+      if (!ContextActive(action.context))
         continue;
-      for (const KeyBinding &okb : other.keys) {
-        if (okb.key == key && ModifiersSatisfied(okb.modifiers))
-          best = std::max(best, ModifierBitCount(okb.modifiers));
-      }
+      for (const KeyBinding &binding : action.keys)
+        if (binding.key == key && ModifiersSatisfied(binding.modifiers))
+          most = std::max(most, ModifierCount(binding.modifiers));
     }
-    return best;
+    return most;
   };
-  auto has_active_chord_for_key = [&](Keys key) noexcept -> bool {
-    return highest_matching_mod_bits(key) > 0;
+  const auto key_binding_down = [&](const KeyBinding &binding) {
+    return IsKeyDown(binding.key) && ModifiersSatisfied(binding.modifiers) &&
+           ModifierCount(binding.modifiers) >= held_chord_modifiers(binding.key);
   };
 
   for (ActionState &a : state_->actions) {
     a.prev = a.down;
     const bool active = ContextActive(a.context);
-    bool raw_down = false;
-    if (active) {
-      if (a.synthetic_down) {
-        raw_down = true;
-      }
-      if (!raw_down)
-        for (const KeyBinding &kb : a.keys)
-          if (IsKeyDown(kb.key) && ModifiersSatisfied(kb.modifiers)) {
-            if (ModifierBitCount(kb.modifiers) < highest_matching_mod_bits(kb.key))
-              continue;
-            raw_down = true;
-            break;
-          }
-      if (!raw_down)
-        for (Buttons b : a.buttons)
-          if (IsButtonDown(b)) {
-            raw_down = true;
-            break;
-          }
-      if (!raw_down)
-        for (GamepadButton g : a.pad_buttons)
-          if (state_->PadButtonDown(g)) {
-            raw_down = true;
-            break;
-          }
-    }
-    if (active && !a.was_active && raw_down && !a.synthetic_down)
+    a.down = active && (a.synthetic_down || std::ranges::any_of(a.keys, key_binding_down) ||
+                        std::ranges::any_of(a.buttons, IsButtonDown) ||
+                        std::ranges::any_of(a.pad_buttons, [&](GamepadButton button) {
+                          return state_->PadButtonDown(button);
+                        }));
+    /* An input held since before its context became active is not a new press. */
+    if (a.down && !a.was_active && !a.synthetic_down)
       a.prev = true;
     a.was_active = active;
-    a.down = raw_down;
 
-    if (a.down) {
-      a.held_duration += dt;
-    } else {
-      a.held_duration = 0.0f;
-    }
-
+    a.held_duration = a.down ? a.held_duration + dt : 0.0f;
     if (a.down && !a.prev) {
       a.buffered = true;
       a.buffer_age = 0.0f;
@@ -998,9 +885,9 @@ void ActionMap::UpdateActions(f32 dt_seconds) {
     }
     f32 v = 0.0f;
     for (const AxisState::KeyPair &p : x.key_pairs) {
-      if (IsKeyDown(p.positive) && !has_active_chord_for_key(p.positive))
+      if (IsKeyDown(p.positive) && held_chord_modifiers(p.positive) <= 0)
         v += 1.0f;
-      if (IsKeyDown(p.negative) && !has_active_chord_for_key(p.negative))
+      if (IsKeyDown(p.negative) && held_chord_modifiers(p.negative) <= 0)
         v -= 1.0f;
     }
     for (const AxisState::PadAxis &pa : x.pad_axes)
@@ -1039,33 +926,23 @@ void ActionMap::UpdateActions(f32 dt_seconds) {
   for (std::size_t bi = 0; bi < state_->drags.size(); ++bi) {
     const Buttons btn = static_cast<Buttons>(bi);
     DragTrackEntry &track = state_->drags[bi];
-    if (IsButtonDown(btn)) {
-      if (!track.pressed) {
-        track.pressed = true;
-        track.state.active = false;
-        track.state.start_x = mx;
-        track.state.start_y = my;
-        track.state.cur_x = mx;
-        track.state.cur_y = my;
-        track.state.delta_x = 0;
-        track.state.delta_y = 0;
-      } else {
-        track.state.delta_x = mx - track.state.cur_x;
-        track.state.delta_y = my - track.state.cur_y;
-        track.state.cur_x = mx;
-        track.state.cur_y = my;
-        if (!track.state.active) {
-          const f32 total_dx = static_cast<f32>(mx - track.state.start_x);
-          const f32 total_dy = static_cast<f32>(my - track.state.start_y);
-          if ((total_dx * total_dx + total_dy * total_dy) >= threshold_sq)
-            track.state.active = true;
-        }
-      }
-    } else {
+    MouseDragState &drag = track.state;
+    if (!IsButtonDown(btn)) {
       track.pressed = false;
-      track.state.active = false;
-      track.state.delta_x = 0;
-      track.state.delta_y = 0;
+      drag.active = false;
+      drag.delta_x = 0;
+      drag.delta_y = 0;
+    } else if (!track.pressed) {
+      track.pressed = true;
+      drag = {.start_x = mx, .start_y = my, .cur_x = mx, .cur_y = my};
+    } else {
+      drag.delta_x = mx - drag.cur_x;
+      drag.delta_y = my - drag.cur_y;
+      drag.cur_x = mx;
+      drag.cur_y = my;
+      const f32 total_dx = static_cast<f32>(mx - drag.start_x);
+      const f32 total_dy = static_cast<f32>(my - drag.start_y);
+      drag.active |= total_dx * total_dx + total_dy * total_dy >= threshold_sq;
     }
   }
 }
@@ -1172,18 +1049,11 @@ VoidResult ActionMap::LoadBindings(PathArg path) {
   if (!parsed)
     return std::unexpected(std::move(parsed).error().WithContext(context()));
 
-  for (const ParsedAction &action : parsed->actions) {
-    ActionState &old = state_->actions[RegisterAction(action.name)];
-    old.keys.clear();
-    old.buttons.clear();
-    old.pad_buttons.clear();
-  }
-  for (const ParsedAxis &axis : parsed->axes) {
-    AxisState &old = state_->axes[RegisterAxis(axis.name)];
-    old.key_pairs.clear();
-    old.pad_axes.clear();
-    old.mouse_axes.clear();
-  }
+  for (const ParsedAction &action : parsed->actions)
+    state_->actions[RegisterAction(action.name)].Clear();
+  for (const ParsedAxis &axis : parsed->axes)
+    state_->axes[RegisterAxis(axis.name)].Clear();
+
   for (const ParsedAction &action : parsed->actions) {
     const u32 id = RegisterAction(action.name, RegisterContext(action.context));
     for (const KeyBinding &kb : action.keys)

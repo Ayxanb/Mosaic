@@ -21,6 +21,8 @@
 
 #include "ai_log.hpp"
 
+#include "agent_math.hpp"
+
 namespace mosaic::ai {
 
 namespace {
@@ -367,10 +369,6 @@ CompletedTileBuild BuildTileWorker(const TileBuildInput &in) {
     out.data_size = nav_data_size;
   }
   return out;
-}
-
-[[nodiscard]] bool IsFiniteVec3(const glm::vec3 &v) noexcept {
-  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
 } /* anonymous namespace */

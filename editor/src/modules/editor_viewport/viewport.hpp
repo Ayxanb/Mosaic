@@ -86,6 +86,8 @@ public:
   void SetUseGameCamera(bool enabled) noexcept { use_game_camera_ = enabled; }
   /// Moves the camera of the active view so that the selection fills it.
   void FocusSelection();
+  /// What the commands that change the scene need.
+  [[nodiscard]] EditContext Context() const;
   /// The focus point of the active view, where new entities appear.
   [[nodiscard]] glm::vec3 FocusPoint() const noexcept;
 
@@ -133,7 +135,6 @@ private:
     size_t undo_position = 0; ///< With that step on top.
   };
 
-  [[nodiscard]] EditContext Context() const;
   [[nodiscard]] bool IconsShown() const;
   [[nodiscard]] size_t ViewCount() const noexcept { return split_ ? kViews : 1u; }
   void SwitchScene();

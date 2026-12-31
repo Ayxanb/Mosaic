@@ -66,6 +66,8 @@ mosaic_add_module(
 
 # Assimp runs entirely inside this private exception boundary.
 if(_assets_importer_sources)
+  # The PCH is built without exceptions, which this source turns back on.
+  set_property(SOURCE ${_assets_importer_sources} PROPERTY SKIP_PRECOMPILE_HEADERS ON)
   if(MSVC)
     set_property(SOURCE ${_assets_importer_sources} APPEND PROPERTY COMPILE_OPTIONS /EHsc /U_HAS_EXCEPTIONS /UMOSAIC_NO_EXCEPTIONS)
   else()

@@ -45,11 +45,6 @@ VoidResult Activate(App &app) {
         Error{ErrorCategory::InvalidArgument,
               "editor.theme_studio needs editor.core and the host's services on the App"});
   }
-  // Nothing of another owner may be taken away if the name is in use.
-  if (commands->Find(kCommand) != nullptr) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the command theme.studio already exists"});
-  }
   MOSAIC_TRY_ASSIGN(ThemeStudio *const studio,
                     app.EmplaceResource<ThemeStudio>(
                         ThemeStudio::Services{.app = app,

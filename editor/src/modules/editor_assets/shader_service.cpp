@@ -13,6 +13,7 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include "modules/editor_assets/log.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -37,11 +38,6 @@ struct Plan {
   return path.substr(path.find_last_of("/\\") + 1u);
 }
 
-[[nodiscard]] std::string Slashes(std::string text) {
-  std::ranges::replace(text, '\\', '/');
-  return text;
-}
-
 // The plan for `path`; no entries when it is not a shader of its own.
 [[nodiscard]] Plan PlanFor(const AssetSnapshot &snapshot, const std::string &path) {
   Plan plan{.path = path};
@@ -58,7 +54,7 @@ struct Plan {
   plan.source = DiskPath(snapshot.index.packs[file->packs.back()], path);
   for (const ProjectPack &pack : snapshot.index.packs) {
     if (pack.is_base) {
-      plan.root = Slashes(pack.path) + "/";
+      plan.root = ForwardSlashes(pack.path) + "/";
     }
   }
   return plan;
@@ -337,7 +333,7 @@ void ShaderService::Finish(const std::string &path, Shader &shader, Notification
   for (const std::string &failure : shader.failures) {
     for (CompileError &error : ParseCompileLog(failure)) {
       if (!error.file.empty()) {
-        error.file = Slashes(std::move(error.file));
+        error.file = ForwardSlashes(error.file);
         if (error.file.starts_with(shader.plan.root)) {
           error.file.erase(0u, shader.plan.root.size());
         }

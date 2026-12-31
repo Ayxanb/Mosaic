@@ -98,21 +98,6 @@ void FormatBlockFootprint(Format f, u32 &outW, u32 &outH) {
   }
 }
 
-u64 FormatMipSizeBytes(Format f, u32 mipWidth, u32 mipHeight) {
-  if (mipWidth == 0)
-    mipWidth = 1;
-  if (mipHeight == 0)
-    mipHeight = 1;
-  if (IsCompressedFormat(f)) {
-    u32 bw, bh;
-    FormatBlockFootprint(f, bw, bh);
-    const u64 blocks_w = (mipWidth + bw - 1) / bw;
-    const u64 blocks_h = (mipHeight + bh - 1) / bh;
-    return blocks_w * blocks_h * FormatBlockBytes(f);
-  }
-  return static_cast<u64>(mipWidth) * mipHeight * FormatBlockSize(f);
-}
-
 bool IsDepthFormat(Format f) {
   switch (f) {
   case Format::D16_UNORM:

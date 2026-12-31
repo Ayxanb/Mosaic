@@ -7,7 +7,11 @@
 #include <vector>
 
 #include <mosaic/base/defines.hpp>
+#include <mosaic/base/error.hpp>
 
+namespace mosaic {
+class App;
+}
 namespace mosaic::editor {
 
 /// The files of the open project as last read in the background, for whoever lists or searches them
@@ -26,4 +30,6 @@ struct AssetList {
   }
 };
 
+/// The files of the open project, from the AssetList or, without one, from disk. Not null.
+[[nodiscard]] Result<std::shared_ptr<const std::vector<std::string>>> ProjectFiles(const App &app);
 } // namespace mosaic::editor

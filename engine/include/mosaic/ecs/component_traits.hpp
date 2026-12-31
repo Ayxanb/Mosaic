@@ -3,6 +3,7 @@
 // Per-component storage policy (Archetype SoA vs Sparse/DontFragment),
 // lazy change-tracking wrapper Mut<T>, and query filter tags.
 
+#include <atomic>
 #include <type_traits>
 
 #include <mosaic/base/defines.hpp>
@@ -45,6 +46,23 @@ template <typename T> consteval StorageMode ComponentStorageMode() noexcept {
     return true;
   return static_cast<i32>(tick - since_tick) > 0;
 }
+
+namespace detail {
+
+/// Atomically advances `target` to `tick` if `tick` is strictly newer.
+inline void UpdateMaxChangedTick(std::atomic<u32> &target, u32 tick) noexcept {
+  if (tick == 0u)
+    return;
+  u32 cur = target.load(std::memory_order_acquire);
+  while (cur == 0u || IsTickNewer(tick, cur)) {
+    if (target.compare_exchange_weak(cur, tick, std::memory_order_release,
+                                     std::memory_order_acquire)) {
+      return;
+    }
+  }
+}
+
+} // namespace detail
 
 /// The following change tick, skipping 0.
 [[nodiscard]] constexpr u32 NextChangeTick(u32 tick) noexcept {

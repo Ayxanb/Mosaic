@@ -41,6 +41,9 @@ struct SelectedMesh {
   glm::mat4 model{1.0f};
 };
 
+/// One of the eight corners of the mesh's bounding box, in the mesh's space.
+[[nodiscard]] glm::vec3 BoxCorner(const gfx_3d::GpuMesh &mesh, int corner) noexcept;
+
 struct OutlineStyle {
   glm::vec4 color{};
   f32 width = 2.0f; ///< Pixels.

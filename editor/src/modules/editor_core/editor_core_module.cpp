@@ -57,10 +57,8 @@ namespace {
 [[nodiscard]] VoidResult UseAsStartupScene(App &app) {
   const std::string path = OpenSceneInProject(app);
   MOSAIC_TRY(SetStartupScene(*app.Query<ProjectManager>(), path));
-  if (auto *notices = app.Query<Notifications>()) {
-    notices->Post("project.startup_scene", NoticeLevel::Info, "The project now begins with " + path,
-                  "Outside of the editor, once its program is built again.");
-  }
+  PostNotice(app, "project.startup_scene", NoticeLevel::Info, "The project now begins with " + path,
+             "Outside of the editor, once its program is built again.");
   return {};
 }
 
@@ -217,57 +215,25 @@ namespace {
   return AddFileCommands(commands);
 }
 
-// Removes those of the module's resources that it registered, newest first.
-void Remove(App &app, int count) {
-  if (count > 14) {
-    app.RemoveResource<Recovery>();
-  }
-  if (count > 13) {
-    app.RemoveResource<CodeEditorService>();
-  }
-  if (count > 12) {
-    if (auto *logs = app.Query<LogStore>()) {
-      logs->Detach();
-    }
-    app.RemoveResource<LogStore>();
-  }
-  if (count > 11) {
-    app.RemoveResource<EntityClipboard>();
-  }
-  if (count > 10) {
-    app.Unprovide<ecs::EcsRuntime>();
-  }
-  if (count > 9) {
-    app.RemoveResource<AssetList>();
-    app.RemoveResource<AssetHooks>();
-  }
-  if (count > 8) {
-    app.RemoveResource<FileActions>();
-  }
-  if (count > 7) {
-    app.RemoveResource<UnsavedChanges>();
-  }
-  if (count > 6) {
-    app.RemoveResource<AssetPreview>();
-  }
-  if (count > 5) {
-    app.RemoveResource<SceneDocument>();
-  }
-  if (count > 4) {
-    app.RemoveResource<CommandRegistry>();
-  }
-  if (count > 3) {
-    app.RemoveResource<UndoStack>();
-  }
-  if (count > 2) {
-    app.RemoveResource<SelectionService>();
-  }
-  if (count > 1) {
-    app.RemoveResource<EntityDirectory>();
-  }
-  if (count > 0) {
-    app.RemoveResource<serialize::TypeRegistry>();
-  }
+// In reverse order of registration; what was not registered is skipped.
+VoidResult Deactivate(App &app) {
+  app.RemoveResource<Recovery>();
+  app.RemoveResource<CodeEditorService>();
+  app.RemoveResource<LogStore>();
+  app.RemoveResource<EntityClipboard>();
+  app.Unprovide<ecs::EcsRuntime>();
+  app.RemoveResource<AssetHooks>();
+  app.RemoveResource<AssetList>();
+  app.RemoveResource<FileActions>();
+  app.RemoveResource<UnsavedChanges>();
+  app.RemoveResource<AssetPreview>();
+  app.RemoveResource<SceneDocument>();
+  app.RemoveResource<CommandRegistry>();
+  app.RemoveResource<UndoStack>();
+  app.RemoveResource<SelectionService>();
+  app.RemoveResource<EntityDirectory>();
+  app.RemoveResource<serialize::TypeRegistry>();
+  return {};
 }
 
 VoidResult Activate(App &app) {
@@ -275,41 +241,25 @@ VoidResult Activate(App &app) {
     return std::unexpected(
         Error{ErrorCategory::InvalidArgument, "editor.core needs a ProjectManager on the App"});
   }
-  int count = 0;
-  const auto registered = [&]() -> VoidResult {
+  VoidResult registered = [&]() -> VoidResult {
     MOSAIC_TRY_ASSIGN(auto *types, app.EmplaceResource<serialize::TypeRegistry>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *directory, app.EmplaceResource<EntityDirectory>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *selection, app.EmplaceResource<SelectionService>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *undo, app.EmplaceResource<UndoStack>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *commands, app.EmplaceResource<CommandRegistry>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *scene,
                       app.EmplaceResource<SceneDocument>(*types, *directory, *selection, *undo));
-    ++count;
     MOSAIC_TRY(app.EmplaceResource<AssetPreview>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *unsaved, app.EmplaceResource<UnsavedChanges>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *files, app.EmplaceResource<FileActions>(app));
-    ++count;
     MOSAIC_TRY(app.EmplaceResource<AssetList>());
     MOSAIC_TRY(app.EmplaceResource<AssetHooks>());
-    ++count;
     MOSAIC_TRY(app.Provide<ecs::EcsRuntime>(&scene->Runtime()));
-    ++count;
     MOSAIC_TRY(app.EmplaceResource<EntityClipboard>());
-    ++count;
     MOSAIC_TRY_ASSIGN(auto *logs, app.EmplaceResource<LogStore>());
     logs->Attach();
-    ++count;
     MOSAIC_TRY(app.EmplaceResource<CodeEditorService>());
-    ++count;
     MOSAIC_TRY(app.EmplaceResource<Recovery>(app));
-    ++count;
     MOSAIC_TRY(unsaved->Add(
         {.id = "scene",
          .title = [scene] { return scene->Title(); },
@@ -326,14 +276,9 @@ VoidResult Activate(App &app) {
     return AddCommands(*commands);
   }();
   if (!registered) {
-    Remove(app, count);
+    (void)Deactivate(app);
   }
   return registered;
-}
-
-VoidResult Deactivate(App &app) {
-  Remove(app, 15);
-  return {};
 }
 
 } // namespace

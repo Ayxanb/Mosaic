@@ -30,10 +30,6 @@ VoidResult Activate(App &app) {
         Error{ErrorCategory::InvalidArgument,
               "editor.ai_debug needs editor.core and the host's services on the App"});
   }
-  if (panels->FindPanel(kTreePanel) != nullptr) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the behavior tree panel already exists"});
-  }
   MOSAIC_TRY_ASSIGN(BehaviorTreePanel *const tree, app.EmplaceResource<BehaviorTreePanel>(app));
   const VoidResult added = panels->AddPanel({.id = kTreePanel,
                                              .title = "Behavior Tree",

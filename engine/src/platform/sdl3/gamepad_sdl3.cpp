@@ -4,17 +4,20 @@
 
 #include <algorithm>
 #include <cstring>
+#include <iterator>
 
 namespace mosaic::input {
 
 namespace {
 
+using PadButtons = bool[static_cast<u32>(GamepadButton::MAX_BUTTONS)];
+
 struct PadSlot {
   SDL_Gamepad *handle = nullptr;
   SDL_JoystickID id = 0;
   bool connected = false;
-  bool buttons[static_cast<u32>(GamepadButton::MAX_BUTTONS)]{};
-  bool prev_buttons[static_cast<u32>(GamepadButton::MAX_BUTTONS)]{};
+  PadButtons buttons{};
+  PadButtons prev_buttons{};
   f32 axes[static_cast<u32>(GamepadAxis::MAX_AXES)]{};
 };
 
@@ -29,26 +32,36 @@ Uint16 ToRumbleU16(f32 v) noexcept {
   return static_cast<Uint16>(v * 65535.0f);
 }
 
+/* Puts the controller in the first free slot, if there is one. */
+void OpenPad(SDL_JoystickID id) {
+  for (PadSlot &pad : g_pads) {
+    if (!pad.handle) {
+      if (SDL_Gamepad *gamepad = SDL_OpenGamepad(id))
+        pad = {.handle = gamepad, .id = id, .connected = true};
+      return;
+    }
+  }
+}
+
+/* The slot of a connected controller, or null. */
+PadSlot *Connected(u32 index) noexcept {
+  return index < MAX_GAMEPADS && g_pads[index].connected ? &g_pads[index] : nullptr;
+}
+
+bool IsSet(const PadButtons &buttons, GamepadButton button) noexcept {
+  const u32 index = static_cast<u32>(button);
+  return index < std::size(buttons) && buttons[index];
+}
+
 void EnsureGamepadInit() {
   if (g_gamepad_inited)
     return;
   if (SDL_InitSubSystem(SDL_INIT_GAMEPAD)) {
     g_gamepad_inited = true;
     int count = 0;
-    SDL_JoystickID *ids = SDL_GetGamepads(&count);
-    if (ids) {
-      for (int i = 0; i < count; ++i) {
-        for (u32 slot = 0; slot < MAX_GAMEPADS; ++slot) {
-          if (!g_pads[slot].handle) {
-            if (SDL_Gamepad *gp = SDL_OpenGamepad(ids[i])) {
-              g_pads[slot].handle = gp;
-              g_pads[slot].id = ids[i];
-              g_pads[slot].connected = true;
-            }
-            break;
-          }
-        }
-      }
+    if (SDL_JoystickID *ids = SDL_GetGamepads(&count)) {
+      for (int i = 0; i < count; ++i)
+        OpenPad(ids[i]);
       SDL_free(ids);
     }
   }
@@ -64,20 +77,9 @@ namespace detail {
 
 void OnSdlGamepadAdded(u32 instance_id) {
   EnsureGamepadInit();
-  for (u32 i = 0; i < MAX_GAMEPADS; ++i) {
-    if (g_pads[i].id == instance_id && g_pads[i].handle)
-      return;
-  }
-  for (u32 i = 0; i < MAX_GAMEPADS; ++i) {
-    if (!g_pads[i].handle) {
-      if (SDL_Gamepad *gp = SDL_OpenGamepad(instance_id)) {
-        g_pads[i].handle = gp;
-        g_pads[i].id = instance_id;
-        g_pads[i].connected = true;
-      }
-      return;
-    }
-  }
+  /* The first call opens every controller, this one included. */
+  if (!std::ranges::contains(g_pads, instance_id, &PadSlot::id))
+    OpenPad(instance_id);
 }
 
 void ShutdownGamepads() {
@@ -92,12 +94,10 @@ void ShutdownGamepads() {
 }
 
 void OnSdlGamepadRemoved(u32 instance_id) {
-  for (u32 i = 0; i < MAX_GAMEPADS; ++i) {
-    if (g_pads[i].id == instance_id && g_pads[i].handle) {
-      SDL_CloseGamepad(g_pads[i].handle);
-      g_pads[i] = PadSlot{};
-      return;
-    }
+  const auto pad = std::ranges::find(g_pads, instance_id, &PadSlot::id);
+  if (pad != std::end(g_pads)) {
+    SDL_CloseGamepad(pad->handle);
+    *pad = PadSlot{};
   }
 }
 
@@ -109,15 +109,9 @@ void UpdateGamepads() {
     return;
   SDL_UpdateGamepads();
 
-  for (u32 i = 0; i < MAX_GAMEPADS; ++i) {
-    PadSlot &slot = g_pads[i];
+  for (PadSlot &slot : g_pads) {
     std::memcpy(slot.prev_buttons, slot.buttons, sizeof(slot.buttons));
-    if (!slot.handle) {
-      slot.connected = false;
-      std::memset(slot.buttons, 0, sizeof(slot.buttons));
-      continue;
-    }
-    slot.connected = SDL_GamepadConnected(slot.handle);
+    slot.connected = slot.handle && SDL_GamepadConnected(slot.handle);
     if (!slot.connected) {
       std::memset(slot.buttons, 0, sizeof(slot.buttons));
       std::memset(slot.axes, 0, sizeof(slot.axes));
@@ -158,55 +152,46 @@ void UpdateGamepads() {
   }
 }
 
-bool GamepadConnected(u32 pad) { return pad < MAX_GAMEPADS && g_pads[pad].connected; }
+bool GamepadConnected(u32 pad) { return Connected(pad) != nullptr; }
 
 bool GamepadButtonDown(u32 pad, GamepadButton b) {
-  const u32 idx = static_cast<u32>(b);
-  return pad < MAX_GAMEPADS && idx < static_cast<u32>(GamepadButton::MAX_BUTTONS) &&
-         g_pads[pad].connected && g_pads[pad].buttons[idx];
+  const PadSlot *slot = Connected(pad);
+  return slot && IsSet(slot->buttons, b);
 }
 
 bool GamepadButtonPressed(u32 index, GamepadButton btn) {
-  const u32 idx = static_cast<u32>(btn);
-  return index < MAX_GAMEPADS && idx < static_cast<u32>(GamepadButton::MAX_BUTTONS) &&
-         g_pads[index].connected && g_pads[index].buttons[idx] && !g_pads[index].prev_buttons[idx];
+  const PadSlot *slot = Connected(index);
+  return slot && IsSet(slot->buttons, btn) && !IsSet(slot->prev_buttons, btn);
 }
 
 bool GamepadButtonReleased(u32 index, GamepadButton btn) {
-  const u32 idx = static_cast<u32>(btn);
-  return index < MAX_GAMEPADS && idx < static_cast<u32>(GamepadButton::MAX_BUTTONS) &&
-         g_pads[index].connected && !g_pads[index].buttons[idx] && g_pads[index].prev_buttons[idx];
+  const PadSlot *slot = Connected(index);
+  return slot && !IsSet(slot->buttons, btn) && IsSet(slot->prev_buttons, btn);
 }
 
 f32 RawGamepadAxisValue(u32 pad, GamepadAxis a) { return GamepadAxisValue(pad, a); }
 
 f32 GamepadAxisValue(u32 pad, GamepadAxis a) {
-  const u32 idx = static_cast<u32>(a);
-  if (pad >= MAX_GAMEPADS || idx >= static_cast<u32>(GamepadAxis::MAX_AXES) ||
-      !g_pads[pad].connected)
-    return 0.0f;
-  return g_pads[pad].axes[idx];
+  const PadSlot *slot = Connected(pad);
+  const u32 axis = static_cast<u32>(a);
+  return slot && axis < std::size(slot->axes) ? slot->axes[axis] : 0.0f;
 }
 
 bool GamepadRumble(u32 index, f32 low_freq, f32 high_freq, u32 duration_ms) {
-  if (index >= MAX_GAMEPADS || !g_pads[index].connected || !g_pads[index].handle) {
-    return false;
-  }
-  return SDL_RumbleGamepad(g_pads[index].handle, ToRumbleU16(low_freq), ToRumbleU16(high_freq),
-                           static_cast<Uint32>(duration_ms));
+  const PadSlot *slot = Connected(index);
+  return slot && SDL_RumbleGamepad(slot->handle, ToRumbleU16(low_freq), ToRumbleU16(high_freq),
+                                   duration_ms);
 }
 
 bool GamepadRumbleTriggers(u32 index, f32 left, f32 right, u32 duration_ms) {
-  if (index >= MAX_GAMEPADS || !g_pads[index].connected || !g_pads[index].handle) {
-    return false;
-  }
-  return SDL_RumbleGamepadTriggers(g_pads[index].handle, ToRumbleU16(left), ToRumbleU16(right),
-                                   static_cast<Uint32>(duration_ms));
+  const PadSlot *slot = Connected(index);
+  return slot && SDL_RumbleGamepadTriggers(slot->handle, ToRumbleU16(left), ToRumbleU16(right),
+                                           duration_ms);
 }
 
 u32 PrimaryGamepad() {
   for (u32 i = 0; i < MAX_GAMEPADS; ++i) {
-    if (g_pads[i].connected)
+    if (Connected(i))
       return i;
   }
   return 0;

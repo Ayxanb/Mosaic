@@ -1,9 +1,11 @@
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <deque>
 #include <mutex>
 #include <shared_mutex>
+#include <span>
 #include <variant>
 #include <vector>
 
@@ -17,6 +19,23 @@ inline std::unexpected<Error> Invalid(std::string_view message) {
 inline std::unexpected<Error> Failure(std::string_view message) {
   return std::unexpected(Error{ErrorCategory::DeviceFailure, std::string(message)});
 }
+
+/* `count` elements that live on the stack up to N of them. */
+template <typename T, size_t N> class Scratch {
+public:
+  explicit Scratch(size_t count) : count_(count) {
+    if (count > N)
+      large_.resize(count);
+  }
+  [[nodiscard]] T *data() noexcept { return large_.empty() ? small_.data() : large_.data(); }
+  [[nodiscard]] T &operator[](size_t index) noexcept { return data()[index]; }
+  operator std::span<const T>() noexcept { return {data(), count_}; }
+
+private:
+  std::array<T, N> small_; /* left uninitialized: recording runs through here */
+  std::vector<T> large_;
+  size_t count_;
+};
 
 template <typename Enum> constexpr bool Has(Enum value, Enum bit) { return (value & bit) == bit; }
 
@@ -136,24 +155,9 @@ public:
   virtual VoidResult SyncMapped(NativeObject &, u64, u64, bool flush) = 0;
   virtual Result<std::unique_ptr<NativeEncoder>> Begin(QueueType) = 0;
   virtual VoidResult Record(NativeEncoder &, const Operation &, std::span<NativeObject *const>) = 0;
-  virtual VoidResult Submit(QueueType, NativeEncoder *, u64, std::span<const NativeWait>,
-                            NativeObject *) = 0;
-  virtual VoidResult SubmitBatch(QueueType queue, std::span<NativeEncoder *const> encoders,
-                                 u64 value, std::span<const NativeWait> waits, NativeObject *wsi) {
-    if (encoders.empty())
-      return Submit(queue, nullptr, value, waits, wsi);
-    if (encoders.size() == 1)
-      return Submit(queue, encoders[0], value, waits, wsi);
-    for (size_t i = 0; i < encoders.size(); ++i) {
-      const bool first = (i == 0);
-      const bool last = (i + 1 == encoders.size());
-      if (auto r = Submit(queue, encoders[i], last ? value : 0,
-                          first ? waits : std::span<const NativeWait>{}, last ? wsi : nullptr);
-          !r)
-        return r;
-    }
-    return {};
-  }
+  /* `waits` has at most one entry for each queue. */
+  virtual VoidResult Submit(QueueType, std::span<NativeEncoder *const>, u64 value,
+                            std::span<const NativeWait> waits, NativeObject *swapchain) = 0;
   virtual Result<u64> Query(QueueType) = 0;
   virtual Result<bool> Wait(QueueType, u64, u64) = 0;
   virtual VoidResult Drain() = 0;
@@ -278,11 +282,9 @@ struct MOSAIC_RHI_API DeviceState {
   }
   void MarkLost() {
     const bool first = !lost.exchange(true, std::memory_order_acq_rel);
-    if (backend) {
-      backend->device_lost.store(true, std::memory_order_relaxed);
-      if (first)
-        backend->OnDeviceLost();
-    }
+    backend->device_lost.store(true, std::memory_order_relaxed);
+    if (first)
+      backend->OnDeviceLost();
   }
   template <typename T> Result<T> Observe(Result<T> result) {
     if (!result && result.error().category == ErrorCategory::DeviceLost)
@@ -296,9 +298,8 @@ struct MOSAIC_RHI_API DeviceState {
                        bool publish_live = true);
   VoidResult Retire(u32 slot);
   VoidResult Collect();
-  Result<TimelinePoint> Submit(QueueType, struct EncoderState *, const SubmitDesc &);
-  Result<TimelinePoint> SubmitBatch(QueueType, std::span<struct EncoderState *const>,
-                                    const SubmitDesc &);
+  Result<TimelinePoint> Submit(QueueType, std::span<struct EncoderState *const>,
+                               const SubmitDesc &);
   Result<u32> Create(ResourceKind, const CreateInfo &, ResourceInfo, u64 heap = 0, u64 offset = 0);
   Slot *LookupAcquisition(const Acquisition &);
   void InvalidateAcquisition(Slot &);
@@ -331,8 +332,6 @@ struct MOSAIC_RHI_API EncoderState {
     const size_t word = slot >> 6;
     return word < pinned_bits.size() && (pinned_bits[word] & (u64{1} << (slot & 63u))) != 0;
   }
-  Result<Resolved> Resolve(Reference);
-  void Pin(u32 slot);
   Result<Resolved> AcquirePin(Reference);
   void RollbackPins(size_t target_size) noexcept;
   VoidResult Record(const Operation &, std::span<const Reference> = {});

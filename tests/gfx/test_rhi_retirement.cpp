@@ -34,8 +34,8 @@ public:
   VoidResult Record(NativeEncoder &, const Operation &, std::span<NativeObject *const>) override {
     return {};
   }
-  VoidResult Submit(QueueType queue, NativeEncoder *, u64 value, std::span<const NativeWait>,
-                    NativeObject *) override {
+  VoidResult Submit(QueueType queue, std::span<NativeEncoder *const>, u64 value,
+                    std::span<const NativeWait>, NativeObject *) override {
     if (fail_submit)
       return std::unexpected(Error{ErrorCategory::DeviceLost, "Injected submit failure"});
     if (on_submit)
@@ -78,7 +78,7 @@ TEST_CASE("RHI retirement waits for every physical queue and exhausts a "
   for (const auto queue : {QueueType::Compute, QueueType::Graphics}) {
     EncoderState encoder(device, queue, std::make_unique<NativeEncoder>());
     REQUIRE(encoder.Use({bits, ResourceKind::Buffer}));
-    REQUIRE(device.Submit(queue, &encoder, {}));
+    REQUIRE(device.Submit(queue, std::array{&encoder}, {}));
   }
   REQUIRE(device.Retire(*slot));
   CHECK(device.Lookup(bits, ResourceKind::Buffer) == nullptr);
@@ -97,12 +97,12 @@ TEST_CASE("RHI latches device loss without publishing an unsubmitted point") {
   auto mock = std::make_unique<DelayedBackend>();
   mock->fail_submit = true;
   DeviceState device(std::move(mock), 2);
-  auto result = device.Submit(QueueType::Graphics, nullptr, {});
+  auto result = device.Submit(QueueType::Graphics, {}, {});
   REQUIRE_FALSE(result);
   CHECK(result.error().category == ErrorCategory::DeviceLost);
   CHECK(device.issued[QueueIndex(QueueType::Graphics)] == 0);
   CHECK(device.lost.load());
-  result = device.Submit(QueueType::Compute, nullptr, {});
+  result = device.Submit(QueueType::Compute, {}, {});
   REQUIRE_FALSE(result);
   CHECK(result.error().category == ErrorCategory::DeviceLost);
 }
@@ -114,7 +114,7 @@ TEST_CASE("RHI collection during a submission accepts the value being submitted"
   const size_t graphics = QueueIndex(QueueType::Graphics);
 
   /* An unfinished submission makes Collect ask the backend. */
-  REQUIRE(device.Submit(QueueType::Graphics, nullptr, {}));
+  REQUIRE(device.Submit(QueueType::Graphics, {}, {}));
 
   /* The GPU finishes, and another thread collects, before Submit has returned. */
   bool collected = false;
@@ -123,7 +123,7 @@ TEST_CASE("RHI collection during a submission accepts the value being submitted"
     std::unique_lock lock(device.mutex);
     collected = device.Collect().has_value();
   };
-  const auto point = device.Submit(QueueType::Graphics, nullptr, {});
+  const auto point = device.Submit(QueueType::Graphics, {}, {});
   CHECK(collected);
   REQUIRE(point);
   CHECK(point->value == 2u);
@@ -131,7 +131,7 @@ TEST_CASE("RHI collection during a submission accepts the value being submitted"
 
   /* A value that was never submitted still means a lost device. */
   native.on_submit = nullptr;
-  REQUIRE(device.Submit(QueueType::Graphics, nullptr, {}));
+  REQUIRE(device.Submit(QueueType::Graphics, {}, {}));
   native.completed[graphics] = 4u;
   std::unique_lock lock(device.mutex);
   CHECK_FALSE(device.Collect());
@@ -191,7 +191,7 @@ TEST_CASE("RHI encoder pins resources in O(1) with atomic deduplication "
     CHECK(device.slots[idx].pins.load(std::memory_order_acquire) == kThreads);
 
   /* Submitting the first encoder clears its references and bitset. */
-  REQUIRE(device.Submit(QueueType::Graphics, encoders[0].get(), {}));
+  REQUIRE(device.Submit(QueueType::Graphics, std::array{encoders[0].get()}, {}));
   CHECK(encoders[0]->references.empty());
   CHECK(encoders[0]->pinned_bits.empty());
   for (u32 idx : slot_indices)
@@ -233,7 +233,7 @@ TEST_CASE("RHI retirement defers destruction while pinned by an active encoder "
   {
     EncoderState xfer_encoder(device, QueueType::Transfer, std::make_unique<NativeEncoder>());
     REQUIRE(xfer_encoder.Use({bits_b, ResourceKind::Buffer}));
-    REQUIRE(device.Submit(QueueType::Transfer, &xfer_encoder, {}));
+    REQUIRE(device.Submit(QueueType::Transfer, std::array{&xfer_encoder}, {}));
   }
   REQUIRE(device.Retire(*slot_b));
   REQUIRE(device.Collect());

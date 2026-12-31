@@ -29,8 +29,8 @@ public:
   LogStore &operator=(const LogStore &) = delete;
   ~LogStore() override;
 
+  /// Receives log lines from now on, until destroyed.
   void Attach();
-  void Detach();
 
   void Write(logging::Priority priority, std::string_view formatted_line) override;
   void Clear();
@@ -43,7 +43,6 @@ public:
     return error_count_.load(std::memory_order_relaxed);
   }
   [[nodiscard]] u64 Revision() const noexcept { return revision_.load(std::memory_order_acquire); }
-  [[nodiscard]] size_t Size() const noexcept { return size_.load(std::memory_order_relaxed); }
 
 private:
   mutable std::mutex mutex_{};
@@ -52,8 +51,6 @@ private:
   std::atomic<u32> warn_count_{0u};
   std::atomic<u32> error_count_{0u};
   std::atomic<u64> revision_{0u};
-  std::atomic<size_t> size_{0u};
-  bool attached_ = false;
 };
 
 } // namespace mosaic::editor

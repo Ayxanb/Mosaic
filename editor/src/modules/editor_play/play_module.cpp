@@ -217,11 +217,6 @@ VoidResult Activate(App &app) {
     return std::unexpected(
         Error{ErrorCategory::InvalidArgument, "editor.play needs editor.core on the App"});
   }
-  // Nothing of another owner may be taken away if a name is in use.
-  if (std::ranges::any_of(kCommands, [&](const char *id) { return commands->Find(id); })) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the commands of play mode already exist"});
-  }
   const auto added = [&]() -> VoidResult {
     MOSAIC_TRY(app.EmplaceResource<PlaySession>(app));
     MOSAIC_TRY_ASSIGN(GameLibrary *const game, app.EmplaceResource<GameLibrary>(app));

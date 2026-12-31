@@ -89,16 +89,13 @@ public:
   /// The user's choices as a document for ApplyKeymap.
   [[nodiscard]] std::string UserKeymap() const;
 
-  /// The panel with the focus sets what it replaces, and takes it back with an empty span when it
+  /// The panel with the focus sets what it replaces, and takes it back with ClearFocused when it
   /// loses the focus or is no longer drawn. The entries must outlive that.
-  void SetFocused(std::span<const FocusedCommand> commands) noexcept {
-    SetFocused(nullptr, commands);
-  }
-  /// Owner-keyed variant so one panel cannot clear another panel's focused commands.
   void SetFocused(const void *owner, std::span<const FocusedCommand> commands) noexcept {
-    focused_owner_ = commands.empty() ? nullptr : owner;
+    focused_owner_ = owner;
     focused_ = commands;
   }
+  /// Does nothing once another panel has set its own.
   void ClearFocused(const void *owner) noexcept {
     if (focused_owner_ == owner) {
       focused_owner_ = nullptr;
@@ -118,8 +115,9 @@ private:
     std::string id{};
     std::optional<KeyChord> shortcut{};
   };
-  std::vector<CommandDesc> commands_{};
   [[nodiscard]] const FocusedCommand *FindFocused(std::string_view id) const noexcept;
+
+  std::vector<CommandDesc> commands_{};
 
   std::vector<Override> shipped_{};
   std::vector<Override> overrides_{}; // the user's

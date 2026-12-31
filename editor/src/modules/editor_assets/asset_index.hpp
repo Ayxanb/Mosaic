@@ -38,6 +38,7 @@ struct AssetIndex {
 [[nodiscard]] Result<AssetIndex> ScanAssets(std::vector<ProjectPack> packs);
 
 /// Mounts `packs` as ProjectManager does, later ones above earlier ones.
+[[nodiscard]] VoidResult MountPacks(Assets &assets, std::span<const ProjectPack> packs);
 [[nodiscard]] Result<std::shared_ptr<const Assets>> MountPacks(std::span<const ProjectPack> packs);
 
 /// The file of a virtual path; null when the index has none.

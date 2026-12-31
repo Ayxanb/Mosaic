@@ -14,10 +14,8 @@ mosaic::VoidResult PumpInput(mosaic::App &app) {
   /* RuntimeHost polls window events and rolls keyboard/mouse state over just
    * before the Input stage, so this runs once per frame on fresh state. */
   mosaic::input::UpdateGamepads();
-  if (auto *actions = app.Query<mosaic::input::ActionMap>()) {
-    const f32 dt = static_cast<f32>(app.LastDeltaSeconds());
-    actions->UpdateActions(dt > 0.0f ? dt : 0.0f);
-  }
+  if (auto *actions = app.Query<mosaic::input::ActionMap>())
+    actions->UpdateActions(static_cast<f32>(app.LastDeltaSeconds()));
   return {};
 }
 

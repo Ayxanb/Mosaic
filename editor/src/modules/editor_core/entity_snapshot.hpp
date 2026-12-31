@@ -76,7 +76,6 @@ enum class Scope { Copy, Delete };
 /// InvalidArgument when `ids` is empty or one of them does not exist.
 [[nodiscard]] Result<std::vector<ecs::Entity>> TopLevel(const EditContext &ctx,
                                                         std::span<const EditId> ids);
-[[nodiscard]] ecs::Entity ParentOf(const ecs::World &world, ecs::Entity entity);
 [[nodiscard]] std::vector<ecs::Entity> ChildrenOf(const ecs::World &world, ecs::Entity entity);
 /// Makes `children`, in this order, the head of the child list of `parent`.
 void OrderChildren(ecs::World &world, ecs::Entity parent, std::span<const ecs::Entity> children);

@@ -15,6 +15,7 @@
 
 #include "modules/editor_core/disk_version.hpp"
 #include "modules/editor_core/entity_snapshot.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -53,7 +54,7 @@ void CatchUp(ecs::World &world, const ecs::World &other) {
 [[nodiscard]] std::vector<ecs::Entity> RootsOf(const ecs::World &world) {
   std::vector<ecs::Entity> roots;
   for (const ecs::Entity entity : world.Entities()) {
-    if (!detail::ParentOf(world, entity).IsValid()) {
+    if (!ParentOf(world, entity).IsValid()) {
       roots.push_back(entity);
     }
   }
@@ -146,8 +147,6 @@ VoidResult SceneDocument::RestoreCopy(std::string_view file, std::string_view pa
   return {};
 }
 
-bool SceneDocument::IsOutdated() const { return !path_.empty() && HashFile(path_) != on_disk_; }
-
 VoidResult SceneDocument::BeginPlay(std::function<void()> on_end) {
   if (edited_) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "the scene is already playing"});
@@ -197,8 +196,7 @@ std::string SceneDocument::Title() const {
   if (path_.empty()) {
     return "Untitled";
   }
-  const auto stem = PathFromUtf8<std::filesystem::path>(path_).stem().u8string();
-  std::string title(stem.begin(), stem.end());
+  std::string title = Utf8(PathFromUtf8<std::filesystem::path>(path_).stem());
   if (title.ends_with(".scene")) {
     title.resize(title.size() - 6u);
   }

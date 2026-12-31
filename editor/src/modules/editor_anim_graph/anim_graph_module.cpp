@@ -47,10 +47,6 @@ VoidResult Activate(App &app) {
         Error{ErrorCategory::InvalidArgument,
               "editor.anim_graph needs editor.core and the host's services on the App"});
   }
-  if (panels->FindPanel(kGraphPanel) != nullptr) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the animation graph panel already exists"});
-  }
   MOSAIC_TRY_ASSIGN(AnimGraphPanel *const graph, app.EmplaceResource<AnimGraphPanel>(app));
   const auto added = [&]() -> VoidResult {
     MOSAIC_TRY(panels->AddPanel({.id = kGraphPanel,

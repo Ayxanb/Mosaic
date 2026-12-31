@@ -72,12 +72,6 @@ VoidResult Activate(App &app) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                  "editor.outliner needs editor.core and a UiRegistry on the App"});
   }
-  // Nothing of another owner may be taken away if a name is in use.
-  if (panels->FindPanel(kPanel) != nullptr ||
-      std::ranges::any_of(kCommands, [&](const char *id) { return commands->Find(id); })) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the outliner's panel or commands already exist"});
-  }
   MOSAIC_TRY_ASSIGN(OutlinerPanel *const panel,
                     app.EmplaceResource<OutlinerPanel>(
                         EditContext{*document, *directory, *selection, *types}, *undo, *commands));

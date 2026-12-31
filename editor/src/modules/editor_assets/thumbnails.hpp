@@ -13,6 +13,7 @@
 #include "modules/editor_assets/asset_library.hpp"
 #include "modules/editor_assets/byte_cache.hpp"
 #include "modules/editor_assets/mesh_view.hpp"
+#include "modules/editor_core/asset_hooks.hpp"
 
 namespace mosaic::editor {
 
@@ -30,14 +31,9 @@ public:
   Thumbnails &operator=(const Thumbnails &) = delete;
   ~Thumbnails();
 
-  /// What to show for a texture or mesh file, if it is there: a bindless slot with its size in
-  /// pixels. Asking for a file that has none yet starts reading it; a file no longer asked for in a
-  /// frame is not read.
-  struct Image {
-    u32 slot = 0u;
-    u32 width = 0u;
-    u32 height = 0u;
-  };
+  using Image = AssetHooks::Image;
+  /// What to show for a texture or mesh file, if it is there. Asking for a file that has none yet
+  /// starts reading it; a file no longer asked for in a frame is not read.
   [[nodiscard]] std::optional<Image> Want(const AssetSnapshot &snapshot, const AssetFile &file);
   /// Call once per frame after the Want calls, between BeginFrame and EndFrame. Flushes the
   /// uploads.
@@ -64,7 +60,6 @@ private:
 
   void Store(const std::string &path, const Entry &entry, u64 bytes);
   void Fail(const std::string &path);
-  void Upload(gfx::FrameBuilder &frame);
   [[nodiscard]] VoidResult RenderMesh(gfx::FrameBuilder &frame, const std::string &path,
                                       const MeshData &data, const glm::vec3 &background);
   void Release(const Entry &entry);

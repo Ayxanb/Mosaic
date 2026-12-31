@@ -43,12 +43,10 @@ struct DetectedCodeEditor {
 /// Probes common install locations and PATH for known code editors.
 [[nodiscard]] std::vector<DetectedCodeEditor> DetectInstalledCodeEditors();
 
-/// Returns smart default CLI argument templates for opening a file (supports {project}, {file},
-/// {line}).
+/// Argument templates for opening a file, for ExpandEditorArgs.
 [[nodiscard]] std::vector<std::string> DefaultFileArgsForEditor(std::string_view executable);
 
-/// Returns smart default CLI argument templates for opening a project directory (supports
-/// {project}).
+/// Argument templates for opening a project directory, for ExpandEditorArgs.
 [[nodiscard]] std::vector<std::string> DefaultProjectArgsForEditor(std::string_view executable);
 
 /// Substitutes {project}, {file}, and {line} in `tmpl`. Arguments equal to "{project}" are omitted
@@ -67,8 +65,6 @@ struct DetectedCodeEditor {
 class CodeEditorService {
 public:
   using LauncherFn = std::function<VoidResult(const platform::ProcessDesc &)>;
-
-  CodeEditorService() = default;
 
   /// Sets the JSON settings file and loads existing preferences if present.
   [[nodiscard]] VoidResult SetSettingsFile(std::string file);

@@ -9,6 +9,7 @@
 
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -20,10 +21,6 @@ MOSAIC_LOG_CATEGORY(LogPlay, "Play", ::mosaic::logging::Priority::Info);
 constexpr f64 kDefaultStep = 1.0 / 60.0;
 
 [[nodiscard]] SceneDocument &Document(App &app) { return *app.Query<SceneDocument>(); }
-
-[[nodiscard]] Error NotPaused() {
-  return Error{ErrorCategory::InvalidArgument, "the scene is not paused"};
-}
 
 } // namespace
 
@@ -54,7 +51,7 @@ void PlaySession::Stop() { Document(app_).EndPlay(); }
 VoidResult PlaySession::SetPaused(bool paused) {
   SceneDocument &document = Document(app_);
   if (document.Play() == PlayMode::Editing) {
-    return std::unexpected(Error{ErrorCategory::InvalidArgument, "the scene is not playing"});
+    return std::unexpected(Invalid("the scene is not playing"));
   }
   if (paused == (document.Play() == PlayMode::Paused)) {
     return {};
@@ -74,7 +71,7 @@ VoidResult PlaySession::SetPaused(bool paused) {
 VoidResult PlaySession::Step() {
   SceneDocument &document = Document(app_);
   if (document.Play() != PlayMode::Paused) {
-    return std::unexpected(NotPaused());
+    return std::unexpected(Invalid("the scene is not paused"));
   }
   MOSAIC_TRY(document.Runtime().AttachTo(app_));
   const f64 step = app_.FixedDeltaSeconds();

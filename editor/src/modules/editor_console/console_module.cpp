@@ -37,25 +37,19 @@ VoidResult Activate(App &app) {
         Error{ErrorCategory::InvalidArgument,
               "editor.console needs editor.core and the host's services on the App"});
   }
-  if (panels->FindPanel(kPanel) != nullptr) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the console panel already exists"});
-  }
   MOSAIC_TRY_ASSIGN(ConsolePanel *const panel, app.EmplaceResource<ConsolePanel>(app));
   const auto added = [&]() -> VoidResult {
     MOSAIC_TRY(panels->AddPanel({.id = kPanel,
                                  .title = "Console",
                                  .icon = ICON_LC_TERMINAL,
                                  .area = PanelArea::Bottom,
-                                 .draw = [panel](UiFrame &frame) { panel->Draw(frame); }}));
+                                 .draw = [panel](UiFrame &) { panel->Draw(); }}));
     return commands->Add({.id = kClearCommand,
                           .title = "Clear Console",
                           .category = "View",
                           .icon = ICON_LC_TRASH_2,
                           .run = [](App &running) -> VoidResult {
-                            if (auto *store = running.Query<LogStore>()) {
-                              store->Clear();
-                            }
+                            running.Query<LogStore>()->Clear();
                             return {};
                           }});
   }();

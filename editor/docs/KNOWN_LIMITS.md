@@ -1,7 +1,5 @@
 # Known Limits & Unverified Areas
 
-Engineering status notes for the Mosaic editor.
-
 ## Known Limits
 
 - OBJ and FBX models render white until a material is assigned when imported materials are not supplied by the asset.

@@ -51,10 +51,6 @@ struct ProjectConfig {
   std::string startup_scene{};
   std::vector<ProjectModuleEntry> modules{};
 
-  /// Relative subdirectory inside assets/ for asset kinds, or source_dir for AssetKind::Code.
-  [[nodiscard]] std::string &SubdirFor(AssetKind kind) noexcept;
-  [[nodiscard]] std::string_view SubdirFor(AssetKind kind) const noexcept;
-
   /// Virtual directory inside the project (e.g. "assets/scenes", or "src" for AssetKind::Code).
   [[nodiscard]] std::string AssetDirectory(AssetKind kind) const;
 
@@ -94,11 +90,12 @@ struct ProjectConfig {
 /// Loads <project_root>/.editor/project.json. A missing file returns default ProjectConfig{}.
 [[nodiscard]] Result<ProjectConfig> LoadProjectConfig(std::string_view project_root);
 
-/// Validates and atomically writes <project_root>/.editor/project.json.
+/// Atomically writes a valid config to <project_root>/.editor/project.json.
 [[nodiscard]] VoidResult SaveProjectConfig(std::string_view project_root,
                                            const ProjectConfig &config);
 
 /// Creates every configured asset directory inside assets/ as well as <source_dir>/.
-[[nodiscard]] VoidResult EnsureAssetDirectories(const ProjectManager &project);
+[[nodiscard]] VoidResult CreateAssetDirectories(std::string_view project_root,
+                                                const ProjectConfig &config);
 
 } // namespace mosaic::editor

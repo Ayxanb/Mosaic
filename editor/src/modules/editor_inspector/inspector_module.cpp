@@ -40,11 +40,6 @@ VoidResult Activate(App &app) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                  "editor.inspector needs editor.core and a UiRegistry on the App"});
   }
-  // Nothing of another owner may be taken away if a name is in use.
-  if (panels->FindPanel(kPanel) != nullptr || commands->Find(kAddCommand) != nullptr) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the inspector's panel or command already exists"});
-  }
   MOSAIC_TRY_ASSIGN(InspectorPanel *const panel,
                     app.EmplaceResource<InspectorPanel>(
                         EditContext{*document, *directory, *selection, *types}, *undo));

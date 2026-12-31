@@ -4,24 +4,14 @@
 #include <unordered_map>
 #include <utility>
 
+#include "modules/editor_core/util.hpp"
+
 namespace mosaic::editor {
 
 namespace {
 
 [[nodiscard]] constexpr char Lower(char c) noexcept {
   return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c;
-}
-
-[[nodiscard]] VoidResult Mount(Assets &assets, const ProjectPack &pack, i32 priority) {
-  const PackManifest &m = pack.manifest;
-  return pack.is_zip ? assets.MountZip(m.id, pack.path, priority, m.mount_prefix)
-                     : assets.MountDirectory(m.id, pack.path, priority, m.mount_prefix);
-}
-
-[[nodiscard]] std::string Slashes(std::string_view path) {
-  std::string out(path);
-  std::ranges::replace(out, '\\', '/');
-  return out;
 }
 
 [[nodiscard]] std::string Prefixed(const ProjectPack &pack, std::string_view path) {
@@ -86,12 +76,20 @@ Result<AssetIndex> ScanAssets(std::vector<ProjectPack> packs) {
   return index;
 }
 
-Result<std::shared_ptr<const Assets>> MountPacks(std::span<const ProjectPack> packs) {
-  auto assets = std::make_shared<Assets>();
+VoidResult MountPacks(Assets &assets, std::span<const ProjectPack> packs) {
   i32 priority = 0;
   for (const ProjectPack &pack : packs) {
-    MOSAIC_TRY(Mount(*assets, pack, priority++));
+    const PackManifest &m = pack.manifest;
+    MOSAIC_TRY(pack.is_zip ? assets.MountZip(m.id, pack.path, priority, m.mount_prefix)
+                           : assets.MountDirectory(m.id, pack.path, priority, m.mount_prefix));
+    ++priority;
   }
+  return {};
+}
+
+Result<std::shared_ptr<const Assets>> MountPacks(std::span<const ProjectPack> packs) {
+  auto assets = std::make_shared<Assets>();
+  MOSAIC_TRY(MountPacks(*assets, packs));
   return std::shared_ptr<const Assets>(std::move(assets));
 }
 
@@ -112,7 +110,7 @@ std::string DiskPath(const ProjectPack &pack, std::string_view virtual_path) {
 
 std::string VirtualPathOf(std::span<const ProjectPack> packs, std::string_view relative) {
   const auto base = std::ranges::find(packs, true, &ProjectPack::is_base);
-  const std::string path = Slashes(relative);
+  const std::string path = ForwardSlashes(relative);
   if (path == "*") {
     return path;
   }
@@ -123,9 +121,9 @@ std::string VirtualPathOf(std::span<const ProjectPack> packs, std::string_view r
     return Prefixed(*base, path);
   }
   // mods/<directory or .zip>/...
-  const std::string mod = Slashes(base->path) + "/" + path.substr(0u, path.find('/', 5u));
-  const auto pack =
-      std::ranges::find_if(packs, [&](const ProjectPack &p) { return Slashes(p.path) == mod; });
+  const std::string mod = ForwardSlashes(base->path) + "/" + path.substr(0u, path.find('/', 5u));
+  const auto pack = std::ranges::find_if(
+      packs, [&](const ProjectPack &p) { return ForwardSlashes(p.path) == mod; });
   if (pack == packs.end()) {
     return {};
   }

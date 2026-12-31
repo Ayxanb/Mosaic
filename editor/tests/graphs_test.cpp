@@ -542,7 +542,7 @@ TEST_CASE("renaming follows every reference") {
   Require(RenameMask(content.asset, 0u, "torso"));
   CHECK(content.asset.nodes[Find(content.asset, NodeKind::Additive)].mask == "torso");
   CHECK(content.asset.nodes[Find(content.asset, NodeKind::LayeredBlend)].layers[0].mask == "torso");
-  CHECK(FreeVariableName(content.asset, "turn") == "turn2");
+  CHECK(FreeName(content.asset.variables, "turn") == "turn2");
 }
 
 TEST_CASE("problems have a level and no false ones for nested graphs") {
@@ -804,13 +804,13 @@ TEST_CASE("the panel with the focus takes over commands") {
                                              }}};
   Require(commands.Run(app, "edit.undo"));
   CHECK(ran == "scene");
-  commands.SetFocused(focused);
+  commands.SetFocused(&focused, focused);
   Require(commands.Run(app, "edit.undo"));
   CHECK(ran == "graph");
   can = false;
   CHECK_FALSE(commands.IsEnabled(app, "edit.undo"));
   CHECK_FALSE(commands.Run(app, "edit.undo"));
-  commands.SetFocused({});
+  commands.ClearFocused(&focused);
   Require(commands.Run(app, "edit.undo"));
   CHECK(ran == "scene");
 }

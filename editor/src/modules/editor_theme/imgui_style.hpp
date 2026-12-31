@@ -1,7 +1,8 @@
 #pragma once
 
-#include <imgui.h>
+#include <cmath>
 
+#include <imgui.h>
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
 
@@ -27,6 +28,11 @@ struct EditorFonts {
 
 /// Sets every size and color of the current context's style from the tokens, at `ui_scale`.
 void ApplyEditorStyle(const ThemeTokens &tokens, f32 ui_scale);
+
+/// A length given at a UI scale of 1, in whole pixels of the current context's scale.
+[[nodiscard]] inline f32 Px(f32 at_scale_one) noexcept {
+  return std::round(at_scale_one * ImGui::GetStyle().FontScaleMain);
+}
 
 /// Draws the frosted card behind a floating window: blurred content, tinted surface and hairline
 /// border. Call first inside a window that has no background of its own.

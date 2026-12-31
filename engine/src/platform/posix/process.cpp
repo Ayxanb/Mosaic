@@ -124,6 +124,48 @@ struct Fd {
   return code;
 }
 
+[[nodiscard]] VoidResult SpawnDetached(const std::string &program,
+                                       const std::vector<std::string> &args,
+                                       const std::string &directory) {
+  pid_t pid = -1;
+  const int code = Spawn(pid, program, args, directory, -1);
+  if (code != 0)
+    return OsFail("cannot start " + program, code);
+  /* Reaps it without making the caller wait. */
+  std::thread([pid] {
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
+    }
+  }).detach();
+  return {};
+}
+
+/* Checks `desc`; returns the program with the path that the child has to use. */
+[[nodiscard]] Result<std::string> ProgramToStart(const ProcessDesc &desc) {
+  const auto has_nul = [](const std::string &text) { return text.find('\0') != std::string::npos; };
+  bool nul = has_nul(desc.program) || has_nul(desc.working_directory);
+  for (const std::string &arg : desc.args)
+    nul = nul || has_nul(arg);
+  if (nul)
+    return Fail(ErrorCategory::InvalidArgument, "process text contains NUL");
+  const auto dot = desc.program.rfind('.');
+  if (dot != std::string::npos) {
+    std::string extension = desc.program.substr(dot);
+    for (char &c : extension)
+      c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+    if (extension == ".bat" || extension == ".cmd")
+      return Fail(ErrorCategory::InvalidArgument, "batch files cannot be started");
+  }
+  std::error_code error;
+  std::string program = desc.program;
+  if (!desc.working_directory.empty()) {
+    if (!std::filesystem::is_directory(desc.working_directory, error))
+      return Fail(ErrorCategory::IoFailure, "no such directory: " + desc.working_directory);
+    /* The child changes directory first; keep a relative path relative to the caller. */
+    if (program.find('/') != std::string::npos)
+      program = std::filesystem::absolute(program, error).string();
+  }
+  return program;
+}
 } // namespace
 
 struct Process::Impl {
@@ -185,30 +227,9 @@ Process &Process::operator=(Process &&) noexcept = default;
 Process::~Process() = default;
 
 Result<Process> Process::Start(const ProcessDesc &desc) {
-  const auto has_nul = [](const std::string &text) { return text.find('\0') != std::string::npos; };
-  bool nul = has_nul(desc.program) || has_nul(desc.working_directory);
-  for (const std::string &arg : desc.args)
-    nul = nul || has_nul(arg);
-  if (nul)
-    return Fail(ErrorCategory::InvalidArgument, "process text contains NUL");
-  const auto dot = desc.program.rfind('.');
-  if (dot != std::string::npos) {
-    std::string extension = desc.program.substr(dot);
-    for (char &c : extension)
-      c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    if (extension == ".bat" || extension == ".cmd")
-      return Fail(ErrorCategory::InvalidArgument, "batch files cannot be started");
-  }
-  std::error_code error;
-  std::string program = desc.program;
-  if (!desc.working_directory.empty()) {
-    if (!std::filesystem::is_directory(desc.working_directory, error))
-      return Fail(ErrorCategory::IoFailure, "no such directory: " + desc.working_directory);
-    /* The child changes directory first; keep a relative path relative to the caller. */
-    if (program.find('/') != std::string::npos)
-      program = std::filesystem::absolute(program, error).string();
-  }
-
+  const Result<std::string> program = ProgramToStart(desc);
+  if (!program)
+    return std::unexpected(program.error());
   auto impl = std::make_unique<Impl>();
   Fd write_end;
   if (desc.capture_output) {
@@ -228,7 +249,7 @@ Result<Process> Process::Start(const ProcessDesc &desc) {
       return OsFail("cannot set up a pipe", errno);
   }
   pid_t pid = -1;
-  const int code = Spawn(pid, program, desc.args, desc.working_directory, write_end.value);
+  const int code = Spawn(pid, *program, desc.args, desc.working_directory, write_end.value);
   if (code != 0)
     return OsFail("cannot start " + desc.program, code);
   impl->pid = pid;
@@ -270,38 +291,10 @@ void Process::Terminate() {
 }
 
 VoidResult LaunchDetached(const ProcessDesc &desc) {
-  const auto has_nul = [](const std::string &text) { return text.find('\0') != std::string::npos; };
-  bool nul = has_nul(desc.program) || has_nul(desc.working_directory);
-  for (const std::string &arg : desc.args)
-    nul = nul || has_nul(arg);
-  if (nul)
-    return Fail(ErrorCategory::InvalidArgument, "process text contains NUL");
-  const auto dot = desc.program.rfind('.');
-  if (dot != std::string::npos) {
-    std::string extension = desc.program.substr(dot);
-    for (char &c : extension)
-      c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-    if (extension == ".bat" || extension == ".cmd")
-      return Fail(ErrorCategory::InvalidArgument, "batch files cannot be started");
-  }
-  std::error_code error;
-  std::string program = desc.program;
-  if (!desc.working_directory.empty()) {
-    if (!std::filesystem::is_directory(desc.working_directory, error))
-      return Fail(ErrorCategory::IoFailure, "no such directory: " + desc.working_directory);
-    if (program.find('/') != std::string::npos)
-      program = std::filesystem::absolute(program, error).string();
-  }
-  pid_t pid = -1;
-  const int code = Spawn(pid, program, desc.args, desc.working_directory, -1);
-  if (code != 0)
-    return OsFail("cannot start " + desc.program, code);
-  /* Reaps it without making the caller wait. */
-  std::thread([pid] {
-    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
-    }
-  }).detach();
-  return {};
+  const Result<std::string> program = ProgramToStart(desc);
+  if (!program)
+    return std::unexpected(program.error());
+  return SpawnDetached(*program, desc.args, desc.working_directory);
 }
 
 VoidResult ShowInFileManager(std::string_view path) {
@@ -321,16 +314,7 @@ VoidResult ShowInFileManager(std::string_view path) {
   const std::string program = "xdg-open";
   const std::vector<std::string> args{target.string()};
 #endif
-  pid_t pid = -1;
-  const int code = Spawn(pid, program, args, {}, -1);
-  if (code != 0)
-    return OsFail("cannot start " + program, code);
-  /* Reaps it without making the caller wait. */
-  std::thread([pid] {
-    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {
-    }
-  }).detach();
-  return {};
+  return SpawnDetached(program, args, {});
 }
 
 } /* namespace mosaic::platform */

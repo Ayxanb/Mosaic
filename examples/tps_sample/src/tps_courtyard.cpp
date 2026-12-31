@@ -114,8 +114,8 @@ NextAntiAliasingMode(mosaic::gfx_3d::AntiAliasingMode mode) noexcept {
 
 const std::array<LightingPreset, kLightingPresetCount> kLightingPresets = {{
     /* 0: GOLDEN HOUR CITADEL (Default)
-       Low 22-deg warm sun carving long diagonal shadows & golden god rays through
-       the West Cathedral louver beams, rich cobalt zenith, amber-peach horizon. */
+       Warm sun at 22 deg: long diagonal shadows, god rays through the west louvers,
+       cobalt zenith, amber horizon. */
     {
         .name = "GOLDEN HOUR CITADEL",
         .atmosphere =
@@ -142,8 +142,8 @@ const std::array<LightingPreset, kLightingPresetCount> kLightingPresets = {{
         .enable_cyber_ring = false,
     },
     /* 1: NEON CYBER TWILIGHT
-       Deep indigo dusk sky, cool moonlit god rays, high-contrast Clustered
-       Forward+ showcase (90+ active lights) with lush neon bloom. */
+       Indigo dusk and cool god rays; exercises clustered forward+ with 90+ active
+       lights and bloom. */
     {
         .name = "NEON CYBER TWILIGHT",
         .atmosphere =
@@ -170,8 +170,8 @@ const std::array<LightingPreset, kLightingPresetCount> kLightingPresets = {{
         .enable_cyber_ring = true,
     },
     /* 2: ARCHITECTURAL NOON
-       Crisp high 62-deg daylight, neutral-white sun, strong sky fill + maximum
-       SSAO contact occlusion for the West PBR Material Calibration Gallery. */
+       Neutral sun at 62 deg, strong sky fill and full SSAO, for comparing the
+       materials in the west gallery. */
     {
         .name = "ARCHITECTURAL NOON",
         .atmosphere =
@@ -198,8 +198,7 @@ const std::array<LightingPreset, kLightingPresetCount> kLightingPresets = {{
         .enable_cyber_ring = false,
     },
     /* 3: CRIMSON FOUNDRY
-       Dramatic 12-deg crimson sunset rim sun, smoky ember volumetric beams,
-       blazing industrial furnace uplights against stark cyan energy barriers. */
+       Red sunset sun at 12 deg, orange uplights against cyan barriers. */
     {
         .name = "CRIMSON FOUNDRY",
         .atmosphere =

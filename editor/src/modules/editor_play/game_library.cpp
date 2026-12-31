@@ -15,6 +15,7 @@
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -34,25 +35,21 @@ constexpr const char *kFile = "game.json";
 constexpr const char *kNotice = "game";
 constexpr f32 kLookSeconds = 0.5f;
 
-[[nodiscard]] Error Invalid(std::string message) {
+[[nodiscard]] Error Malformed(std::string message) {
   return Error{ErrorCategory::ParseFailure, std::move(message)};
 }
-
-} // namespace
-
-namespace {
 
 [[nodiscard]] Result<GameCommand> ParseCommand(JsonView view) {
   constexpr const char *kForm = "each command of \"build\" must be a list of strings that starts "
                                 "with a program";
   if (!view.IsArray() || view.Size() == 0u) {
-    return std::unexpected(Invalid(kForm));
+    return std::unexpected(Malformed(kForm));
   }
   GameCommand command;
   for (u64 i = 0u; i < view.Size(); ++i) {
     const auto text = view.At(i).AsString();
     if (!text || (i == 0u && text->empty())) {
-      return std::unexpected(Invalid(kForm));
+      return std::unexpected(Malformed(kForm));
     }
     command.emplace_back(*text);
   }
@@ -65,13 +62,13 @@ Result<GameFile> ParseGameFile(std::string_view json_text) {
   MOSAIC_TRY_ASSIGN(const JsonValue document, JsonValue::Parse(json_text));
   const std::optional<JsonView> library = document.Find("library");
   if (!library) {
-    return std::unexpected(Invalid("\"library\" is missing"));
+    return std::unexpected(Malformed("\"library\" is missing"));
   }
   MOSAIC_TRY_ASSIGN(const std::string_view path, library->AsString());
   // Linux takes a path with a drive letter for a relative one, but the project is for each system.
   const bool has_drive = path.size() > 1u && path[1] == ':';
   if (path.empty() || has_drive || PathFromUtf8<fs::path>(path).is_absolute()) {
-    return std::unexpected(Invalid("\"library\" must be a path relative to the project"));
+    return std::unexpected(Malformed("\"library\" must be a path relative to the project"));
   }
   GameFile file{.library = std::string(path)};
   if (!PathFromUtf8<fs::path>(path).has_extension()) {
@@ -79,7 +76,7 @@ Result<GameFile> ParseGameFile(std::string_view json_text) {
   }
   if (const std::optional<JsonView> build = document.Find("build")) {
     if (!build->IsArray()) {
-      return std::unexpected(Invalid("\"build\" must be a list of commands"));
+      return std::unexpected(Malformed("\"build\" must be a list of commands"));
     }
     for (u64 i = 0u; i < build->Size(); ++i) {
       MOSAIC_TRY_ASSIGN(GameCommand command, ParseCommand(build->At(i)));
@@ -89,10 +86,7 @@ Result<GameFile> ParseGameFile(std::string_view json_text) {
   return file;
 }
 
-std::string GameLibrary::Path() const {
-  const auto text = path_.u8string();
-  return std::string(text.begin(), text.end());
-}
+std::string GameLibrary::Path() const { return Utf8(path_); }
 
 std::optional<GameLibrary::Stamp> GameLibrary::StampOf(const fs::path &file) {
   std::error_code ec;
@@ -137,15 +131,11 @@ void GameLibrary::Answer(bool allowed) {
 }
 
 void GameLibrary::Report(const VoidResult &loaded) {
-  auto *notices = app_.Query<Notifications>();
-  if (notices == nullptr) {
-    return;
-  }
   if (loaded) {
-    notices->Post(kNotice, NoticeLevel::Success, "Game code loaded");
+    PostNotice(app_, kNotice, NoticeLevel::Success, "Game code loaded");
   } else {
-    notices->Post(kNotice, NoticeLevel::Error, "The game code cannot be loaded",
-                  loaded.error().message);
+    PostNotice(app_, kNotice, NoticeLevel::Error, "The game code cannot be loaded",
+               loaded.error().message);
   }
 }
 
@@ -171,9 +161,7 @@ void GameLibrary::FollowProject() {
     return ParseGameFile(text);
   }();
   if (!read) {
-    if (auto *notices = app_.Query<Notifications>()) {
-      notices->Post(kNotice, NoticeLevel::Error, "game.json cannot be read", read.error().message);
-    }
+    PostNotice(app_, kNotice, NoticeLevel::Error, "game.json cannot be read", read.error().message);
     return;
   }
   path_ = (root / PathFromUtf8<fs::path>(read->library)).lexically_normal();
