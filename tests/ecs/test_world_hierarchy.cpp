@@ -68,6 +68,67 @@ TEST_CASE("World transforms: a plain write moves the entity and its children") {
   CHECK(world_x(child) == doctest::Approx(0.0f));
 }
 
+TEST_CASE("World transforms: children of a parent that lost its transform use their local pose") {
+  ecs::World world;
+  const auto parent = world.Create();
+  const auto child = world.Create();
+  const auto grandchild = world.Create();
+  for (const auto e : {parent, child, grandchild})
+    ecs::AddTransform(world, e).position.x = 1.0f;
+  world.Get<ecs::TransformComponent>(parent).position.x = 5.0f;
+  world::SetParent(world, child, parent);
+  world::SetParent(world, grandchild, child);
+  const auto world_x = [&](ecs::Entity e) {
+    return world.Get<ecs::WorldTransformComponent>(e).world[3].x;
+  };
+  world::UpdateTransforms(world, 1);
+  REQUIRE(world_x(child) == doctest::Approx(6.0f));
+  REQUIRE(world_x(grandchild) == doctest::Approx(7.0f));
+
+  world.Remove<ecs::TransformComponent>(parent);
+  world.Remove<ecs::WorldTransformComponent>(parent);
+  world::UpdateTransforms(world, 2);
+  CHECK(world_x(child) == doctest::Approx(1.0f));
+  CHECK(world_x(grandchild) == doctest::Approx(2.0f));
+
+  /* Only once: nothing moves after that. */
+  world::UpdateTransforms(world, 3);
+  CHECK(world.Get<ecs::WorldTransformComponent>(child).last_update_frame == 2u);
+
+  ecs::AddTransform(world, parent).position.x = 3.0f;
+  world::UpdateTransforms(world, 4);
+  CHECK(world_x(child) == doctest::Approx(4.0f));
+  CHECK(world_x(grandchild) == doctest::Approx(5.0f));
+}
+
+TEST_CASE("World transforms: an entity without TransformComponent follows a new parent") {
+  ecs::World world;
+  const auto first = world.Create();
+  const auto second = world.Create();
+  const auto child = world.Create();
+  ecs::AddTransform(world, first).position.x = 2.0f;
+  ecs::AddTransform(world, second).position.x = 8.0f;
+  world.Add<ecs::WorldTransformComponent>(child);
+  world::SetParent(world, child, first);
+  const auto &computed = world.Get<ecs::WorldTransformComponent>(child);
+  world::UpdateTransforms(world, 1);
+  REQUIRE(computed.world[3].x == doctest::Approx(2.0f));
+
+  world::SetParent(world, child, second);
+  world::UpdateTransforms(world, 2);
+  CHECK(computed.world[3].x == doctest::Approx(8.0f));
+  world::UpdateTransforms(world, 3);
+  CHECK(computed.last_update_frame == 2u);
+
+  /* Without a parent nothing computes its matrix, so one that a program wrote stays. */
+  const auto root = world.Create();
+  world.Add<ecs::WorldTransformComponent>(root).world[3].x = 9.0f;
+  world::SetParent(world, child, root);
+  world::UpdateTransforms(world, 4);
+  CHECK(world.Get<ecs::WorldTransformComponent>(root).world[3].x == doctest::Approx(9.0f));
+  CHECK(world.Get<ecs::WorldTransformComponent>(child).world[3].x == doctest::Approx(9.0f));
+}
+
 TEST_CASE("World transforms: only the entities that moved are recomputed") {
   ecs::World world;
   std::vector<ecs::Entity> entities;

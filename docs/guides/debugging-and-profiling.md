@@ -124,7 +124,7 @@ On that frame, pass the attached `RenderDocHook` to `RenderContext::EndFrame(dev
 
 ## 4. Sanitizers & Validation
 
-- **Vulkan Validation:** Set `rhi::DeviceDesc::validation = true` during debug runs to catch barrier, layout, and timestamp errors.
+- **Vulkan Validation:** Set `rhi::DeviceDesc::validation = true` during debug runs to catch barrier, layout, and timestamp errors. The samples turn it on in debug builds only.
 - **AddressSanitizer + UBSan (Linux):**
   ```bash
   python3 scripts/verify.py --preset linux-clang-asan-ubsan
