@@ -35,6 +35,7 @@ if(MOSAIC_ENABLE_GFX)
   list(APPEND MOSAIC_PLATFORM_SRCS
     sdl3/gamepad_sdl3.cpp
     sdl3/input_sdl3.cpp
+    sdl3/message_box_sdl3.cpp
     sdl3/window_sdl3.cpp
   )
   list(APPEND MOSAIC_PLATFORM_SRCS sdl3/surface_${MOSAIC_RHI_BACKEND}.cpp)

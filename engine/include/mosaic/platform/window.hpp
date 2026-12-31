@@ -144,4 +144,9 @@ MOSAIC_PLATFORM_API void Maximize(WindowHandle h);
 MOSAIC_PLATFORM_API void Restore(WindowHandle h);
 MOSAIC_PLATFORM_API bool IsMaximized(WindowHandle h);
 
+/// Shows an error in a dialog of the system and returns when the user has closed it. For an error
+/// that ends the program; no window has to be open. Returns false when there is no dialog to show,
+/// which includes builds without graphics.
+MOSAIC_PLATFORM_API bool ShowError(std::string_view title, std::string_view message);
+
 } // namespace mosaic::window
