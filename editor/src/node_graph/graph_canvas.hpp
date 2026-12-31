@@ -169,6 +169,9 @@ private:
     glm::vec2 size{0.0f};
     bool is_state = false;
   };
+  [[nodiscard]] bool IsSelected(u32 node) const noexcept;
+  [[nodiscard]] const Shown *FindShown(u32 node) const noexcept;
+
   struct ShownLink {
     u32 id = 0u;
     u32 source = 0u;
