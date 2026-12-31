@@ -37,10 +37,6 @@ VoidResult Activate(App &app) {
         Error{ErrorCategory::InvalidArgument,
               "editor.console needs editor.core and the host's services on the App"});
   }
-  if (panels->FindPanel(kPanel) != nullptr) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the console panel already exists"});
-  }
   MOSAIC_TRY_ASSIGN(ConsolePanel *const panel, app.EmplaceResource<ConsolePanel>(app));
   const auto added = [&]() -> VoidResult {
     MOSAIC_TRY(panels->AddPanel({.id = kPanel,

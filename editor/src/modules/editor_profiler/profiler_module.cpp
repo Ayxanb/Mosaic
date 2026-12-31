@@ -71,12 +71,6 @@ VoidResult Activate(App &app) {
         Error{ErrorCategory::InvalidArgument,
               "editor.profiler needs editor.core and the host's services on the App"});
   }
-  // Nothing of another owner may be taken away if a name is in use.
-  if (panels->FindPanel(kPanel) != nullptr ||
-      std::ranges::any_of(kCommands, [&](const char *id) { return commands->Find(id); })) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the profiler's panel or commands already exist"});
-  }
   MOSAIC_TRY_ASSIGN(ProfilerPanel *const panel,
                     app.EmplaceResource<ProfilerPanel>(*graphics, *theme, *fonts, app));
   const auto added = [&]() -> VoidResult {
