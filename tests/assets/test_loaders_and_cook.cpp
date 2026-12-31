@@ -462,6 +462,12 @@ TEST_SUITE("LoadersAndCook") {
     WriteLe32At(dds_bad_mips, 28u, 20u);
     CHECK_FALSE(mosaic::assets::DecodeDdsFromMemory(dds_bad_mips).has_value());
 
+    /* A cubemap whose faces are not square. */
+    auto dds_cube = MakeSyntheticDdsFourCc(MakeFourCc('D', 'X', 'T', '1'), 8u, 4u,
+                                           {std::vector<u8>(6u * 16u, 0u)});
+    WriteLe32At(dds_cube, 112u, 0xFE00u);
+    CHECK_FALSE(mosaic::assets::DecodeDdsFromMemory(dds_cube).has_value());
+
     /* Unsupported DXGI format. */
     const auto dds_bad_dxgi = MakeSyntheticDdsDx10(999u, 4u, 4u, 1u, 1u, std::vector<u8>(16u, 0u));
     const auto err_dxgi = mosaic::assets::DecodeDdsFromMemory(dds_bad_dxgi);
