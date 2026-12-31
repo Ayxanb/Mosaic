@@ -306,6 +306,10 @@ TEST_SUITE("AssetCache") {
 
     /* Writer/evictor thread churns GetOrLoad, Release, Invalidate, and Clear. */
     std::thread evictor([&]() {
+      /* A busy machine may start the readers late; without them nothing overlaps. */
+      while (leases_verified.load(std::memory_order_relaxed) == 0u) {
+        std::this_thread::yield();
+      }
       for (int iter = 0; iter < 400; ++iter) {
         const int slot = iter % kSlotCount;
         const std::string path = "assets/stress_" + std::to_string(slot);
