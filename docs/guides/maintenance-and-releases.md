@@ -12,7 +12,7 @@ Vendored code lives under `engine/vendor/`. Fetched code is pinned in `cmake/dep
 | zlib | `1.3.1` | `cmake/deps/Zlib.cmake` (fetched when not found, and in sanitizer builds) |
 | volk | `1.4.304` | `cmake/deps/Vulkan.cmake` (fetched) |
 | Slang compiler | `2026.21` | `cmake/deps/Slang.cmake`, with a SHA-256 per host platform |
-| Assimp | `6.0.5` | `cmake/deps/Assimp.cmake` (fetched) |
+| Assimp | `6.0.6` | `cmake/deps/Assimp.cmake` (fetched) |
 | Jolt Physics | 5.5.1 | `engine/vendor/JoltPhysics/` |
 | Recast and Detour | not recorded in the tree | `engine/vendor/recast/` |
 | GLM | 1.0.1 | `engine/vendor/glm/` |
