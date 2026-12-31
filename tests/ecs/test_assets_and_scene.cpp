@@ -746,6 +746,43 @@ TEST_SUITE("AssetsAndScene") {
     CHECK(world2.Get<VitalityComponent>(reloaded->entities[1]).health == 100);
   }
 
+  TEST_CASE("InstantiateScene links a deep hierarchy and checks every link before the first") {
+    const mosaic::serialize::TypeRegistry registry;
+    constexpr u32 kDepth = 50'000u;
+    std::string chain = R"({"entities":[{"name":"root"})";
+    for (u32 i = 1u; i < kDepth; ++i)
+      chain += R"(,{"parent":)" + std::to_string(i - 1u) + "}";
+
+    mosaic::ecs::World world;
+    const auto deep = mosaic::scene::InstantiateSceneFromJsonText(world, chain + "]}", registry);
+    REQUIRE(deep.has_value());
+    CHECK(world.Get<mosaic::ecs::HierarchyComponent>(deep->entities.back()).parent ==
+          deep->entities[kDepth - 2u]);
+
+    mosaic::ecs::World untouched;
+    CHECK_FALSE(mosaic::scene::InstantiateSceneFromJsonText(
+                    untouched, chain + R"(,{"parent":"nobody"}]})", registry)
+                    .has_value());
+    CHECK(untouched.EntityCount() == 0u);
+    for (const std::string_view cycle :
+         {R"({"entities":[{"parent":0}]})",
+          R"({"entities":[{"parent":2},{"parent":0},{"parent":1}]})",
+          R"({"entities":[{"parent":1},{"parent":2},{"parent":1}]})"}) {
+      CAPTURE(cycle);
+      const auto rejected = mosaic::scene::InstantiateSceneFromJsonText(untouched, cycle, registry);
+      REQUIRE_FALSE(rejected.has_value());
+      CHECK(rejected.error().message.find("cycle") != std::string::npos);
+      CHECK(untouched.EntityCount() == 0u);
+    }
+
+    /* Siblings stay in the order that linking them one by one gives: the last one first. */
+    const auto family = mosaic::scene::InstantiateSceneFromJsonText(
+        untouched, R"({"entities":[{"name":"p"},{"parent":"p"},{"parent":"p"}]})", registry);
+    REQUIRE(family.has_value());
+    const auto &parent = untouched.Get<mosaic::ecs::HierarchyComponent>(family->entities[0]);
+    CHECK(parent.first_child == family->entities[2]);
+  }
+
   TEST_CASE("ResolvePatchedJson enforces mixin node budget and preserves overlay directives") {
     ScopedTempDir tmp("mixin_safety");
     const fs::path base = tmp.Path() / "base";

@@ -187,6 +187,48 @@ TEST_SUITE("ScenePrefab") {
     CHECK(prefabs.Count() == 0u);
   }
 
+  TEST_CASE("CreatePrefabFromSubtree walks a deep hierarchy in order") {
+    const mosaic::serialize::TypeRegistry registry;
+    mosaic::ecs::World world;
+    const auto add = [&world](const char *name, mosaic::ecs::Entity parent) {
+      const mosaic::ecs::Entity entity = world.Create();
+      world.Add<mosaic::ecs::NameComponent>(entity).Set(name);
+      REQUIRE(mosaic::world::TrySetParent(world, entity, parent));
+      return entity;
+    };
+    const mosaic::ecs::Entity outside = add("outside", mosaic::ecs::InvalidEntity);
+    const mosaic::ecs::Entity root = add("root", outside);
+    (void)add("sibling", outside);
+    const mosaic::ecs::Entity second = add("second", root);
+    const mosaic::ecs::Entity first = add("first", root);
+    (void)add("leaf", first);
+    (void)add("deep", second);
+    const auto prefab = mosaic::scene::CreatePrefabFromSubtree(world, root, "small", registry);
+    REQUIRE(prefab.has_value());
+    const auto entities = prefab->document.Find("entities");
+    REQUIRE(entities.has_value());
+    REQUIRE(entities->Size() == 5u);
+    /* root, first, leaf, second, deep: each before its siblings and after its parent. */
+    CHECK_FALSE(entities->At(0u).Find("parent")->AsI64().has_value());
+    for (const auto &[index, parent] : {std::pair{1u, 0}, {2u, 1}, {3u, 0}, {4u, 3}}) {
+      CAPTURE(index);
+      const auto link = entities->At(index).Find("parent");
+      REQUIRE(link.has_value());
+      CHECK(link->AsI64().value_or(-1) == parent);
+    }
+
+    /* Deeper than the call stack could go. Built from the bottom, because TrySetParent walks up. */
+    mosaic::ecs::World tall;
+    std::vector<mosaic::ecs::Entity> chain;
+    for (u32 i = 0u; i < 50'000u; ++i)
+      chain.push_back(tall.Create());
+    for (size_t i = chain.size() - 1u; i > 0u; --i)
+      REQUIRE(mosaic::world::TrySetParent(tall, chain[i], chain[i - 1u]));
+    const auto deep = mosaic::scene::CreatePrefabFromSubtree(tall, chain[0], "tall", registry);
+    REQUIRE(deep.has_value());
+    CHECK(deep->document.Find("entities")->Size() == chain.size());
+  }
+
   TEST_CASE("PrefabOverride patches root and named child component fields") {
     mosaic::serialize::TypeRegistry registry;
     REQUIRE(registry.Register<ReflectedStatsComponent>("reflected_stats", "Stats", "Tests")
