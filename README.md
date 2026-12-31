@@ -12,7 +12,7 @@ Mosaic is a C++23 game engine split into modules. It builds with `-fno-exception
 
 ## Quick Start
 
-One command gets the tools, clones Mosaic into `Mosaic` in your home directory, and builds the SDK and the editor. The first build takes a while; run the same command again to go on after an interruption, or to update.
+One command gets the tools, clones Mosaic into `Mosaic` in your home directory, and builds the SDK and the editor. The first build takes a while; run the same command again to go on after an interruption, or to update. At the end it prints the commands that build and run your first game; on Windows the editor is in the Start menu.
 
 ```powershell
 # Windows 10 or 11, in PowerShell; no administrator rights needed

@@ -139,6 +139,40 @@ class SystemTests(unittest.TestCase):
         self.assertEqual(setup.merged_path(saved, [r"C:\new"]), rf"C:\new;{saved}")
         self.assertEqual(setup.merged_path("", [r"C:\new"]), r"C:\new")
 
+    def test_finds_a_python_that_is_not_mosaics(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            own, store, other = root / "home/tools/python", root / "WindowsApps", root / "other"
+            for place in (own, store, other):
+                place.mkdir(parents=True)
+                (place / f"python{setup.EXE}").touch()
+            with mock.patch.dict(setup.os.environ, {"MOSAIC_HOME": str(root / "home")}):
+                path = setup.os.pathsep.join(map(str, (own, store, root / "none")))
+                self.assertFalse(setup.has_other_python(path))
+                self.assertTrue(setup.has_other_python(path + setup.os.pathsep + str(other)))
+
+    def test_an_older_slangc_is_no_problem(self):
+        self.assertIn("That is fine", setup.older_tool_note(setup.SLANGC, "old/slangc"))
+        self.assertIn("too old", setup.older_tool_note(setup.COMPILER, "old/clang++"))
+
+    @unittest.skipUnless(setup.WINDOWS, "shortcuts are for Windows")
+    def test_makes_a_shortcut(self):
+        with tempfile.TemporaryDirectory() as directory:
+            link = Path(directory) / "it's a menu/Mosaic Editor.lnk"
+            self.assertTrue(setup.create_shortcut(Path(sys.executable), link))
+            self.assertTrue(link.is_file())
+
+    def test_next_step_runs_the_game_when_there_is_one(self):
+        with tempfile.TemporaryDirectory() as directory:
+            templates = Path(directory)
+            (templates / "mosaic-starter").mkdir()
+            commands = setup.next_step(Path("/sdk/toolchain.cmake"), templates)
+            self.assertEqual(commands[-1], f"./build/mosaic_starter{setup.EXE}")
+            (templates / "mosaic-game").mkdir()
+            commands = setup.next_step(Path("/sdk/toolchain.cmake"), templates)
+            self.assertIn("mosaic-game", commands[0])
+            self.assertEqual(commands[-1], f"./build/mosaic_game{setup.EXE}")
+
     def test_jobs_fit_in_memory(self):
         self.assertEqual(setup.job_count(6, 64), 6)
         self.assertEqual(setup.job_count(6, 4), 2)
