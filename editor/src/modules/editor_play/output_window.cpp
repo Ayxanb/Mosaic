@@ -12,6 +12,7 @@
 
 #include <mosaic/base/path_arg.hpp>
 
+#include "modules/editor_core/util.hpp"
 #include "modules/editor_play/output_log.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 
@@ -50,8 +51,7 @@ namespace fs = std::filesystem;
   for (const std::string &directory : directories) {
     const fs::path found = (PathFromUtf8<fs::path>(directory) / file).lexically_normal();
     if (fs::is_regular_file(found, ec)) {
-      const std::u8string text = found.generic_u8string();
-      place->file.assign(text.begin(), text.end());
+      place->file = ForwardSlashes(Utf8(found));
       return place;
     }
   }

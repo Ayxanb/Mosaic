@@ -39,6 +39,7 @@
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
+#include "modules/editor_core/util.hpp"
 #include "modules/editor_shell/command_palette.hpp"
 #include "modules/editor_shell/dock_layout.hpp"
 #include "modules/editor_shell/drawer.hpp"
@@ -83,8 +84,7 @@ constexpr size_t kWorkspaceShortcuts = 9u;
   auto path = PathFromUtf8<std::filesystem::path>(root).lexically_normal();
   if (!path.has_filename()) // a trailing separator
     path = path.parent_path();
-  const std::u8string name = path.filename().u8string();
-  return {name.begin(), name.end()};
+  return Utf8(path.filename());
 }
 
 /// The next save replaces the file, which may only need a small repair, so a copy stays.
@@ -570,8 +570,7 @@ void EditorShell::Impl::LoadOwnWorkspaces() {
   }
   std::ranges::sort(files);
   for (const std::filesystem::path &file : files) {
-    const auto stem = file.stem().u8string();
-    const std::string id(stem.begin(), stem.end());
+    const std::string id = Utf8(file.stem());
     std::string text;
     const auto read = [&]() -> Result<Workspace> {
       MOSAIC_TRY(platform::fs::ReadTextFile(file, &text));

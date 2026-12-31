@@ -196,8 +196,7 @@ std::string SceneDocument::Title() const {
   if (path_.empty()) {
     return "Untitled";
   }
-  const auto stem = PathFromUtf8<std::filesystem::path>(path_).stem().u8string();
-  std::string title(stem.begin(), stem.end());
+  std::string title = Utf8(PathFromUtf8<std::filesystem::path>(path_).stem());
   if (title.ends_with(".scene")) {
     title.resize(title.size() - 6u);
   }

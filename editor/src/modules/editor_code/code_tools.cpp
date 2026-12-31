@@ -20,6 +20,7 @@
 #include "modules/editor_core/file_dialogs.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
 
@@ -214,8 +215,7 @@ std::string CodeTools::ResolveSdkPrefix() const {
     const fs::path candidate =
         (PathFromUtf8<fs::path>(paths->program) / ".." / ".." / ".." / ".sdk").lexically_normal();
     if (fs::is_regular_file(candidate / "lib" / "cmake" / "Mosaic" / "MosaicConfig.cmake", ec)) {
-      const auto text = candidate.generic_u8string();
-      return std::string(text.begin(), text.end());
+      return ForwardSlashes(Utf8(candidate));
     }
   }
   return {};

@@ -15,6 +15,7 @@
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -37,10 +38,6 @@ constexpr f32 kLookSeconds = 0.5f;
 [[nodiscard]] Error Malformed(std::string message) {
   return Error{ErrorCategory::ParseFailure, std::move(message)};
 }
-
-} // namespace
-
-namespace {
 
 [[nodiscard]] Result<GameCommand> ParseCommand(JsonView view) {
   constexpr const char *kForm = "each command of \"build\" must be a list of strings that starts "
@@ -89,10 +86,7 @@ Result<GameFile> ParseGameFile(std::string_view json_text) {
   return file;
 }
 
-std::string GameLibrary::Path() const {
-  const auto text = path_.u8string();
-  return std::string(text.begin(), text.end());
-}
+std::string GameLibrary::Path() const { return Utf8(path_); }
 
 std::optional<GameLibrary::Stamp> GameLibrary::StampOf(const fs::path &file) {
   std::error_code ec;

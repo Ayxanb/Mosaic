@@ -143,13 +143,10 @@ VoidResult GraphDocument::WriteCopy(std::string_view file) const {
 VoidResult GraphDocument::RestoreCopy(const ProjectManager &project, std::string_view file,
                                       std::string_view virtual_path) {
   const fs::path path = PathFromUtf8<fs::path>(file);
-  const auto directory = path.parent_path().u8string();
-  const auto name = path.filename().u8string();
   Assets copies;
-  MOSAIC_TRY(copies.MountDirectory("recovery", std::string(directory.begin(), directory.end())));
+  MOSAIC_TRY(copies.MountDirectory("recovery", Utf8(path.parent_path())));
   GraphContent content;
-  MOSAIC_TRY_ASSIGN(content.asset,
-                    animation::LoadGraph(copies, std::string(name.begin(), name.end())));
+  MOSAIC_TRY_ASSIGN(content.asset, animation::LoadGraph(copies, Utf8(path.filename())));
   std::string text;
   MOSAIC_TRY(platform::fs::ReadTextFile(std::string(file) + ".places", &text));
   MOSAIC_TRY_ASSIGN(const JsonValue places, JsonValue::Parse(text));
