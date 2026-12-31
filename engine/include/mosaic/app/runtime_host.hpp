@@ -61,11 +61,11 @@ struct RuntimeHostConfig {
   /// Runs App::MainSchedule() each frame by StageCadence. Set false to step the schedule yourself.
   bool auto_step_schedule = true;
   /// Level spec applied for the session (see logging::ApplyLevelSpec), e.g. "info,Rhi:debug". Set
-  /// by --log=<spec>; --log-level=<level> is the bare-level form. Empty keeps the current levels.
-  /// After Run() the global and category levels are what they were before it.
+  /// by `--log=<spec>`; `--log-level=<level>` is the bare-level form. Empty keeps the current
+  /// levels. After Run() the global and category levels are what they were before it.
   std::string log_spec = {};
   /// When app_config.log_file is empty, the session log goes to
-  /// UserDataDir(app_name)/logs/<app_name>.log. Set false for no file.
+  /// `UserDataDir(app_name)/logs/<app_name>.log`. Set false for no file.
   bool default_log_file = true;
   /// An empty app_name takes the title.
   AppConfig app_config = {};
