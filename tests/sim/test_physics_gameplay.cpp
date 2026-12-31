@@ -15,6 +15,7 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -648,6 +649,59 @@ TEST_SUITE("PhysicsGameplay") {
     REQUIRE(old.has_value());
     REQUIRE(type.read_json(world, ground, old->View()).has_value());
     CHECK(world.Get<mosaic::ecs::MeshColliderComponent>(ground).convex);
+  }
+
+  TEST_CASE("A body lands on a floor with a mirrored scale") {
+    using mosaic::ecs::ColliderShape;
+    const mosaic::ecs::MeshColliderComponent mesh{.vertices = {{-5.0f, 0.0f, -5.0f},
+                                                               {5.0f, 0.0f, -5.0f},
+                                                               {5.0f, 0.0f, 5.0f},
+                                                               {-5.0f, 0.0f, 5.0f}},
+                                                  .indices = {0u, 2u, 1u, 0u, 3u, 2u}};
+    const mosaic::ecs::MeshColliderComponent boxes{.box_centers = {{0.0f, -0.5f, 0.0f}},
+                                                   .box_half_extents = {{5.0f, 0.5f, 5.0f}}};
+    struct Floor {
+      std::string name;
+      ColliderShape shape;
+      const mosaic::ecs::MeshColliderComponent &geometry;
+    };
+    const Floor floors[] = {{"mesh", ColliderShape::Mesh, mesh},
+                            {"in-memory mesh", ColliderShape::InMemory, mesh},
+                            {"in-memory boxes", ColliderShape::InMemory, boxes}};
+    const glm::vec3 scales[] = {
+        {1.0f, 1.0f, 1.0f}, {-1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, -1.0f}, {-1.0f, 1.0f, -1.0f}};
+
+    for (const Floor &floor : floors) {
+      for (const glm::vec3 &scale : scales) {
+        CAPTURE(floor.name);
+        CAPTURE(scale.x);
+        CAPTURE(scale.z);
+        mosaic::physics::Scene scene;
+        REQUIRE(scene.Initialize(16u, 1));
+        mosaic::ecs::World world;
+
+        const mosaic::ecs::Entity ground = world.Create();
+        mosaic::ecs::AddTransform(world, ground).scale = scale;
+        world.Add<mosaic::ecs::ColliderComponent>(ground).shape = floor.shape;
+        world.Add<mosaic::ecs::MeshColliderComponent>(ground) = floor.geometry;
+        world.Add<mosaic::ecs::RigidbodyComponent>(ground).motion_type =
+            mosaic::ecs::MotionType::Static;
+
+        const mosaic::ecs::Entity ball = world.Create();
+        mosaic::ecs::AddTransform(world, ball).position = {2.0f, 1.0f, 1.0f};
+        auto &collider = world.Add<mosaic::ecs::ColliderComponent>(ball);
+        collider.shape = ColliderShape::Sphere;
+        collider.radius = 0.5f;
+        world.Add<mosaic::ecs::RigidbodyComponent>(ball);
+        mosaic::world::UpdateTransforms(world, 1u);
+
+        for (int i = 0; i < 90; ++i)
+          scene.StepSimulation(world, 1.0f / 60.0f, 1);
+        CHECK(world.Get<mosaic::ecs::TransformComponent>(ball).position.y ==
+              doctest::Approx(0.5f).epsilon(0.1f));
+        scene.Shutdown();
+      }
+    }
   }
 
   TEST_CASE("Scene::OptimizeBroadPhase succeeds and two CharacterVirtual entities collide") {

@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <optional>
 #include <shared_mutex>
 #include <string>
 #include <thread>
@@ -41,6 +42,12 @@ constexpr u32 kMaxSeqlockRetries = 16u;
 
 constexpr u64 kDefaultMaxFileBytes = 16u * 1024u * 1024u;
 constexpr u32 kDefaultMaxBackupFiles = 3u;
+
+using Clock = std::chrono::steady_clock;
+/* No value waits without a limit. */
+using Deadline = std::optional<Clock::time_point>;
+/* How long a fatal error waits for sinks that may never return. */
+constexpr std::chrono::seconds kFatalWait{2};
 
 LogCategory g_log_category{"Log"};
 
@@ -203,7 +210,7 @@ struct LoggerState {
   std::shared_mutex producers;
   MpscRing ring;
 
-  std::mutex sink_mutex;
+  std::timed_mutex sink_mutex;
   std::ofstream file;
   std::filesystem::path file_path;
   std::vector<Sink *> sinks;
@@ -253,8 +260,8 @@ char g_last_fatal[kMaxMessageBytes] = {};
 
 std::atomic<u32> g_next_thread_ordinal{1u};
 thread_local char t_thread_name[kMaxThreadBytes] = {};
-/* Set while the writer thread dispatches, so a sink that logs cannot
-   deadlock on the queue or the sink mutex it is already inside. */
+/* Set while this thread dispatches, so a sink that logs cannot deadlock on the
+   queue or the sink mutex it is already inside. */
 thread_local bool t_in_logger = false;
 
 const char *CurrentThreadName() noexcept {
@@ -620,8 +627,18 @@ bool OpenSessionFileLocked(LoggerState &s, const char *reason) {
   return true;
 }
 
-void DispatchFormatted(LoggerState &s, Priority priority, std::string_view line) {
-  std::scoped_lock lk(s.sink_mutex);
+/* Not locked when the deadline passes first. Waits for a duration, because the
+   try_lock_until of libstdc++ 14 does not compile for a steady clock under TSan. */
+std::unique_lock<std::timed_mutex> LockSinks(LoggerState &s, Deadline deadline) {
+  return deadline ? std::unique_lock(s.sink_mutex, *deadline - Clock::now())
+                  : std::unique_lock(s.sink_mutex);
+}
+
+void DispatchFormatted(LoggerState &s, Priority priority, std::string_view line,
+                       Deadline deadline = {}) {
+  const auto lk = LockSinks(s, deadline);
+  if (!lk)
+    return;
 
   if (s.to_console.load(std::memory_order_relaxed)) {
     const u16 color = s.use_colors ? PriorityToColor(priority)
@@ -652,11 +669,14 @@ void DispatchFormatted(LoggerState &s, Priority priority, std::string_view line)
   }
 }
 
-void DispatchEntry(LoggerState &s, const EntryView &e) {
+void DispatchEntry(LoggerState &s, const EntryView &e, Deadline deadline) {
   char line_buf[kMaxLineBytes];
   const size_t line_len = FormatLogLine(line_buf, sizeof(line_buf), e);
-  if (line_len > 0u)
-    DispatchFormatted(s, e.priority, std::string_view(line_buf, line_len));
+  if (line_len == 0u)
+    return;
+  t_in_logger = true;
+  DispatchFormatted(s, e.priority, std::string_view(line_buf, line_len), deadline);
+  t_in_logger = false;
 }
 
 /* Writer thread */
@@ -804,6 +824,37 @@ bool TryEnqueue(LoggerState &s, const EntryView &e) noexcept {
   }
 }
 
+void FlushUntil(Deadline deadline) {
+  if (t_in_logger)
+    return;
+  LoggerState &s = state();
+  if (!s.worker_running.load(std::memory_order_acquire)) {
+    const auto lk = LockSinks(s, deadline);
+    if (lk && s.file.is_open())
+      s.file.flush();
+    return;
+  }
+
+  const u64 target = s.ring.enqueue_pos.load(std::memory_order_acquire);
+  s.flush_waiters.fetch_add(1u, std::memory_order_acq_rel);
+  {
+    std::scoped_lock lk(s.wake_mutex);
+    s.wake_cv.notify_one();
+  }
+  {
+    const auto drained = [&]() {
+      return s.ring.flushed_pos.load(std::memory_order_acquire) >= target ||
+             !s.worker_running.load(std::memory_order_acquire);
+    };
+    std::unique_lock lk(s.flush_mutex);
+    if (deadline)
+      s.flush_cv.wait_until(lk, *deadline, drained);
+    else
+      s.flush_cv.wait(lk, drained);
+  }
+  s.flush_waiters.fetch_sub(1u, std::memory_order_acq_rel);
+}
+
 /* Common producer path for formatted and verbatim messages. */
 void Submit(const LogCategory &cat, Priority priority, detail::SourceLoc loc,
             std::string_view message) {
@@ -835,6 +886,10 @@ void Submit(const LogCategory &cat, Priority priority, detail::SourceLoc loc,
                         loc.line,
                         message};
 
+  Deadline deadline;
+  if (priority == Priority::Fatal)
+    deadline = Clock::now() + kFatalWait;
+
   if (s.worker_running.load(std::memory_order_acquire)) {
     bool enqueued = false;
     bool counted_block = false;
@@ -850,6 +905,8 @@ void Submit(const LogCategory &cat, Priority priority, detail::SourceLoc loc,
         s.stat_blocked.fetch_add(1u, std::memory_order_relaxed);
         counted_block = true;
       }
+      if (deadline && Clock::now() >= *deadline)
+        return;
       WakeConsumer(s);
       platform::CpuRelax();
       std::this_thread::yield();
@@ -857,13 +914,13 @@ void Submit(const LogCategory &cat, Priority priority, detail::SourceLoc loc,
     if (enqueued) {
       WakeConsumer(s);
       if (priority >= Priority::Error)
-        Flush();
+        FlushUntil(deadline);
       return;
     }
   }
 
   /* Synchronous direct path before Initialize() / after Shutdown(). */
-  DispatchEntry(s, entry);
+  DispatchEntry(s, entry, deadline);
 }
 
 /* Bounded stack-buffer output iterator for std::vformat_to: writes at most
@@ -1123,32 +1180,7 @@ void Shutdown() {
 
 bool IsInitialized() noexcept { return state().worker_running.load(std::memory_order_acquire); }
 
-void Flush() {
-  auto &s = state();
-  if (t_in_logger || !s.worker_running.load(std::memory_order_acquire)) {
-    if (t_in_logger)
-      return;
-    std::scoped_lock lk(s.sink_mutex);
-    if (s.file.is_open())
-      s.file.flush();
-    return;
-  }
-
-  const u64 target = s.ring.enqueue_pos.load(std::memory_order_acquire);
-  s.flush_waiters.fetch_add(1u, std::memory_order_acq_rel);
-  {
-    std::scoped_lock lk(s.wake_mutex);
-    s.wake_cv.notify_one();
-  }
-  {
-    std::unique_lock lk(s.flush_mutex);
-    s.flush_cv.wait(lk, [&]() {
-      return s.ring.flushed_pos.load(std::memory_order_acquire) >= target ||
-             !s.worker_running.load(std::memory_order_acquire);
-    });
-  }
-  s.flush_waiters.fetch_sub(1u, std::memory_order_acq_rel);
-}
+void Flush() { FlushUntil({}); }
 
 void AddSink(Sink *sink) {
   if (sink == nullptr)
@@ -1342,7 +1374,7 @@ void LogText(const LogCategory &cat, Priority priority, SourceLoc loc, std::stri
 }
 
 void FatalTerminate() noexcept {
-  Flush();
+  FlushUntil(Clock::now() + kFatalWait);
   if (const FatalHook hook = g_fatal_hook.load(std::memory_order_acquire); hook != nullptr)
     hook(g_last_fatal_ready.load(std::memory_order_acquire) ? g_last_fatal : "");
 #if defined(MOSAIC_DEBUG) || !defined(NDEBUG)

@@ -31,6 +31,32 @@ namespace mosaic::physics::detail {
 
 namespace {
 
+/* Triangle mesh from collider geometry; empty when the indices are unusable. */
+JPH::ShapeRefC CookTriangles(const ecs::MeshColliderComponent &geometry, const glm::vec3 &scl) {
+  const auto &vertices = geometry.vertices;
+  const auto &indices = geometry.indices;
+  if (indices.empty() || indices.size() % 3 != 0 ||
+      !std::ranges::all_of(indices, [&](u32 i) { return i < vertices.size(); }))
+    return {};
+
+  JPH::VertexList vl;
+  vl.reserve(vertices.size());
+  for (const glm::vec3 &v : vertices) {
+    const glm::vec3 p = v * scl;
+    vl.push_back(JPH::Float3(p.x, p.y, p.z));
+  }
+  /* Triangles collide on their front side only, and a mirroring scale turns them around. */
+  const bool mirrored = scl.x * scl.y * scl.z < 0.0f;
+  const u64 second = mirrored ? 2 : 1;
+  const u64 third = mirrored ? 1 : 2;
+  JPH::IndexedTriangleList tl;
+  tl.reserve(indices.size() / 3);
+  for (u64 i = 0; i < indices.size(); i += 3)
+    tl.push_back(JPH::IndexedTriangle(indices[i], indices[i + second], indices[i + third]));
+  auto result = JPH::MeshShapeSettings(vl, tl).Create();
+  return result.IsValid() ? result.Get() : JPH::ShapeRefC{};
+}
+
 /* Bake a mesh shape (ConvexHull or Triangle Mesh) with optional per-scene
    shape caching when a MeshComponent identity is present. Returns an empty
    ShapeRefC when CPU mesh data is missing or invalid so the body stays pending
@@ -80,24 +106,7 @@ JPH::ShapeRefC CookMeshShape(State &state, ecs::World &world, ecs::Entity e,
     if (result.IsValid())
       shape = result.Get();
   } else { /* Mesh (triangle) */
-    if (!cpu_mesh->indices.empty() && cpu_mesh->indices.size() % 3 == 0 &&
-        std::ranges::all_of(cpu_mesh->indices,
-                            [&](u32 idx) { return idx < cpu_mesh->vertices.size(); })) {
-      JPH::VertexList vl;
-      vl.reserve(cpu_mesh->vertices.size());
-      for (const glm::vec3 &v : cpu_mesh->vertices) {
-        const glm::vec3 p = v * scl;
-        vl.push_back(JPH::Float3(p.x, p.y, p.z));
-      }
-      JPH::IndexedTriangleList tl;
-      tl.reserve(cpu_mesh->indices.size() / 3);
-      for (u64 i = 0; i + 2 < cpu_mesh->indices.size(); i += 3)
-        tl.push_back(JPH::IndexedTriangle(cpu_mesh->indices[i], cpu_mesh->indices[i + 1],
-                                          cpu_mesh->indices[i + 2]));
-      auto result = JPH::MeshShapeSettings(vl, tl).Create();
-      if (result.IsValid())
-        shape = result.Get();
-    }
+    shape = CookTriangles(*cpu_mesh, scl);
   }
 
   if (!shape) {
@@ -127,7 +136,7 @@ JPH::ShapeRefC CookColliderGeometry(const ecs::MeshColliderComponent &geometry,
     JPH::StaticCompoundShapeSettings cs;
     u32 added = 0;
     for (u64 i = 0; i < mc->box_centers.size(); ++i) {
-      const glm::vec3 he = glm::max(mc->box_half_extents[i] * scl, glm::vec3(0.001f));
+      const glm::vec3 he = glm::max(mc->box_half_extents[i] * glm::abs(scl), glm::vec3(0.001f));
       auto box = JPH::BoxShapeSettings(ToJph(he)).Create();
       if (!box.IsValid())
         continue;
@@ -151,21 +160,8 @@ JPH::ShapeRefC CookColliderGeometry(const ecs::MeshColliderComponent &geometry,
       auto result = JPH::ConvexHullShapeSettings(points).Create();
       if (result.IsValid())
         return result.Get();
-    } else if (!mc->indices.empty() && mc->indices.size() % 3 == 0 &&
-               std::ranges::all_of(mc->indices, [&](u32 i) { return i < mc->vertices.size(); })) {
-      JPH::VertexList vl;
-      vl.reserve(mc->vertices.size());
-      for (const glm::vec3 &v : mc->vertices) {
-        const glm::vec3 p = v * scl;
-        vl.push_back(JPH::Float3(p.x, p.y, p.z));
-      }
-      JPH::IndexedTriangleList tl;
-      tl.reserve(mc->indices.size() / 3);
-      for (u64 i = 0; i + 2 < mc->indices.size(); i += 3)
-        tl.push_back(JPH::IndexedTriangle(mc->indices[i], mc->indices[i + 1], mc->indices[i + 2]));
-      auto result = JPH::MeshShapeSettings(vl, tl).Create();
-      if (result.IsValid())
-        return result.Get();
+    } else {
+      return CookTriangles(*mc, scl);
     }
   }
 

@@ -15,10 +15,13 @@ using mosaic::ErrorCategory;
 using mosaic::platform::Process;
 using mosaic::platform::ProcessDesc;
 
+/* A new folder each time: a program that an earlier case started may still run in its folder, and
+   Windows then refuses to delete it. */
 struct TempDir {
   fs::path path = fs::temp_directory_path() / fs::path(u8"mosaic process \u00e9\u65e5");
   TempDir() {
-    fs::remove_all(path);
+    static int count = 0;
+    path += std::to_string(count++);
     fs::create_directories(path);
   }
   ~TempDir() {
