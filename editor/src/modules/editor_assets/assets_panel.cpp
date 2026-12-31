@@ -429,8 +429,8 @@ void AssetsPanel::DrawRow(const AssetSnapshot &snapshot, const AssetRow &row) {
     Interact(snapshot, node);
   }
   const bool selected = selected_ == node.path;
-  const f32 hover_t = AnimFloat(row_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 sel_t = AnimFloat(row_id ^ 0xc2b2ae35u, selected ? 1.0f : 0.0f, kSelectSpeed);
+  const f32 hover_t = HoverFade(row_id, hovered);
+  const f32 sel_t = SelectFade(row_id, selected);
   Highlight(draw_list, min, max, hover_t, sel_t);
   if (const auto *theme_svc = app_->Query<ThemeService>()) {
     const ThemeTokens &theme = theme_svc->Current();
@@ -539,8 +539,8 @@ void AssetsPanel::DrawCell(const AssetSnapshot &snapshot, const AssetNode &node,
   const bool hovered = ImGui::IsItemHovered();
   Interact(snapshot, node);
   const bool selected = selected_ == node.path;
-  const f32 hover_t = AnimFloat(cell_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 sel_t = AnimFloat(cell_id ^ 0xc2b2ae35u, selected ? 1.0f : 0.0f, kSelectSpeed);
+  const f32 hover_t = HoverFade(cell_id, hovered);
+  const f32 sel_t = SelectFade(cell_id, selected);
   Highlight(draw_list, min, max, hover_t, sel_t);
   if (sel_t > 0.01f) {
     if (const auto *theme_svc = app_->Query<ThemeService>()) {

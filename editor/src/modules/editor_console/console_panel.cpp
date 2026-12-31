@@ -59,8 +59,8 @@ bool FilterChip(const char *id, const std::string &label, bool &enabled, const g
     enabled = !enabled;
   }
 
-  const f32 hover_t = AnimFloat(chip_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 on_t = AnimFloat(chip_id ^ 0xc2b2ae35u, enabled ? 1.0f : 0.0f, kSelectSpeed);
+  const f32 hover_t = HoverFade(chip_id, hovered);
+  const f32 on_t = SelectFade(chip_id, enabled);
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   const f32 rounding = size.y * 0.5f;
 
@@ -205,8 +205,7 @@ void ConsolePanel::Draw(UiFrame &frame) {
         ImGui::TextUnformatted(entry.text.data(), entry.text.data() + entry.text.size());
         ImGui::PopStyleColor();
         const bool line_hovered = ImGui::IsItemHovered();
-        const f32 hover_t = AnimFloat(ImGui::GetID("##line_h") ^ 0x9e3779b9u,
-                                      line_hovered ? 1.0f : 0.0f, kHoverSpeed);
+        const f32 hover_t = HoverFade(ImGui::GetID("##line_h"), line_hovered);
         if (hover_t > 0.01f) {
           draw_list.AddRectFilled(
               line_min, ImVec2(line_min.x + full_w, line_min.y + line_h),

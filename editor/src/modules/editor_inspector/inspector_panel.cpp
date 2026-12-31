@@ -6,6 +6,7 @@
 #include <cstring>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <string_view>
 
 #include <IconsLucide.h>
@@ -44,10 +45,6 @@ constexpr f32 kColumnGap = 8.0f;
 constexpr f32 kSmallestLabel = 64.0f;
 constexpr f32 kLargestLabelShare = 0.36f;
 
-[[nodiscard]] f32 Px(f32 at_scale_one) {
-  return std::round(at_scale_one * ImGui::GetStyle().FontScaleMain);
-}
-
 [[nodiscard]] u64 RowKey(std::string_view component, std::string_view id) {
   return base::HashCombine64(base::Fnv1a64(component), base::Fnv1a64(id));
 }
@@ -65,8 +62,7 @@ bool Pill(const char *id, std::string_view text, ImVec2 size, bool muted) {
   const ImGuiID item_id = ImGui::GetItemID();
   const ImVec2 min = ImGui::GetItemRectMin();
   const ImVec2 max = ImGui::GetItemRectMax();
-  const f32 hover_t =
-      AnimFloat(item_id ^ 0x9e3779b9u, ImGui::IsItemHovered() ? 1.0f : 0.0f, kHoverSpeed);
+  const f32 hover_t = HoverFade(item_id, ImGui::IsItemHovered());
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   const ImVec4 bg = LerpColor(ImGui::GetStyleColorVec4(ImGuiCol_FrameBg),
                               ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered), hover_t);
@@ -95,10 +91,8 @@ bool Pill(const char *id, std::string_view text, ImVec2 size, bool muted) {
   ImGui::PopID();
   ImGui::EndDisabled();
 
-  const f32 hover_t =
-      AnimFloat(btn_id ^ 0x9e3779b9u, (enabled && hovered) ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 press_t =
-      AnimFloat(btn_id ^ 0x85ebca6bu, (enabled && hovered && held) ? 1.0f : 0.0f, kPressSpeed);
+  const f32 hover_t = HoverFade(btn_id, enabled && hovered);
+  const f32 press_t = PressFade(btn_id, enabled && hovered && held);
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   if (hover_t > 0.01f) {
     const ImVec4 fill = LerpColor(ImGui::GetStyleColorVec4(ImGuiCol_ButtonHovered),
@@ -175,17 +169,13 @@ void InspectorPanel::DrawHeader() {
   ImGui::PushID(static_cast<int>(entity.index));
   const ImGuiID field = ImGui::GetID("##name");
   if (ImGui::GetActiveID() != field) {
-    const auto *name = world.TryGetConst<ecs::NameComponent>(entity);
+    const std::string_view name = EntityName(world, entity);
     name_ = {};
-    if (name != nullptr) {
-      const std::string_view text = name->Get();
-      std::memcpy(name_.data(), text.data(), std::min(text.size(), name_.size() - 1u));
-    }
+    std::ranges::copy(name.substr(0u, name_.size() - 1u), name_.begin());
   }
-  char hint[32];
-  std::snprintf(hint, sizeof(hint), "Entity %u", entity.index);
+  const std::string hint = "Entity " + std::to_string(entity.index);
   ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputTextWithHint("##name", hint, name_.data(), name_.size());
+  ImGui::InputTextWithHint("##name", hint.c_str(), name_.data(), name_.size());
   if (ImGui::IsItemDeactivatedAfterEdit())
     Report(model_.Rename(name_.data()));
   ImGui::PopID();
@@ -489,18 +479,7 @@ void InspectorPanel::DrawEntity(const Section &section, const FieldRow &row, f32
   const ecs::World &world = ctx_.document.World();
   const f32 button = ImGui::GetFrameHeight();
   const bool alive = world.IsValid(row.target);
-  std::string_view name = "None";
-  char unnamed[32];
-  if (row.mixed) {
-    name = "Mixed";
-  } else if (alive) {
-    const auto *component = world.TryGetConst<ecs::NameComponent>(row.target);
-    name = component != nullptr ? component->Get() : std::string_view();
-    if (name.empty()) {
-      std::snprintf(unnamed, sizeof(unnamed), "Entity %u", row.target.index);
-      name = unnamed;
-    }
-  }
+  const std::string name = row.mixed ? "Mixed" : alive ? EntityLabel(world, row.target) : "None";
   if (Pill("##entity", name, ImVec2(std::max(width - button - Px(2.0f), 1.0f), button),
            row.mixed || !alive) &&
       alive && !row.mixed)
@@ -509,16 +488,11 @@ void InspectorPanel::DrawEntity(const Section &section, const FieldRow &row, f32
   if (RowButton("choose", ICON_LC_CROSSHAIR, "Choose an entity")) {
     choices_.clear();
     for (const ecs::Entity entity : world.Entities()) {
-      const auto *component = world.TryGetConst<ecs::NameComponent>(entity);
-      std::string label(component != nullptr ? component->Get() : std::string_view());
-      if (label.empty())
-        label = "Entity " + std::to_string(entity.index);
-      choices_.emplace_back(std::move(label), ctx_.directory.IdOf(entity));
+      choices_.emplace_back(EntityLabel(world, entity), ctx_.directory.IdOf(entity));
     }
     entity_query_ = {};
     choice_order_.resize(choices_.size());
-    for (u32 i = 0u; i < choice_order_.size(); ++i)
-      choice_order_[i] = i;
+    std::iota(choice_order_.begin(), choice_order_.end(), 0u);
     ImGui::OpenPopup("##entities");
   }
   if (!ImGui::BeginPopup("##entities"))

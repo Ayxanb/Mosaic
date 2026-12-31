@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
-#include <format>
 #include <iterator>
 #include <string_view>
 
@@ -20,6 +18,7 @@
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
 #include "modules/editor_core/undo_stack.hpp"
+#include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/text.hpp"
 #include "modules/editor_theme/theme_service.hpp"
@@ -37,10 +36,6 @@ constexpr f32 kRowHeight = 26.0f;
 constexpr f32 kIndent = 14.0f;
 constexpr f32 kArrowWidth = 16.0f;
 constexpr f32 kIconWidth = 22.0f;
-
-[[nodiscard]] f32 Px(f32 at_scale_one) {
-  return std::round(at_scale_one * ImGui::GetStyle().FontScaleMain);
-}
 
 // By the component that says most about what the entity is.
 [[nodiscard]] const char *IconFor(const serialize::TypeRegistry &registry, ecs::World &world,
@@ -154,7 +149,6 @@ void OutlinerPanel::DragSource(const OutlinerRow &row) {
   if (!ImGui::BeginDragDropSource(ImGuiDragDropFlags_SourceNoHoldToOpenOthers))
     return;
   if (ImGui::GetDragDropPayload() == nullptr) {
-    pressed_alone_ = EditId::None;
     pressed_in_group_ = EditId::None;
     if (!ctx_.selection.Contains(row.id))
       Select({&row.id, 1u});
@@ -170,11 +164,10 @@ void OutlinerPanel::DragSource(const OutlinerRow &row) {
     dragged_ = TopLevelOf(ctx_.document.World(), ctx_.directory, listed);
   }
   ImGui::SetDragDropPayload(kPayload, nullptr, 0u);
-  const std::string_view name = EntityName(ctx_.document.World(), ctx_.directory.Resolve(row.id));
-  if (dragged_.size() == 1u && !name.empty())
-    ImGui::TextUnformatted(name.data(), name.data() + name.size());
+  if (dragged_.size() == 1u)
+    ImGui::TextUnformatted(EntityLabel(ctx_.document.World(), row.entity).c_str());
   else
-    ImGui::Text("%zu %s", dragged_.size(), dragged_.size() == 1u ? "entity" : "entities");
+    ImGui::Text("%zu entities", dragged_.size());
   ImGui::EndDragDropSource();
 }
 
@@ -273,10 +266,8 @@ void OutlinerPanel::DrawRow(const OutlinerRow &row) {
   if (ImGui::IsItemDeactivated() && ImGui::IsItemHovered() && pressed_in_group_ == row.id) {
     Select({&row.id, 1u});
   }
-  if (ImGui::IsItemDeactivated()) {
-    pressed_alone_ = EditId::None;
+  if (ImGui::IsItemDeactivated())
     pressed_in_group_ = EditId::None;
-  }
   if (!renaming && !over_arrow)
     DragSource(row);
   DropTarget(row.id);
@@ -288,8 +279,8 @@ void OutlinerPanel::DrawRow(const OutlinerRow &row) {
   }
 
   const bool selected = ctx_.selection.Contains(row.id);
-  const f32 hover_t = AnimFloat(row_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 sel_t = AnimFloat(row_id ^ 0xc2b2ae35u, selected ? 1.0f : 0.0f, kSelectSpeed);
+  const f32 hover_t = HoverFade(row_id, hovered);
+  const f32 sel_t = SelectFade(row_id, selected);
   const ImVec2 row_max(min.x + width, min.y + height);
   if (hover_t > 0.01f && sel_t < 0.99f) {
     draw_list.AddRectFilled(
@@ -302,16 +293,9 @@ void OutlinerPanel::DrawRow(const OutlinerRow &row) {
                             MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_HeaderActive), sel_t),
                             ImGui::GetStyle().FrameRounding);
   }
-  if (const auto *theme_svc = app_->Query<ThemeService>()) {
-    const ThemeTokens &theme = theme_svc->Current();
-    if (sel_t > 0.01f) {
-      DrawSelectionAccentBar(draw_list, min, row_max, theme, sel_t,
-                             ImGui::GetStyle().FontScaleMain);
-    }
-    if (row.depth > 0u) {
-      DrawTreeIndentGuides(draw_list, min.x, Px(kIndent), row.depth, min.y, row_max.y, theme);
-    }
-  }
+  const ThemeTokens &theme = app_->Query<ThemeService>()->Current();
+  DrawSelectionAccentBar(draw_list, min, row_max, theme, sel_t, ImGui::GetStyle().FontScaleMain);
+  DrawTreeIndentGuides(draw_list, min.x, Px(kIndent), row.depth, min.y, row_max.y, theme);
   const ImU32 muted = ImGui::GetColorU32(ImGuiCol_TextDisabled);
   if (row.has_children) {
     Glyph(draw_list, ImVec2(arrow_left, min.y), Px(kArrowWidth), height, muted,
@@ -324,18 +308,11 @@ void OutlinerPanel::DrawRow(const OutlinerRow &row) {
   if (renaming) {
     DrawRename(row, text_left, std::max(min.x + width - text_left, Px(40.0f)));
   } else {
-    const std::string_view name = EntityName(world, row.entity);
-    char unnamed[32];
-    std::string_view label = name;
-    ImU32 color = ImGui::GetColorU32(ImGuiCol_Text);
-    if (name.empty()) {
-      const auto end = std::format_to_n(unnamed, sizeof(unnamed), "Entity {}", row.entity.index);
-      label = {unnamed, end.out};
-      color = muted;
-    }
+    const bool named = !EntityName(world, row.entity).empty();
+    const std::string label = EntityLabel(world, row.entity);
     draw_list.PushClipRect(ImVec2(text_left, min.y), ImVec2(min.x + width, min.y + height), true);
     draw_list.AddText(ImVec2(text_left, std::floor(min.y + (height - ImGui::GetFontSize()) * 0.5f)),
-                      color, label.data(), label.data() + label.size());
+                      named ? ImGui::GetColorU32(ImGuiCol_Text) : muted, label.c_str());
     draw_list.PopClipRect();
   }
   ImGui::PopID();
@@ -364,7 +341,7 @@ void OutlinerPanel::Draw(UiFrame &ui) {
       focus_rename_ = true;
       const std::string_view name = EntityName(ctx_.document.World(), entity);
       name_ = {};
-      std::memcpy(name_.data(), name.data(), std::min(name.size(), name_.size() - 1u));
+      std::ranges::copy(name.substr(0u, name_.size() - 1u), name_.begin());
     }
   }
 

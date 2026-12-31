@@ -122,8 +122,7 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
     if (ImGui::InvisibleButton("##status_console", ImVec2(btn_w, btn_max.y - btn_min.y))) {
       actions.toggle_console = true;
     }
-    const f32 hover_t = AnimFloat(ImGui::GetItemID() ^ 0x9e3779b9u,
-                                  ImGui::IsItemHovered() ? 1.0f : 0.0f, kHoverSpeed);
+    const f32 hover_t = HoverFade(ImGui::GetItemID(), ImGui::IsItemHovered());
     if (hover_t > 0.01f) {
       draw_list.AddRectFilled(btn_min, btn_max,
                               MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_ButtonHovered), hover_t),

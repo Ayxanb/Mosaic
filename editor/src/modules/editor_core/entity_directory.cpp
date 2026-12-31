@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include <mosaic/ecs/components_core.hpp>
 #include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
@@ -15,6 +16,16 @@ namespace {
 }
 
 } // namespace
+
+std::string_view EntityName(const ecs::World &world, ecs::Entity entity) noexcept {
+  const auto *name = world.TryGetConst<ecs::NameComponent>(entity);
+  return name != nullptr ? name->Get() : std::string_view();
+}
+
+std::string EntityLabel(const ecs::World &world, ecs::Entity entity) {
+  const std::string_view name = EntityName(world, entity);
+  return name.empty() ? "Entity " + std::to_string(entity.index) : std::string(name);
+}
 
 EditId EntityDirectory::IdOf(ecs::Entity entity) {
   if (!entity.IsValid()) {

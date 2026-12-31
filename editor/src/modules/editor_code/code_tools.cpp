@@ -37,10 +37,6 @@ template <size_t N> void SetBuf(std::array<char, N> &buf, std::string_view text)
   std::copy_n(text.data(), n, buf.data());
 }
 
-[[nodiscard]] f32 Px(f32 value) noexcept {
-  return std::round(value * ImGui::GetStyle().FontScaleMain);
-}
-
 [[nodiscard]] std::string SanitizeIdentifier(std::string_view text) {
   std::string out;
   for (const char ch : text) {

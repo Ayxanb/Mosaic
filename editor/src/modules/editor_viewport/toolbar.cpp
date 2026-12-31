@@ -53,8 +53,8 @@ struct Pill {
     const bool clicked = ImGui::InvisibleButton(id, size);
     const ImGuiID item_id = ImGui::GetItemID();
     const bool hovered = ImGui::IsItemHovered();
-    const f32 hover_t = AnimFloat(item_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-    const f32 active_t = AnimFloat(item_id ^ 0xc2b2ae35u, active ? 1.0f : 0.0f, kSelectSpeed);
+    const f32 hover_t = HoverFade(item_id, hovered);
+    const f32 active_t = SelectFade(item_id, active);
     const ImVec2 end(cursor.x + size.x, cursor.y + size.y);
     if (paint_active && active_t > 0.01f) {
       draw_list.AddRectFilled(cursor, end, Color(theme.colors.accent, 0.28f * active_t),
@@ -79,8 +79,7 @@ struct Pill {
             bool paint_active = true) {
     const ImVec2 at = cursor;
     const bool clicked = Item(id, kButton, active, tooltip, paint_active);
-    const f32 active_t =
-        AnimFloat(ImGui::GetItemID() ^ 0xc2b2ae35u, active ? 1.0f : 0.0f, kSelectSpeed);
+    const f32 active_t = SelectFade(ImGui::GetItemID(), active);
     const ImVec2 extent = ImGui::CalcTextSize(glyph);
     const ImVec4 ink = LerpColor(theme.colors.text_primary, theme.colors.accent, active_t);
     draw_list.AddText({std::floor(at.x + 0.5f * (kButton * scale - extent.x)),

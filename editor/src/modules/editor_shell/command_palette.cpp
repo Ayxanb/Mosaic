@@ -68,10 +68,9 @@ void CommandPalette::Collect(const ShellContext &context, const PaletteSources &
 
   const ecs::World &world = sources.scene.World();
   for (const ecs::Entity entity : world.Entities()) {
-    const auto *name = world.TryGetConst<ecs::NameComponent>(entity);
-    if (name != nullptr && !name->Get().empty())
-      entries_.push_back(
-          {Kind::Entity, std::string(name->Get()), {}, sources.directory.IdOf(entity)});
+    const std::string_view name = EntityName(world, entity);
+    if (!name.empty())
+      entries_.push_back({Kind::Entity, std::string(name), {}, sources.directory.IdOf(entity)});
   }
 
   if (sources.project.IsOpen()) {

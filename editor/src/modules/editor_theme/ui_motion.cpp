@@ -121,6 +121,19 @@ f32 AnimFloat(ImGuiID id, f32 target, f32 speed, f32 initial) noexcept {
   return it->second.value;
 }
 
+// The constants keep the three animations of one item apart.
+f32 HoverFade(ImGuiID id, bool hovered) noexcept {
+  return AnimFloat(id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
+}
+
+f32 PressFade(ImGuiID id, bool pressed) noexcept {
+  return AnimFloat(id ^ 0x85ebca6bu, pressed ? 1.0f : 0.0f, kPressSpeed);
+}
+
+f32 SelectFade(ImGuiID id, bool selected) noexcept {
+  return AnimFloat(id ^ 0xc2b2ae35u, selected ? 1.0f : 0.0f, kSelectSpeed);
+}
+
 f32 Presence(ImGuiID id, bool shown) noexcept {
   const f32 t = AnimFloat(id, shown ? 1.0f : 0.0f, shown ? kOverlaySpeed : kLeaveSpeed, 0.0f);
   return !shown && t < 0.02f ? 0.0f : EaseOutCubic(t);

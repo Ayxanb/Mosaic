@@ -1,7 +1,6 @@
 #pragma once
 
 #include <array>
-#include <cmath>
 #include <format>
 #include <string>
 
@@ -12,13 +11,8 @@
 #include <mosaic/gfx/rhi_pass_utils.hpp>
 
 #include "modules/editor_core/asset_drag.hpp"
-
+#include "modules/editor_theme/imgui_style.hpp"
 namespace mosaic::editor {
-
-/// `value` pixels at scale 1.
-[[nodiscard]] inline f32 Px(f32 value) noexcept {
-  return std::round(value * ImGui::GetStyle().FontScaleMain);
-}
 
 [[nodiscard]] constexpr const char *KindIcon(AssetKind kind) noexcept {
   constexpr std::array<const char *, kAssetKindCount> kIcons{
