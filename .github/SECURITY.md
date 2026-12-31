@@ -36,10 +36,13 @@ A way for one of these inputs to cause memory corruption, a crash, a path escape
 | Loose pack directories | Symlinks that resolve outside the mount root and `..` segments are rejected. There is **no file size limit** |
 | `pack.json` | Bounded JSON parser: 64 MiB of text, depth 128, 1,000,000 nodes |
 | Scene JSON from text | The same bounded parser limits |
-| JSON patches and `$mixins` (`ResolvePatchedJson`) | Depth 32 by default and at most 128, 4096 documents, 1,000,000 nodes across the resolution; `$mixins` cycles fail |
+| JSON patches and `$mixins` (`ResolvePatchedJson`) | Depth 32 by default and at most 128, 4096 documents, 1,000,000 nodes and 512 MiB of copied mixins across the resolution; `$mixins` cycles fail |
 | glTF and GLB | 1 GiB document, 2^26 elements per accessor, 2^24 vertices, 2^26 indices, 2^24 keyframes, 65536 joints, buffer ranges checked before use. External URIs must be relative and stay inside the virtual file system |
-| Images, DDS, KTX2 | 16384 pixels per side, 32 Mi pixels, 2048 array layers; KTX2 supercompression and 3D textures are rejected |
-| World binaries (`MOSW`) | 10,000,000 entities, 100,000 chunks, 4096 fields, 50,000,000 relation edges |
+| Images, DDS, KTX2 | 16384 pixels per side, 32 Mi pixels, 2048 array layers; KTX2 supercompression, 3D textures and cubemaps whose faces are not square are rejected |
+| World binaries (`MOSW`) | 10,000,000 entities, 100,000 chunks, 4096 fields, 50,000,000 relation edges; strings and arrays that records share may expand to 512 MiB more than the file |
+| Prefabs, materials, style sheets, text tables, key bindings and settings | The bounded JSON parser |
+| Animation graphs | The bounded JSON parser; 65536 nodes and 256 MiB after nested graphs are expanded |
+| TrueType and OpenType fonts | 256 MiB, table offsets and glyph outlines checked before use, composite glyphs 8 levels deep. A glyph must fit an atlas page |
 
 The hash in a world binary detects corruption. It is FNV-1a and does not authenticate the file.
 
@@ -53,4 +56,4 @@ A caller can raise the `ZipLimits`; the figures above are the defaults.
 
 ## Testing
 
-Each harness in `tests/fuzz/` runs a fixed, deterministic corpus as a CTest entry. A weekly CI job runs the libFuzzer builds (`MOSAIC_BUILD_LIBFUZZERS=ON`, Clang) with AddressSanitizer. See [CI Baselines](../docs/reference/ci-baselines.md).
+Each harness in `tests/fuzz/`, and in `editor/tests/fuzz/` for the files that only the editor reads, runs a fixed, deterministic corpus as a CTest entry. A weekly CI job runs the libFuzzer builds (`MOSAIC_BUILD_LIBFUZZERS=ON`, Clang) with AddressSanitizer and UndefinedBehaviorSanitizer. See [CI Baselines](../docs/reference/ci-baselines.md).
