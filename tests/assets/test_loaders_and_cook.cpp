@@ -504,6 +504,19 @@ TEST_SUITE("LoadersAndCook") {
     CHECK_FALSE(mosaic::assets::DecodeTextureFromMemory(kInvalidBytes).has_value());
   }
 
+  TEST_CASE("DecodeImageFromMemory accepts a PNG whose data starts with an empty chunk") {
+    constexpr std::array<u8, 12> kEmptyIdat = {0u,  0u,  0u,    0u,    'I',   'D',
+                                               'A', 'T', 0x35u, 0xAFu, 0x06u, 0x1Eu};
+    constexpr size_t kAfterHeader = 8u + 25u;
+    std::vector<u8> png(kValidPng2x2.begin(), kValidPng2x2.end());
+    png.insert(png.begin() + kAfterHeader, kEmptyIdat.begin(), kEmptyIdat.end());
+    const auto plain = mosaic::assets::DecodeImageFromMemory(kValidPng2x2, false);
+    const auto split = mosaic::assets::DecodeImageFromMemory(png, false);
+    REQUIRE(plain.has_value());
+    REQUIRE(split.has_value());
+    CHECK(split->pixels == plain->pixels);
+  }
+
   TEST_CASE("DecodeImageFromMemory rejects empty and corrupt byte buffers") {
     const auto empty_res = mosaic::assets::DecodeImageFromMemory(std::span<const u8>{}, false);
     CHECK_FALSE(empty_res.has_value());
