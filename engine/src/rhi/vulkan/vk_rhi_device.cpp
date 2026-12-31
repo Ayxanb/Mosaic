@@ -21,16 +21,11 @@ VKAPI_ATTR VkBool32 VKAPI_CALL ValidationMessage(VkDebugUtilsMessageSeverityFlag
                                                  VkDebugUtilsMessageTypeFlagsEXT,
                                                  const VkDebugUtilsMessengerCallbackDataEXT *data,
                                                  void *) {
-  const char *id = data != nullptr && data->pMessageIdName != nullptr ? data->pMessageIdName : "-";
-  const char *msg = data != nullptr && data->pMessage != nullptr ? data->pMessage : "";
-  if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
-    MOSAIC_LOG_ERROR(logcat::LogRhi, "Vulkan validation [{}]: {}", id, msg);
-  else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT)
-    MOSAIC_LOG_WARN(logcat::LogRhi, "Vulkan validation [{}]: {}", id, msg);
-  else if (severity >= VK_DEBUG_UTILS_MESSAGE_SEVERITY_INFO_BIT_EXT)
-    MOSAIC_LOG_DEBUG(logcat::LogRhi, "Vulkan [{}]: {}", id, msg);
+  const char *id = data->pMessageIdName ? data->pMessageIdName : "-";
+  if (severity & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+    MOSAIC_LOG_ERROR(logcat::LogRhi, "Vulkan validation [{}]: {}", id, data->pMessage);
   else
-    MOSAIC_LOG_TRACE(logcat::LogRhi, "Vulkan [{}]: {}", id, msg);
+    MOSAIC_LOG_WARN(logcat::LogRhi, "Vulkan validation [{}]: {}", id, data->pMessage);
   return VK_FALSE;
 }
 
@@ -108,15 +103,14 @@ VulkanBackend::~VulkanBackend() {
       for (size_t j = 0; j < command_cache_size[i]; ++j)
         vkDestroyCommandPool(device, command_cache[i][j].pool, nullptr);
     for (auto &slot : timestamp_ring_) {
-      if (slot.pool) {
+      if (slot.pool)
         vkDestroyQueryPool(device, slot.pool, nullptr);
-        slot.pool = VK_NULL_HANDLE;
-      }
     }
     if (!device_lost.load(std::memory_order_relaxed) &&
         dirty_pipelines_.load(std::memory_order_relaxed) > 0u)
       SavePipelineCache();
-    DestroyPipelineCache();
+    if (pipeline_cache)
+      vkDestroyPipelineCache(device, pipeline_cache, nullptr);
     if (layout)
       vkDestroyPipelineLayout(device, layout, nullptr);
     if (descriptor_pool)
@@ -268,7 +262,7 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   }
   if (const auto result = vkCreateInstance(&instance_info, nullptr, &instance);
       result != VK_SUCCESS)
-    return VkError(result, "Create Vulkan 1.4 instance");
+    return VkError(result, "Create Vulkan instance");
 #if defined(MOSAIC_VULKAN_USE_VOLK)
   volkLoadInstance(instance);
 #endif
@@ -444,12 +438,11 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
       caps.tile_local_read && v14.dynamicRenderingLocalReadDepthStencilAttachments;
   caps.tile_local_read_multisampled =
       caps.tile_local_read && v14.dynamicRenderingLocalReadMultisampledAttachments;
-  anisotropy = supported.core.features.samplerAnisotropy;
   fill_non_solid = supported.core.features.fillModeNonSolid;
-  depth_clamp = supported.core.features.depthClamp;
-  caps.sampler_anisotropy = anisotropy;
-  caps.max_sampler_anisotropy = anisotropy ? props.properties.limits.maxSamplerAnisotropy : 1.0f;
-  caps.depth_clamp = depth_clamp;
+  caps.sampler_anisotropy = supported.core.features.samplerAnisotropy;
+  caps.max_sampler_anisotropy =
+      caps.sampler_anisotropy ? props.properties.limits.maxSamplerAnisotropy : 1.0f;
+  caps.depth_clamp = supported.core.features.depthClamp;
   caps.shader_clip_distance = supported.core.features.shaderClipDistance != 0;
   independent_blend = supported.core.features.independentBlend;
   depth_bias_clamp = supported.core.features.depthBiasClamp;
@@ -464,9 +457,9 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   Features enabled;
   enabled.core.features.multiDrawIndirect = enabled.core.features.drawIndirectFirstInstance =
       VK_TRUE;
-  enabled.core.features.samplerAnisotropy = anisotropy;
+  enabled.core.features.samplerAnisotropy = caps.sampler_anisotropy;
   enabled.core.features.fillModeNonSolid = fill_non_solid;
-  enabled.core.features.depthClamp = depth_clamp;
+  enabled.core.features.depthClamp = caps.depth_clamp;
   enabled.core.features.shaderClipDistance = caps.shader_clip_distance ? VK_TRUE : VK_FALSE;
   enabled.core.features.independentBlend = independent_blend;
   enabled.core.features.depthBiasClamp = depth_bias_clamp;
@@ -501,7 +494,6 @@ VoidResult VulkanBackend::Initialize(const DeviceDesc &desc) {
   enabled.f12.scalarBlockLayout = supported.f12.scalarBlockLayout;
   enabled.f13.dynamicRendering = enabled.f13.synchronization2 = VK_TRUE;
   enabled.f13.maintenance4 = supported.f13.maintenance4;
-  pipeline_cache_control = supported.f13.pipelineCreationCacheControl != 0;
   enabled.f13.pipelineCreationCacheControl = supported.f13.pipelineCreationCacheControl;
   enabled.f13.shaderDemoteToHelperInvocation = supported.f13.shaderDemoteToHelperInvocation;
   enabled.f14.dynamicRenderingLocalRead = caps.tile_local_read;
@@ -758,8 +750,6 @@ VoidResult VulkanBackend::Drain() {
 
 MemoryBudget VulkanBackend::QueryMemoryBudget() const {
   MemoryBudget result{};
-  if (physical == VK_NULL_HANDLE || allocator == VK_NULL_HANDLE)
-    return result;
   VkPhysicalDeviceMemoryProperties mem_props{};
   vkGetPhysicalDeviceMemoryProperties(physical, &mem_props);
   VmaBudget budgets[VK_MAX_MEMORY_HEAPS]{};
@@ -820,9 +810,8 @@ void VulkanBackend::OnDeviceLost() {
 
 void VulkanBackend::SetDebugObjectName(VkObjectType type, u64 handle,
                                        std::string_view name) const noexcept {
-  if (!set_debug_object_name || device == VK_NULL_HANDLE || handle == 0u || name.empty()) {
+  if (!set_debug_object_name || name.empty())
     return;
-  }
   char name_buf[256];
   const size_t copy_len = std::min(name.size(), sizeof(name_buf) - 1u);
   std::memcpy(name_buf, name.data(), copy_len);
@@ -841,47 +830,32 @@ void VulkanBackend::LoadPipelineCache(std::string_view app_name) {
     pipeline_cache_path = PathFromUtf8<std::filesystem::path>(root) / "cache" / "pipeline.gcache";
   }
 
-  std::vector<u8> data;
-  if (!pipeline_cache_path.empty()) {
-    std::error_code ec;
-    if (std::filesystem::exists(pipeline_cache_path, ec)) {
-      std::vector<std::byte> raw;
-      if (platform::fs::ReadFile(pipeline_cache_path, &raw) && !raw.empty()) {
-        data.resize(raw.size());
-        std::memcpy(data.data(), raw.data(), raw.size());
-      }
-    }
-  }
+  std::vector<std::byte> data;
+  std::error_code ec;
+  if (std::filesystem::exists(pipeline_cache_path, ec) &&
+      !platform::fs::ReadFile(pipeline_cache_path, &data))
+    data.clear();
 
   /* Validate full VkPipelineCacheHeaderVersionOne header (headerSize,
    * headerVersion, vendorID, deviceID, pipelineCacheUUID). */
-  bool cache_invalid = false;
   if (!data.empty()) {
-    if (data.size() < sizeof(VkPipelineCacheHeaderVersionOne)) {
-      cache_invalid = true;
-    } else {
-      VkPipelineCacheHeaderVersionOne header{};
-      std::memcpy(&header, data.data(), sizeof(header));
-      if (header.headerSize < sizeof(VkPipelineCacheHeaderVersionOne) ||
-          header.headerSize > data.size() ||
-          header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE ||
-          header.vendorID != properties.vendorID || header.deviceID != properties.deviceID ||
-          std::memcmp(header.pipelineCacheUUID, properties.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
-        cache_invalid = true;
-      }
-    }
-    if (cache_invalid) {
+    VkPipelineCacheHeaderVersionOne header{};
+    std::memcpy(&header, data.data(), std::min(data.size(), sizeof(header)));
+    if (data.size() < sizeof(header) || header.headerSize < sizeof(header) ||
+        header.headerSize > data.size() ||
+        header.headerVersion != VK_PIPELINE_CACHE_HEADER_VERSION_ONE ||
+        header.vendorID != properties.vendorID || header.deviceID != properties.deviceID ||
+        std::memcmp(header.pipelineCacheUUID, properties.pipelineCacheUUID, VK_UUID_SIZE) != 0) {
       MOSAIC_LOG_INFO(logcat::LogRhi, "Pipeline cache '{}' is stale or corrupt; rebuilding it",
                       PathArg(pipeline_cache_path).Utf8());
       data.clear();
-      std::error_code rm_ec;
-      std::filesystem::remove(pipeline_cache_path, rm_ec);
+      std::filesystem::remove(pipeline_cache_path, ec);
     }
   }
 
   VkPipelineCacheCreateInfo ci{VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO};
   ci.initialDataSize = data.size();
-  ci.pInitialData = data.empty() ? nullptr : data.data();
+  ci.pInitialData = data.data();
 
   VkResult r = vkCreatePipelineCache(device, &ci, nullptr, &pipeline_cache);
   if (r != VK_SUCCESS && !data.empty()) {
@@ -889,8 +863,7 @@ void VulkanBackend::LoadPipelineCache(std::string_view app_name) {
         logcat::LogRhi,
         "Driver rejected cached pipeline data ({}); deleting the cache and starting empty",
         VkResultName(r));
-    std::error_code rm_ec;
-    std::filesystem::remove(pipeline_cache_path, rm_ec);
+    std::filesystem::remove(pipeline_cache_path, ec);
     ci.initialDataSize = 0;
     ci.pInitialData = nullptr;
     r = vkCreatePipelineCache(device, &ci, nullptr, &pipeline_cache);
@@ -904,7 +877,7 @@ void VulkanBackend::LoadPipelineCache(std::string_view app_name) {
 
 VoidResult VulkanBackend::SavePipelineCacheImpl() const {
   std::scoped_lock lock(pipeline_cache_mutex_);
-  if (device == VK_NULL_HANDLE || pipeline_cache == VK_NULL_HANDLE || pipeline_cache_path.empty())
+  if (pipeline_cache == VK_NULL_HANDLE || pipeline_cache_path.empty())
     return {};
   size_t sz = 0;
   if (const auto r = vkGetPipelineCacheData(device, pipeline_cache, &sz, nullptr); r != VK_SUCCESS)
@@ -936,14 +909,4 @@ VoidResult VulkanBackend::FlushPipelineCache() {
   return result;
 }
 
-void VulkanBackend::NotePipelineCompiled() noexcept {
-  dirty_pipelines_.fetch_add(1u, std::memory_order_relaxed);
-}
-
-void VulkanBackend::DestroyPipelineCache() noexcept {
-  if (device != VK_NULL_HANDLE && pipeline_cache != VK_NULL_HANDLE) {
-    vkDestroyPipelineCache(device, pipeline_cache, nullptr);
-    pipeline_cache = VK_NULL_HANDLE;
-  }
-}
 } /* namespace mosaic::rhi::detail */

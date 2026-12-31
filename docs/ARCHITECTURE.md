@@ -1,13 +1,13 @@
 # Mosaic Architecture
 
-Authoritative architectural reference for Mosaic's acyclic module DAG, runtime stack, Vulkan 1.4 bindless RHI, composable rendering passes, asset pipeline, simulation subsystems, and automated verification gates. Every structural decision obeys [MANIFESTO.md](MANIFESTO.md). For an API-first 3D walkthrough, see [getting-started/hello-3d.md](getting-started/hello-3d.md); for the full module maturity matrix, see [reference/module-catalog.md](reference/module-catalog.md).
+Modules, runtime, renderer, assets, simulation and checks. The design follows the [design rules](MANIFESTO.md). For an API-first 3D walkthrough, see [getting-started/hello-3d.md](getting-started/hello-3d.md); for the full module maturity matrix, see [reference/module-catalog.md](reference/module-catalog.md).
 
 ## 1. Standard Lock & Core Invariants
 
 - **Identity:** `mosaic::` C++ namespace, `MOSAIC_` CMake option/macro prefix, `mosaic::` imported CMake targets (`find_package(Mosaic CONFIG REQUIRED)`).
-- **Language Standard:** Locked **C++23** (`cxx_std_23`) across all targets and presets. **Explicitly NOT C++26**—experimental C++26 flags, headers, and compiler extensions are forbidden.
+- **Language Standard:** Locked **C++23** (`cxx_std_23`) across all targets and presets. **Not C++26:** experimental C++26 flags, headers, and compiler extensions are forbidden.
 - **No Exceptions / No RTTI:** All first-party targets compile with `-fno-exceptions -fno-rtti` (`/EHs-c- /GR-` on MSVC) and `MOSAIC_NO_EXCEPTIONS=1`, `MOSAIC_NO_RTTI=1`. Recoverable failures return `Result<T>` / `VoidResult` (`std::expected`); programmer contract violations use `MOSAIC_ASSERT` / `MOSAIC_VERIFY`.
-- **Explicit Single-Process Ownership & Deterministic Teardown:** Every `App`, `World`, `Assets`, and `RhiDevice` has explicit ownership, explicit initialization, and deterministic reverse-order teardown within a single active `App` per process (matching [MANIFESTO.md](MANIFESTO.md) Axiom #3). No hidden lazy singletons or ad-hoc service locators; process-wide infrastructure is owned and torn down by the `App` / `RuntimeHost` lifecycle rather than assuming multi-`App` coexistence in one process.
+- **Explicit Single-Process Ownership & Deterministic Teardown:** Every `App`, `World`, `Assets`, and `RhiDevice` has explicit ownership, explicit initialization, and deterministic reverse-order teardown within a single active `App` per process (matching [design rule](MANIFESTO.md) 3). No hidden lazy singletons or ad-hoc service locators; process-wide infrastructure is owned and torn down by the `App` / `RuntimeHost` lifecycle rather than assuming multi-`App` coexistence in one process.
 - **Public Header Firewall:** Public headers under `engine/include/mosaic/` are standalone-compilable and never leak third-party or OS headers (e.g., `vulkan/`, `SDL3/`, `Jolt/`, `slang.h`, `miniaudio.h`, `nlohmann/json.hpp`, `<windows.h>`, `<iostream>`, `<regex>`, `<filesystem>`, `<typeindex>`; full list in `scripts/check_header_firewall.py`).
 
 ## 2. Repository & Module Catalog
@@ -26,7 +26,7 @@ mosaic/
 ├── tests/                # Automated C++ unit, contract, and integration suite (mosaic_tests)
 ├── cmake/                # Toolchain flags, options, presets, and quality gate modules
 ├── scripts/              # Verification, layering, firewall, comment, and hygiene scripts
-├── docs/                 # Portal, tutorials, guides, reference, architecture, manifesto, roadmap
+├── docs/                 # Portal, tutorials, guides, reference, architecture, design rules, roadmap
 ├── .github/              # CI workflows, issue/PR templates, security, support, code of conduct
 └── build/                # Gitignored build trees, compiled shaders, caches, and logs
 ```
@@ -62,12 +62,12 @@ flowchart TD
     math --> base
 ```
 
-- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `STANDALONE`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
+- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`, which also gates `serialize`, `SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `STANDALONE`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
 - **Graphics Targets vs Namespaces:** namespaces and include directories match CMake targets. `mosaic::gfx` (`mosaic/gfx/`) holds FrameGraph scheduling and shared context/HUD/font-atlas/text/upload primitives, `mosaic::gfx_3d` (`mosaic/gfx_3d/`) holds the 3D PBR/shadow/cull/world/post-process passes and `Forward3DPipeline`, `mosaic::gfx_2d` (`mosaic/gfx_2d/`) holds the 2D runtime, and `mosaic::ui` (`mosaic/ui/`) holds headless-safe unstyled 2-pass layout, Pack #0 + RFC 7396 `UIStyleSheet`, focus, and retained controls; core ECS components stay in `mosaic::ecs`.
 - **Linkage:** `MOSAIC_LINK_MODE` is `STATIC` (default) or `SHARED`, one DLL or shared object per compiled module. A public declaration carries the `MOSAIC_<MODULE>_API` of the library that implements it (`mosaic/base/export.hpp`), not of the directory its header is in, and inline definitions carry none. `SHARED` builds with hidden visibility, so anything used across libraries must be marked, and process-wide state (ids, registries, counters) is defined in one `.cpp`. `mosaic::base` is the compiled bottom library (logging, checks, `platform::console`) that `platform` and `core` both link.
 - **Bridge Isolation:** `mosaic::animation` remains purely mathematical and headless-safe; GPU compute skinning lives exclusively in `mosaic::anim_gfx`.
 
-## 3. Production Runtime Stack: `RuntimeHost`, `App`, `EcsRuntime` & `Modules`
+## 3. Runtime Stack: `RuntimeHost`, `App`, `EcsRuntime` & `Modules`
 
 Real graphical and headless games compose around one explicit ownership hierarchy:
 
@@ -83,7 +83,7 @@ RuntimeHost  ──►  App (MainSchedule, typed services, mosaic::jobsystem lif
 - **`App` & `Schedule` (`mosaic/app/app.hpp`):** Explicit RAII root owning `MainSchedule`, `mosaic::jobsystem` worker lifecycle, and typed service storage (`EmplaceResource<T>` / `Provide<T>` / `Query<T>`). Optional strict floating-point contraction (`MOSAIC_DETERMINISTIC_FP=ON` -> `-ffp-contract=off` / `/fp:strict`) supports deterministic simulation.
 - **`EcsRuntime` (`mosaic/ecs/ecs_runtime.hpp`):** Bridges `App::MainSchedule()` to the Hybrid Archetype SoA + SparseSet `ecs::World`, parallel `SystemScheduler` phases, `ResourceContext`, and deferred `CommandBuffer`.
 - **`ModuleDesc` & Atomic Activation:** Each engine or game module exports a `ModuleDesc` (`id`, semantic `version`, `host_api`, `abi_hash` defaulting to `kToolchainAbiHash`, `deps`, `conflicts`, `load_order`, and `activate` / `deactivate` hooks). `ResolveModuleGraph()` validates uniqueness, ABI compatibility, and acyclicity. If module $k$ fails during `Activate`, `ModuleManager` immediately invokes `deactivate` in strict reverse order ($k-1 \dots 0$).
-- **Pure C++23 Extension Model:** Native modules are version-locked C++23 SDK consumers; data and balance overrides use `.zip` packs with `pack.json` and RFC 7396 JSON Merge Patch—no embedded scripting VMs.
+- **Pure C++23 Extension Model:** Native modules are version-locked C++23 SDK consumers; data and balance overrides use `.zip` packs with `pack.json` and RFC 7396 JSON Merge Patch; there are no scripting VMs.
 
 ## 4. RHI & Bindless `set = 0` Descriptor Model
 
@@ -125,9 +125,9 @@ Graphical applications compose their own pipeline through `RenderContext` + `Fra
 
 ## 6. Asset Pipeline, Serialization & Pack #0 Modding
 
-Mosaic treats the base game as **Pack #0**—every content source (base game, expansion, or mod) mounts through one virtual filesystem (`mosaic::Assets`):
+Mosaic treats the base game as **Pack #0**: every content source (base game, expansion, or mod) mounts through one virtual filesystem (`mosaic::Assets`):
 
-- **`Assets`, `ZipPack` & `MountPackSet`:** Mounts `.zip` archives and loose development directories behind a canonical, case-sensitive POSIX VFS with symlink/traversal containment. `Assets::MountPackSet` resolves pack manifests (`pack.json`), dependency graphs, conflict checks, and load order in one step; JSON files compose top-down via RFC 7396 JSON Merge Patch (`$append`, `$prepend`, `$remove`, `$mixins`).
+- **`Assets`, `ZipPack` & `MountPackSet`:** Mounts `.zip` archives and loose development directories behind a case-sensitive POSIX VFS with symlink/traversal containment. `Assets::MountPackSet` resolves pack manifests (`pack.json`), dependency graphs, conflict checks, and load order in one step; JSON files compose top-down via RFC 7396 JSON Merge Patch (`$append`, `$prepend`, `$remove`, `$mixins`).
 - **Loaders & `AssetCache`:** `LoadMesh` imports rigid and skeletal PBR assets (`.glb`, `.gltf`, `.fbx`, `.obj`, plus standalone Mixamo clips); the functions in `texture_loader.hpp` decode RGBA8 images and hardware-compressed GPU textures including **`.ktx2`** (alongside DDS/BCn) with mip chains; `AssetCache<Tag, T>` provides thread-safe generational caching without holding locks during decode I/O.
 - **Scene & Binary Persistence (`mosaic::serialize`, `mosaic::scene`):** one app-owned `serialize::TypeRegistry` drives JSON scenes, prefabs and schema migration; reflection-driven **`serialize::SaveWorldToBlob` / `LoadWorldFromBlob`** (`MOSAIC_REFLECT_BEGIN` / `MOSAIC_REFLECT_FIELD`) are the single versioned, FNV-1a-verified binary world save/load path.
 

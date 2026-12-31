@@ -5,7 +5,7 @@
 //   --scale <factor>   style and font scale
 //   --gpu-validation   Vulkan validation layers
 //   --animate-font     a new font size and new glyphs every frame
-//   --no-glass         one UiLayer::All pass instead of the split path
+//   --no-glass         one pass instead of the split path
 //   --srgb             draw into an _SRGB target; --screenshot captures that target
 //   --no-vsync
 //   --window-script    resize, minimize, restore and maximize; then capture and exit
@@ -320,7 +320,9 @@ private:
     frame_ui_ns_ = 0u;
     Timed([&] { renderer_.Prepare(frame, draw_data); });
 
-    if (!editor::ImGuiRenderer::UsesBackdrop(draw_data)) {
+    const std::vector<editor::GlassSlice> slices =
+        editor::ImGuiRenderer::PlanGlassLayers(draw_data);
+    if (slices.size() < 2u) {
       AddClear(frame, "CheckClearScreen", screen, kBlack);
       Timed([&] {
         renderer_.AddToGraph(frame,
@@ -332,18 +334,17 @@ private:
     const gfx::GraphHandle backdrop = frame.Target("CheckBackdrop", format_, 0u, 0u, kCopyUsage);
     AddClear(frame, "CheckClearBase", base, kBlack);
     Timed([&] {
-      renderer_.AddToGraph(frame, {.draw_data = &draw_data,
-                                   .target = base,
-                                   .layer = editor::UiLayer::BelowGlass,
-                                   .sampled = sampled});
+      renderer_.AddToGraph(
+          frame,
+          {.draw_data = &draw_data, .target = base, .sampled = sampled, .slice = slices.front()});
     });
     AddCopy(frame, "CheckCopyBackdrop", base, backdrop);
     AddCopy(frame, "CheckCopyScreen", base, screen);
     Timed([&] {
       renderer_.AddToGraph(frame, {.draw_data = &draw_data,
                                    .target = screen,
-                                   .layer = editor::UiLayer::FromGlass,
                                    .sampled = sampled,
+                                   .slice = {slices[1].first_cmd, slices.back().end_cmd, true},
                                    .backdrop = backdrop});
     });
     return screen;
@@ -561,7 +562,7 @@ private:
       ImGui::SetCursorPos(ImVec2(rounding, rounding));
       ImGui::PushFont(semibold_, 22.0f);
       ImGui::TextUnformatted(options_.glass ? "Glass: kBackdropTexture, tinted blue"
-                                            : "No glass: one UiLayer::All pass");
+                                            : "No glass: one pass");
       ImGui::PopFont();
     }
     ImGui::End();

@@ -178,9 +178,7 @@ VoidResult Deactivate(App &app) {
       [made](std::string_view path) -> std::optional<AssetHooks::Image> {
     const auto snapshot = made->library.Snapshot();
     if (const AssetFile *file = FindFile(snapshot->index, path)) {
-      const auto image = made->thumbnails.Want(*snapshot, *file);
-      return image ? std::optional(AssetHooks::Image{image->slot, image->width, image->height})
-                   : std::nullopt;
+      return made->thumbnails.Want(*snapshot, *file);
     }
     return std::nullopt;
   };
@@ -195,12 +193,6 @@ VoidResult Activate(App &app) {
       !app.Query<EditorContent>() || !app.Query<EditorPaths>() || !app.Query<GraphicsServices>()) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                  "editor.assets needs the services of the editor host"});
-  }
-  // Nothing of another owner may be taken away if a name is in use.
-  if (ui->FindPanel(kPanel) != nullptr ||
-      std::ranges::any_of(kCommands, [&](const char *id) { return commands->Find(id); })) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the asset panel or its commands already exist"});
   }
   VoidResult registered = Register(app);
   if (!registered) {

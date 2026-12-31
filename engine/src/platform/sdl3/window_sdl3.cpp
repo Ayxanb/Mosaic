@@ -46,7 +46,6 @@ struct WindowSlot {
   bool minimized = false;
   bool maximized = false;
   bool focused = false;
-  bool initialized = false;
   HitTestFn hit_test{};
 };
 
@@ -78,13 +77,8 @@ bool EnsureVideoInit() {
 }
 
 WindowSlot *FindSlotById(u32 id) noexcept {
-  if (id == 0u)
-    return nullptr;
-  for (WindowSlot &slot : s_windows) {
-    if (slot.id == id && slot.initialized)
-      return &slot;
-  }
-  return nullptr;
+  const auto it = std::ranges::find(s_windows, id, &WindowSlot::id);
+  return it != s_windows.end() ? &*it : nullptr;
 }
 
 void MirrorPrimaryToPlatformState() {
@@ -120,11 +114,7 @@ void ShutdownVideo() {
   }
 }
 
-WindowSlot *FindSlot(WindowHandle h) noexcept {
-  if (!h.IsValid())
-    return nullptr;
-  return FindSlotById(h.index);
-}
+WindowSlot *FindSlot(WindowHandle h) noexcept { return FindSlotById(h.index); }
 
 constexpr std::array<input::Keys, SDL_SCANCODE_COUNT> MakeScancodeLut() noexcept {
   std::array<input::Keys, SDL_SCANCODE_COUNT> lut{};
@@ -268,19 +258,19 @@ input::Keys TranslateScancode(SDL_Scancode sc) noexcept {
   return idx < kScancodeLut.size() ? kScancodeLut[idx] : input::Keys::MAX_KEYS;
 }
 
-void UpdateCompositeModifier(input::Keys specific, bool pressed) {
-  if (specific == input::Keys::LShift || specific == input::Keys::RShift) {
-    const bool any = pressed || input::IsKeyHeldRaw(input::Keys::LShift) ||
-                     input::IsKeyHeldRaw(input::Keys::RShift);
-    input::detail::ProcessKey(input::Keys::Shift, any);
-  } else if (specific == input::Keys::LControl || specific == input::Keys::RControl) {
-    const bool any = pressed || input::IsKeyHeldRaw(input::Keys::LControl) ||
-                     input::IsKeyHeldRaw(input::Keys::RControl);
-    input::detail::ProcessKey(input::Keys::Control, any);
-  } else if (specific == input::Keys::LAlt || specific == input::Keys::RAlt) {
-    const bool any =
-        pressed || input::IsKeyHeldRaw(input::Keys::LAlt) || input::IsKeyHeldRaw(input::Keys::RAlt);
-    input::detail::ProcessKey(input::Keys::Alt, any);
+/* Call it after ProcessKey(specific). */
+void UpdateCompositeModifier(input::Keys specific) {
+  struct Modifier {
+    input::Keys either, left, right;
+  };
+  constexpr Modifier kModifiers[] = {
+      {input::Keys::Shift, input::Keys::LShift, input::Keys::RShift},
+      {input::Keys::Control, input::Keys::LControl, input::Keys::RControl},
+      {input::Keys::Alt, input::Keys::LAlt, input::Keys::RAlt},
+  };
+  for (const auto &[either, left, right] : kModifiers) {
+    if (specific == left || specific == right)
+      input::detail::ProcessKey(either, input::IsKeyHeldRaw(left) || input::IsKeyHeldRaw(right));
   }
 }
 
@@ -332,11 +322,8 @@ void DecodeUtf8ToTextInput(const char *utf8) {
 }
 
 u32 HandleForSdlId(SDL_WindowID sdl_id) noexcept {
-  for (const WindowSlot &slot : s_windows) {
-    if (slot.sdl_id == sdl_id && slot.initialized)
-      return slot.id;
-  }
-  return 0u;
+  const auto it = std::ranges::find(s_windows, sdl_id, &WindowSlot::sdl_id);
+  return it != s_windows.end() ? it->id : 0u;
 }
 
 /* Finds the window by id because slots move when windows open and close. */
@@ -369,6 +356,13 @@ SDL_HitTestResult SDLCALL OnHitTest(SDL_Window *sdl, const SDL_Point *point, voi
     return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
   }
   return SDL_HITTEST_NORMAL;
+}
+
+/* SDL takes window sizes in screen units, which are pixels on Windows at any display scale and
+   points on macOS. */
+int ToScreenUnits(u32 pixels, f32 density) noexcept {
+  const f64 scale = density > 0.0f ? static_cast<f64>(density) : 1.0;
+  return std::max(1, static_cast<int>(std::lround(static_cast<f64>(pixels) / scale)));
 }
 
 } /* namespace */
@@ -405,15 +399,9 @@ WindowHandle Open(const Desc &desc) {
   if (windowed) {
     const SDL_DisplayID primary = SDL_GetPrimaryDisplay();
     const SDL_DisplayMode *mode = primary != 0 ? SDL_GetDesktopDisplayMode(primary) : nullptr;
-    const float density = mode && mode->pixel_density > 0.0f ? mode->pixel_density : 1.0f;
-
-    /* SDL takes window sizes in screen units, which are pixels on Windows at any display scale and
-     * points on macOS. */
-    win_w = std::max(1, static_cast<int>(std::lround(static_cast<double>(desc.width) /
-                                                     static_cast<double>(density))));
-    win_h = std::max(1, static_cast<int>(std::lround(static_cast<double>(desc.height) /
-                                                     static_cast<double>(density))));
-
+    const f32 density = mode ? mode->pixel_density : 1.0f;
+    win_w = ToScreenUnits(desc.width, density);
+    win_h = ToScreenUnits(desc.height, density);
     if (primary != 0 && SDL_GetDisplayUsableBounds(primary, &usable) && usable.w > 0 &&
         usable.h > 0) {
       has_usable = true;
@@ -435,7 +423,7 @@ WindowHandle Open(const Desc &desc) {
     const int px = desc.x >= 0 ? desc.x : SDL_WINDOWPOS_CENTERED;
     const int py = desc.y >= 0 ? desc.y : SDL_WINDOWPOS_CENTERED;
     SDL_SetWindowPosition(sdl, px, py);
-  } else if (windowed && has_usable) {
+  } else if (has_usable) {
     int border_top = 0;
     (void)SDL_GetWindowBordersSize(sdl, &border_top, nullptr, nullptr, nullptr);
     const int min_y = usable.y + std::max(32, border_top);
@@ -463,7 +451,6 @@ WindowHandle Open(const Desc &desc) {
   slot.minimized = HasFlag(desc.flags, Flags::Minimized);
   slot.maximized = HasFlag(desc.flags, Flags::Maximized);
   slot.focused = !HasFlag(desc.flags, Flags::Hidden);
-  slot.initialized = true;
   s_windows.push_back(slot);
 
   if (s_primary_id == 0) {
@@ -476,14 +463,10 @@ WindowHandle Open(const Desc &desc) {
 }
 
 void Close(WindowHandle h) {
-  auto it = std::find_if(s_windows.begin(), s_windows.end(),
-                         [&](const WindowSlot &slot) { return slot.id == h.index; });
+  const auto it = std::ranges::find(s_windows, h.index, &WindowSlot::id);
   if (it == s_windows.end())
     return;
-
-  if (it->sdl) {
-    SDL_DestroyWindow(it->sdl);
-  }
+  SDL_DestroyWindow(it->sdl);
   s_windows.erase(it);
   if (s_windows.empty()) {
     ShutdownVideo();
@@ -559,12 +542,8 @@ void SetTitle(WindowHandle h, std::string_view title) {
 
 void SetSize(WindowHandle h, u32 width, u32 height) {
   if (auto *s = FindSlot(h)) {
-    const float raw_density = SDL_GetWindowPixelDensity(s->sdl);
-    const double density = raw_density > 0.0f ? static_cast<double>(raw_density) : 1.0;
-    const int w = std::max(1, static_cast<int>(std::lround(static_cast<double>(width) / density)));
-    const int ht =
-        std::max(1, static_cast<int>(std::lround(static_cast<double>(height) / density)));
-    SDL_SetWindowSize(s->sdl, w, ht);
+    const f32 density = SDL_GetWindowPixelDensity(s->sdl);
+    SDL_SetWindowSize(s->sdl, ToScreenUnits(width, density), ToScreenUnits(height, density));
   }
 }
 
@@ -693,7 +672,7 @@ void PollEvents() {
       if (key != input::Keys::MAX_KEYS) {
         input::detail::ProcessKey(key, pressed);
         input::detail::ProcessRawKeyEvent(key, pressed, repeat);
-        UpdateCompositeModifier(key, pressed);
+        UpdateCompositeModifier(key);
         if (pressed)
           events::Dispatch(events::KeyPressed{key, repeat});
         else
@@ -806,14 +785,7 @@ HookId AddMessageHook(MessageHookFn fn) {
 }
 
 void RemoveMessageHook(HookId id) {
-  if (id == 0)
-    return;
-  for (auto it = s_hooks.begin(); it != s_hooks.end(); ++it) {
-    if (it->id == id) {
-      s_hooks.erase(it);
-      return;
-    }
-  }
+  std::erase_if(s_hooks, [id](const HookEntry &hook) { return hook.id == id; });
 }
 
 bool SetBackdropEffect(WindowHandle h, BackdropEffect effect, bool dark) {

@@ -175,17 +175,9 @@ void ReadText(const Assets &assets, const std::string &path, PreviewData &data) 
 void ReadSound(const AssetSnapshot &snapshot, const std::string &path, PreviewData &data) {
   // The decoder takes a store that it may change, so it gets one of its own.
   Assets store;
-  for (size_t i = 0u; i < snapshot.index.packs.size(); ++i) {
-    const ProjectPack &pack = snapshot.index.packs[i];
-    const VoidResult added =
-        pack.is_zip ? store.MountZip(pack.manifest.id, pack.path, static_cast<i32>(i),
-                                     pack.manifest.mount_prefix)
-                    : store.MountDirectory(pack.manifest.id, pack.path, static_cast<i32>(i),
-                                           pack.manifest.mount_prefix);
-    if (!added) {
-      data.error = added.error().message;
-      return;
-    }
+  if (const VoidResult mounted = MountPacks(store, snapshot.index.packs); !mounted) {
+    data.error = mounted.error().message;
+    return;
   }
   audio::Runtime runtime;
   runtime.SetAssets(&store);

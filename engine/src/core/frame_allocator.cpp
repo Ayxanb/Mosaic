@@ -46,11 +46,7 @@ struct WorkerArenaPool {
 
   WorkerArenaPool() {
     for (u32 i = 0; i < WorkerFrameArena::kMaxWorkers; ++i) {
-      /* Handles carry immutable worker indices; VM reservations stay
-         uncommitted until first use. */
       workers[i].handle.worker_index_ = i;
-      workers[i].slot.active.store(false, std::memory_order_relaxed);
-      workers[i].slot.initialized.store(false, std::memory_order_relaxed);
     }
   }
 };
@@ -81,7 +77,7 @@ bool EnsureWorkerSlot(WorkerSlot &slot) noexcept {
 
 WorkerFrameArena *WorkerFrameArena::Get() noexcept {
   const u32 wi = jobsystem::GetCurrentWorkerIndex();
-  if (wi == U32_MAX || wi >= kMaxWorkers)
+  if (wi >= kMaxWorkers) // U32_MAX outside of the job system
     return nullptr;
   return &GetWorkerPool().workers[wi].handle;
 }
@@ -101,7 +97,7 @@ void ResetWorkerFrameArenas(u64 frame_index) noexcept {
   auto &pool = GetWorkerPool();
   for (u32 i = 0; i < WorkerFrameArena::kMaxWorkers; ++i) {
     WorkerSlot &slot = pool.workers[i].slot;
-    if (slot.initialized.load(std::memory_order_acquire) && slot.arenas[next].IsValid()) {
+    if (slot.initialized.load(std::memory_order_acquire)) {
       slot.arenas[next].Reset(false);
     }
     slot.active.store(next != 0u, std::memory_order_release);
@@ -144,12 +140,10 @@ void FrameAllocator::BeginFrame(u64 frame_index) {
   /* Reset the target arena and its overflow flag BEFORE publishing the new
      active_index so concurrent Alloc() callers never observe a pre-reset or
      mid-reset arena. */
-  if (!arena.IsValid()) {
-    s.active_index.store(next, std::memory_order_release);
-    return;
+  if (arena.IsValid()) {
+    arena.Reset(false);
+    s.overflowed[next].store(false, std::memory_order_release);
   }
-  arena.Reset(false);
-  s.overflowed[next].store(false, std::memory_order_release);
   s.active_index.store(next, std::memory_order_release);
 }
 

@@ -10,6 +10,7 @@
 
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 #include "modules/editor_play/game_library.hpp"
 
 namespace mosaic::editor {
@@ -21,9 +22,7 @@ namespace fs = std::filesystem;
 constexpr const char *kNotice = "build";
 
 void Notify(App &app, NoticeLevel level, std::string title, std::string detail = {}) {
-  if (auto *notices = app.Query<Notifications>()) {
-    notices->Post(kNotice, level, std::move(title), std::move(detail));
-  }
+  PostNotice(app, kNotice, level, std::move(title), std::move(detail));
 }
 
 // A name is looked up in PATH; a relative path means one inside the project.
@@ -32,8 +31,7 @@ void Notify(App &app, NoticeLevel level, std::string title, std::string detail =
   if (!path.has_parent_path() || path.is_absolute()) {
     return program;
   }
-  const auto joined = (PathFromUtf8<fs::path>(root) / path).lexically_normal().u8string();
-  return std::string(joined.begin(), joined.end());
+  return Utf8((PathFromUtf8<fs::path>(root) / path).lexically_normal());
 }
 
 [[nodiscard]] std::string Line(const GameCommand &command) {
@@ -121,8 +119,8 @@ void GameBuild::NotifyBuilding() {
 }
 
 std::vector<std::string> GameBuild::Directories() const {
-  const auto text = PathFromUtf8<fs::path>(library_.Path()).parent_path().u8string();
-  return {app_.Query<ProjectManager>()->Root(), std::string(text.begin(), text.end())};
+  return {app_.Query<ProjectManager>()->Root(),
+          Utf8(PathFromUtf8<fs::path>(library_.Path()).parent_path())};
 }
 
 bool GameBuild::TakeFailure() noexcept { return std::exchange(failed_, false); }

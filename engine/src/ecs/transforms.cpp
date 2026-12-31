@@ -198,10 +198,8 @@ void UpdateLocalTransforms(ecs::World &world, u64 frame_index) {
       [&](std::span<const ecs::Entity> entities, std::span<const Local> local,
           std::span<const Computed> computed_ro) {
         /* Unmarked, so that rows that stay the same do not count as changed. */
-        Computed *computed_ptr = world.TryGetUnmarked<Computed>(entities[0]);
-        if (!computed_ptr)
-          return;
-        const std::span<Computed> computed(computed_ptr, computed_ro.size());
+        const std::span<Computed> computed(world.TryGetUnmarked<Computed>(entities[0]),
+                                           computed_ro.size());
         changed.assign(local.size(), 0u);
 
         constexpr size_t rows_per_block = 64;
@@ -322,10 +320,8 @@ void UpdateTransforms(ecs::World &world, u64 frame_index, bool capture_previous)
     world.View<const ecs::WorldTransformComponent>().ForEachTable(
         [&world](std::span<const ecs::Entity> entities,
                  std::span<const ecs::WorldTransformComponent> wt_ro) {
-          auto *wt_ptr = world.TryGetUnmarked<ecs::WorldTransformComponent>(entities[0]);
-          if (!wt_ptr)
-            return;
-          std::span<ecs::WorldTransformComponent> wts(wt_ptr, wt_ro.size());
+          const std::span<ecs::WorldTransformComponent> wts(
+              world.TryGetUnmarked<ecs::WorldTransformComponent>(entities[0]), wt_ro.size());
           const u32 count = static_cast<u32>(wts.size());
           if (count < 256u) {
             for (u32 i = 0u; i < count; ++i)
@@ -355,9 +351,6 @@ ecs::SystemDescription TransformSystem::Describe() const {
   };
 }
 
-void TransformSystem::Execute(ecs::SystemContext &ctx) {
-  auto &world = *ctx.world;
-  UpdateTransforms(world, ctx.frame);
-}
+void TransformSystem::Execute(ecs::SystemContext &ctx) { UpdateTransforms(*ctx.world, ctx.frame); }
 
 } /* namespace mosaic::world */

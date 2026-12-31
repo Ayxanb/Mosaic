@@ -2,6 +2,8 @@
 
 #include "../rhi_log.hpp"
 
+#include <format>
+
 namespace mosaic::rhi::detail {
 namespace {
 VkShaderStageFlagBits ToVkShaderStage(ShaderStage stage) noexcept {
@@ -62,6 +64,27 @@ struct SpecializationStorage {
 };
 } /* namespace */
 
+template <typename CreateFn>
+VoidResult VulkanBackend::CreatePipeline(VulkanObject &object, std::string_view what,
+                                         std::string_view name, CreateFn create) {
+  VkResult result = create(pipeline_cache);
+  if ((result != VK_SUCCESS || !object.pipeline) && pipeline_cache) {
+    MOSAIC_LOG_WARN(logcat::LogRhi,
+                    "{} '{}' from the pipeline cache returned {} with a {} handle; retrying "
+                    "without the cache",
+                    what, name, VkResultName(result), object.pipeline ? "valid" : "null");
+    object.pipeline = VK_NULL_HANDLE;
+    result = create(VK_NULL_HANDLE);
+  }
+  if (result != VK_SUCCESS)
+    return VkError(result, what);
+  if (!object.pipeline)
+    return Failure(std::format("{} '{}' returned VK_SUCCESS with a null handle", what, name));
+  SetDebugObjectName(VK_OBJECT_TYPE_PIPELINE, VkHandleToU64(object.pipeline), name);
+  dirty_pipelines_.fetch_add(1u, std::memory_order_relaxed);
+  return {};
+}
+
 VoidResult VulkanBackend::Create(VulkanObject &object, const ComputePipelineDesc &desc,
                                  std::span<NativeObject *const> dependencies) {
   const std::string entry(desc.entry);
@@ -75,31 +98,10 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const ComputePipelineDesc
                     entry.c_str(),
                     spec.Build(desc.specialization)};
   pipeline.layout = layout;
-  pipeline.basePipelineHandle = VK_NULL_HANDLE;
-  pipeline.basePipelineIndex = -1;
-  object.pipeline = VK_NULL_HANDLE;
-
-  VkResult res =
-      vkCreateComputePipelines(device, pipeline_cache, 1, &pipeline, nullptr, &object.pipeline);
-  if ((res != VK_SUCCESS || object.pipeline == VK_NULL_HANDLE) &&
-      pipeline_cache != VK_NULL_HANDLE) {
-    MOSAIC_LOG_WARN(logcat::LogRhi,
-                    "Creating compute pipeline '{}' from the pipeline cache returned {} with a {} "
-                    "handle; retrying without the cache",
-                    entry, VkResultName(res), object.pipeline == VK_NULL_HANDLE ? "null" : "valid");
-    object.pipeline = VK_NULL_HANDLE;
-    res = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &object.pipeline);
-  }
-  if (res != VK_SUCCESS)
-    return VkStatus(res, "Create Vulkan compute pipeline");
-  if (object.pipeline == VK_NULL_HANDLE)
-    return Failure("Create Vulkan compute pipeline '" + std::string(entry) +
-                   "' returned VK_SUCCESS with a null handle");
-  if (!desc.debug_name.empty()) {
-    SetDebugObjectName(VK_OBJECT_TYPE_PIPELINE, VkHandleToU64(object.pipeline), desc.debug_name);
-  }
-  NotePipelineCompiled();
-  return {};
+  return CreatePipeline(
+      object, "Create Vulkan compute pipeline", desc.debug_name, [&](VkPipelineCache cache) {
+        return vkCreateComputePipelines(device, cache, 1, &pipeline, nullptr, &object.pipeline);
+      });
 }
 
 VoidResult VulkanBackend::Create(VulkanObject &object, const GraphicsPipelineDesc &desc,
@@ -115,7 +117,7 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const GraphicsPipelineDes
        desc.patch_control_points > limits.maxTessellationPatchSize))
     return Invalid("Invalid Vulkan tessellation pipeline state");
   if ((rasterizer.fill_mode != FillMode::SOLID && !fill_non_solid) ||
-      (!rasterizer.depth_clip_enable && !depth_clamp) ||
+      (!rasterizer.depth_clip_enable && !caps.depth_clamp) ||
       (rasterizer.depth_bias_clamp != 0.0f && !depth_bias_clamp) ||
       (desc.blend.independent_blend_enable && !independent_blend) ||
       rasterizer.conservative_raster || rasterizer.antialiased_line_enable ||
@@ -287,31 +289,9 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const GraphicsPipelineDes
   pipeline.pColorBlendState = &blend;
   pipeline.pDynamicState = &dynamic;
   pipeline.layout = layout;
-  pipeline.basePipelineHandle = VK_NULL_HANDLE;
-  pipeline.basePipelineIndex = -1;
-  object.pipeline = VK_NULL_HANDLE;
-
-  VkResult res =
-      vkCreateGraphicsPipelines(device, pipeline_cache, 1, &pipeline, nullptr, &object.pipeline);
-  if ((res != VK_SUCCESS || object.pipeline == VK_NULL_HANDLE) &&
-      pipeline_cache != VK_NULL_HANDLE) {
-    MOSAIC_LOG_WARN(logcat::LogRhi,
-                    "Creating graphics pipeline '{}' from the pipeline cache returned {} with a {} "
-                    "handle; retrying without the cache",
-                    desc.debug_name, VkResultName(res),
-                    object.pipeline == VK_NULL_HANDLE ? "null" : "valid");
-    object.pipeline = VK_NULL_HANDLE;
-    res =
-        vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1, &pipeline, nullptr, &object.pipeline);
-  }
-  if (res != VK_SUCCESS)
-    return VkStatus(res, "Create Vulkan graphics pipeline");
-  if (object.pipeline == VK_NULL_HANDLE)
-    return Failure("Create Vulkan graphics pipeline returned VK_SUCCESS with a null handle");
-  if (!desc.debug_name.empty()) {
-    SetDebugObjectName(VK_OBJECT_TYPE_PIPELINE, VkHandleToU64(object.pipeline), desc.debug_name);
-  }
-  NotePipelineCompiled();
-  return {};
+  return CreatePipeline(
+      object, "Create Vulkan graphics pipeline", desc.debug_name, [&](VkPipelineCache cache) {
+        return vkCreateGraphicsPipelines(device, cache, 1, &pipeline, nullptr, &object.pipeline);
+      });
 }
 } /* namespace mosaic::rhi::detail */

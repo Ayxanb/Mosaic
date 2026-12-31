@@ -23,12 +23,6 @@ constexpr f32 kFovY = 0.61086524f; // 35 degrees, for little distortion
   return {v.px, v.py, v.pz};
 }
 
-// The tone mapper darkens and compresses; this undoes it, so that the background keeps its color.
-[[nodiscard]] glm::vec3 BeforeToneMapping(const glm::vec3 &color) {
-  const glm::vec3 linear = glm::pow(color, glm::vec3(2.2f));
-  return glm::min(0.85f * linear / (1.0f - glm::min(linear, 0.9f)), glm::vec3(1.0f));
-}
-
 // The part of a mesh that one submesh draws, with its own vertices.
 [[nodiscard]] assets::LoadedMesh Part(const assets::LoadedMesh &mesh,
                                       const assets::SubMesh &submesh) {

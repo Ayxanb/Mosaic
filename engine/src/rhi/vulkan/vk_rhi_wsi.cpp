@@ -186,12 +186,7 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const SwapchainDesc &desc
   for (u32 i = 0; i < VulkanObject::kAcquireRingSize; ++i) {
     if ((result = CreateBinary(device, &object.acquire[i])) != VK_SUCCESS)
       return VkError(result, "Create swapchain acquire semaphore");
-    object.acquire_consumed[i] = 0;
   }
-  object.acquire_cursor = 0;
-  object.active_acquire_idx = 0;
-  object.present_ready_cursor = 0;
-  object.active_present_ready_idx = 0;
   if (!release_images) {
     /* Key fallback present-ready binary semaphores 1:1 to swapchain image
      * indices so a semaphore is only reused after the presentation engine
@@ -283,8 +278,7 @@ Result<NativeAcquisition> VulkanBackend::Acquire(NativeObject &native, u64 timeo
   sc.acquire_cursor = (slot_idx + 1u) % VulkanObject::kAcquireRingSize;
   if (!sc.present_ready.empty()) {
     sc.active_present_ready_idx = sc.active_image;
-    if (sc.active_image < sc.present_ready_submitted.size() &&
-        sc.present_ready_submitted[sc.active_image]) {
+    if (sc.present_ready_submitted[sc.active_image]) {
       auto wait = Wait(QueueType::Graphics, sc.present_ready_submitted[sc.active_image], WholeSize);
       if (!wait)
         return std::unexpected(wait.error());
@@ -400,37 +394,25 @@ VoidResult VulkanBackend::Release(NativeObject &native) {
 
 VoidResult VulkanBackend::RetireSwapchain(NativeObject &native) {
   auto &sc = static_cast<VulkanObject &>(native);
-  u64 max_consumed = 0;
-  for (u32 i = 0; i < VulkanObject::kAcquireRingSize; ++i) {
-    if (sc.acquire_consumed[i] > max_consumed)
-      max_consumed = sc.acquire_consumed[i];
-  }
-  for (const u64 submitted : sc.present_ready_submitted) {
-    if (submitted > max_consumed)
-      max_consumed = submitted;
-  }
-  if (max_consumed) {
-    auto wait = Wait(QueueType::Graphics, max_consumed, WholeSize);
+  if (const u64 last = sc.LastSemaphoreUse()) {
+    auto wait = Wait(QueueType::Graphics, last, WholeSize);
     if (!wait)
       return std::unexpected(wait.error());
-    for (u32 i = 0; i < VulkanObject::kAcquireRingSize; ++i)
-      sc.acquire_consumed[i] = 0;
-    for (u64 &submitted : sc.present_ready_submitted)
-      submitted = 0;
+    std::ranges::fill(sc.acquire_consumed, 0u);
+    std::ranges::fill(sc.present_ready_submitted, 0u);
   }
   if (!release_images || sc.uncertain_present) {
     if (auto result = vkQueueWaitIdle(Queue(QueueType::Graphics).queue); result != VK_SUCCESS)
       return VkError(result, "Wait for WSI queue idle");
-    sc.drained_for_destroy = true;
-    return {};
-  }
-  for (auto &image : sc.images) {
-    if (!image.present_pending)
-      continue;
-    auto result = vkWaitForFences(device, 1, &image.present_done, VK_TRUE, WholeSize);
-    if (result != VK_SUCCESS)
-      return VkError(result, "Retire Vulkan present fence");
-    image.present_pending = false;
+  } else {
+    for (auto &image : sc.images) {
+      if (!image.present_pending)
+        continue;
+      auto result = vkWaitForFences(device, 1, &image.present_done, VK_TRUE, WholeSize);
+      if (result != VK_SUCCESS)
+        return VkError(result, "Retire Vulkan present fence");
+      image.present_pending = false;
+    }
   }
   sc.drained_for_destroy = true;
   return {};

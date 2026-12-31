@@ -66,6 +66,8 @@ private:
 
   void HandleEvents(const GraphCanvas::Events &events);
   void HandleKeys();
+  /// Shows what is inside of a state machine, or of a state with a graph of its own.
+  void Enter(u32 item);
   void OpenAddList(glm::vec2 position, std::optional<GraphCanvas::Pin> from);
   void AddFromList(animation::NodeKind kind);
   void AddStateAt(glm::vec2 position, std::optional<GraphCanvas::Pin> from);

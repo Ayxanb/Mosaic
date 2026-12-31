@@ -59,6 +59,8 @@ struct ButtonLook {
 bool IconButton(const ShellContext &context, const char *id, const char *icon, ImVec2 size,
                 ButtonLook look = {});
 
+[[nodiscard]] f32 TextWidth(std::string_view text);
+
 /// `text` centered in the rectangle.
 void CenteredText(ImDrawList &draw_list, ImVec2 min, ImVec2 max, ImU32 color,
                   std::string_view text);

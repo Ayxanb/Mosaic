@@ -90,7 +90,7 @@ struct ShowcaseViewpoint {
   f32 pitch;
 };
 
-/* Curated P-key showcase viewpoints verified against cam_fwd =
+/* P-key viewpoints, checked against cam_fwd =
    {-sin(yaw)*cos(pitch), sin(pitch), -cos(yaw)*cos(pitch)} and
    Golden Hour sun_dir = {0.7306, 0.3746, 0.5708} (yaw -2.234, pitch +0.384). */
 constexpr std::array<ShowcaseViewpoint, 5> kShowcaseViewpoints = {{

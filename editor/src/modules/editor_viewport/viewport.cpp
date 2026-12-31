@@ -49,6 +49,7 @@ constexpr f32 kLookRadiansPerPixel = 0.004f;
 constexpr f32 kOrbitRadiansPerPixel = 0.008f;
 constexpr f32 kClickSlackPixels = 4.0f;
 constexpr f32 kMarkerHitPixels = 12.0f;
+constexpr f32 kResizeSettleSeconds = 0.12f;
 constexpr f32 kPillSeconds = 2.0f;
 constexpr f32 kPillFadeSeconds = 0.3f;
 constexpr f32 kCubeSize = 80.0f;
@@ -76,19 +77,6 @@ const BackgroundStyle kWireframeBackground{{0.13f, 0.14f, 0.18f}, {0.08f, 0.09f,
     return kWireframeBackground;
   }
   return {glm::vec3(gradient.stops[1]), glm::vec3(gradient.stops[0])};
-}
-
-/// About the linear color that the tone mapping of the picture turns into `color`. The edges of
-/// meshes blend with it.
-[[nodiscard]] glm::vec3 BeforeToneMapping(const glm::vec3 &color) {
-  const glm::vec3 linear = glm::pow(color, glm::vec3(2.2f));
-  return glm::min(0.85f * linear / (1.0f - glm::min(linear, 0.9f)), glm::vec3(1.0f));
-}
-
-[[nodiscard]] const gfx_3d::GpuMesh *MeshOf(const ecs::World &world, ecs::Entity entity,
-                                            const gfx_3d::GpuScene &scene) {
-  const auto *reference = world.TryGetConst<ecs::RenderMeshRefComponent>(entity);
-  return reference != nullptr && reference->visible ? scene.GetMesh(reference->mesh) : nullptr;
 }
 
 [[nodiscard]] ImGuizmo::OPERATION Operation(GizmoMode mode) {
@@ -264,17 +252,14 @@ void Viewport::LoadAssets() {
   if (const auto *list = app_.Query<AssetList>();
       list != nullptr && list->change_count != change_count_) {
     change_count_ = list->change_count;
-    const bool wildcard =
-        std::ranges::find(list->changed, std::string_view("*")) != list->changed.end();
-    if (wildcard) {
+    auto &notices = *app_.Query<Notifications>();
+    if (std::ranges::contains(list->changed, "*")) {
       meshes_->Clear();
       if (game_assets_) {
         game_assets_->Clear();
       }
       for (const std::string &path : reported_) {
-        if (auto *notices = app_.Query<Notifications>()) {
-          notices->Dismiss("load:" + path);
-        }
+        notices.Dismiss("load:" + path);
       }
       reported_.clear();
     } else {
@@ -284,9 +269,7 @@ void Viewport::LoadAssets() {
           game_assets_->Reload(path);
         }
         if (reported_.erase(path) != 0u) {
-          if (auto *notices = app_.Query<Notifications>()) {
-            notices->Dismiss("load:" + path);
-          }
+          notices.Dismiss("load:" + path);
         }
       }
     }
@@ -364,17 +347,14 @@ bool Viewport::PrepareGameUi() {
 }
 
 void Viewport::ReportFailures() {
-  auto *notices = app_.Query<Notifications>();
   const auto report = [&](const std::string &path) {
     if (path.empty() || reported_.contains(path)) {
       return;
     }
     if (const Error *error = meshes_->LoadError(path)) {
       reported_.insert(path);
-      if (notices != nullptr) {
-        notices->Post("load:" + path, NoticeLevel::Error, "'" + path + "' did not load",
-                      error->message);
-      }
+      PostNotice(app_, "load:" + path, NoticeLevel::Error, "'" + path + "' did not load",
+                 error->message);
     }
   };
   for (auto [entity, component] : document_.World().View<const ecs::MeshAssetComponent>()) {
@@ -384,12 +364,9 @@ void Viewport::ReportFailures() {
 }
 
 void Viewport::CreateModel(const ModelRead &read) {
-  auto *notices = app_.Query<Notifications>();
   if (!read.parts) {
-    if (notices != nullptr) {
-      notices->Post("load:" + read.path, NoticeLevel::Error, "'" + read.path + "' did not load",
-                    read.parts.error().message);
-    }
+    PostNotice(app_, "load:" + read.path, NoticeLevel::Error, "'" + read.path + "' did not load",
+               read.parts.error().message);
     return;
   }
   auto command = MakeModel(Context(), read.path, *read.parts, read.position);
@@ -438,10 +415,8 @@ void Viewport::Drop(size_t index, std::string_view path, ImVec2 mouse) {
     return;
   }
   if (!hit || !world.Has<ecs::MeshAssetComponent>(hit->entity)) {
-    if (auto *notices = app_.Query<Notifications>()) {
-      notices->Post("material.drop", NoticeLevel::Info, "Drop a material onto a mesh",
-                    "The object needs a Mesh component.");
-    }
+    PostNotice(app_, "material.drop", NoticeLevel::Info, "Drop a material onto a mesh",
+               "The object needs a Mesh component.");
     return;
   }
   VoidResult assigned = AssignMaterial(Context(), undo_, directory_.IdOf(hit->entity), path);
@@ -558,8 +533,8 @@ void Viewport::Navigate(size_t index, f32 delta_seconds) {
     input::GetMouseDeltaF(&delta.x, &delta.y);
   }
 
-  const auto fly_velocity = [&](View &v, const glm::vec2 &look_delta) {
-    v.camera.Look(-look_delta.x * kLookRadiansPerPixel, -look_delta.y * kLookRadiansPerPixel);
+  const auto fly = [&] {
+    view.camera.Look(-delta.x * kLookRadiansPerPixel, -delta.y * kLookRadiansPerPixel);
     fly_speed_ = std::clamp(fly_speed_ * std::pow(1.2f, io.MouseWheel), 0.5f, 200.0f);
     const FlyInput input{
         .forward = ImGui::IsKeyDown(ImGuiKey_W),
@@ -571,7 +546,7 @@ void Viewport::Navigate(size_t index, f32 delta_seconds) {
                 ImGui::IsKeyDown(ImGuiKey_RightShift),
         .speed = fly_speed_,
     };
-    return FlyVelocity(v.camera, input);
+    return FlyVelocity(view.camera, input);
   };
 
   if (pending_free_ && index == active_) {
@@ -615,7 +590,7 @@ void Viewport::Navigate(size_t index, f32 delta_seconds) {
         EndDrag();
         break;
       }
-      velocity = fly_velocity(view, delta);
+      velocity = fly();
       break;
     }
     case DragKind::Free: {
@@ -624,7 +599,7 @@ void Viewport::Navigate(size_t index, f32 delta_seconds) {
         EndDrag();
         break;
       }
-      velocity = fly_velocity(view, delta);
+      velocity = fly();
       break;
     }
     case DragKind::Orbit:
@@ -698,10 +673,7 @@ std::optional<std::pair<glm::vec3, f32>> Viewport::SelectionBounds() const {
     if (const auto *matrices = world.TryGetConst<ecs::WorldTransformComponent>(entity)) {
       if (const gfx_3d::GpuMesh *mesh = MeshOf(world, entity, scene_)) {
         for (int corner = 0; corner < 8; ++corner) {
-          const glm::vec3 local((corner & 1) != 0 ? mesh->aabb_max.x : mesh->aabb_min.x,
-                                (corner & 2) != 0 ? mesh->aabb_max.y : mesh->aabb_min.y,
-                                (corner & 4) != 0 ? mesh->aabb_max.z : mesh->aabb_min.z);
-          const glm::vec3 point(matrices->world * glm::vec4(local, 1.0f));
+          const glm::vec3 point(matrices->world * glm::vec4(BoxCorner(*mesh, corner), 1.0f));
           lo = glm::min(lo, point);
           hi = glm::max(hi, point);
         }
@@ -911,31 +883,20 @@ void Viewport::DrawPicture(UiFrame &frame, size_t index, const ThemeTokens &them
   const ImVec2 density = ImGui::GetIO().DisplayFramebufferScale;
   const u32 width = static_cast<u32>(std::max(1.0f, std::round(view.area.Width() * density.x)));
   const u32 height = static_cast<u32>(std::max(1.0f, std::round(view.area.Height() * density.y)));
+  // The picture is scaled while the panel is resized, and drawn anew once its size has settled or
+  // is far from that of the picture.
   const bool large_jump = view.active_w == 0u || view.active_h == 0u ||
                           width > view.active_w * 2u || width * 2u < view.active_w ||
                           height > view.active_h * 2u || height * 2u < view.active_h;
-  if (large_jump) {
+  const bool resizing = width != view.active_w || height != view.active_h;
+  const bool still = width == view.pending_w && height == view.pending_h;
+  view.resize_stable_seconds =
+      resizing && still ? view.resize_stable_seconds + frame.DeltaSeconds() : 0.0f;
+  view.pending_w = width;
+  view.pending_h = height;
+  if (large_jump || view.resize_stable_seconds >= kResizeSettleSeconds) {
     view.active_w = width;
     view.active_h = height;
-    view.pending_w = width;
-    view.pending_h = height;
-    view.resize_stable_seconds = 0.0f;
-  } else if (width != view.active_w || height != view.active_h) {
-    if (width == view.pending_w && height == view.pending_h) {
-      view.resize_stable_seconds += frame.DeltaSeconds();
-      if (view.resize_stable_seconds >= 0.12f) {
-        view.active_w = width;
-        view.active_h = height;
-        view.resize_stable_seconds = 0.0f;
-      }
-    } else {
-      view.pending_w = width;
-      view.pending_h = height;
-      view.resize_stable_seconds = 0.0f;
-    }
-  } else {
-    view.pending_w = width;
-    view.pending_h = height;
     view.resize_stable_seconds = 0.0f;
   }
   pictures_[index] = view.scene_view.Picture(frame.Graph(), view.active_w, view.active_h);
@@ -981,16 +942,14 @@ void Viewport::Render(UiFrame &frame, size_t index, const ThemeTokens &theme, f3
   const f32 aspect = static_cast<f32>(extent[0]) / static_cast<f32>(extent[1]);
   input.camera = view.camera.Desc(aspect);
   const bool shows_game = index == 0u && document_.Play() != PlayMode::Editing && use_game_camera_;
-  bool using_game_cam = false;
-  if (shows_game) {
-    gfx_3d::RenderCameraDesc game_cam{};
-    if (gfx_3d::EcsRenderSync::ExtractActiveCamera(world, aspect, game_cam)) {
-      input.camera = game_cam;
-      using_game_cam = true;
-    }
+  gfx_3d::RenderCameraDesc game_cam{};
+  const bool using_game_cam =
+      shows_game && gfx_3d::EcsRenderSync::ExtractActiveCamera(world, aspect, game_cam);
+  if (using_game_cam) {
+    input.camera = game_cam;
+  }
+  if (index == 0u) {
     game_camera_active_ = using_game_cam;
-  } else if (index == 0u) {
-    game_camera_active_ = false;
   }
   input.sun = sun_;
   input.lights = lights_;
@@ -1168,7 +1127,7 @@ void Viewport::Draw(UiFrame &frame) {
     ImGui::PushID(static_cast<int>(i));
     view.pill = DrawToolbar(
         {theme, *shared_ref_, *app_.Query<CommandRegistry>(), gizmo_, *sky_, *icons_,
-         IsFreeCamera(), &toggle_free},
+         IsFreeCamera(), toggle_free},
         {0.5f * (view.area.min.x + view.area.max.x), view.area.max.y - 10.0f * scale},
         view.area.max.x - view.area.min.x - 16.0f * scale, opacity, scale, view.shading);
     ImGui::PopID();

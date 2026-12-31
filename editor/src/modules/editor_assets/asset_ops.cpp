@@ -17,6 +17,7 @@
 #include "modules/editor_core/asset_drag.hpp"
 #include "modules/editor_core/asset_rename.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 #include "node_graph/document_files.hpp"
 
 namespace mosaic::editor {
@@ -24,10 +25,6 @@ namespace mosaic::editor {
 namespace {
 
 namespace fs = std::filesystem;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] Error IoFail(std::string message) {
   return Error{ErrorCategory::IoFailure, std::move(message)};
@@ -54,20 +51,9 @@ namespace fs = std::filesystem;
   return true;
 }
 
-[[nodiscard]] bool HasSuffix(std::string_view name, std::string_view suffix) noexcept {
-  return name.size() > suffix.size() &&
-         EqualsIgnoringCase(name.substr(name.size() - suffix.size()), suffix);
-}
-
-[[nodiscard]] std::string ToUtf8(const fs::path &path) {
-  const auto text = path.generic_u8string();
-  return std::string(text.begin(), text.end());
-}
-
 [[nodiscard]] VoidResult WriteNewJson(const ProjectManager &project, std::string_view virtual_path,
                                       std::string_view suffix, std::string_view content) {
-  if (virtual_path.size() <= suffix.size() ||
-      !EqualsIgnoringCase(virtual_path.substr(virtual_path.size() - suffix.size()), suffix)) {
+  if (!EndsWithIgnoringCase(virtual_path, suffix)) {
     return std::unexpected(Invalid("path must end in '" + std::string(suffix) + "'"));
   }
   MOSAIC_TRY_ASSIGN(const std::string disk_str, ResolvePack0Path(project, virtual_path));
@@ -231,7 +217,7 @@ struct Rewrite {
   std::error_code ec;
   for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
     std::error_code file_ec;
-    const std::string name = ToUtf8(it->path().filename());
+    const std::string name = Utf8(it->path().filename());
     if (it->is_directory(file_ec)) {
       if (name.starts_with('.') || (it.depth() == 0 && (name == "mods" || name == "build" ||
                                                         name.starts_with("cmake-build-")))) {
@@ -239,12 +225,14 @@ struct Rewrite {
       }
       continue;
     }
-    const bool is_material = HasSuffix(name, ".mat.json");
+    const bool is_material = EndsWithIgnoringCase(name, ".mat.json");
     if (!it->is_regular_file(file_ec) ||
-        !(is_material || HasSuffix(name, ".scene.json") || HasSuffix(name, ".prefab.json"))) {
+        !(is_material || EndsWithIgnoringCase(name, ".scene.json") ||
+          EndsWithIgnoringCase(name, ".prefab.json"))) {
       continue;
     }
-    Rewrite rewrite{.virtual_path = prefix + ToUtf8(it->path().lexically_relative(root))};
+    Rewrite rewrite{.virtual_path =
+                        prefix + ForwardSlashes(Utf8(it->path().lexically_relative(root)))};
     auto document = platform::fs::ReadTextFile(it->path(), &rewrite.before).and_then([&] {
       return JsonValue::Parse(rewrite.before);
     });
@@ -282,7 +270,7 @@ void MovePlaces(const ProjectManager &project, const AssetRename &rename, bool i
 } // namespace
 
 Result<std::string> ResolvePack0Path(const ProjectManager &project, std::string_view virtual_path) {
-  if (!project.IsOpen() || project.Packs().empty()) {
+  if (!project.IsOpen()) {
     return std::unexpected(Invalid("no project is open"));
   }
   const ProjectPack &base = project.Packs().front();
@@ -292,22 +280,14 @@ Result<std::string> ResolvePack0Path(const ProjectManager &project, std::string_
   if (!IsSafeVirtualPath(virtual_path)) {
     return std::unexpected(Invalid("invalid asset path '" + std::string(virtual_path) + "'"));
   }
-  std::string_view rel = virtual_path;
-  if (const std::string &prefix = base.manifest.mount_prefix; !prefix.empty()) {
-    if (!rel.starts_with(prefix) || !rel.substr(prefix.size()).starts_with('/')) {
-      return std::unexpected(Invalid("path must start with '" + prefix + "/'"));
-    }
-    rel.remove_prefix(prefix.size() + 1u);
-    if (rel.empty()) {
-      return std::unexpected(Invalid("cannot modify the pack root"));
-    }
+  const auto inside = base.PathInside(virtual_path);
+  if (!inside) {
+    return std::unexpected(Invalid("path must start with '" + base.manifest.mount_prefix + "/'"));
   }
-  if (EqualsIgnoringCase(rel, "pack.json")) {
+  if (EqualsIgnoringCase(*inside, "pack.json")) {
     return std::unexpected(Invalid("cannot modify pack.json"));
   }
-  const fs::path full = PathFromUtf8<fs::path>(base.path) / PathFromUtf8<fs::path>(rel);
-  const auto text = full.u8string();
-  return std::string(text.begin(), text.end());
+  return Utf8(PathFromUtf8<fs::path>(base.path) / PathFromUtf8<fs::path>(*inside));
 }
 
 VoidResult CreateAssetFolder(const ProjectManager &project, std::string_view virtual_dir) {

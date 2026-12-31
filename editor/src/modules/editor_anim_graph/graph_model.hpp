@@ -77,9 +77,6 @@ struct NodeKindInfo {
 [[nodiscard]] const GraphPlaces *FindPlaces(const GraphPlaces &root,
                                             const GraphPath &level) noexcept;
 [[nodiscard]] GraphPlaces *FindPlaces(GraphPlaces &root, const GraphPath &level) noexcept;
-[[nodiscard]] bool LevelExists(const animation::AnimGraphAsset &root,
-                               const GraphPath &level) noexcept;
-
 // Edits. Each keeps the places parallel to the asset and every index in it right. A level must
 // exist and, by its kind, hold nodes or states.
 
@@ -107,11 +104,11 @@ void RemoveTransitions(GraphContent &content, const GraphPath &level, std::span<
 /// graph; the one it already has, if it has one.
 u32 NestGraph(GraphContent &content, const GraphPath &level, u32 state);
 
-/// A name that no variable (or mask) of the graph has, made from `base`.
-[[nodiscard]] std::string FreeVariableName(const animation::AnimGraphAsset &graph,
-                                           std::string_view base);
-[[nodiscard]] std::string FreeMaskName(const animation::AnimGraphAsset &graph,
-                                       std::string_view base);
+/// A name that none of the variables or masks has, made from `base`.
+[[nodiscard]] std::string FreeName(std::span<const animation::AnimVar> variables,
+                                   std::string_view base);
+[[nodiscard]] std::string FreeName(std::span<const animation::BoneMask> masks,
+                                   std::string_view base);
 /// Also renames it wherever the graph and its nested graphs refer to it. A nested graph with a
 /// variable of that name keeps its own. Fails when the name is empty or used.
 [[nodiscard]] VoidResult RenameVariable(animation::AnimGraphAsset &graph, u32 variable,

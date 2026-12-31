@@ -23,7 +23,7 @@ MOSAIC_TRY(modules.DeactivateAll(app)); /* reverse order */
 
 Do one or the other for a subsystem, not both, or it is stepped twice.
 
-## 1. Physics (`mosaic::physics` — Jolt Physics)
+## 1. Physics (`mosaic::physics`, Jolt Physics)
 
 Headers: `<mosaic/physics/scene.hpp>`, `<mosaic/physics/components.hpp>`, `<mosaic/physics/physics_events.hpp>`, `<mosaic/physics/interpolation.hpp>`, `<mosaic/physics/physics_system.hpp>`, `<mosaic/physics/module.hpp>`.  
 **Headless-safe:** Yes (zero graphics dependencies).
@@ -99,10 +99,10 @@ mosaic::VoidResult DropCrate() {
 }
 ```
 
-- **Teleport trap:** Never write `TransformComponent::position` directly on a simulated body—`BeginFixedStep` reverts it. Always call `physics.Teleport(world, entity, pos, rot)`.
+- **Teleport trap:** Never write `TransformComponent::position` directly on a simulated body, because `BeginFixedStep` reverts it. Always call `physics.Teleport(world, entity, pos, rot)`.
 - **Events:** `ContactEvents()` and `TriggerEvents()` return spans valid until the next step or `ResetWorld()`.
 
-## 2. Spatial Audio (`mosaic::audio` — miniaudio)
+## 2. Spatial Audio (`mosaic::audio`, miniaudio)
 
 Headers: `<mosaic/audio/audio_runtime.hpp>`, `<mosaic/audio/components.hpp>`, `<mosaic/audio/audio_settings.hpp>`, `<mosaic/audio/audio_system.hpp>`, `<mosaic/audio/module.hpp>`.  
 **Headless-safe:** `Initialize()` returns a `DeviceFailure` error when no audio device exists, and the runtime stays usable in silent mode.
@@ -336,8 +336,8 @@ void TickGuard(const mosaic::ai::BehaviorTree &tree, mosaic::ai::Blackboard &mem
 ## 6. Spatial Indexing (`mosaic::spatial`)
 
 Header-only, zero dependencies, headless-safe:
-- **`DynamicBvh`** (`<mosaic/spatial/bvh.hpp>`) — Bounding volume hierarchy for static/dynamic queries.
-- **`SpatialHash3D`** (`<mosaic/spatial/spatial_hash_3d.hpp>`) — Sparse grid with O(1) tracked updates, layer masks and `QueryKNearest`.
+- **`DynamicBvh`** (`<mosaic/spatial/bvh.hpp>`): Bounding volume hierarchy for static/dynamic queries.
+- **`SpatialHash3D`** (`<mosaic/spatial/spatial_hash_3d.hpp>`): Sparse grid with O(1) tracked updates, layer masks and `QueryKNearest`.
 
 Both answer the same queries with the same parameter order (shape, then callback, then options): `QueryAabb`, `QuerySphere`, `QueryFrustum` (six `glm::vec4` planes), `QueryRay(origin, direction, max_distance, callback)`, `QueryRayClosest`, `QueryNearest`, `Bounds(id)` and `Count()`. Ids are reported once each, in unspecified order. Overlap callbacks may return `false` to stop; ray callbacks may also return a new maximum distance. In hot loops pass a per-worker `SpatialQueryScratch` after the callback to the hash.
 

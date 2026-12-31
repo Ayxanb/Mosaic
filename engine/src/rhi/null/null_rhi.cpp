@@ -123,10 +123,8 @@ public:
     return std::make_unique<NullEncoder>();
   }
   VoidResult Record(NativeEncoder &, const Operation &, std::span<NativeObject *const>) override;
-  VoidResult Submit(QueueType, NativeEncoder *, u64, std::span<const NativeWait>,
+  VoidResult Submit(QueueType, std::span<NativeEncoder *const>, u64, std::span<const NativeWait>,
                     NativeObject *) override;
-  VoidResult SubmitBatch(QueueType, std::span<NativeEncoder *const>, u64,
-                         std::span<const NativeWait>, NativeObject *) override;
   Result<u64> Query(QueueType queue) override { return completed_[QueueIndex(queue)].load(); }
   Result<bool> Wait(QueueType queue, u64 value, u64) override { return *Query(queue) >= value; }
   VoidResult Drain() override { return {}; }
@@ -378,20 +376,9 @@ VoidResult NullBackend::Record(NativeEncoder &native, const Operation &op,
   return {};
 }
 
-VoidResult NullBackend::Submit(QueueType queue, NativeEncoder *native, u64 value,
-                               std::span<const NativeWait> waits, NativeObject *wsi) {
-  if (native) {
-    NativeEncoder *single[1] = {native};
-    return SubmitBatch(queue, single, value, waits, wsi);
-  }
-  return SubmitBatch(queue, {}, value, waits, wsi);
-}
-
-VoidResult NullBackend::SubmitBatch(QueueType queue, std::span<NativeEncoder *const> encoders,
-                                    u64 value, std::span<const NativeWait>, NativeObject *) {
+VoidResult NullBackend::Submit(QueueType queue, std::span<NativeEncoder *const> encoders, u64 value,
+                               std::span<const NativeWait>, NativeObject *) {
   for (NativeEncoder *native : encoders) {
-    if (!native)
-      continue;
     for (const auto &copy : static_cast<NullEncoder *>(native)->copies) {
       if (!copy.source) {
         for (u64 at = 0; at + sizeof(u32) <= copy.bytes; at += sizeof(u32))

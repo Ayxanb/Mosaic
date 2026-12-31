@@ -94,7 +94,6 @@ constexpr std::array<VkFormat, static_cast<size_t>(Format::COUNT)> kFormatTable 
     VK_FORMAT_ASTC_8x8_UNORM_BLOCK,      /* ASTC_8x8_UNORM */
     VK_FORMAT_ASTC_8x8_SRGB_BLOCK,       /* ASTC_8x8_UNORM_SRGB */
 };
-static_assert(kFormatTable.size() == static_cast<size_t>(Format::COUNT));
 
 constexpr std::array<VkCompareOp, static_cast<size_t>(ComparisonFunc::COUNT)> kCompareOpTable = {
     VK_COMPARE_OP_NEVER,            /* NEVER */
@@ -106,7 +105,6 @@ constexpr std::array<VkCompareOp, static_cast<size_t>(ComparisonFunc::COUNT)> kC
     VK_COMPARE_OP_GREATER_OR_EQUAL, /* GREATER_EQUAL */
     VK_COMPARE_OP_ALWAYS,           /* ALWAYS */
 };
-static_assert(kCompareOpTable.size() == static_cast<size_t>(ComparisonFunc::COUNT));
 
 constexpr std::array<VkBlendFactor, static_cast<size_t>(BlendFactor::COUNT)> kBlendFactorTable = {
     VK_BLEND_FACTOR_ZERO,                     /* ZERO */
@@ -127,7 +125,6 @@ constexpr std::array<VkBlendFactor, static_cast<size_t>(BlendFactor::COUNT)> kBl
     VK_BLEND_FACTOR_SRC1_ALPHA,               /* SRC1_ALPHA */
     VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA,     /* INV_SRC1_ALPHA */
 };
-static_assert(kBlendFactorTable.size() == static_cast<size_t>(BlendFactor::COUNT));
 
 constexpr std::array<VkBlendOp, static_cast<size_t>(BlendOp::COUNT)> kBlendOpTable = {
     VK_BLEND_OP_ADD,              /* ADD */
@@ -136,7 +133,6 @@ constexpr std::array<VkBlendOp, static_cast<size_t>(BlendOp::COUNT)> kBlendOpTab
     VK_BLEND_OP_MIN,              /* MIN */
     VK_BLEND_OP_MAX,              /* MAX */
 };
-static_assert(kBlendOpTable.size() == static_cast<size_t>(BlendOp::COUNT));
 
 constexpr std::array<VkPrimitiveTopology, static_cast<size_t>(PrimitiveTopology::COUNT)>
     kTopologyTable = {
@@ -147,20 +143,17 @@ constexpr std::array<VkPrimitiveTopology, static_cast<size_t>(PrimitiveTopology:
         VK_PRIMITIVE_TOPOLOGY_LINE_STRIP,     /* LINESTRIP */
         VK_PRIMITIVE_TOPOLOGY_PATCH_LIST,     /* PATCHLIST */
 };
-static_assert(kTopologyTable.size() == static_cast<size_t>(PrimitiveTopology::COUNT));
 
 constexpr std::array<VkCullModeFlags, static_cast<size_t>(CullMode::COUNT)> kCullModeTable = {
     VK_CULL_MODE_NONE,      /* NONE */
     VK_CULL_MODE_FRONT_BIT, /* FRONT */
     VK_CULL_MODE_BACK_BIT,  /* BACK */
 };
-static_assert(kCullModeTable.size() == static_cast<size_t>(CullMode::COUNT));
 
 constexpr std::array<VkPolygonMode, static_cast<size_t>(FillMode::COUNT)> kFillModeTable = {
     VK_POLYGON_MODE_LINE, /* WIREFRAME */
     VK_POLYGON_MODE_FILL, /* SOLID */
 };
-static_assert(kFillModeTable.size() == static_cast<size_t>(FillMode::COUNT));
 
 constexpr std::array<VkStencilOp, static_cast<size_t>(StencilOp::COUNT)> kStencilOpTable = {
     VK_STENCIL_OP_KEEP,                /* KEEP */
@@ -172,7 +165,6 @@ constexpr std::array<VkStencilOp, static_cast<size_t>(StencilOp::COUNT)> kStenci
     VK_STENCIL_OP_INCREMENT_AND_WRAP,  /* INCR */
     VK_STENCIL_OP_DECREMENT_AND_WRAP,  /* DECR */
 };
-static_assert(kStencilOpTable.size() == static_cast<size_t>(StencilOp::COUNT));
 
 constexpr std::array<VkFilter, static_cast<size_t>(FilterMode::COUNT)> kFilterTable = {
     VK_FILTER_NEAREST, /* POINT_MIN_MAG_MIP */
@@ -183,7 +175,6 @@ constexpr std::array<VkFilter, static_cast<size_t>(FilterMode::COUNT)> kFilterTa
     VK_FILTER_LINEAR,  /* COMPARISON_TRILINEAR */
     VK_FILTER_LINEAR,  /* COMPARISON_ANISOTROPIC */
 };
-static_assert(kFilterTable.size() == static_cast<size_t>(FilterMode::COUNT));
 
 constexpr std::array<VkSamplerMipmapMode, static_cast<size_t>(FilterMode::COUNT)> kMipmapModeTable =
     {
@@ -195,7 +186,6 @@ constexpr std::array<VkSamplerMipmapMode, static_cast<size_t>(FilterMode::COUNT)
         VK_SAMPLER_MIPMAP_MODE_LINEAR,  /* COMPARISON_TRILINEAR */
         VK_SAMPLER_MIPMAP_MODE_LINEAR,  /* COMPARISON_ANISOTROPIC */
 };
-static_assert(kMipmapModeTable.size() == static_cast<size_t>(FilterMode::COUNT));
 
 constexpr std::array<VkSamplerAddressMode, static_cast<size_t>(TextureAddressMode::COUNT)>
     kAddressModeTable = {
@@ -205,7 +195,6 @@ constexpr std::array<VkSamplerAddressMode, static_cast<size_t>(TextureAddressMod
         VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_BORDER,      /* BORDER */
         VK_SAMPLER_ADDRESS_MODE_MIRROR_CLAMP_TO_EDGE, /* MIRROR_ONCE */
 };
-static_assert(kAddressModeTable.size() == static_cast<size_t>(TextureAddressMode::COUNT));
 
 } /* namespace */
 

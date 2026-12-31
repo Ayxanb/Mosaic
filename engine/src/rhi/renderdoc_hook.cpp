@@ -98,9 +98,6 @@ RenderDocHook RenderDocHook::TryAttach() noexcept {
   return {};
 #endif
 
-  if (get_api == nullptr) {
-    return {};
-  }
   void *api_ptr = nullptr;
   if (get_api(kRenderDocApiVersion160, &api_ptr) != 1 || api_ptr == nullptr) {
     return {};

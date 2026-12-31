@@ -28,10 +28,7 @@ public:
   [[nodiscard]] virtual u64 MergeKey() const noexcept { return 0u; }
   /// Absorbs `next`, which was applied right after this command and has the same key, so that one
   /// Revert undoes both. False keeps them apart.
-  [[nodiscard]] virtual bool MergeWith(const EditCommand &next) {
-    (void)next;
-    return false;
-  }
+  [[nodiscard]] virtual bool MergeWith(const EditCommand & /*next*/) { return false; }
 };
 
 /// Several commands as one step, applied in order and taken back in reverse. When one fails, those
@@ -51,8 +48,6 @@ public:
   /// Applies the command and records it, dropping what could be redone. On an error nothing is
   /// recorded and the redo history stays.
   [[nodiscard]] VoidResult Execute(std::unique_ptr<EditCommand> command);
-  /// Records a change that has already been made live, without applying it.
-  void Record(std::unique_ptr<EditCommand> command);
   /// Ends the current merge run: the next command starts a new step. Call when a drag or a slider
   /// scrub ends.
   void Seal() noexcept;
@@ -93,8 +88,6 @@ public:
   void PutBack() noexcept;
 
 private:
-  void Push(std::unique_ptr<EditCommand> command);
-
   static constexpr size_t kNoSavePoint = ~size_t{0};
 
   struct History {

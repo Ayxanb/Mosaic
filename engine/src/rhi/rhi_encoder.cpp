@@ -84,15 +84,7 @@ VoidResult CommandEncoder::EndRendering() {
 VoidResult CommandEncoder::Barrier(const Barriers &desc) {
   if (!state_ || state_->rendering)
     return Invalid("Barrier requires an encoder outside rendering");
-  /* Small-buffer fast path avoids heap allocation for up to 16 barriers. */
-  const size_t total = desc.buffers.size() + desc.textures.size();
-  std::array<Ref, 16> inline_refs{};
-  std::vector<Ref> large_refs;
-  std::span<Ref> refs{inline_refs};
-  if (total > inline_refs.size()) {
-    large_refs.resize(total);
-    refs = large_refs;
-  }
+  Scratch<Ref, 16> refs(desc.buffers.size() + desc.textures.size());
   size_t count = 0;
   for (const auto &buffer : desc.buffers)
     refs[count++] = {buffer.buffer.Bits(), ResourceKind::Buffer};
@@ -102,7 +94,7 @@ VoidResult CommandEncoder::Barrier(const Barriers &desc) {
       return Invalid("Invalid image barrier");
     refs[count++] = {texture.texture.Bits(), ResourceKind::Texture};
   }
-  return state_->Record(desc, refs.first(count));
+  return state_->Record(desc, refs);
 }
 VoidResult CommandEncoder::BindPipeline(PipelineHandle pipeline) {
   if (!state_ || state_->queue == QueueType::Transfer)

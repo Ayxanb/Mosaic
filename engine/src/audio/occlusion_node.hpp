@@ -83,37 +83,36 @@ private:
         self.first[c] = self.second[c] = src[static_cast<std::size_t>(frames - 1) * channels + c];
       return;
     }
-    /* Ramp to the new value across one block to avoid zipper noise. */
-    const f32 step = (goal - self.current) / static_cast<f32>(frames);
-    if (step == 0.0f) {
+    f32 alpha = 0.0f;
+    f32 gain = 0.0f;
+    const auto tune = [&] {
       const f32 cutoff =
           std::min(kOpenCutoffHz * std::pow(kOccludedCutoffHz / kOpenCutoffHz, self.current),
                    0.45f * self.sample_rate);
-      const f32 alpha = 1.0f - std::exp(-6.2831853f * cutoff / self.sample_rate);
-      const f32 gain = 1.0f - (1.0f - kOccludedGain) * self.current;
-      for (u32 f = 0; f < frames; ++f) {
-        for (u32 c = 0; c < channels; ++c) {
-          const std::size_t i = static_cast<std::size_t>(f) * channels + c;
-          self.first[c] += alpha * (src[i] - self.first[c]);
-          self.second[c] += alpha * (self.first[c] - self.second[c]);
-          dst[i] = self.second[c] * gain;
-        }
-      }
-      return;
-    }
-    for (u32 f = 0; f < frames; ++f) {
-      self.current += step;
-      const f32 cutoff =
-          std::min(kOpenCutoffHz * std::pow(kOccludedCutoffHz / kOpenCutoffHz, self.current),
-                   0.45f * self.sample_rate);
-      const f32 alpha = 1.0f - std::exp(-6.2831853f * cutoff / self.sample_rate);
-      const f32 gain = 1.0f - (1.0f - kOccludedGain) * self.current;
+      alpha = 1.0f - std::exp(-6.2831853f * cutoff / self.sample_rate);
+      gain = 1.0f - (1.0f - kOccludedGain) * self.current;
+    };
+    const auto filter = [&](u32 frame) {
       for (u32 c = 0; c < channels; ++c) {
-        const std::size_t i = static_cast<std::size_t>(f) * channels + c;
+        const std::size_t i = static_cast<std::size_t>(frame) * channels + c;
         self.first[c] += alpha * (src[i] - self.first[c]);
         self.second[c] += alpha * (self.first[c] - self.second[c]);
         dst[i] = self.second[c] * gain;
       }
+    };
+
+    /* Ramp to the new value across one block to avoid zipper noise. */
+    const f32 step = (goal - self.current) / static_cast<f32>(frames);
+    if (step == 0.0f) {
+      tune(); /* once: pow and exp cost more than the filter */
+      for (u32 f = 0; f < frames; ++f)
+        filter(f);
+      return;
+    }
+    for (u32 f = 0; f < frames; ++f) {
+      self.current += step;
+      tune();
+      filter(f);
     }
     self.current = goal;
   }

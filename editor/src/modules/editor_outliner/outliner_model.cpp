@@ -8,15 +8,11 @@
 
 #include "modules/editor_core/fuzzy_match.hpp"
 #include "modules/editor_core/undo_stack.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
 namespace {
-
-[[nodiscard]] ecs::Entity ParentOf(const ecs::World &world, ecs::Entity entity) noexcept {
-  const auto *links = world.TryGetConst<ecs::HierarchyComponent>(entity);
-  return links != nullptr && world.IsValid(links->parent) ? links->parent : ecs::InvalidEntity;
-}
 
 struct Node {
   ecs::Entity entity{};
@@ -104,11 +100,6 @@ std::optional<u32> OutlinerRows::IndexOf(EditId id) const noexcept {
   if (found == rows_.end())
     return std::nullopt;
   return static_cast<u32>(found - rows_.begin());
-}
-
-std::string_view EntityName(const ecs::World &world, ecs::Entity entity) noexcept {
-  const auto *name = world.TryGetConst<ecs::NameComponent>(entity);
-  return name != nullptr ? name->Get() : std::string_view();
 }
 
 std::vector<EditId> RangeSelection(const OutlinerRows &rows, EditId anchor, EditId target) {

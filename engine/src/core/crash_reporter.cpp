@@ -19,6 +19,7 @@
 #include <cstring>
 #include <exception>
 #include <filesystem>
+#include <iterator>
 #include <mutex>
 #include <string>
 #include <typeinfo>
@@ -69,19 +70,6 @@ std::mutex g_install_mutex;
 std::atomic<bool> g_fatal_hook_fired{false};
 std::terminate_handler g_prev_terminate = nullptr;
 
-[[maybe_unused]] size_t AppendLiteral(char *out, size_t cap, size_t pos,
-                                      const char *text) noexcept {
-  if (out == nullptr || text == nullptr || pos + 1u >= cap)
-    return pos;
-  const size_t len = std::strlen(text);
-  const size_t copy_len = std::min<size_t>(len, (cap - 1u) - pos);
-  if (copy_len > 0u)
-    std::memcpy(out + pos, text, copy_len);
-  pos += copy_len;
-  out[pos] = '\0';
-  return pos;
-}
-
 #if (defined(__cpp_exceptions) || defined(_CPPUNWIND)) && (defined(__cpp_rtti) || defined(_CPPRTTI))
 std::string DemangledName(const std::type_info &ti) {
 #if __has_include(<cxxabi.h>)
@@ -119,6 +107,18 @@ void CacheDumpDirBuffers(const std::filesystem::path &dir) {
   if (ulen > 0u)
     std::memcpy(g_dump_dir_utf8, u8.data(), ulen);
   g_dump_dir_utf8[ulen] = '\0';
+}
+
+size_t AppendLiteral(char *out, size_t cap, size_t pos, const char *text) noexcept {
+  if (out == nullptr || text == nullptr || pos + 1u >= cap)
+    return pos;
+  const size_t len = std::strlen(text);
+  const size_t copy_len = std::min<size_t>(len, (cap - 1u) - pos);
+  if (copy_len > 0u)
+    std::memcpy(out + pos, text, copy_len);
+  pos += copy_len;
+  out[pos] = '\0';
+  return pos;
 }
 
 /* DbgHelp may acquire process locks. Run fatal dumps on a dedicated stack.
@@ -269,9 +269,8 @@ void FatalLogHook(const char *message) noexcept {
 char g_crash_log_path[1024] = {};
 std::atomic<bool> g_in_signal_handler{false};
 constexpr int kTrackedSignals[] = {SIGSEGV, SIGABRT, SIGFPE, SIGILL, SIGBUS};
-struct sigaction g_prev_sigactions[5]{};
-bool g_sigaction_replaced[5]{};
-
+struct sigaction g_prev_sigactions[std::size(kTrackedSignals)]{};
+bool g_sigaction_replaced[std::size(kTrackedSignals)]{};
 struct ThreadAltStackGuard {
   std::byte buffer[128 * 1024];
   bool checked = false;
@@ -297,14 +296,11 @@ struct ThreadAltStackGuard {
       stack_t disable{};
       disable.ss_flags = SS_DISABLE;
       (void)::sigaltstack(&disable, nullptr);
-      owns_stack = false;
     }
   }
 };
 
 void SafeWriteAll(int fd, const char *buf, size_t len) noexcept {
-  if (fd < 0 || buf == nullptr || len == 0u)
-    return;
   size_t offset = 0u;
   while (offset < len) {
     const ssize_t n = ::write(fd, buf + offset, len - offset);
@@ -316,10 +312,7 @@ void SafeWriteAll(int fd, const char *buf, size_t len) noexcept {
   }
 }
 
-void SafeWriteCStr(int fd, const char *s) noexcept {
-  if (s != nullptr)
-    SafeWriteAll(fd, s, std::strlen(s));
-}
+void SafeWriteCStr(int fd, const char *s) noexcept { SafeWriteAll(fd, s, std::strlen(s)); }
 
 void SafeWriteInt(int fd, int value) noexcept {
   char buf[32];
@@ -402,17 +395,15 @@ void PosixSignalHandler(int sig, siginfo_t *info, void *) {
     /* The primary re-raises with default disposition after closing the log. */
     for (;;)
       ::pause();
-  } else {
-    WriteCrashReportToFd(STDERR_FILENO, sig, info);
-    if (g_crash_log_path[0] != '\0') {
-      const int fd = ::open(g_crash_log_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-      if (fd >= 0) {
-        WriteCrashReportToFd(fd, sig, info);
-        ::close(fd);
-      }
+  }
+  WriteCrashReportToFd(STDERR_FILENO, sig, info);
+  if (g_crash_log_path[0] != '\0') {
+    const int fd = ::open(g_crash_log_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+    if (fd >= 0) {
+      WriteCrashReportToFd(fd, sig, info);
+      ::close(fd);
     }
   }
-
   /* Restore default disposition and re-raise so the OS generates the core dump
      and reports the exact terminating signal. */
   struct sigaction sa = {};
@@ -495,10 +486,8 @@ void Install(const char *app_name) {
       g_dump_dir = dir.string();
       const std::string log_file =
           (dir / ("crash_" + std::to_string(::getpid()) + ".log")).string();
-      const size_t copy_len = std::min<size_t>(log_file.size(), sizeof(g_crash_log_path) - 1u);
-      if (copy_len > 0u)
-        std::memcpy(g_crash_log_path, log_file.data(), copy_len);
-      g_crash_log_path[copy_len] = '\0';
+      const size_t copied = log_file.copy(g_crash_log_path, sizeof(g_crash_log_path) - 1u);
+      g_crash_log_path[copied] = '\0';
     }
   }
 
@@ -516,7 +505,7 @@ void Install(const char *app_name) {
   sa.sa_flags = SA_ONSTACK | SA_SIGINFO;
 
   g_fatal_hook_fired.store(false, std::memory_order_relaxed);
-  for (size_t i = 0; i < 5u; ++i) {
+  for (size_t i = 0; i < std::size(kTrackedSignals); ++i) {
     const int sig = kTrackedSignals[i];
     g_sigaction_replaced[i] = false;
 #if MOSAIC_CRASH_UNDER_SANITIZER
@@ -577,7 +566,7 @@ void Uninstall() noexcept {
   }
   dump_claimed.clear();
 #else
-  for (size_t i = 0; i < 5u; ++i) {
+  for (size_t i = 0; i < std::size(kTrackedSignals); ++i) {
     if (g_sigaction_replaced[i]) {
       (void)::sigaction(kTrackedSignals[i], &g_prev_sigactions[i], nullptr);
       g_sigaction_replaced[i] = false;

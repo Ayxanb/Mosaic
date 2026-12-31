@@ -16,6 +16,7 @@
 #include "modules/editor_core/fuzzy_match.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -28,10 +29,6 @@ using serialize::ComponentTypeDesc;
 constexpr f64 kInfinity = std::numeric_limits<f64>::infinity();
 // Room to type beyond the text that is there.
 constexpr size_t kTextRoom = 256u;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] bool SameRotation(const glm::quat &a, const glm::quat &b) noexcept {
   // q and -q turn the same way.
@@ -166,14 +163,9 @@ void Compare(FieldRow &row, std::span<const JsonValue> forms) {
 
 // Appends the row for a value and, for lists and groups, the rows of what is inside.
 void AddRows(std::vector<FieldRow> &rows, FieldRow row, std::span<const JsonValue> forms) {
-  if (row.kind == ControlKind::Text || row.kind == ControlKind::Path) {
-    const auto text = row.value.View().AsString();
-    FillText(row, text ? *text : std::string_view());
-  }
-  if (row.kind == ControlKind::Asset) {
-    const auto text = row.value.Find("path")->AsString();
-    FillText(row, text ? *text : std::string_view());
-  }
+  if (row.kind == ControlKind::Text || row.kind == ControlKind::Path ||
+      row.kind == ControlKind::Asset)
+    FillText(row, PathOf(row));
   if (row.kind != ControlKind::Entity && row.kind != ControlKind::Group)
     Compare(row, forms);
   if (row.mixed && !row.text.empty())
@@ -208,6 +200,41 @@ void AddRows(std::vector<FieldRow> &rows, FieldRow row, std::span<const JsonValu
       child({.key = std::string(key)}, FieldLabel(key), part, false);
     });
   }
+}
+
+// Calls bytes(data, size) or text(string) for the stored value of each field, without the padding
+// between them, until one returns false. Returns whether none did.
+template <typename Bytes, typename Text>
+bool VisitFields(const ComponentTypeDesc &type, const u8 *memory, std::vector<u8> &scratch,
+                 Bytes bytes, Text text) {
+  if (type.fields.empty())
+    return bytes(memory, type.size);
+  for (const ComponentFieldDesc &field : type.fields) {
+    const u8 *const at = memory + field.offset;
+    bool go_on = false;
+    if (field.type == ComponentFieldType::String || field.type == ComponentFieldType::Path) {
+      go_on = text(*reinterpret_cast<const std::string *>(at));
+    } else if (field.type == ComponentFieldType::Array && field.array_write != nullptr) {
+      scratch.clear();
+      field.array_write(at, scratch, nullptr);
+      const u64 size = scratch.size();
+      go_on = bytes(reinterpret_cast<const u8 *>(&size), sizeof(size)) &&
+              bytes(scratch.data(), scratch.size());
+    } else {
+      go_on = bytes(at, field.size);
+    }
+    if (!go_on)
+      return false;
+  }
+  return true;
+}
+
+// The name under which edits of the value at `path` merge.
+[[nodiscard]] std::string MergeKey(const FieldPath &path) {
+  std::string key;
+  for (const PathStep &step : path)
+    key += (step.element ? std::to_string(step.index) : step.key) + ".";
+  return key;
 }
 
 [[nodiscard]] const u8 *Memory(const ComponentTypeDesc &type, const ecs::World &world,
@@ -249,13 +276,9 @@ bool IsListed(const ComponentTypeDesc &type) {
 }
 
 std::string_view PathOf(const FieldRow &row) {
-  const std::optional<JsonView> member =
-      row.kind == ControlKind::Asset ? row.value.Find("path") : row.value.View();
-  if (!member) {
-    return {};
-  }
-  const auto text = member->AsString();
-  return text ? *text : std::string_view();
+  const JsonView value =
+      row.kind == ControlKind::Asset ? *row.value.Find("path") : row.value.View();
+  return value.AsString().value_or(std::string_view());
 }
 
 bool AcceptsAsset(const FieldRow &row, std::string_view path) {
@@ -279,9 +302,6 @@ bool AcceptsAsset(const FieldRow &row, std::string_view path) {
     const std::string_view extension = AssetExtension(path);
     if (row.asset == "font") {
       return EqualsIgnoringCase(extension, "ttf") || EqualsIgnoringCase(extension, "otf");
-    }
-    if (row.asset == "animgraph") {
-      return EqualsIgnoringCase(extension, row.asset);
     }
   }
   const std::string_view field = row.path.empty() ? std::string_view() : row.path.back().key;
@@ -316,6 +336,13 @@ glm::quat EulerAngles::Set(const glm::vec3 &degrees) noexcept {
   rotation_ = glm::quat(glm::radians(degrees));
   valid_ = true;
   return rotation_;
+}
+
+JsonValue RotationJson(const glm::quat &rotation) {
+  JsonValue json = JsonValue::Array();
+  for (const f32 part : {rotation.w, rotation.x, rotation.y, rotation.z})
+    (void)json.Push(JsonValue(part));
+  return json;
 }
 
 JsonView At(JsonView root, const FieldPath &path) {
@@ -388,7 +415,7 @@ bool InspectorModel::Unchanged() const noexcept {
       return false;
     const FieldSnapshot &snap = snapshots_[s];
     const u8 *stored = snap.raw.data();
-    size_t str_idx = 0u;
+    auto stored_text = snap.strings.begin();
     for (const EditId id : ids_) {
       const ecs::Entity entity = ctx_.directory.Resolve(id);
       if (!type->has(mutable_world, entity))
@@ -396,33 +423,15 @@ bool InspectorModel::Unchanged() const noexcept {
       const u8 *memory = Memory(*type, world, entity);
       if (memory == nullptr)
         continue;
-      if (type->fields.empty()) {
-        if (std::memcmp(stored, memory, type->size) != 0)
-          return false;
-        stored += type->size;
-        continue;
-      }
-      for (const ComponentFieldDesc &field : type->fields) {
-        if (field.type == ComponentFieldType::String || field.type == ComponentFieldType::Path) {
-          const auto &current = *reinterpret_cast<const std::string *>(memory + field.offset);
-          if (current != snap.strings[str_idx++])
-            return false;
-        } else if (field.type == ComponentFieldType::Array && field.array_write != nullptr) {
-          scratch_.clear();
-          field.array_write(memory + field.offset, scratch_, nullptr);
-          u64 stored_len = 0u;
-          std::memcpy(&stored_len, stored, sizeof(stored_len));
-          stored += sizeof(stored_len);
-          if (stored_len != scratch_.size() ||
-              (stored_len > 0u && std::memcmp(stored, scratch_.data(), stored_len) != 0))
-            return false;
-          stored += stored_len;
-        } else {
-          if (std::memcmp(stored, memory + field.offset, field.size) != 0)
-            return false;
-          stored += field.size;
-        }
-      }
+      // An array's size comes before its bytes, so that a longer one is not read past the end.
+      const auto same_bytes = [&](const u8 *data, size_t size) {
+        const bool same = size == 0u || std::memcmp(stored, data, size) == 0;
+        stored += size;
+        return same;
+      };
+      const auto same_text = [&](const std::string &text) { return text == *stored_text++; };
+      if (!VisitFields(*type, memory, scratch_, same_bytes, same_text))
+        return false;
     }
   }
   return true;
@@ -472,25 +481,16 @@ void InspectorModel::BuildSection(const ComponentTypeDesc &type) {
   for (const EditId id : ids_) {
     const ecs::Entity entity = ctx_.directory.Resolve(id);
     if (const u8 *memory = Memory(type, world, entity)) {
-      if (type.fields.empty()) {
-        snap.raw.insert(snap.raw.end(), memory, memory + type.size);
-      } else {
-        for (const ComponentFieldDesc &field : type.fields) {
-          if (field.type == ComponentFieldType::String || field.type == ComponentFieldType::Path) {
-            snap.strings.push_back(*reinterpret_cast<const std::string *>(memory + field.offset));
-          } else if (field.type == ComponentFieldType::Array && field.array_write != nullptr) {
-            scratch_.clear();
-            field.array_write(memory + field.offset, scratch_, nullptr);
-            const u64 len = scratch_.size();
-            const auto *len_bytes = reinterpret_cast<const u8 *>(&len);
-            snap.raw.insert(snap.raw.end(), len_bytes, len_bytes + sizeof(len));
-            snap.raw.insert(snap.raw.end(), scratch_.begin(), scratch_.end());
-          } else {
-            snap.raw.insert(snap.raw.end(), memory + field.offset,
-                            memory + field.offset + field.size);
-          }
-        }
-      }
+      VisitFields(
+          type, memory, scratch_,
+          [&](const u8 *data, size_t size) {
+            snap.raw.insert(snap.raw.end(), data, data + size);
+            return true;
+          },
+          [&](const std::string &text) {
+            snap.strings.push_back(text);
+            return true;
+          });
     }
     if (!section.has_json)
       continue;
@@ -568,6 +568,14 @@ VoidResult InspectorModel::Execute(std::unique_ptr<EditCommand> command) {
   return {};
 }
 
+VoidResult InspectorModel::ExecuteAll(std::string label,
+                                      std::vector<std::unique_ptr<EditCommand>> steps) {
+  MOSAIC_TRY(Execute(steps.size() == 1u ? std::move(steps.front())
+                                        : MakeGroup(std::move(label), std::move(steps))));
+  Seal();
+  return {};
+}
+
 template <typename Change>
 VoidResult InspectorModel::Edit(std::string_view component, std::string_view field, Change change) {
   const ComponentTypeDesc *type = ctx_.registry.Find(component);
@@ -590,22 +598,13 @@ VoidResult InspectorModel::Edit(std::string_view component, std::string_view fie
 
 VoidResult InspectorModel::Set(std::string_view component, const FieldPath &path,
                                const JsonValue &value) {
-  std::string field;
-  for (const PathStep &step : path)
-    field += (step.element ? std::to_string(step.index) : step.key) + ".";
-  return Edit(component, field,
+  return Edit(component, MergeKey(path),
               [&](const JsonValue &before) { return With(before.View(), path, value); });
 }
 
 VoidResult InspectorModel::SetRotationAxis(std::string_view component, const FieldPath &path,
                                            int axis, f32 degrees) {
-  if (axis < 0 || axis > 2)
-    return std::unexpected(Invalid("rotation axis out of range"));
-  std::string field;
-  for (const PathStep &step : path)
-    field += (step.element ? std::to_string(step.index) : step.key) + ".";
-  field += std::to_string(axis);
-  return Edit(component, field, [&](const JsonValue &before) {
+  return Edit(component, MergeKey(path) + std::to_string(axis), [&](const JsonValue &before) {
     const JsonView current = At(before.View(), path);
     if (current.Size() < 4u)
       return before.View().Clone();
@@ -617,11 +616,7 @@ VoidResult InspectorModel::SetRotationAxis(std::string_view component, const Fie
     EulerAngles local{};
     glm::vec3 euler = local.Sync(q);
     euler[axis] = degrees;
-    const glm::quat next = local.Set(euler);
-    JsonValue quat = JsonValue::Array();
-    for (const f32 part : {next.w, next.x, next.y, next.z})
-      (void)quat.Push(JsonValue(part));
-    return With(before.View(), path, quat);
+    return With(before.View(), path, RotationJson(local.Set(euler)));
   });
 }
 
@@ -706,11 +701,7 @@ VoidResult InspectorModel::Remove(std::string_view component) {
   std::vector<std::unique_ptr<EditCommand>> steps;
   for (const EditId id : ids_)
     steps.push_back(MakeRemoveComponent(ctx_, id, component));
-  MOSAIC_TRY(Execute(steps.size() == 1u
-                         ? std::move(steps.front())
-                         : MakeGroup(std::format("Remove {}", component), std::move(steps))));
-  Seal();
-  return {};
+  return ExecuteAll(std::format("Remove {}", component), std::move(steps));
 }
 
 VoidResult InspectorModel::Rename(std::string_view name) {
@@ -733,11 +724,7 @@ VoidResult InspectorModel::Add(std::string_view component) {
   }
   if (steps.empty())
     return std::unexpected(Invalid("every selected entity has the component"));
-  MOSAIC_TRY(Execute(steps.size() == 1u
-                         ? std::move(steps.front())
-                         : MakeGroup(std::format("Add {}", component), std::move(steps))));
-  Seal();
-  return {};
+  return ExecuteAll(std::format("Add {}", component), std::move(steps));
 }
 
 std::vector<const ComponentTypeDesc *> InspectorModel::Addable(std::string_view query) const {
@@ -761,7 +748,7 @@ std::vector<const ComponentTypeDesc *> InspectorModel::Addable(std::string_view 
   std::vector<const ComponentTypeDesc *> out;
   std::vector<std::string_view> groups;
   for (const u32 index : order) {
-    if (std::ranges::find(groups, types[index]->group) == groups.end())
+    if (!std::ranges::contains(groups, types[index]->group))
       groups.push_back(types[index]->group);
   }
   for (const std::string_view group : groups) {

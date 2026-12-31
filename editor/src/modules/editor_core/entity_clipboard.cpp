@@ -5,14 +5,11 @@
 
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
 namespace {
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] detail::Snapshot CloneSnapshot(const detail::Snapshot &src) {
   detail::Snapshot out;
@@ -42,11 +39,7 @@ namespace {
 class PasteEntities final : public EditCommand {
 public:
   PasteEntities(EditContext ctx, detail::Snapshot snapshot, std::vector<u32> top_refs)
-      : ctx_(ctx), snapshot_(std::move(snapshot)), top_refs_(std::move(top_refs)) {
-    for (const detail::EntityData &entity : snapshot_.entities) {
-      snapshot_.refs[entity.self] = EditId::None;
-    }
-  }
+      : ctx_(ctx), snapshot_(std::move(snapshot)), top_refs_(std::move(top_refs)) {}
 
   std::string_view Label() const noexcept override { return "Paste"; }
 
@@ -59,7 +52,7 @@ public:
     ecs::World &world = ctx_.document.World();
     const ecs::Entity primary = ctx_.directory.Resolve(ctx_.selection.Primary());
     const ecs::Entity target_parent =
-        world.IsValid(primary) ? detail::ParentOf(world, primary) : ecs::InvalidEntity;
+        world.IsValid(primary) ? ParentOf(world, primary) : ecs::InvalidEntity;
 
     if (pasted_.empty()) {
       for (const detail::EntityData &entity : snapshot_.entities) {

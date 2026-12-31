@@ -294,8 +294,7 @@ TEST_CASE("editor.code module activates, registers commands and hooks, and deact
   CHECK(commands.Find("code.init_project") != nullptr);
   AssetHooks &hooks = *app->Query<AssetHooks>();
   CHECK(hooks.open_new_cpp_file != nullptr);
-  CHECK(hooks.open_new_module != nullptr);
-  CHECK(hooks.open_project_settings != nullptr);
+  CHECK(hooks.open_editor_settings != nullptr);
 
   REQUIRE(modules.DeactivateAll(*app).has_value());
 }

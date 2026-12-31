@@ -111,6 +111,15 @@ void GraphCanvas::ClearSelection() {
   links_.clear();
 }
 
+bool GraphCanvas::IsSelected(u32 node) const noexcept {
+  return std::ranges::contains(nodes_, node);
+}
+
+const GraphCanvas::Shown *GraphCanvas::FindShown(u32 node) const noexcept {
+  const auto it = std::ranges::find(shown_, node, &Shown::id);
+  return it != shown_.end() ? &*it : nullptr;
+}
+
 ImVec2 GraphCanvas::ToScreen(glm::vec2 position) const noexcept {
   return {min_.x + panning_.x + position.x * scale_, min_.y + panning_.y + position.y * scale_};
 }
@@ -198,7 +207,7 @@ void GraphCanvas::Add(const Node &node) {
   }
   shown_.push_back({node.id, node.position, node.size, node.is_state});
 
-  const bool selected = std::ranges::find(nodes_, node.id) != nodes_.end();
+  const bool selected = IsSelected(node.id);
   const ImU32 outline = node.is_live ? Color(colors.success)
                         : selected   ? Color(colors.accent)
                                      : Color(colors.text_muted, 0.38f);
@@ -361,7 +370,7 @@ void GraphCanvas::MoveView(Framing how) {
   glm::vec2 min(1.0e9f);
   glm::vec2 max(-1.0e9f);
   for (const Shown &node : shown_) {
-    if (nodes_.empty() || std::ranges::find(nodes_, node.id) != nodes_.end()) {
+    if (nodes_.empty() || IsSelected(node.id)) {
       min = glm::min(min, node.position);
       max = glm::max(max, node.position + node.size);
     }
@@ -424,12 +433,11 @@ GraphCanvas::Events GraphCanvas::End() {
   ImGui::PopFont();
   ImGui::PopStyleVar();
 
-  const auto valid = [](int id) { return static_cast<u32>(id); };
   if (select_) {
     ImNodes::ClearNodeSelection();
     ImNodes::ClearLinkSelection();
     for (const u32 node : *select_) {
-      if (std::ranges::find(shown_, node, &Shown::id) != shown_.end()) {
+      if (FindShown(node) != nullptr) {
         ImNodes::SelectNode(static_cast<int>(node));
       }
     }
@@ -457,13 +465,13 @@ GraphCanvas::Events GraphCanvas::End() {
     events.dropped = PinOf(first);
   }
   if (ImNodes::IsLinkDestroyed(&first)) {
-    events.detached = valid(first);
+    events.detached = static_cast<u32>(first);
   }
   if (ImNodes::IsLinkHovered(&first)) {
-    events.hovered_link = valid(first);
+    events.hovered_link = static_cast<u32>(first);
   }
   if (ImNodes::IsNodeHovered(&first) && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-    events.opened = valid(first);
+    events.opened = static_cast<u32>(first);
   }
   // Ctrl+RMB drag knife-cuts across any crossed links; plain RMB click opens the context menu.
   if (hovered && io.KeyCtrl && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
@@ -478,13 +486,9 @@ GraphCanvas::Events GraphCanvas::End() {
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Right)) {
       cutting_ = false;
       const ImVec2 cut_end = io.MousePos;
-      const auto find_node = [&](u32 id) -> const Shown * {
-        const auto it = std::ranges::find(shown_, id, &Shown::id);
-        return it != shown_.end() ? &*it : nullptr;
-      };
       for (const ShownLink &link : shown_links_) {
-        const Shown *src = find_node(link.source);
-        const Shown *dst = find_node(link.target);
+        const Shown *src = FindShown(link.source);
+        const Shown *dst = FindShown(link.target);
         if (!src || !dst) {
           continue;
         }
@@ -510,7 +514,7 @@ GraphCanvas::Events GraphCanvas::End() {
   if (ImGui::IsMouseDown(ImGuiMouseButton_Left) || dragging_) {
     std::vector<std::pair<u32, glm::vec2>> moved;
     for (const Shown &node : shown_) {
-      if (std::ranges::find(nodes_, node.id) == nodes_.end()) {
+      if (!IsSelected(node.id)) {
         continue;
       }
       const ImVec2 now = ImNodes::GetNodeGridSpacePos(static_cast<int>(node.id));
@@ -525,24 +529,21 @@ GraphCanvas::Events GraphCanvas::End() {
       events.moved = std::move(moved);
     }
   }
-  // Floating micro-bar anchored above the selected node(s) when idle.
+  // A small bar of buttons above what is selected, while nothing else goes on.
   const bool show_bar =
       !nodes_.empty() && !dragging_ && !cutting_ && !ImGui::IsMouseDown(ImGuiMouseButton_Left);
   const f32 eased = Presence(ImGui::GetID("##ng_microbar"), show_bar);
   if (eased > 0.0f) {
     const Shown *anchor = nullptr;
     for (const Shown &node : shown_) {
-      if (std::ranges::find(nodes_, node.id) != nodes_.end()) {
-        if (anchor == nullptr || node.position.y < anchor->position.y) {
-          anchor = &node;
-        }
+      if (IsSelected(node.id) && (anchor == nullptr || node.position.y < anchor->position.y)) {
+        anchor = &node;
       }
     }
     if (anchor != nullptr) {
       bar_node_ = anchor->id;
-    } else if (const auto it = std::ranges::find(shown_, bar_node_, &Shown::id);
-               it != shown_.end()) {
-      anchor = &*it; // nothing is selected any more, and the bar leaves
+    } else if (bar_node_) {
+      anchor = FindShown(*bar_node_); // nothing is selected any more, and the bar leaves
     }
     if (anchor != nullptr) {
       const f32 slide_y = std::round((1.0f - eased) * 6.0f * ui_scale_);
@@ -563,27 +564,13 @@ GraphCanvas::Events GraphCanvas::End() {
       fg.AddRectFilled(bar_min, bar_max, MultiplyAlpha(ImGui::GetColorU32(ImGuiCol_PopupBg), eased),
                        rad);
       fg.AddRect(bar_min, bar_max, Color(theme_->glass_overlays.border, eased), rad, 1.0f);
-      struct MicroBtn {
-        const char *icon;
-        const char *tip;
-        int action;
-      };
-      constexpr std::array<MicroBtn, 3> kBtns{{{
-                                                   ICON_LC_MAXIMIZE_2,
-                                                   "Frame selection (F)",
-                                                   0,
-                                               },
-                                               {
-                                                   ICON_LC_COPY,
-                                                   "Duplicate (Ctrl+D)",
-                                                   1,
-                                               },
-                                               {
-                                                   ICON_LC_TRASH_2,
-                                                   "Delete",
-                                                   2,
-                                               }}};
-      for (size_t i = 0u; i < kBtns.size(); ++i) {
+      enum : size_t { kFrame, kDuplicate, kDelete };
+      constexpr std::array<std::pair<const char *, const char *>, 3> kButtons{
+          {{ICON_LC_MAXIMIZE_2, "Frame selection (F)"},
+           {ICON_LC_COPY, "Duplicate (Ctrl+D)"},
+           {ICON_LC_TRASH_2, "Delete"}}};
+      for (size_t i = 0u; i < kButtons.size(); ++i) {
+        const auto [icon, tip] = kButtons[i];
         const ImVec2 bmin(bar_min.x + gap + static_cast<f32>(i) * (btn_s + gap), bar_min.y + gap);
         const ImVec2 bmax(bmin.x + btn_s, bmin.y + btn_s);
         const bool over = ImGui::IsMousePosValid() && io.MousePos.x >= bmin.x &&
@@ -593,31 +580,29 @@ GraphCanvas::Events GraphCanvas::End() {
             AnimFloat(ImGui::GetID("##ng_mb") ^ static_cast<ImGuiID>(0x9e3779b9u * (i + 1u)),
                       over ? 1.0f : 0.0f, kHoverSpeed);
         if (hover_t > 0.01f) {
-          const ImU32 hover_col = kBtns[i].action == 2
+          const ImU32 hover_col = i == kDelete
                                       ? Color(theme_->colors.danger, 0.28f * hover_t * eased)
                                       : Color(theme_->colors.accent, 0.25f * hover_t * eased);
           fg.AddRectFilled(bmin, bmax, hover_col, rad * 0.7f);
         }
         if (over && show_bar) {
-          tooltip_ = kBtns[i].tip;
-          if (show_bar && ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-            if (kBtns[i].action == 0) {
+          tooltip_ = tip;
+          if (ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+            if (i == kFrame) {
               frame_ = Framing::Glide;
-            } else if (kBtns[i].action == 1) {
-              events.duplicate_requested = true;
-            } else if (kBtns[i].action == 2) {
-              events.delete_requested = true;
             }
+            events.duplicate_requested = i == kDuplicate;
+            events.delete_requested = i == kDelete;
           }
         }
-        const ImVec2 ts = ImGui::CalcTextSize(kBtns[i].icon);
+        const ImVec2 ts = ImGui::CalcTextSize(icon);
         const glm::vec4 target_ink =
-            kBtns[i].action == 2 ? theme_->colors.danger : theme_->colors.text_primary;
+            i == kDelete ? theme_->colors.danger : theme_->colors.text_primary;
         ImVec4 ic_vec = LerpColor(theme_->colors.text_muted, target_ink, hover_t);
         ic_vec.w *= eased;
         fg.AddText({std::floor(bmin.x + (btn_s - ts.x) * 0.5f),
                     std::floor(bmin.y + (btn_s - ts.y) * 0.5f)},
-                   ImGui::ColorConvertFloat4ToU32(ic_vec), kBtns[i].icon);
+                   ImGui::ColorConvertFloat4ToU32(ic_vec), icon);
       }
       fg.PopClipRect();
     }

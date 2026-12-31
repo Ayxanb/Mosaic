@@ -6,21 +6,12 @@
 namespace mosaic::ecs {
 
 VoidResult EcsRuntime::Rebuild() {
-  VoidResult res = scheduler_.Build();
-  if (!res) {
-    scheduler_built_ = false;
-    return res;
-  }
-  scheduler_built_ = true;
-  return {};
+  VoidResult built = scheduler_.Build();
+  scheduler_built_ = built.has_value();
+  return built;
 }
 
-VoidResult EcsRuntime::EnsureBuilt() {
-  if (scheduler_built_) {
-    return {};
-  }
-  return Rebuild();
-}
+VoidResult EcsRuntime::EnsureBuilt() { return scheduler_built_ ? VoidResult{} : Rebuild(); }
 
 VoidResult EcsRuntime::RunPhase(App &app, SystemPhase phase) {
   SystemContext ctx{
@@ -37,10 +28,7 @@ VoidResult EcsRuntime::RunPhase(App &app, SystemPhase phase) {
       .deterministic = app.SerialMode(),
   };
 
-  VoidResult res = scheduler_.Run(SystemDomain::Simulation, phase, ctx);
-  if (!res) {
-    return res;
-  }
+  MOSAIC_TRY(scheduler_.Run(SystemDomain::Simulation, phase, ctx));
   commands_.Flush(world_);
   return {};
 }

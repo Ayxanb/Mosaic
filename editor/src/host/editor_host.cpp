@@ -169,10 +169,8 @@ public:
       MOSAIC_LOG_ERROR(LogEditor, "Drawing the frame failed ({}/{}): {}",
                        consecutive_draw_failures_, kMaxConsecutiveDrawFailures,
                        drawn.error().message);
-      if (auto *notices = host.GetApp().Query<Notifications>()) {
-        notices->Post("host.render", NoticeLevel::Error, "Drawing the frame failed",
-                      drawn.error().message);
-      }
+      PostNotice(host.GetApp(), "host.render", NoticeLevel::Error, "Drawing the frame failed",
+                 drawn.error().message);
       if (consecutive_draw_failures_ >= kMaxConsecutiveDrawFailures) {
         gave_up_ = true;
         if (auto *recovery = host.GetApp().Query<Recovery>())
@@ -351,22 +349,19 @@ private:
 
     const std::vector<GlassSlice> slices = ImGuiRenderer::PlanGlassLayers(draw_data);
     const bool any_glass = std::ranges::any_of(slices, &GlassSlice::uses_backdrop);
-    if (!any_glass) {
-      shell_passes_.AddBackdrop(frame, {.target = screen,
-                                        .backdrop = &theme.backdrop,
-                                        .focus = focus_,
-                                        .light_phase = light_phase_,
-                                        .opaque_target = !see_through_});
-      imgui_renderer_.AddToGraph(
-          frame, {.draw_data = &draw_data, .target = screen, .sampled = ui.Sampled()});
-      return;
-    }
-    const gfx::GraphHandle base = frame.Target("UiBase", frame.SwapchainFormat());
+    const gfx::GraphHandle base =
+        any_glass ? frame.Target("UiBase", frame.SwapchainFormat()) : screen;
     shell_passes_.AddBackdrop(frame, {.target = base,
                                       .backdrop = &theme.backdrop,
                                       .focus = focus_,
                                       .light_phase = light_phase_,
                                       .opaque_target = !see_through_});
+    if (!any_glass) {
+      imgui_renderer_.AddToGraph(
+          frame, {.draw_data = &draw_data, .target = screen, .sampled = ui.Sampled()});
+      return;
+    }
+
     gfx::GraphHandle blurred{};
     u32 blur_layer = 0u;
     for (size_t i = 0u; i < slices.size(); ++i) {
@@ -382,14 +377,12 @@ private:
         shell_passes_.AddCopy(frame, base, screen);
         target = screen;
       }
-      imgui_renderer_.AddToGraph(frame,
-                                 {.draw_data = &draw_data,
-                                  .target = target,
-                                  .sampled = ui.Sampled(),
-                                  .backdrop = slice.uses_backdrop ? blurred : gfx::GraphHandle{},
-                                  .cmd_begin = slice.first_cmd,
-                                  .cmd_end = slice.end_cmd,
-                                  .pass_index = layer_idx});
+      imgui_renderer_.AddToGraph(frame, {.draw_data = &draw_data,
+                                         .target = target,
+                                         .sampled = ui.Sampled(),
+                                         .slice = slice,
+                                         .backdrop = blurred,
+                                         .pass_index = layer_idx});
     }
   }
 

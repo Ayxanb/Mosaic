@@ -11,7 +11,6 @@
 
 #include <mosaic/app/app.hpp>
 
-#include "host/ui_frame.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/search_field.hpp"
 #include "modules/editor_theme/text.hpp"
@@ -33,17 +32,13 @@ namespace {
   return std::ranges::search(haystack, needle, eq).begin() != haystack.end();
 }
 
-[[nodiscard]] ImU32 ColorFor(logging::Priority priority, const ThemeTokens &theme) noexcept {
-  if (priority == logging::Priority::Warning) {
-    return ToImU32(theme.colors.warning);
-  }
-  if (priority == logging::Priority::Error || priority == logging::Priority::Fatal) {
-    return ToImU32(theme.colors.danger);
-  }
-  return ToImU32(theme.colors.text_primary);
+// The chip that a line belongs to.
+[[nodiscard]] size_t KindOf(logging::Priority priority) noexcept {
+  return priority < logging::Priority::Warning    ? ConsolePanel::kInfo
+         : priority == logging::Priority::Warning ? ConsolePanel::kWarning
+                                                  : ConsolePanel::kError;
 }
-
-bool FilterChip(const char *id, const std::string &label, bool &enabled, const glm::vec4 &accent,
+void FilterChip(const char *id, const std::string &label, bool &enabled, const glm::vec4 &accent,
                 const ThemeTokens &theme) {
   const ImGuiStyle &style = ImGui::GetStyle();
   const ImVec2 text_size = ImGui::CalcTextSize(label.c_str());
@@ -59,8 +54,8 @@ bool FilterChip(const char *id, const std::string &label, bool &enabled, const g
     enabled = !enabled;
   }
 
-  const f32 hover_t = AnimFloat(chip_id ^ 0x9e3779b9u, hovered ? 1.0f : 0.0f, kHoverSpeed);
-  const f32 on_t = AnimFloat(chip_id ^ 0xc2b2ae35u, enabled ? 1.0f : 0.0f, kSelectSpeed);
+  const f32 hover_t = HoverFade(chip_id, hovered);
+  const f32 on_t = SelectFade(chip_id, enabled);
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   const f32 rounding = size.y * 0.5f;
 
@@ -81,64 +76,37 @@ bool FilterChip(const char *id, const std::string &label, bool &enabled, const g
   const ImVec2 text_pos(std::floor(min.x + (size.x - text_size.x) * 0.5f),
                         std::floor(min.y + (size.y - text_size.y) * 0.5f));
   draw_list.AddText(text_pos, ImGui::ColorConvertFloat4ToU32(text_col), label.c_str());
-  return pressed;
 }
 
 } // namespace
-
-bool ConsolePanel::Passes(const LogEntry &entry) const noexcept {
-  const bool is_warn = entry.priority == logging::Priority::Warning;
-  const bool is_err =
-      entry.priority == logging::Priority::Error || entry.priority == logging::Priority::Fatal;
-  if (is_warn && !show_warn_) {
-    return false;
-  }
-  if (is_err && !show_error_) {
-    return false;
-  }
-  if (!is_warn && !is_err && !show_info_) {
-    return false;
-  }
-  return ContainsIgnoreCase(entry.text, search_.data());
-}
 
 void ConsolePanel::Rebuild(const LogStore &store) {
   store.Snapshot(snapshot_);
   filtered_.clear();
   filtered_.reserve(snapshot_.size());
   for (size_t i = 0u; i < snapshot_.size(); ++i) {
-    if (Passes(snapshot_[i])) {
+    const LogEntry &entry = snapshot_[i];
+    if (show_[KindOf(entry.priority)] && ContainsIgnoreCase(entry.text, search_.data())) {
       filtered_.push_back(i);
     }
   }
   seen_revision_ = store.Revision();
-  seen_info_ = show_info_;
-  seen_warn_ = show_warn_;
-  seen_error_ = show_error_;
-  last_search_ = search_.data();
-  has_snapshot_ = true;
+  seen_show_ = show_;
+  seen_search_ = search_.data();
 }
 
-void ConsolePanel::Draw(UiFrame &frame) {
+void ConsolePanel::Draw() {
   auto *store = app_.Query<LogStore>();
-  auto *theme_service = app_.Query<ThemeService>();
-  if (!store || !theme_service) {
-    ImGui::TextDisabled("Log store unavailable.");
-    return;
-  }
-  const ThemeTokens &theme = theme_service->Current();
+  const ThemeTokens &theme = app_.Query<ThemeService>()->Current();
   const auto *fonts = app_.Query<EditorFonts>();
-  (void)frame;
-
-  const u32 warns = store->WarnCount();
-  const u32 errors = store->ErrorCount();
-  FilterChip("info", ICON_LC_INFO " Info", show_info_, theme.colors.text_primary, theme);
+  const std::array colors{theme.colors.text_primary, theme.colors.warning, theme.colors.danger};
+  FilterChip("info", ICON_LC_INFO " Info", show_[kInfo], colors[kInfo], theme);
   ImGui::SameLine();
-  FilterChip("warn", std::format(ICON_LC_TRIANGLE_ALERT " Warn ({})", warns), show_warn_,
-             theme.colors.warning, theme);
+  FilterChip("warn", std::format(ICON_LC_TRIANGLE_ALERT " Warn ({})", store->WarnCount()),
+             show_[kWarning], colors[kWarning], theme);
   ImGui::SameLine();
-  FilterChip("error", std::format(ICON_LC_CIRCLE_X " Error ({})", errors), show_error_,
-             theme.colors.danger, theme);
+  FilterChip("error", std::format(ICON_LC_CIRCLE_X " Error ({})", store->ErrorCount()),
+             show_[kError], colors[kError], theme);
   ImGui::SameLine();
   ImGui::Checkbox("Auto-scroll", &auto_scroll_);
   ImGui::SameLine();
@@ -158,9 +126,8 @@ void ConsolePanel::Draw(UiFrame &frame) {
   ImGui::SetNextItemWidth(std::max(ImGui::GetContentRegionAvail().x, 80.0f));
   SearchField("##console_search", "Filter logs", search_, ImGuiInputTextFlags_EscapeClearsAll);
 
-  const bool dirty = !has_snapshot_ || seen_revision_ != store->Revision() ||
-                     seen_info_ != show_info_ || seen_warn_ != show_warn_ ||
-                     seen_error_ != show_error_ || last_search_ != search_.data();
+  const bool dirty =
+      seen_revision_ != store->Revision() || seen_show_ != show_ || seen_search_ != search_.data();
   if (dirty) {
     Rebuild(*store);
   }
@@ -190,23 +157,20 @@ void ConsolePanel::Draw(UiFrame &frame) {
         ImGui::PushID(static_cast<int>(entry.seq & 0x7FFFFFFFu));
         const ImVec2 line_min = ImGui::GetCursorScreenPos();
         const f32 line_h = ImGui::GetTextLineHeightWithSpacing();
-        const bool is_warn = entry.priority == logging::Priority::Warning;
-        const bool is_err = entry.priority == logging::Priority::Error ||
-                            entry.priority == logging::Priority::Fatal;
-        if (is_warn || is_err) {
-          const glm::vec4 &sev = is_err ? theme.colors.danger : theme.colors.warning;
+        const size_t kind = KindOf(entry.priority);
+        const glm::vec4 &color = colors[kind];
+        if (kind != kInfo) {
           draw_list.AddRectFilled(line_min, ImVec2(line_min.x + full_w, line_min.y + line_h),
-                                  WithAlphaU32(sev, 0.065f));
+                                  WithAlphaU32(color, 0.065f));
           draw_list.AddRectFilled(line_min, ImVec2(line_min.x + 2.5f, line_min.y + line_h),
-                                  WithAlphaU32(sev, 0.75f));
+                                  WithAlphaU32(color, 0.75f));
         }
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + 6.0f);
-        ImGui::PushStyleColor(ImGuiCol_Text, ColorFor(entry.priority, theme));
+        ImGui::PushStyleColor(ImGuiCol_Text, ToImU32(color));
         ImGui::TextUnformatted(entry.text.data(), entry.text.data() + entry.text.size());
         ImGui::PopStyleColor();
         const bool line_hovered = ImGui::IsItemHovered();
-        const f32 hover_t = AnimFloat(ImGui::GetID("##line_h") ^ 0x9e3779b9u,
-                                      line_hovered ? 1.0f : 0.0f, kHoverSpeed);
+        const f32 hover_t = HoverFade(ImGui::GetID("##line_h"), line_hovered);
         if (hover_t > 0.01f) {
           draw_list.AddRectFilled(
               line_min, ImVec2(line_min.x + full_w, line_min.y + line_h),

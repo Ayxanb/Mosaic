@@ -2,6 +2,9 @@
 
 #include <utility>
 
+#include <glm/common.hpp>
+#include <glm/exponential.hpp>
+
 #include <mosaic/assets/mesh_loader.hpp>
 #include <mosaic/gfx/rhi_pass_utils.hpp>
 #include <mosaic/gfx/shader_hot_reload.hpp>
@@ -43,6 +46,10 @@ constexpr std::string_view kSurfaceFragment = "shaders/scene_view_surface.fragme
 
 } // namespace
 
+glm::vec3 BeforeToneMapping(const glm::vec3 &color) {
+  const glm::vec3 linear = glm::pow(color, glm::vec3(2.2f));
+  return glm::min(0.85f * linear / (1.0f - glm::min(linear, 0.9f)), glm::vec3(1.0f));
+}
 std::string_view ShadingModeName(ShadingMode mode) noexcept {
   switch (mode) {
   case ShadingMode::Lit:
