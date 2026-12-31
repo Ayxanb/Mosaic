@@ -1,0 +1,1 @@
+{"push_constants":[{"name":"push","size":32}],"bindings":[{"storage_class":"Uniform","type_name":"Camera","size":64,"set":0,"binding":0}]}

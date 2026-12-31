@@ -97,7 +97,11 @@ constexpr std::array<Stage, 3> kStages{{
     if (!include && !line.starts_with("import ")) {
       continue;
     }
-    line = Trimmed(line.substr(line.find_first_of(" \t\"<")));
+    const size_t name_start = line.find_first_of(" \t\"<");
+    if (name_start == std::string_view::npos) {
+      continue; // the name is not typed yet
+    }
+    line = Trimmed(line.substr(name_start));
     if (line.starts_with('"') || line.starts_with('<')) {
       const size_t close = line.find(line.front() == '"' ? '"' : '>', 1u);
       if (close != std::string_view::npos) {

@@ -18,6 +18,8 @@
 #pragma clang diagnostic ignored "-Wsign-conversion"
 #pragma clang diagnostic ignored "-Wconversion"
 #pragma clang diagnostic ignored "-Wmissing-field-initializers"
+/* An empty PNG chunk makes it copy no bytes to a null pointer, which UBSan reports. */
+#pragma clang attribute push(__attribute__((no_sanitize("nonnull-attribute"))), apply_to = function)
 #elif defined(__GNUC__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wunused-function"
@@ -32,6 +34,7 @@
 #include <stb_image.h>
 
 #if defined(__clang__)
+#pragma clang attribute pop
 #pragma clang diagnostic pop
 #elif defined(__GNUC__)
 #pragma GCC diagnostic pop
@@ -799,6 +802,10 @@ Result<DecodedCompressedTexture> DecodeDdsFromMemory(std::span<const u8> dds_byt
   }
 
   /* Pre-validate mip sizes and total payload length across all slices before allocating. */
+  if (faces == 6u && width != height) {
+    return std::unexpected(
+        Error{ErrorCategory::ParseFailure, "DecodeDdsFromMemory: cubemap faces must be square"});
+  }
   const u64 slice_count = static_cast<u64>(layers) * static_cast<u64>(faces);
   std::vector<u64> mip_slice_bytes(mip_count, 0ull);
   u64 single_slice_chain_bytes = 0ull;

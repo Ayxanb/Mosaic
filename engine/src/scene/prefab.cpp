@@ -168,30 +168,29 @@ void RollbackEntities(mosaic::ecs::World &world, const std::vector<mosaic::ecs::
   return out;
 }
 
-void CollectSubtreeDeterministic(const mosaic::ecs::World &world, mosaic::ecs::Entity current,
-                                 std::unordered_set<u64> &visited,
-                                 std::vector<mosaic::ecs::Entity> &out) {
-  if (!world.IsValid(current)) {
-    return;
-  }
-  const u64 key = EntityKey(current);
-  if (!visited.insert(key).second) {
-    return;
-  }
-  out.push_back(current);
+/* `root` and everything below it, parents before children and siblings in list order. The walk
+   keeps its own stack: a loaded hierarchy can be deeper than the call stack. */
+[[nodiscard]] std::vector<mosaic::ecs::Entity>
+CollectSubtreeDeterministic(const mosaic::ecs::World &world, mosaic::ecs::Entity root) {
+  std::unordered_set<u64> visited;
+  std::vector<mosaic::ecs::Entity> out;
+  std::vector<mosaic::ecs::Entity> pending{root};
+  while (!pending.empty()) {
+    const mosaic::ecs::Entity current = pending.back();
+    pending.pop_back();
+    if (!world.IsValid(current) || !visited.insert(EntityKey(current)).second)
+      continue;
+    out.push_back(current);
 
-  const auto *hi = world.TryGet<mosaic::ecs::HierarchyComponent>(current);
-  if (!hi) {
-    return;
+    const auto *link = world.TryGet<mosaic::ecs::HierarchyComponent>(current);
+    if (!link)
+      continue;
+    /* The sibling goes below the child, so the child's subtree comes first. */
+    if (current != root)
+      pending.push_back(link->next_sibling);
+    pending.push_back(link->first_child);
   }
-  mosaic::ecs::Entity child = hi->first_child;
-  while (child.IsValid() && world.IsValid(child)) {
-    const auto *child_hi = world.TryGet<mosaic::ecs::HierarchyComponent>(child);
-    const mosaic::ecs::Entity next_sib =
-        child_hi ? child_hi->next_sibling : mosaic::ecs::InvalidEntity;
-    CollectSubtreeDeterministic(world, child, visited, out);
-    child = next_sib;
-  }
+  return out;
 }
 
 [[nodiscard]] std::vector<JsonView>
@@ -560,9 +559,7 @@ Result<PrefabAsset> CreatePrefabFromSubtree(const mosaic::ecs::World &world,
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "Prefab root entity is invalid"});
   }
 
-  std::vector<mosaic::ecs::Entity> subtree;
-  std::unordered_set<u64> visited;
-  CollectSubtreeDeterministic(world, root, visited, subtree);
+  const std::vector<mosaic::ecs::Entity> subtree = CollectSubtreeDeterministic(world, root);
 
   Result<JsonValue> doc = SerializeScene(world, subtree, registry);
   if (!doc) {

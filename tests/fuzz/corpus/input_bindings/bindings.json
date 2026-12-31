@@ -1,0 +1,1 @@
+{"version":1,"actions":[{"name":"jump","keys":[{"key":"Space","modifiers":["Shift"]}],"mouse_buttons":["Left"],"gamepad_buttons":["A"]}],"axes":[{"name":"move","keys":[{"positive":"D","negative":"A"}],"gamepad_axes":[{"axis":"LeftX","scale":1}],"mouse_axes":[{"axis":"MouseDeltaX","scale":0.1,"invert":true}]}]}

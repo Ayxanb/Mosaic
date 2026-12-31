@@ -1,6 +1,12 @@
 #include <doctest.h>
 
+#include <algorithm>
+#include <array>
+#include <fstream>
+#include <iterator>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <mosaic/gfx/font_atlas.hpp>
@@ -162,3 +168,127 @@ TEST_CASE("FontAtlasAndText HudRenderer flushes dirty FontAtlas before HudOverla
   ctx.Destroy(**dev);
 }
 #endif
+
+namespace {
+
+/* The font from the fuzz corpus: A, V, o, and odieresis built from components, with kerning. */
+[[nodiscard]] std::vector<u8> ReadSeedFont(const char *name) {
+  std::ifstream in(std::string(MOSAIC_TEST_SOURCE_ROOT "/tests/fuzz/corpus/font/") + name,
+                   std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+/* The directory entry of `tag`: checksum at +4, offset at +8, length at +12. */
+[[nodiscard]] size_t TableEntry(const std::vector<u8> &font, std::string_view tag) {
+  for (size_t at = 12u; at + 16u <= font.size(); at += 16u) {
+    if (std::equal(tag.begin(), tag.end(), font.begin() + static_cast<std::ptrdiff_t>(at)))
+      return at;
+  }
+  return 0u;
+}
+
+[[nodiscard]] u32 ReadBe32(const std::vector<u8> &font, size_t at) {
+  return (u32{font[at]} << 24u) | (u32{font[at + 1u]} << 16u) | (u32{font[at + 2u]} << 8u) |
+         font[at + 3u];
+}
+
+void WriteBe32(std::vector<u8> &font, size_t at, u32 value) {
+  for (u32 i = 0u; i < 4u; ++i)
+    font[at + i] = static_cast<u8>(value >> (24u - 8u * i));
+}
+
+} /* namespace */
+
+TEST_CASE("FontAtlas draws TrueType and CFF outlines") {
+  for (const char *name : {"outlines.ttf", "outlines.otf"}) {
+    CAPTURE(name);
+    for (const FontRenderMode mode : {FontRenderMode::Bitmap, FontRenderMode::Sdf}) {
+      FontAtlasConfig cfg{};
+      cfg.mode = mode;
+      auto atlas = FontAtlas::CreateFromTtfMemory(ReadSeedFont(name), cfg);
+      REQUIRE(atlas.has_value());
+      for (const u32 codepoint : {u32{'A'}, u32{'V'}, u32{'o'}, 0xF6u, 0x1F600u, 0x4E00u}) {
+        CAPTURE(codepoint);
+        const GlyphEntry *glyph = atlas->ResolveGlyph(codepoint, 32.0f);
+        REQUIRE(glyph != nullptr);
+        CHECK(glyph->has_bitmap);
+      }
+      CHECK(atlas->ResolveGlyph(0xF6u, 32.0f)->height > atlas->ResolveGlyph('o', 32.0f)->height);
+      const GlyphEntry *space = atlas->ResolveGlyph(' ', 32.0f);
+      REQUIRE(space != nullptr);
+      CHECK_FALSE(space->has_bitmap);
+      CHECK(space->advance > 0.0f);
+      CHECK(atlas->Kerning('A', 'V', 32.0f) < 0.0f);
+      CHECK(atlas->Kerning('V', 'V', 32.0f) == 0.0f);
+      /* Larger than a page: refused, as before, but without a bitmap of that size. */
+      CHECK(atlas->ResolveGlyph('A', 4000.0f) == nullptr);
+    }
+  }
+}
+
+TEST_CASE("FontAtlas rejects fonts that reach outside their file") {
+  const std::vector<u8> font = ReadSeedFont("outlines.ttf");
+  const std::vector<u8> cff = ReadSeedFont("outlines.otf");
+  REQUIRE(font.size() > 12u);
+  REQUIRE(cff.size() > 12u);
+  const auto opens = [](const std::vector<u8> &bytes) {
+    return FontAtlas::CreateFromTtfMemory(bytes).has_value();
+  };
+  CHECK(opens(font));
+  CHECK(opens(cff));
+
+  /* What is missing at the end reads as zeros, so a short cut can leave some glyphs. */
+  for (const std::vector<u8> *whole : {&font, &cff}) {
+    for (size_t size = 0u; size < whole->size(); size += 7u) {
+      CAPTURE(size);
+      auto cut = FontAtlas::CreateFromTtfMemory(std::span(*whole).first(size));
+      if (size < whole->size() / 2u)
+        CHECK_FALSE(cut.has_value());
+      if (cut.has_value())
+        (void)cut->ResolveGlyph(0xF6u, 32.0f);
+    }
+  }
+  for (const std::string_view tag : {"cmap", "glyf", "loca", "head", "hhea", "hmtx", "GPOS"}) {
+    CAPTURE(tag);
+    std::vector<u8> moved = font;
+    const size_t entry = TableEntry(moved, tag);
+    REQUIRE(entry != 0u);
+    WriteBe32(moved, entry + 8u, 0x7FFFFFF0u);
+    CHECK_FALSE(opens(moved));
+  }
+  {
+    std::vector<u8> flat = font;
+    WriteBe32(flat, ReadBe32(flat, TableEntry(flat, "hhea") + 8u) + 4u, 0u);
+    CHECK_FALSE(opens(flat));
+  }
+  {
+    /* A glyph without a usable outline is refused on its own; the rest of the font still draws. */
+    std::vector<u8> damaged = font;
+    const size_t glyf = ReadBe32(damaged, TableEntry(damaged, "glyf") + 8u);
+    const size_t loca = ReadBe32(damaged, TableEntry(damaged, "loca") + 8u);
+    /* Glyph 6 is the composite: its first component becomes itself. */
+    const size_t composite =
+        glyf + 2u * ((size_t{damaged[loca + 12u]} << 8u) | damaged[loca + 13u]);
+    REQUIRE(damaged[composite] == 0xFFu);
+    damaged[composite + 12u] = 0u;
+    damaged[composite + 13u] = 6u;
+    auto atlas = FontAtlas::CreateFromTtfMemory(damaged);
+    REQUIRE(atlas.has_value());
+    CHECK(atlas->ResolveGlyph(0xF6u, 32.0f) == nullptr);
+    CHECK(atlas->ResolveGlyph('A', 32.0f) != nullptr);
+  }
+  for (const FontRenderMode mode : {FontRenderMode::Bitmap, FontRenderMode::Sdf}) {
+    /* A CFF outline has to move to its first point. */
+    std::vector<u8> damaged = cff;
+    const std::array<u8, 6> first_move{0xF8u, 0xECu, 0x9Fu, 0xF9u, 0x50u, 0x15u}; /* of V */
+    const auto move = std::ranges::search(damaged, first_move);
+    REQUIRE_FALSE(move.empty());
+    move.back() = 0x05u; /* rlineto */
+    FontAtlasConfig cfg{};
+    cfg.mode = mode;
+    auto atlas = FontAtlas::CreateFromTtfMemory(damaged, cfg);
+    REQUIRE(atlas.has_value());
+    CHECK(atlas->ResolveGlyph('V', 32.0f) == nullptr);
+    CHECK(atlas->ResolveGlyph('A', 32.0f) != nullptr);
+  }
+}

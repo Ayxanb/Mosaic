@@ -1130,3 +1130,87 @@ TEST_CASE("Reverse playback does not flood clip events and diamond subgraphs val
   const auto issues = anim::ValidateGraph(cur);
   CHECK(issues.empty());
 }
+
+TEST_CASE("AnimGraph: a long chain of nodes compiles, validates and evaluates") {
+  constexpr u32 kNodes = 60'000u;
+  anim::AnimGraphAsset a;
+  a.nodes.resize(kNodes + 2u);
+  a.nodes[0].kind = anim::NodeKind::ClipSampler;
+  a.nodes[0].clip = "Walk";
+  for (u32 i = 1u; i <= kNodes; ++i) {
+    a.nodes[i].kind = anim::NodeKind::Blend;
+    a.nodes[i].inputs = {i - 1u, i - 1u};
+  }
+  a.nodes[kNodes + 1u].kind = anim::NodeKind::Result;
+  a.nodes[kNodes + 1u].inputs = {kNodes};
+  a.result_node = kNodes + 1u;
+  for (const auto &issue : anim::ValidateGraph(a))
+    CHECK(issue.severity != anim::IssueSeverity::Error);
+  const auto def = anim::Compile(a);
+  REQUIRE(def.has_value());
+  anim::AnimGraphContext ctx;
+  anim::Evaluate(*def, ctx, OneJoint(), LocomotionClips(), 0.1f);
+  CHECK(ctx.node_state.size() == a.nodes.size());
+
+  a.nodes[1].inputs[1] = kNodes; /* closes a cycle through all of them */
+  CHECK_FALSE(anim::Compile(a).has_value());
+}
+
+TEST_CASE("AnimGraph: a nested state keeps a sub-graph index inside its own graph") {
+  anim::AnimGraphAsset nested;
+  nested.nodes.resize(2);
+  nested.nodes[0].kind = anim::NodeKind::StateMachine;
+  nested.nodes[0].states = {anim::StateDesc("s", 0u)}; /* `nested` has no sub-graph 0 */
+  nested.nodes[1].kind = anim::NodeKind::Result;
+  nested.nodes[1].inputs = {0};
+  nested.result_node = 1;
+  anim::AnimGraphAsset a = nested;
+  a.sub_graphs = {nested};
+  CHECK_FALSE(anim::ValidateGraph(a).empty());
+  const auto def = anim::Compile(a);
+  if (def.has_value())
+    CHECK(def->NodeCount() < 16u);
+}
+
+TEST_CASE("AnimGraph: a shared sub-graph reports its problems once") {
+  anim::AnimGraphAsset level;
+  level.nodes.resize(2);
+  level.nodes[0].kind = anim::NodeKind::ClipSampler; /* a clip without a name */
+  level.nodes[1].kind = anim::NodeKind::Result;
+  level.nodes[1].inputs = {0};
+  level.result_node = 1;
+  const size_t own_issues = anim::ValidateGraph(level).size();
+  for (u32 depth = 0u; depth < 6u; ++depth) {
+    anim::AnimGraphAsset parent;
+    parent.nodes.resize(2);
+    parent.nodes[0].kind = anim::NodeKind::StateMachine;
+    parent.nodes[0].states.assign(40u, anim::StateDesc("s", 0u));
+    parent.nodes[1].kind = anim::NodeKind::Result;
+    parent.nodes[1].inputs = {0};
+    parent.result_node = 1;
+    parent.sub_graphs = {std::move(level)};
+    level = std::move(parent);
+  }
+  CHECK(anim::ValidateGraph(level).size() <= own_issues + 6u * 40u);
+}
+
+TEST_CASE("AnimGraph: Compile bounds the names that shared sub-graphs copy") {
+  anim::AnimGraphAsset child;
+  child.nodes.resize(2);
+  child.nodes[0].kind = anim::NodeKind::ClipSampler;
+  child.nodes[0].clip = std::string(1024u * 1024u, 'c');
+  child.nodes[1].kind = anim::NodeKind::Result;
+  child.nodes[1].inputs = {0};
+  child.result_node = 1;
+  anim::AnimGraphAsset a;
+  a.nodes.resize(2);
+  a.nodes[0].kind = anim::NodeKind::StateMachine;
+  a.nodes[0].states.assign(300u, anim::StateDesc("s", 0u));
+  a.nodes[1].kind = anim::NodeKind::Result;
+  a.nodes[1].inputs = {0};
+  a.result_node = 1;
+  a.sub_graphs = {child};
+  CHECK_FALSE(anim::Compile(a).has_value());
+  a.nodes[0].states.resize(3u);
+  CHECK(anim::Compile(a).has_value());
+}

@@ -30,7 +30,7 @@ Declared in `cmake/CompilerFlags.cmake`; the language standard is C++23 (`cxx_st
 
 All unit tests link into one `mosaic_tests` executable. `tests/CMakeLists.txt` groups the source files by module (`mosaic_add_test_sources`), and each group is one entry that selects its files with doctest's `--source-file` filter: `mosaic_unit_core`, `mosaic_unit_ecs`, `mosaic_unit_gfx_3d`, and so on, plus `mosaic_rhi_smoke`. `mosaic_unit_coverage` runs `scripts/check_test_coverage.py`, which fails unless every test case is in exactly one group. These entries carry the label `unit`.
 
-Each harness in `tests/fuzz/` is an entry `mosaic_fuzz_<name>_smoke` (label `fuzz`) that runs a fixed, deterministic corpus. With Clang, `-DMOSAIC_BUILD_LIBFUZZERS=ON` also builds libFuzzer binaries `mosaic_fuzz_<name>`; add `-DMOSAIC_SANITIZE=address` to detect memory errors. CI runs them weekly (see below).
+Each harness in `tests/fuzz/` is an entry `mosaic_fuzz_<name>_smoke` (label `fuzz`) that runs a fixed, deterministic corpus. With Clang, `-DMOSAIC_BUILD_LIBFUZZERS=ON` also builds libFuzzer binaries `mosaic_fuzz_<name>`; add `-DMOSAIC_SANITIZE=address` to detect memory errors. CI runs them weekly (see below). The editor's harnesses in `editor/tests/fuzz/` work the same way: `editor_fuzz_<name>_smoke`, and `editor_fuzz_<name>` in the editor's preset `linux-clang-asan-ubsan`, which needs an SDK installed from the engine's preset of that name.
 
 ## What CI runs
 
@@ -61,7 +61,7 @@ Two jobs run weekly, and on a manual start; a scheduled run runs only these.
 | Tracy and deterministic FP | builds and tests `linux-gcc14-debug` with `MOSAIC_ENABLE_TRACY=ON` and `MOSAIC_DETERMINISTIC_FP=ON` |
 | Benchmarks | runs `mosaic_bench` from a Release build and prints its report |
 
-`linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds seeded from `tests/fuzz/corpus/<name>/`, and uploads crashing inputs as the `fuzz-artifacts` artifact.
+`linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds, three at a time, seeded from `tests/fuzz/corpus/<name>/`, does the same with the editor's harnesses and an SDK from that build, and uploads crashing inputs as the `fuzz-artifacts` artifact.
 
 CI does not run `win-mingw-profile` or `win-mingw-shared-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
 

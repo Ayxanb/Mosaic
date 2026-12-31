@@ -10,6 +10,9 @@ namespace mosaic::editor {
 namespace {
 
 constexpr size_t kInlineLength = 48u;
+// Each element of an array is looked for in every layer. In longer arrays the elements get the
+// layer of the array instead.
+constexpr u64 kMaxTracedElements = 1024u;
 
 using Value = std::optional<JsonView>;
 
@@ -162,9 +165,12 @@ private:
     while (tail < std::min(a, b) - head && left.At(a - 1u - tail) == right.At(b - 1u - tail)) {
       ++tail;
     }
+    const bool traced = !layers.empty() && std::ranges::all_of(layers, [](const Value &v) {
+      return !v || v->Size() <= kMaxTracedElements;
+    });
     const auto element = [&](Value from, Value to) {
       u32 since = origin;
-      if (!layers.empty()) {
+      if (traced) {
         since = to ? Since(layers, [&](const Value &v) { return Contains(v, *to); })
                    : Since(layers, [&](const Value &v) { return !Contains(v, *from); });
       }

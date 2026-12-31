@@ -1,0 +1,1 @@
+{"entities":[{"name":"body","components":{"transform":{"position":[1,2,3]}}},{"name":"front","parent":"body","prefab":"wheel","overrides":[{"target_entity_name":"hub","component_name":"fuzz.unit","patch":{"level":3}}]}]}
