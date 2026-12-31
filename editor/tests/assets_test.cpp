@@ -372,7 +372,7 @@ TEST_CASE("shader entry points and the files a shader includes") {
   const fs::path dir = Scratch("includes");
   Write(dir / "shaders" / "main.slang",
         "#include \"lib/color.slang\"\n// #include \"gone.slang\"\nimport noise;\n"
-        "#include \"common.slang\"\n");
+        "#include \"common.slang\"\n#include\n__include\n#include \"\n");
   Write(dir / "shaders" / "lib" / "color.slang", "#include \"../base.slang\"\n");
   Write(dir / "shaders" / "base.slang", "#include \"lib/color.slang\"\n");
   Write(dir / "shaders" / "noise.slang", "");
