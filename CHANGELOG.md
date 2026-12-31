@@ -6,6 +6,10 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Fixed
+
+- Skinned glTF files with a scaled node above their joints, such as characters exported by Blender, are no longer drawn at the wrong size.
+
 ## [0.3.0] - 2026-12-31
 
 ### Added
