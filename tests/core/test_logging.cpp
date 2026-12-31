@@ -21,6 +21,10 @@
 #include <utility>
 #include <vector>
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 using namespace mosaic;
 using namespace mosaic::logging;
 
@@ -101,7 +105,14 @@ struct StuckSink : Sink {
 constexpr int kFatalHookRan = 42;
 
 void ExitOnFatal(const char *message) noexcept {
-  std::_Exit(std::string_view(message) == "fatal_marker" ? kFatalHookRan : 1);
+  const int code = std::string_view(message) == "fatal_marker" ? kFatalHookRan : 1;
+#ifdef _WIN32
+  /* _Exit still runs the destructors of loaded DLLs, and the job system's aborts while its
+     threads are running. */
+  TerminateProcess(GetCurrentProcess(), static_cast<UINT>(code));
+#else
+  std::_Exit(code);
+#endif
 }
 
 std::string ReadBreadcrumbs() {
