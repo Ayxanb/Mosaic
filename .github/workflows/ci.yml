@@ -621,6 +621,7 @@ jobs:
             g++-14 \
             gcc-14 \
             clang-19 \
+            llvm-19 \
             lld-19 \
             libclang-rt-19-dev \
             zlib1g-dev \
@@ -672,7 +673,10 @@ jobs:
       - name: Run every harness
         env:
           LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/fuzz/lsan.supp
+          # The suppressions name functions, which only a symbolizer can match.
+          ASAN_SYMBOLIZER_PATH: /usr/lib/llvm-19/bin/llvm-symbolizer
         run: |
+          test -x "$ASAN_SYMBOLIZER_PATH"
           mkdir -p build/fuzz/artifacts build/fuzz/logs
           fuzz_one() {
             name=$(basename "$1")
