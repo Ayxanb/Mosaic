@@ -35,8 +35,9 @@ bool ModuleAllowed(const ExecutionFilter &filter, u16 owner_module) noexcept {
 SystemScheduler::CompiledPhaseDag &SystemScheduler::DomainDags::GetOrCreate(StageId stage) {
   if (stage < kFastPhaseCount) {
     auto &slot = fast[stage];
+    /* Not emplace(): Clang 19 calls the nested type not default constructible. */
     if (!slot)
-      slot.emplace();
+      slot = CompiledPhaseDag{};
     return *slot;
   }
   return custom[stage];
