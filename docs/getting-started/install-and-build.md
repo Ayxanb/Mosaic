@@ -176,6 +176,7 @@ Turning a module off also turns off every module that needs it, and CMake prints
 | `MOSAIC_BUILD_TESTS` | `ON` | `mosaic_tests` |
 | `MOSAIC_BUILD_TOOLS` | `ON` | `mosaic-cook`; the graphical samples need it |
 | `MOSAIC_DETERMINISTIC_FP` | `OFF` | Strict FP contraction (`-ffp-contract=off` / `/fp:strict`) |
+| `MOSAIC_PCH` | `ON` at top level | Precompile standard library headers for first-party targets |
 | `MOSAIC_RHI_BACKEND` | `vulkan` / `null` | `vulkan` when `RHI` + `GFX` are `ON`, else `null` |
 | `MOSAIC_LINK_MODE` | `STATIC` | `STATIC` or `SHARED` |
 

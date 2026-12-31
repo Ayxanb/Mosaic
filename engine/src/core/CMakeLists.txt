@@ -54,6 +54,8 @@ if(MOSAIC_ENABLE_TRACY)
   target_link_libraries(mosaic_core PRIVATE vendor::tracy)
   target_compile_definitions(mosaic_core PUBLIC TRACY_ENABLE TRACY_ON_DEMAND)
 endif()
+# The SIMD sources add target and floating-point flags that the PCH is not built with.
+set_property(SOURCE simd.cpp ${MOSAIC_CORE_SIMD_SRCS} PROPERTY SKIP_PRECOMPILE_HEADERS ON)
 target_compile_definitions(mosaic_core PRIVATE
   MOSAIC_SIMD_AVX2=$<BOOL:${core_simd_avx2}>
   MOSAIC_SIMD_NEON=$<BOOL:${core_simd_neon}>
