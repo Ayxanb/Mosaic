@@ -30,7 +30,7 @@ On Linux the program is called `python3`. Finished steps are skipped, so the sam
 
 What it changes on your computer:
 
-- **Windows:** missing tools are unpacked into `%LOCALAPPDATA%\Mosaic\tools` and added to your user `PATH` (`--no-path` leaves it alone). Delete that directory to remove them.
+- **Windows:** missing tools are unpacked into `%LOCALAPPDATA%\Mosaic\tools` and added to your user `PATH`, which terminals see that you open afterwards. The editor gets a shortcut in the Start menu. `--no-path` leaves both out. To remove everything, delete that directory, its entries in your `PATH`, the shortcut and the clone.
 - **Linux:** missing packages are installed with `apt`, which may ask for your password. The Vulkan headers go into `~/.local/share/mosaic/tools`, since those of the distributions are too old, and so does the shader compiler, with a link to it in `~/.local/bin` (`--no-path` leaves the link out).
 - `MOSAIC_HOME` chooses another directory for the tools and published SDKs. Downloaded archives have to match a checksum.
 
@@ -38,7 +38,7 @@ On a Linux distribution without `apt`, install the tools under [Prerequisites](#
 
 ### Start your own game
 
-At the end the script prints the template to copy; with `--release` it is the one of that release. It also leaves a `toolchain.cmake` in the SDK. It names the compiler that the SDK was built with and the place of the SDK, so a project needs nothing else:
+At the end the script prints the commands that copy `templates/mosaic-game`, a small 3D game, and build and run it. Enter them in a new terminal, since one that was open before the setup does not find the new tools. With `--release` the template is that of the release; `0.2.0` has only `mosaic-starter`, which prints a line and opens no window. The script also leaves a `toolchain.cmake` in the SDK. It names the compiler that the SDK was built with and the place of the SDK, so a project needs nothing else:
 
 ```sh
 cmake -S . -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=<sdk>/toolchain.cmake
