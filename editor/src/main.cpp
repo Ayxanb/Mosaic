@@ -1,6 +1,7 @@
 #include <array>
 
 #include <mosaic/ai/module.hpp>
+#include <mosaic/anim_physics/module.hpp>
 #include <mosaic/animation/module.hpp>
 #include <mosaic/audio/module.hpp>
 #include <mosaic/input/module.hpp>
@@ -28,6 +29,7 @@ int main(int argc, char **argv) {
                            mosaic::animation::MakeAnimationModuleDesc(),
                            mosaic::ai::MakeAiModuleDesc(),
                            mosaic::physics::MakePhysicsModuleDesc(),
+                           mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
                            mosaic::audio::MakeAudioModuleDesc(false),
                            mosaic::input::MakeInputModuleDesc(),
                            mosaic::ui::MakeUiModuleDesc(),

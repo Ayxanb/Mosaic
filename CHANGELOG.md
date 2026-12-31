@@ -37,6 +37,13 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - `encode_srgb` in `gfx::HudDesc` and `gfx_2d::Renderer2DPassDesc`, for targets that hold sRGB-encoded color without an `_SRGB` format.
 - `mosaic::standalone`: `standalone::Run` shows one project in a window of its own. `mosaic_add_game_content(<target> PROJECT <directory>)` packages it.
 - `gfx_3d::RegisterSceneComponents`, the names that scenes use for lights, cameras and meshes.
+- `ecs::FootPlacementComponent` puts the feet of an animated character on stairs and slopes, and `animation::GroundQuery` tells it where the ground is. `animation::ClassifyJoint` and `FindLegs` read the parts of a body from the joint names of common rigs.
+- Module `mosaic.anim_physics` (`anim_physics::MakeAnimPhysicsModuleDesc`, option `MOSAIC_ENABLE_ANIM_PHYSICS`): `ecs::RagdollComponent` with limp and powered ragdolls, `anim_physics::MakeHumanoidRagdoll`, and the ground for foot placement from the physics scene.
+- `ecs::SkeletonComponent::mesh_to_entity`: where a mesh is drawn relative to its entity.
+- Joints: the types `Slider` and `SwingTwist`, motors, friction, `break_force`, and `rest_rotation`, from which angles count.
+- `ColliderComponent::collision_group`, `RigidbodyComponent::linear_damping` and `angular_damping`, `physics::Scene::SetGravity`, `AddImpulseAt` and `AddForceAt`, and `ContactEvent::speed`.
+- `CharacterControllerComponent::enabled` takes a character out of the simulation and puts it back.
+- `mosaic_tps_sample` places the feet of its character on stairs and ramps, and `X` makes it a ragdoll.
 - Preset `win-mingw-shared-profile`: optimized engine DLLs, for an optimized editor that loads game code.
 - Editor: the UI of a playing world is drawn in the viewport and takes the pointer and the keys; "Use as Startup Scene"; new code projects can also be built as a program that runs without the editor.
 
@@ -49,6 +56,8 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 - The SDK no longer defines `JSON_NOEXCEPTION`, `JSON_HAS_FILESYSTEM` and `JSON_HAS_EXPERIMENTAL_FILESYSTEM` in projects that use it. A project that relied on them for its own nlohmann/json defines them itself.
 - `templates/mosaic-game` keeps its rules in ECS systems that run in fixed steps with the physics module, instead of moving everything in `OnUpdate`. Its GPU objects are destroyed in the right order by themselves.
 - `mosaic::u8`, `mosaic::f32` and the other number types are declared in `<mosaic/base/defines.hpp>`, not only in `<mosaic/app/schedule.hpp>`.
+- `AnimGraphContext::character_world`, which `UpdateAnimation` writes for `FootIK`, now also contains `SkeletonComponent::mesh_to_entity` and the `global_inverse` of the skeleton. Code that multiplied it by either of them must stop doing so.
+- Characters that are destroyed or switched off leave the simulation before the step, not after it, so nothing collides with them in that step.
 - Writing `TransformComponent` is enough to move an entity: `world::UpdateTransforms` finds what changed.
 - miniaudio is now 0.11.26, with fixes to its decoders, its asynchronous loading and the playback of sounds up to their end.
 - `ActionMap::LoadBindings` keeps the bindings of actions and axes that the file does not name. Before, it removed them.

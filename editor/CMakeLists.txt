@@ -3,7 +3,7 @@ project(MosaicEditor VERSION 0.1.0 LANGUAGES C CXX)
 
 find_package(Mosaic 0.3 CONFIG REQUIRED COMPONENTS
   app ecs scene serialize assets modules platform rhi gfx gfx_3d gfx_2d physics audio animation
-  anim_gfx ai input ui stats cook)
+  anim_gfx anim_physics ai input ui stats cook)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_CXX_STANDARD 23)

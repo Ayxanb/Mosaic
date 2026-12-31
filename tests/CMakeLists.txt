@@ -247,6 +247,7 @@ endif()
 if(MOSAIC_ENABLE_PHYSICS)
   mosaic_add_test_sources(physics
     sim/test_physics_gameplay.cpp
+    sim/test_physics_joints.cpp
   )
 endif()
 
@@ -282,6 +283,7 @@ if(MOSAIC_ENABLE_ANIMATION)
   mosaic_add_test_sources(animation
     sim/test_anim_graph.cpp
     sim/test_animation_ik_montage.cpp
+    sim/test_foot_placement.cpp
     sim/test_inertialization.cpp
     sim/test_layers_ik.cpp
     sim/test_locomotion_ik.cpp
@@ -292,6 +294,17 @@ if(MOSAIC_ENABLE_ANIMATION)
   target_link_libraries(mosaic_tests PRIVATE
     mosaic::animation
   )
+endif()
+
+if(MOSAIC_ENABLE_ANIM_PHYSICS)
+  mosaic_add_test_sources(anim_physics
+    sim/test_ground_query.cpp
+    sim/test_ragdoll.cpp
+  )
+  target_link_libraries(mosaic_tests PRIVATE
+    mosaic::anim_physics
+  )
+  target_compile_definitions(mosaic_tests PRIVATE MOSAIC_ENABLE_ANIM_PHYSICS=1)
 endif()
 
 if(MOSAIC_ENABLE_AI AND MOSAIC_ENABLE_PHYSICS)

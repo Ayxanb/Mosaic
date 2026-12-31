@@ -19,6 +19,7 @@ target_link_libraries(mosaic_tps_sample PRIVATE
   mosaic::physics
   mosaic::audio
   mosaic::animation
+  mosaic::anim_physics
   mosaic::modules
   mosaic::stats
   mosaic::math

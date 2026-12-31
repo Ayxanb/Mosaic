@@ -21,9 +21,12 @@
 
 #include <mosaic/ai/crowd_agent.hpp>
 #include <mosaic/ai/module.hpp>
+#include <mosaic/anim_physics/module.hpp>
+#include <mosaic/anim_physics/ragdoll.hpp>
 #include <mosaic/animation/anim_graph.hpp>
 #include <mosaic/animation/animation_system.hpp>
 #include <mosaic/animation/components.hpp>
+#include <mosaic/animation/foot_placement.hpp>
 #include <mosaic/animation/ik.hpp>
 #include <mosaic/animation/locomotion.hpp>
 #include <mosaic/animation/module.hpp>
@@ -394,6 +397,7 @@ struct TpsSampleState {
   std::shared_ptr<const mosaic::animation::AnimGraphDef> loco_graph_def{};
   std::vector<glm::mat4> skin_palette_copy{};
   bool skin_palette_dirty = false;
+  f32 head_aim_weight = 0.45f; /* fades in again after a ragdoll */
 
   /* Third-person gameplay, camera, and showcase toggle state */
   f32 cam_yaw = 0.0f;
@@ -487,6 +491,18 @@ struct TpsSampleState {
     }
   }
 
+  /* Where the character mesh is drawn relative to the player entity, whose origin is the middle of
+     the capsule and which does not turn. */
+  glm::mat4 CharacterMeshToEntity() const {
+    glm::mat4 mesh = glm::translate(
+        glm::mat4(1.0f), glm::vec3(0.0f, feet_y + mixamo.ground_offset_y - player_pos.y, 0.0f));
+    mesh = glm::rotate(mesh, char_yaw + kCharacterModelYawOffset, glm::vec3(0.0f, 1.0f, 0.0f));
+    return glm::scale(mesh, glm::vec3(mixamo.auto_scale));
+  }
+  glm::mat4 CharacterModel() const {
+    return glm::translate(glm::mat4(1.0f), player_pos) * CharacterMeshToEntity();
+  }
+
   void ApplyArenaHandles(const ArenaHandles &arena) {
     player_entity = arena.player;
     reactor_core_entity = arena.reactor_core;
@@ -538,6 +554,7 @@ struct TpsSampleState {
     if (mixamo.loaded && mixamo.bind_mesh.skeleton.has_value() && loco_graph_def != nullptr) {
       auto &skel_c = world.Add<mosaic::ecs::SkeletonComponent>(pe);
       skel_c.skeleton = *mixamo.bind_mesh.skeleton;
+      skel_c.mesh_to_entity = CharacterMeshToEntity();
 
       auto &anim_c = world.Add<mosaic::ecs::AnimatorComponent>(pe);
       anim_c.clips = mixamo_clips;
@@ -548,6 +565,10 @@ struct TpsSampleState {
       ag_c.def = loco_graph_def;
       ag_c.context.Init(*loco_graph_def);
       ag_c.loaded = true;
+
+      const f32 step_height = world.Get<mosaic::ecs::CharacterControllerComponent>(pe).step_height;
+      world.Add<mosaic::ecs::FootPlacementComponent>(pe).reach = step_height;
+      world.Add<mosaic::ecs::RagdollComponent>(pe).layer = kSeeThroughLayer;
     }
   }
 };

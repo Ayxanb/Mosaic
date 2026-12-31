@@ -3,8 +3,8 @@ target_link_libraries(mosaic_editor PRIVATE editor_build_flags editor::host edit
   editor::assets editor::viewport editor::outliner editor::inspector editor::play
   editor::profiler editor::anim_graph editor::material editor::ai_debug editor::console
   editor::theme_studio editor::code
-  mosaic::ai mosaic::animation mosaic::audio mosaic::input mosaic::physics
-  mosaic::ui)
+  mosaic::ai mosaic::anim_physics mosaic::animation mosaic::audio mosaic::input
+  mosaic::physics mosaic::ui)
 
 set(_content_dir "${PROJECT_BINARY_DIR}/bin/content")
 editor_copy_content(editor_engine_content

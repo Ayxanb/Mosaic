@@ -7,12 +7,7 @@ namespace tps_sample {
 namespace {
 
 void SubmitCharacter(TpsSampleState &state) {
-  glm::mat4 char_model = glm::translate(
-      glm::mat4(1.0f), glm::vec3(state.player_pos.x, state.feet_y + state.mixamo.ground_offset_y,
-                                 state.player_pos.z));
-  char_model = glm::rotate(char_model, state.char_yaw + kCharacterModelYawOffset,
-                           glm::vec3(0.0f, 1.0f, 0.0f));
-  char_model = glm::scale(char_model, glm::vec3(state.mixamo.auto_scale));
+  const glm::mat4 char_model = state.CharacterModel();
 
   auto make_char_mat = [&](u32 mat_idx) -> mosaic::gfx_3d::GpuMaterial {
     mosaic::gfx_3d::GpuMaterial m{};
@@ -82,10 +77,10 @@ mosaic::VoidResult RunOnInit(TpsSampleState &state, mosaic::RuntimeHost &host) {
   MOSAIC_TRY(state.ecs_runtime.AttachTo(app));
   MOSAIC_TRY(app.EmplaceResource<mosaic::physics::PhysicsConfig>(
       mosaic::physics::PhysicsConfig{.max_bodies = 4096u}));
-  const std::array<mosaic::ModuleDesc, 5> modules = {
+  const std::array<mosaic::ModuleDesc, 6> modules = {
       mosaic::input::MakeInputModuleDesc(), mosaic::physics::MakePhysicsModuleDesc(),
       mosaic::audio::MakeAudioModuleDesc(), mosaic::animation::MakeAnimationModuleDesc(),
-      mosaic::ai::MakeAiModuleDesc(),
+      mosaic::ai::MakeAiModuleDesc(),       mosaic::anim_physics::MakeAnimPhysicsModuleDesc(),
   };
   MOSAIC_TRY(state.module_manager.ActivateModules(app, modules));
   MOSAIC_TRY(RegisterSentinelSystems(state.ecs_runtime));
@@ -424,13 +419,7 @@ void RunOnRender(TpsSampleState &state, mosaic::RuntimeHost &host,
             world.Get<mosaic::ecs::AnimationGraphComponent>(state.player_entity).context.output;
         const u32 n = skel.JointCount();
         if (pose.joints.size() == n && n > 0u) {
-          const f32 skel_y = state.feet_y + state.mixamo.ground_offset_y;
-          glm::mat4 char_world = glm::translate(
-              glm::mat4(1.0f), glm::vec3(state.player_pos.x, skel_y, state.player_pos.z));
-          char_world = glm::rotate(char_world, state.char_yaw + kCharacterModelYawOffset,
-                                   glm::vec3(0.0f, 1.0f, 0.0f));
-          char_world = glm::scale(char_world, glm::vec3(state.mixamo.auto_scale));
-          const glm::mat4 skel_world = char_world * skel.global_inverse;
+          const glm::mat4 skel_world = state.CharacterModel() * skel.global_inverse;
           const bool has_prefix = skel.node_prefix.size() == n;
 
           std::vector<glm::mat4> jm(n, glm::mat4(1.0f));
@@ -557,10 +546,12 @@ void RunOnRender(TpsSampleState &state, mosaic::RuntimeHost &host,
       const u32 fg_passes = static_cast<u32>(
           state.render_ctx.LastFrameGraph().Compiled().executed_pass_indices.size());
       char telem_line[180];
-      std::snprintf(
-          telem_line, sizeof(telem_line), "DRAWS:%u  TRIS:%u  PASSES:%u  VRAM:%.1fMB  IK:%s",
-          state.last_draw_calls, state.last_triangles, fg_passes, vram_mb,
-          (state.mixamo.loaded && state.mixamo.head_joint_index != U32_MAX) ? "LOOKAT" : "OFF");
+      std::snprintf(telem_line, sizeof(telem_line),
+                    "DRAWS:%u  TRIS:%u  PASSES:%u  VRAM:%.1fMB  IK:%s", state.last_draw_calls,
+                    state.last_triangles, fg_passes, vram_mb,
+                    !state.mixamo.loaded                       ? "OFF"
+                    : state.mixamo.head_joint_index != U32_MAX ? "FEET+LOOKAT"
+                                                               : "FEET");
       hud.DrawText(24.0f, 144.0f, 1.12f, telem_line, {0.82f, 0.94f, 0.58f, 0.98f});
 
       char world_line[192];
@@ -594,7 +585,7 @@ void RunOnRender(TpsSampleState &state, mosaic::RuntimeHost &host,
                    {0.74f, 0.85f, 0.96f, 0.95f});
 
       const std::string_view controls = "WASD MOVE  SHIFT RUN  SPACE JUMP  C CROUCH  E MONTAGE  "
-                                        "LMB SHOOT  RMB ORB  SCROLL ZOOM  R RESET";
+                                        "X RAGDOLL  LMB SHOOT  RMB ORB  SCROLL ZOOM  R RESET";
       const f32 bar_scale = 1.15f;
       const f32 bar_w = static_cast<f32>(controls.size()) * 6.0f * bar_scale + 24.0f;
       const f32 bar_x = std::max(14.0f, (static_cast<f32>(sw_w) - bar_w) * 0.5f);

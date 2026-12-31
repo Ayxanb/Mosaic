@@ -84,6 +84,11 @@ public:
   /// `deterministic` first waits for queued cooks.
   void StepFixed(ecs::World &world, f32 dt, int collision_steps = 1, bool deterministic = false);
 
+  /// Acceleration of every body in m/s^2, (0, -9.81, 0) at first. Characters use its y. Bodies at
+  /// rest feel a change when something wakes them.
+  void SetGravity(const glm::vec3 &gravity);
+  [[nodiscard]] glm::vec3 Gravity() const;
+
   /// Rebuild broad-phase trees after bulk static or chunk insertions.
   void OptimizeBroadPhase();
 
@@ -156,6 +161,10 @@ public:
   [[nodiscard]] glm::vec3 LinearVelocity(const ecs::World &world, ecs::Entity e) const;
   void AddImpulse(ecs::World &world, ecs::Entity e, const glm::vec3 &impulse);
   void AddForce(ecs::World &world, ecs::Entity e, const glm::vec3 &force);
+  /// The same at a world-space point of the body, which also turns it.
+  void AddImpulseAt(ecs::World &world, ecs::Entity e, const glm::vec3 &impulse,
+                    const glm::vec3 &point);
+  void AddForceAt(ecs::World &world, ecs::Entity e, const glm::vec3 &force, const glm::vec3 &point);
   void AddTorque(ecs::World &world, ecs::Entity e, const glm::vec3 &torque);
   void SetAngularVelocity(ecs::World &world, ecs::Entity e, const glm::vec3 &omega);
   [[nodiscard]] glm::vec3 AngularVelocity(const ecs::World &world, ecs::Entity e) const;

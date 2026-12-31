@@ -78,7 +78,7 @@ All commits follow [Conventional Commits 1.0.0](https://www.conventionalcommits.
 | `chore` | Repository hygiene, script maintenance, or non-production tooling |
 
 **Canonical scopes:**
-- Mosaic modules: `base`, `core`, `math`, `platform`, `ecs`, `modules`, `assets`, `app`, `scene`, `rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `physics`, `audio`, `animation`, `anim_gfx`, `ai`, `input`, `serialize`, `spatial`, `standalone`, `stats`, `ui`
+- Mosaic modules: `base`, `core`, `math`, `platform`, `ecs`, `modules`, `assets`, `app`, `scene`, `rhi`, `gfx`, `gfx_2d`, `gfx_3d`, `physics`, `audio`, `animation`, `anim_gfx`, `anim_physics`, `ai`, `input`, `serialize`, `spatial`, `standalone`, `stats`, `ui`
 - Repository areas: `build`, `ci`, `docs`, `editor`, `examples`, `repo`, `scripts`, `templates`, `tests`, `tools`, `vendor`
 
 ## Source-Tree Hygiene Rules

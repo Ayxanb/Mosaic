@@ -15,12 +15,14 @@
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayerInterfaceTable.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
+#include <Jolt/Physics/Collision/GroupFilterTable.h>
 #include <Jolt/Physics/Collision/ObjectLayerPairFilterTable.h>
 #include <Jolt/Physics/Collision/Shape/Shape.h>
 #include <Jolt/Physics/Constraints/TwoBodyConstraint.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 /* clang-format on */
 
+#include <algorithm>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -115,6 +117,11 @@ struct ContactListenerImpl final : JPH::ContactListener {
     }
     ev.normal = glm::vec3(manifold.mWorldSpaceNormal.GetX(), manifold.mWorldSpaceNormal.GetY(),
                           manifold.mWorldSpaceNormal.GetZ());
+    if (manifold.mRelativeContactPointsOn1.size() > 0) {
+      const JPH::RVec3 at = manifold.GetWorldSpaceContactPointOn1(0);
+      const JPH::Vec3 closing = b1.GetPointVelocity(at) - b2.GetPointVelocity(at);
+      ev.speed = std::max(0.0f, closing.Dot(manifold.mWorldSpaceNormal));
+    }
 
     std::scoped_lock lock(mutex);
     staged.push_back(ev);
@@ -201,15 +208,8 @@ struct ContactListenerImpl final : JPH::ContactListener {
 struct ActiveJoint {
   JPH::Ref<JPH::TwoBodyConstraint> constraint;
   JPH::BodyID body_a;
-  JPH::BodyID body_b; /* invalid BodyID when constrained to world */
-  ecs::JointType type = ecs::JointType::Fixed;
-  ecs::Entity connected_entity = ecs::InvalidEntity;
-  glm::vec3 anchor_a{0.0f};
-  glm::vec3 anchor_b{0.0f};
-  glm::vec3 hinge_axis{0.0f, 1.0f, 0.0f};
-  bool enable_limits = false;
-  f32 min_limit = -3.14159265f;
-  f32 max_limit = 3.14159265f;
+  JPH::BodyID body_b;         /* invalid BodyID when constrained to world */
+  ecs::JointComponent config; /* what the constraint was last given */
 };
 
 /* Per-scene physics state */
@@ -238,6 +238,8 @@ struct State {
   std::vector<u32> free_characters;
   std::vector<BodySlot> body_slots;
   std::unordered_map<u64, ActiveJoint> joints; /* PackEntity(owner) -> joint */
+  /* Rejects two bodies of the same non-zero ColliderComponent::collision_group. */
+  JPH::Ref<JPH::GroupFilterTable> same_group;
   std::vector<ContactEvent> events;
   std::vector<TriggerEvent> trigger_events;
   std::unordered_map<u64, JPH::ShapeRefC> shape_cache;

@@ -2,6 +2,7 @@
 
 #include <mosaic/animation/animation_system.hpp>
 #include <mosaic/animation/components.hpp>
+#include <mosaic/animation/foot_placement.hpp>
 #include <mosaic/animation/locomotion.hpp>
 #include <mosaic/app/app.hpp>
 #include <mosaic/ecs/ecs_runtime.hpp>
@@ -23,6 +24,8 @@ mosaic::VoidResult RegisterAnimationComponents(mosaic::serialize::TypeRegistry &
                                                             kCompSnapshot));
   MOSAIC_TRY(types.Register<mosaic::ecs::AnimationGraphComponent>(
       "animation_graph", "Animation Graph", "Animation", kCompSnapshot));
+  MOSAIC_TRY(types.Register<mosaic::ecs::FootPlacementComponent>("foot_placement", "Foot Placement",
+                                                                 "Animation", kCompSnapshot));
   return types.Register<mosaic::animation::LocomotionComponent>("locomotion", "Locomotion",
                                                                 "Animation", 0u);
 }

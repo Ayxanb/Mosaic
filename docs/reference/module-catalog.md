@@ -37,6 +37,7 @@ The render passes of a Production module can still be [advanced API](versioning-
 | `mosaic::physics` | `mosaic::physics::` | `PHYSICS` | Yes | **Production** | `physics/scene.hpp`, `physics/components.hpp`, `physics/physics_events.hpp`, `physics/module.hpp` |
 | `mosaic::audio` | `mosaic::audio::` | `AUDIO` | Yes (graceful no-device) | **Production** | `audio/audio_runtime.hpp`, `audio/components.hpp`, `audio/module.hpp` |
 | `mosaic::animation` | `mosaic::animation::` | `ANIMATION` | Yes | **Production** | `animation/anim_graph.hpp`, `animation/locomotion.hpp`, `animation/ik.hpp`, `animation/montage.hpp`, `animation/skinning.hpp` |
+| `mosaic::anim_physics` | `mosaic::anim_physics::` | `ANIM_PHYSICS` | Yes | **Production** | `anim_physics/ragdoll.hpp`, `anim_physics/ground.hpp`, `anim_physics/module.hpp` |
 | `mosaic::ai` | `mosaic::ai::` | `AI` | Yes | **Production** | `ai/crowd_agent.hpp`, `ai/tiled_navmesh.hpp`, `ai/behavior_tree.hpp` |
 | `mosaic::anim_gfx` | `mosaic::anim_gfx::` | `ANIM_GFX` | Null RHI | **Production** | `anim_gfx/gpu_skinning_runtime.hpp` |
 | `mosaic::standalone` | `mosaic::standalone::` | `STANDALONE` | Null RHI | **Production** | `standalone/standalone.hpp` |
@@ -46,5 +47,5 @@ The [dependency diagram](../ARCHITECTURE.md#acyclic-dependency-dag) shows what e
 ## Naming & API Notes
 
 1. **Graphics targets vs namespaces:** namespaces match CMake targets. `mosaic::gfx` contains FrameGraph scheduling and shared context/upload/font-atlas/text/HUD primitives under `<mosaic/gfx/...>`, `mosaic::gfx_3d` the 3D PBR/culling/shadow/world/post-processing classes under `<mosaic/gfx_3d/...>`, `mosaic::gfx_2d` the 2D runtime under `<mosaic/gfx_2d/...>`, and `mosaic::ui` the headless-safe Rank 4 layout, Pack #0 + RFC 7396 stylesheet, focus, and retained widget system under `<mosaic/ui/...>`; ECS components stay in `mosaic::ecs`.
-2. **`module.hpp` headers:** Each domain module (`input`, `physics`, `audio`, `animation`, `ai`) exposes `<mosaic/<domain>/module.hpp>` declaring its `Make*ModuleDesc()` factory.
+2. **`module.hpp` headers:** Each domain module (`input`, `physics`, `audio`, `animation`, `anim_physics`, `ai`) exposes `<mosaic/<domain>/module.hpp>` declaring its `Make*ModuleDesc()` factory.
 3. **JSON APIs:** Use `mosaic::JsonValue`/`JsonView` (`<mosaic/base/json.hpp>`) for PIMPL-firewalled dynamic JSON or `mosaic::core::SaveJson`/`LoadJson` (`<mosaic/core/json_reflect.hpp>`) for reflected structs. The bounded parser and nlohmann bridge live in the build-only `mosaic_json_internal` target (`engine/src/internal/`), never in installed headers.

@@ -39,6 +39,7 @@ mosaic/
 flowchart TD
     standalone --> gfx_2d & gfx_3d & scene
     anim_gfx --> gfx_3d & animation
+    anim_physics --> physics & animation
     gfx_3d --> gfx & serialize & spatial
     gfx_2d --> gfx & ui
     gfx --> rhi & assets
@@ -62,10 +63,10 @@ flowchart TD
     math --> base
 ```
 
-- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `STANDALONE`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
+- **Pay-Only-For-What-You-Use:** Optional modules are gated by explicit `MOSAIC_ENABLE_*` CMake options (`ECS`—which also gates `serialize`—`SCENE`, `RHI`, `GFX`, `GFX_2D`, `GFX_3D`, `UI`, `PHYSICS`, `AUDIO`, `ANIMATION`, `ANIM_GFX`, `ANIM_PHYSICS`, `STANDALONE`, `AI`, `INPUT`, `STATS`). A build with `MOSAIC_ENABLE_GFX=OFF`, such as the headless presets, links zero Vulkan, SDL, or audio symbols, which `scripts/check_binary.py` verifies. In a graphical build every program that uses `RuntimeHost` links SDL3, even one that opens no window.
 - **Graphics Targets vs Namespaces:** namespaces and include directories match CMake targets. `mosaic::gfx` (`mosaic/gfx/`) holds FrameGraph scheduling and shared context/HUD/font-atlas/text/upload primitives, `mosaic::gfx_3d` (`mosaic/gfx_3d/`) holds the 3D PBR/shadow/cull/world/post-process passes and `Forward3DPipeline`, `mosaic::gfx_2d` (`mosaic/gfx_2d/`) holds the 2D runtime, and `mosaic::ui` (`mosaic/ui/`) holds headless-safe unstyled 2-pass layout, Pack #0 + RFC 7396 `UIStyleSheet`, focus, and retained controls; core ECS components stay in `mosaic::ecs`.
 - **Linkage:** `MOSAIC_LINK_MODE` is `STATIC` (default) or `SHARED`, one DLL or shared object per compiled module. A public declaration carries the `MOSAIC_<MODULE>_API` of the library that implements it (`mosaic/base/export.hpp`), not of the directory its header is in, and inline definitions carry none. `SHARED` builds with hidden visibility, so anything used across libraries must be marked, and process-wide state (ids, registries, counters) is defined in one `.cpp`. `mosaic::base` is the compiled bottom library (logging, checks, `platform::console`) that `platform` and `core` both link.
-- **Bridge Isolation:** `mosaic::animation` remains purely mathematical and headless-safe; GPU compute skinning lives exclusively in `mosaic::anim_gfx`.
+- **Bridge Isolation:** `mosaic::animation` remains purely mathematical and headless-safe; GPU compute skinning lives exclusively in `mosaic::anim_gfx`, and what needs the physics scene, the ground for foot placement and ragdolls, in the headless `mosaic::anim_physics`.
 
 ## 3. Production Runtime Stack: `RuntimeHost`, `App`, `EcsRuntime` & `Modules`
 
@@ -134,7 +135,7 @@ Mosaic treats the base game as **Pack #0**—every content source (base game, ex
 ## 7. Simulation Subsystems: Physics, Animation, AI, Spatial & Audio
 
 - **Physics (`mosaic::physics`):** Jolt Physics sharing the `App` Chase-Lev job pool (rigid bodies, `CharacterControllerComponent`, mesh colliders, raycasts, trigger sensors) with zero graphics dependencies.
-- **Animation (`mosaic::animation`, `mosaic::anim_gfx`):** Headless-safe skeletal pose evaluation, blend graphs, locomotion, IK, and montages; GPU compute skinning (`GpuSkinningPass`) isolated in `mosaic::anim_gfx`.
+- **Animation (`mosaic::animation`, `mosaic::anim_gfx`, `mosaic::anim_physics`):** Headless-safe skeletal pose evaluation, blend graphs, locomotion, IK, foot placement, and montages; GPU compute skinning (`GpuSkinningPass`) isolated in `mosaic::anim_gfx`; ragdolls and the ground for foot placement in `mosaic::anim_physics`.
 - **AI & Navigation (`mosaic::ai`):** Recast/Detour `TiledNavMesh` with dynamic obstacles and off-mesh links, crowd avoidance, perception, and behavior trees with utility selection.
 - **Spatial Indexing (`mosaic::spatial`):** Header-only `DynamicBvh` and `SpatialHash3D` sharing one query grammar (`QueryAabb`, `QuerySphere`, `QueryFrustum`, `QueryRay`, `QueryRayClosest`, `QueryNearest`, `Bounds`, `Count`; see `spatial/query.hpp`). The hash adds layer masks and per-worker `SpatialQueryScratch`.
 - **Spatial Audio (`mosaic::audio`):** miniaudio-backed bus mixer and 3D spatialized sound playback (`.ogg`, `.wav`) decoupled from rendering.

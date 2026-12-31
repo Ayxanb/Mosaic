@@ -1,6 +1,8 @@
 #include <mosaic/animation/ik.hpp>
 #include <mosaic/math/math.hpp>
 
+#include "ik_internal.hpp"
+
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp> /* glm::rotation, glm::slerp */
 
@@ -27,8 +29,16 @@ void ComputeSingleJointModel(const assets::SkeletonAsset &skel, const Pose &pose
   model[j] = (par >= 0) ? model[static_cast<u32>(par)] * eff : eff;
 }
 
-/* Recompute model-space transforms for `joint` and all of its ancestors up to
-   the skeleton root in O(depth) instead of O(J). */
+glm::quat PrefixRot(const assets::SkeletonAsset &skel, u32 j) {
+  return skel.node_prefix.size() == skel.JointCount()
+             ? mosaic::math::RotationFromMat3(glm::mat3(skel.node_prefix[j]))
+             : glm::quat(1, 0, 0, 0);
+}
+
+} /* namespace */
+
+namespace detail {
+
 void ComputeJointWithAncestors(const assets::SkeletonAsset &skel, const Pose &pose, IkWorkspace &ws,
                                u32 joint) {
   const u32 jc = skel.JointCount();
@@ -47,6 +57,61 @@ void ComputeJointWithAncestors(const assets::SkeletonAsset &skel, const Pose &po
     ComputeSingleJointModel(skel, pose, ws.model, ws.ancestors[k - 1]);
   }
 }
+
+void RotateJointWorld(const assets::SkeletonAsset &skel, const std::vector<glm::mat4> &model,
+                      Pose &pose, u32 j, glm::quat world_rot) {
+  const glm::quat w_new = world_rot * mosaic::math::RotationFromMat3(glm::mat3(model[j]));
+  const i32 par = skel.parent_indices[j];
+  const glm::quat w_par =
+      par >= 0 ? mosaic::math::RotationFromMat3(glm::mat3(model[static_cast<u32>(par)]))
+               : glm::quat(1, 0, 0, 0);
+  pose[j].r = glm::normalize(glm::inverse(PrefixRot(skel, j)) * glm::inverse(w_par) * w_new);
+}
+
+void MoveJoint(const assets::SkeletonAsset &skel, const std::vector<glm::mat4> &model, Pose &pose,
+               u32 j, const glm::vec3 &delta_model) {
+  const i32 parent = skel.parent_indices[j];
+  glm::mat4 parent_to_model = parent >= 0 && static_cast<u32>(parent) < model.size()
+                                  ? model[static_cast<u32>(parent)]
+                                  : glm::mat4(1.0f);
+  if (skel.node_prefix.size() == skel.JointCount())
+    parent_to_model = parent_to_model * skel.node_prefix[j];
+  const glm::mat3 basis(parent_to_model);
+  pose[j].t +=
+      std::abs(glm::determinant(basis)) > 1e-8f ? glm::inverse(basis) * delta_model : delta_model;
+}
+
+u32 FindPelvisJoint(const assets::SkeletonAsset &skel, u32 a, u32 a2) {
+  const u32 jc = skel.JointCount();
+  if (jc == 0 || a >= skel.parent_indices.size())
+    return 0u;
+
+  const i32 pa = skel.parent_indices[a];
+  if (a2 >= jc || a2 >= skel.parent_indices.size())
+    return pa >= 0 ? static_cast<u32>(pa) : 0u;
+
+  const i32 pa2 = skel.parent_indices[a2];
+  if (pa >= 0 && pa == pa2)
+    return static_cast<u32>(pa);
+
+  i32 cur_a = pa;
+  for (u32 depth_a = 0; cur_a >= 0 && static_cast<u32>(cur_a) < jc && depth_a < jc; ++depth_a) {
+    i32 cur_b = pa2;
+    for (u32 depth_b = 0; cur_b >= 0 && static_cast<u32>(cur_b) < jc && depth_b < jc; ++depth_b) {
+      if (cur_a == cur_b)
+        return static_cast<u32>(cur_a);
+      cur_b = skel.parent_indices[static_cast<u32>(cur_b)];
+    }
+    cur_a = skel.parent_indices[static_cast<u32>(cur_a)];
+  }
+  return 0u;
+}
+
+} /* namespace detail */
+
+using namespace detail;
+
+namespace {
 
 /* Update model-space transforms strictly along the link from `anchor` (already
    valid in `ws.model`) down to `descendant`, refreshing any intermediate joints
@@ -95,24 +160,6 @@ void UpdateChainModel(const assets::SkeletonAsset &skel, const Pose &local_pose,
   for (std::size_t idx = 1; idx < chain_indices.size(); ++idx) {
     UpdateChainLink(skel, local_pose, ws, chain_indices[idx - 1], chain_indices[idx]);
   }
-}
-
-glm::quat PrefixRot(const assets::SkeletonAsset &skel, u32 j) {
-  return skel.node_prefix.size() == skel.JointCount()
-             ? mosaic::math::RotationFromMat3(glm::mat3(skel.node_prefix[j]))
-             : glm::quat(1, 0, 0, 0);
-}
-
-/* Apply a world-space rotation to joint `j`, writing the equivalent local
- * rotation back. */
-void RotateJointWorld(const assets::SkeletonAsset &skel, const std::vector<glm::mat4> &model,
-                      Pose &pose, u32 j, glm::quat world_rot) {
-  const glm::quat w_new = world_rot * mosaic::math::RotationFromMat3(glm::mat3(model[j]));
-  const i32 par = skel.parent_indices[j];
-  const glm::quat w_par =
-      par >= 0 ? mosaic::math::RotationFromMat3(glm::mat3(model[static_cast<u32>(par)]))
-               : glm::quat(1, 0, 0, 0);
-  pose[j].r = glm::normalize(glm::inverse(PrefixRot(skel, j)) * glm::inverse(w_par) * w_new);
 }
 
 /* Analytic two-bone IK using a pre-populated model-space scratch buffer `M`.
@@ -176,34 +223,6 @@ void SolveTwoBoneIKWithModel(const assets::SkeletonAsset &skel, Pose &pose, IkWo
   /* Blend the solve onto the input pose by weight. */
   pose[a].r = glm::normalize(glm::slerp(orig_a, pose[a].r, weight));
   pose[b].r = glm::normalize(glm::slerp(orig_b, pose[b].r, weight));
-}
-
-/* Find the shared pelvis/root joint (lowest common ancestor of thigh joints
-   a and a2, or parent of a for a single leg, falling back to joint 0). */
-u32 FindPelvisJoint(const assets::SkeletonAsset &skel, u32 a, u32 a2) {
-  const u32 jc = skel.JointCount();
-  if (jc == 0 || a >= skel.parent_indices.size())
-    return 0u;
-
-  const i32 pa = skel.parent_indices[a];
-  if (a2 >= jc || a2 >= skel.parent_indices.size())
-    return pa >= 0 ? static_cast<u32>(pa) : 0u;
-
-  const i32 pa2 = skel.parent_indices[a2];
-  if (pa >= 0 && pa == pa2)
-    return static_cast<u32>(pa);
-
-  i32 cur_a = pa;
-  for (u32 depth_a = 0; cur_a >= 0 && static_cast<u32>(cur_a) < jc && depth_a < jc; ++depth_a) {
-    i32 cur_b = pa2;
-    for (u32 depth_b = 0; cur_b >= 0 && static_cast<u32>(cur_b) < jc && depth_b < jc; ++depth_b) {
-      if (cur_a == cur_b)
-        return static_cast<u32>(cur_a);
-      cur_b = skel.parent_indices[static_cast<u32>(cur_b)];
-    }
-    cur_a = skel.parent_indices[static_cast<u32>(cur_a)];
-  }
-  return 0u;
 }
 
 } /* namespace */
@@ -465,21 +484,7 @@ void SolveFootIK(const assets::SkeletonAsset &skel, Pose &pose, u32 a, u32 b, u3
     if (has_right)
       max_excess = std::max(max_excess, leg_excess(a2, b2, c2, right_tgt, ground_y2));
     if (max_excess > 0.0f) {
-      /* Transform the model-space vertical pelvis drop into the pelvis joint's
-         local coordinate frame (accounting for parent rotation/scale and any
-         node_prefix). */
-      const i32 pelvis_par = skel.parent_indices[pelvis];
-      glm::mat4 parent_to_model = (pelvis_par >= 0 && static_cast<u32>(pelvis_par) < M.size())
-                                      ? M[static_cast<u32>(pelvis_par)]
-                                      : glm::mat4(1.0f);
-      if (skel.node_prefix.size() == jc)
-        parent_to_model = parent_to_model * skel.node_prefix[pelvis];
-      const glm::mat3 basis(parent_to_model);
-      const glm::vec3 delta_model(0.0f, -max_excess * weight, 0.0f);
-      const f32 det = glm::determinant(basis);
-      const glm::vec3 delta_local =
-          std::abs(det) > 1e-8f ? glm::inverse(basis) * delta_model : delta_model;
-      pose[pelvis].t += delta_local;
+      MoveJoint(skel, M, pose, pelvis, glm::vec3(0.0f, -max_excess * weight, 0.0f));
       /* Propagate pelvis drop only down the active leg chains (O(L_chain)). */
       UpdateChainModel(skel, pose, ws, left_chain);
       if (has_right) {

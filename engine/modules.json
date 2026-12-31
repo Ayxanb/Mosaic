@@ -16,6 +16,7 @@
   {"name": "physics", "option": "PHYSICS", "summary": "Rigid bodies and queries (Jolt)", "requires": ["serialize", "assets"]},
   {"name": "audio", "option": "AUDIO", "summary": "Spatial audio and buses (miniaudio)", "requires": ["serialize", "assets"]},
   {"name": "animation", "option": "ANIMATION", "summary": "Headless-safe skeletal animation", "requires": ["serialize", "assets"]},
+  {"name": "anim_physics", "option": "ANIM_PHYSICS", "summary": "Feet on the ground and ragdolls", "requires": ["physics", "animation"]},
   {"name": "ai", "option": "AI", "summary": "Navigation and behavior trees (Recast/Detour)", "requires": ["serialize", "spatial"]},
   {"name": "rhi", "option": "RHI", "graphics": true, "summary": "Graphics device interface", "requires": ["platform"]},
   {"name": "gfx", "option": "GFX", "graphics": true, "summary": "Frame graph, render context and windowing", "requires": ["rhi", "assets"]},

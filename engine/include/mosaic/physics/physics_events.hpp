@@ -28,6 +28,8 @@ struct ContactEvent {
   glm::vec3 normal = {0, 0, 0}; // world normal, points from a to b (Begin only)
   ContactType type = ContactType::Begin;
   bool either_sensor = false; // one of the bodies is a sensor/trigger
+  /// How fast the bodies met along the normal in m/s, for impact sounds and damage (Begin only).
+  f32 speed = 0.0f;
 };
 
 enum class TriggerPhase : u8 {
