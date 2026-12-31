@@ -4,17 +4,6 @@
 # compile against the engine headers only and take every engine symbol from the
 # host, which therefore links the engine libraries whole and exports its symbols.
 
-# CMake's own WHOLE_ARCHIVE passes --push-state, which lld rejects for MinGW
-# targets. A link feature is read from the directory of the target, so this file
-# is included there.
-if(MINGW)
-  set(CMAKE_LINK_LIBRARY_USING_MOSAIC_WHOLE_ARCHIVE
-    "LINKER:--whole-archive" "<LINK_ITEM>" "LINKER:--no-whole-archive")
-  set(CMAKE_LINK_LIBRARY_USING_MOSAIC_WHOLE_ARCHIVE_SUPPORTED TRUE)
-  set(CMAKE_LINK_LIBRARY_MOSAIC_WHOLE_ARCHIVE_ATTRIBUTES
-    LIBRARY_TYPE=STATIC DEDUPLICATION=YES OVERRIDE=DEFAULT)
-endif()
-
 # mosaic_enable_hot_reload_host(<target> <engine library>...)
 # The libraries are the static engine libraries whose symbols modules use.
 function(mosaic_enable_hot_reload_host target)
@@ -27,12 +16,19 @@ function(mosaic_enable_hot_reload_host target)
   elseif(MSVC)
     set_target_properties(${target} PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
   endif()
-  set(_whole_archive WHOLE_ARCHIVE)
-  if(MINGW)
-    set(_whole_archive MOSAIC_WHOLE_ARCHIVE)
+  # Not $<LINK_LIBRARY:WHOLE_ARCHIVE>, which rejects libraries that others link plainly before
+  # CMake 3.30.
+  if(MSVC)
+    list(TRANSFORM ARGN REPLACE "(.+)" "LINKER:/WHOLEARCHIVE:$<TARGET_FILE:\\1>" OUTPUT_VARIABLE _options)
+  elseif(APPLE)
+    list(TRANSFORM ARGN REPLACE "(.+)" "LINKER:-force_load,$<TARGET_FILE:\\1>" OUTPUT_VARIABLE _options)
+  else()
+    list(TRANSFORM ARGN REPLACE "(.+)" "$<TARGET_FILE:\\1>" OUTPUT_VARIABLE _options)
+    list(PREPEND _options "LINKER:--whole-archive")
+    list(APPEND _options "LINKER:--no-whole-archive")
   endif()
-  list(JOIN ARGN "," _libraries)
-  target_link_libraries(${target} PRIVATE "$<LINK_LIBRARY:${_whole_archive},${_libraries}>")
+  target_link_options(${target} PRIVATE ${_options})
+  target_link_libraries(${target} PRIVATE ${ARGN})
 endfunction()
 
 # mosaic_add_hot_reload_module(<name> <host> <source>)
