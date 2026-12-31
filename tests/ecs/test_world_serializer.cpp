@@ -500,14 +500,17 @@ TEST_CASE("LoadWorldFromBlob bounds what records make of one shared string") {
   serialize::TypeRegistry types;
   REQUIRE(types.Register<LabelComponent>("test.label", "Label", "Test").has_value());
   constexpr u32 kRecords = 600u;
-  const auto loads = [&types](size_t length) {
+  std::vector<u8> empty;
+  serialize::SaveWorldToBlob(ecs::World{}, types, empty);
+  const size_t after_chunks = empty.size() - 24u;
+  const auto loads = [&](size_t length) {
     ecs::World src;
     for (u32 i = 0u; i < kRecords; ++i)
       src.Add<LabelComponent>(src.Create()).text.assign(i == 0u ? length : 0u, 'a');
     std::vector<u8> blob;
     serialize::SaveWorldToBlob(src, types, blob);
-    /* One u32 string offset per record, then an empty array blob and no relations. */
-    u8 *offsets = blob.data() + blob.size() - 8u - kRecords * 4u;
+    /* One u32 string offset per record, then an empty array blob and what follows the chunks. */
+    u8 *offsets = blob.data() + blob.size() - after_chunks - 4u - kRecords * 4u;
     for (u32 i = 1u; i < kRecords; ++i)
       std::memcpy(offsets + i * 4u, offsets, 4u);
     const u64 hash = base::Fnv1a64Bytes(blob.data() + 24u, blob.size() - 24u);
