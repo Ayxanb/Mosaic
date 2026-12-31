@@ -5,7 +5,6 @@ target_link_libraries(mosaic_editor PRIVATE editor_build_flags editor::host edit
   editor::theme_studio editor::code
   mosaic::ai mosaic::animation mosaic::audio mosaic::input mosaic::physics
   mosaic::ui)
-target_link_libraries(mosaic_editor PRIVATE editor::statistics editor::rendering)
 
 set(_content_dir "${PROJECT_BINARY_DIR}/bin/content")
 editor_copy_content(editor_engine_content
@@ -26,3 +25,5 @@ add_custom_target(editor_cook_tool
   VERBATIM)
 add_dependencies(mosaic_editor editor_engine_content editor_base_content editor_cook_tool
   editor_shaders)
+
+target_link_libraries(mosaic_editor PRIVATE editor::statistics editor::rendering)
