@@ -15,41 +15,18 @@
 
 namespace mosaic::editor {
 
-namespace {
-
-[[nodiscard]] f32 TextWidth(std::string_view text) noexcept {
-  return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
-}
-
-void DrawSeparatorLine(ImDrawList &draw_list, f32 x, f32 y0, f32 y1, ImU32 color) {
-  draw_list.AddLine(ImVec2(x, y0), ImVec2(x, y1), color, 1.0f);
-}
-
-} // namespace
-
-StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument &scene,
-                               const SelectionService &selection, bool show_times,
-                               const LogStore *logs, const GraphicsServices *graphics) {
-  StatusBarActions actions;
+bool DrawStatusBar(const ShellContext &context, const SceneDocument &scene,
+                   const SelectionService &selection, bool show_times, const LogStore *logs,
+                   const GraphicsServices *graphics) {
   const ImVec2 display = ImGui::GetMainViewport()->Size;
   const f32 height = std::round(context.Px(kStatusBarHeight));
   const f32 top = display.y - height;
   if (display.x < 1.0f || height < 1.0f) {
-    return actions;
+    return false;
   }
 
-  ImGui::SetNextWindowPos(ImVec2(0.0f, top));
-  ImGui::SetNextWindowSize(ImVec2(display.x, height));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.0f, 1.0f));
-  ImGui::Begin("##shell_status", nullptr,
-               ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
-                   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoSavedSettings |
-                   ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoBringToFrontOnFocus |
-                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoFocusOnAppearing);
-  ImGui::PopStyleVar(3);
-
+  BeginBare("##shell_status", ImVec2(0.0f, top), ImVec2(display.x, height), ImVec2(0.0f, 0.0f),
+            ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav);
   const ThemeTokens &theme = context.theme;
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   draw_list.AddRectFilled(ImVec2(0.0f, top), ImVec2(display.x, display.y),
@@ -60,9 +37,6 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
   const f32 pad = context.Px(10.0f);
   const f32 sep_gap = context.Px(8.0f);
   const f32 text_y = std::floor(top + (height - ImGui::GetFontSize()) * 0.5f);
-  const f32 sep_y0 = top + context.Px(5.0f);
-  const f32 sep_y1 = display.y - context.Px(5.0f);
-  const ImU32 sep_color = Color(theme.glass_overlays.border);
   const ImU32 muted = Color(theme.colors.text_muted);
 
   f32 x = pad;
@@ -72,7 +46,8 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
   };
   const auto sep = [&]() {
     x += sep_gap;
-    DrawSeparatorLine(draw_list, x, sep_y0, sep_y1, sep_color);
+    draw_list.AddLine(ImVec2(x, top + context.Px(5.0f)), ImVec2(x, display.y - context.Px(5.0f)),
+                      Color(theme.glass_overlays.border), 1.0f);
     x += sep_gap;
   };
 
@@ -108,6 +83,7 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
 
   const u32 warnings = logs != nullptr ? logs->WarnCount() : 0u;
   const u32 errors = logs != nullptr ? logs->ErrorCount() : 0u;
+  bool toggle_console = false;
   if (warnings + errors > 0u) {
     const f32 inner = context.Px(4.0f);
     const std::string warn_text =
@@ -119,9 +95,8 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
     const ImVec2 btn_min(rx - btn_w, top + context.Px(2.0f));
     const ImVec2 btn_max(rx, display.y - context.Px(2.0f));
     ImGui::SetCursorScreenPos(btn_min);
-    if (ImGui::InvisibleButton("##status_console", ImVec2(btn_w, btn_max.y - btn_min.y))) {
-      actions.toggle_console = true;
-    }
+    toggle_console =
+        ImGui::InvisibleButton("##status_console", ImVec2(btn_w, btn_max.y - btn_min.y));
     const f32 hover_t = HoverFade(ImGui::GetItemID(), ImGui::IsItemHovered());
     if (hover_t > 0.01f) {
       draw_list.AddRectFilled(btn_min, btn_max,
@@ -136,7 +111,7 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
   }
 
   ImGui::End();
-  return actions;
+  return toggle_console;
 }
 
 } // namespace mosaic::editor

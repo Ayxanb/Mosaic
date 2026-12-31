@@ -16,15 +16,10 @@ struct GraphicsServices;
 /// Height at a UI scale of 1.
 inline constexpr f32 kStatusBarHeight = 24.0f;
 
-struct StatusBarActions {
-  bool toggle_console = false;
-};
-
-/// Draws the bottom status bar across the full window width.
-[[nodiscard]] StatusBarActions DrawStatusBar(const ShellContext &context,
-                                             const SceneDocument &scene,
-                                             const SelectionService &selection, bool show_times,
-                                             const LogStore *logs,
-                                             const GraphicsServices *graphics);
+/// Draws the bottom status bar across the full window width. Returns whether the console is to be
+/// toggled.
+[[nodiscard]] bool DrawStatusBar(const ShellContext &context, const SceneDocument &scene,
+                                 const SelectionService &selection, bool show_times,
+                                 const LogStore *logs, const GraphicsServices *graphics);
 
 } // namespace mosaic::editor

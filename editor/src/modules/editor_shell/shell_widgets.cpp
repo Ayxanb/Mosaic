@@ -56,6 +56,10 @@ ImU32 Color(const glm::vec4 &color, f32 alpha) {
   return ImGui::GetColorU32(ImVec4(color.r, color.g, color.b, color.a * alpha));
 }
 
+f32 TextWidth(std::string_view text) {
+  return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
+}
+
 void CenteredText(ImDrawList &draw_list, ImVec2 min, ImVec2 max, ImU32 color,
                   std::string_view text) {
   const char *end = text.data() + text.size();

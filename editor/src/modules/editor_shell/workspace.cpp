@@ -89,7 +89,8 @@ struct Reader {
   }
 
   /// Panels that `list` names out of those that were placed before.
-  [[nodiscard]] std::vector<std::string> Placed(JsonView value, std::string_view key) {
+  [[nodiscard]] std::vector<std::string> Placed(JsonView value) {
+    constexpr std::string_view key = "hidden";
     std::vector<std::string> list;
     if (!value.IsArray()) {
       Fail(key, "expected an array of panel ids");
@@ -188,7 +189,7 @@ Result<Workspace> ParseWorkspace(std::string_view id, JsonView document) {
   workspace.bottom = reader.Region(get("bottom"), "bottom");
   workspace.gradient = reader.Gradient(get("gradient"));
   if (document.Contains("hidden"))
-    workspace.hidden = reader.Placed(get("hidden"), "hidden");
+    workspace.hidden = reader.Placed(get("hidden"));
 
   if (reader.error)
     return std::unexpected(*std::move(reader.error));

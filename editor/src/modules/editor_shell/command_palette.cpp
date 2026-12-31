@@ -43,10 +43,6 @@ constexpr f32 kRows = 10.0f;
 constexpr f32 kIconColumn = 34.0f;
 constexpr f32 kColumnGap = 14.0f;
 
-[[nodiscard]] f32 TextWidth(std::string_view text) {
-  return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
-}
-
 } // namespace
 
 void CommandPalette::Collect(const ShellContext &context, const PaletteSources &sources) {
@@ -216,18 +212,13 @@ void CommandPalette::DrawResults(const ShellContext &context, const PaletteSourc
       std::string detail;
       switch (entry.kind) {
       case Kind::Command:
-        icon =
-            command != nullptr && !command->icon.empty() ? command->icon : ICON_LC_SQUARE_TERMINAL;
-        detail = command != nullptr ? command->category : std::string();
+        icon = command->icon.empty() ? ICON_LC_SQUARE_TERMINAL : command->icon;
+        detail = command->category;
         break;
-      case Kind::Workspace: {
-        const auto found = std::ranges::find_if(sources.workspaces, [&](const Workspace &w) {
-          return entry.id == "workspace." + w.id;
-        });
-        icon = found != sources.workspaces.end() ? found->icon : std::string();
+      case Kind::Workspace:
+        icon = command->icon;
         detail = "Workspace";
         break;
-      }
       case Kind::Project:
         icon = ICON_LC_FOLDER_OPEN;
         detail = "Recent project";

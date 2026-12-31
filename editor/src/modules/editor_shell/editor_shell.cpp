@@ -1227,8 +1227,7 @@ void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
   // The frame time is news while the game runs, and in the workspace that is about it.
   const bool times = scene.Play() != PlayMode::Editing || workspaces[active].id == "profile";
   if (status && DrawStatusBar(shell, scene, selection, times, app.Query<LogStore>(),
-                              app.Query<GraphicsServices>())
-                    .toggle_console) {
+                              app.Query<GraphicsServices>())) {
     TogglePanel("console");
   }
   for (const OverlayDesc &overlay : panels.Overlays())
