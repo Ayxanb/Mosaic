@@ -18,6 +18,7 @@
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_theme/imgui_style.hpp"
 #include "modules/editor_theme/theme_service.hpp"
+#include "modules/editor_theme/ui_motion.hpp"
 #include "modules/editor_theme/text.hpp"
 
 namespace mosaic::editor {
@@ -28,12 +29,6 @@ constexpr f64 kRefreshSeconds = 0.25;
 constexpr f32 kMarks[] = {1000.0f / 60.0f, 1000.0f / 120.0f};
 constexpr const char *kMarkNames[] = {"60 fps", "120 fps"};
 constexpr const char *kCaptureNotice = "profiler.capture";
-
-[[nodiscard]] ImU32 Faded(ImU32 color, f32 alpha) noexcept {
-  ImVec4 value = ImGui::ColorConvertU32ToFloat4(color);
-  value.w *= alpha;
-  return ImGui::ColorConvertFloat4ToU32(value);
-}
 
 [[nodiscard]] std::string Format(const char *format, auto... values) {
   char text[160];
@@ -357,7 +352,7 @@ void ProfilerPanel::DrawFrameTimes() {
     }
     drawn = y;
     for (f32 x = min.x; x < min.x + size.x; x += Px(10.0f)) {
-      draw_list.AddLine({x, y}, {x + Px(6.0f), y}, Faded(muted, 0.6f), 1.0f);
+      draw_list.AddLine({x, y}, {x + Px(6.0f), y}, MultiplyAlpha(muted, 0.6f), 1.0f);
     }
     draw_list.AddText({min.x + Px(4.0f), y - line - Px(1.0f)}, muted, kMarkNames[mark]);
   }
@@ -507,7 +502,7 @@ void ProfilerPanel::DrawPassTable(f32 width) {
     rows[count++] = {.name = other_name,
                      .ms = pointed != nullptr ? history_.Rest(*pointed)
                                               : std::max(gpu_.average - named, 0.0f),
-                     .color = Faded(ToImU32(theme_.Current().colors.text_muted), 0.6f)};
+                     .color = MultiplyAlpha(ToImU32(theme_.Current().colors.text_muted), 0.6f)};
   }
   const f32 total = std::max(pointed != nullptr ? pointed->gpu_ms : gpu_.average, 1.0e-6f);
 
@@ -587,7 +582,7 @@ void ProfilerPanel::DrawGraph() {
     const f32 y = origin.y + row * static_cast<f32>(pass);
     if (pass == hovered_pass) {
       draw_list.AddRectFilled({origin.x - Px(4.0f), y}, {origin.x + width, y + row},
-                              Faded(muted, 0.12f), Px(4.0f));
+                              MultiplyAlpha(muted, 0.12f), Px(4.0f));
     }
     const f32 line = std::floor(y + Px(2.5f));
     ClippedText({origin.x, line}, names - Px(16.0f), text, graph_.passes[pass]);
@@ -605,7 +600,7 @@ void ProfilerPanel::DrawGraph() {
       hovered_target = &target;
     }
     draw_list.AddRectFilled({left, top + Px(2.0f)}, {left + bar, bottom - Px(2.0f)},
-                            Faded(accent, over ? 1.0f : 0.65f), Px(3.0f));
+                            MultiplyAlpha(accent, over ? 1.0f : 0.65f), Px(3.0f));
   }
   if (hovered_target != nullptr) {
     const auto sharing = std::ranges::count(graph_.targets, hovered_target->slot, &Target::slot);
@@ -641,7 +636,7 @@ void ProfilerPanel::DrawMemory() {
   const f32 rounding = size.y * 0.5f;
   ImDrawList &draw_list = *ImGui::GetWindowDrawList();
   draw_list.AddRectFilled(min, {min.x + size.x, min.y + size.y},
-                          Faded(ToImU32(colors.text_muted), 0.2f), rounding);
+                          MultiplyAlpha(ToImU32(colors.text_muted), 0.2f), rounding);
   const bool scarce = share > 0.9f;
   draw_list.AddRectFilled(min, {min.x + std::max(size.x * share, size.y), min.y + size.y},
                           ToImU32(scarce ? colors.warning : colors.accent), rounding);
