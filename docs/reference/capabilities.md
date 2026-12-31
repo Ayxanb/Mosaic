@@ -1,10 +1,10 @@
 # What Mosaic Currently Supports
 
-Complete, codebase-verified inventory of everything currently implemented in **Mosaic** (`0.2.0`), followed by a clear split between **planned future capabilities** and **design non-goals**.
+What Mosaic `0.2.0` implements, then what is planned and what is out of scope.
 
-For module-level targets and headers, see [Module Catalog](module-catalog.md). For architectural invariants, see [Architecture](../ARCHITECTURE.md) and [design rules](../MANIFESTO.md).
+For module-level targets and headers, see [Module Catalog](module-catalog.md). For the design, see [Architecture](../ARCHITECTURE.md) and [design rules](../MANIFESTO.md).
 
-## 1. Core Spine, Runtime & Tooling Foundation
+## 1. Core, Runtime & Tooling
 
 - **C++23 Standard & Error Model (`mosaic::base`, `mosaic::math`):**
   - Strictly C++23 (`-fno-exceptions -fno-rtti` / `/EHs-c- /GR-`), `Result<T>` / `VoidResult` (`std::expected`), `MOSAIC_TRY` / `MOSAIC_TRY_ASSIGN`, `MOSAIC_ASSERT` / `MOSAIC_CHECK` / `MOSAIC_VERIFY`.

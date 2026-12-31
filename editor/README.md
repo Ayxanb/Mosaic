@@ -9,7 +9,7 @@ Materials (`*.mat.json`) are edited as a graph in the Lookdev workspace: double-
 browser, or use "New Material" or "Edit Material" (`Ctrl+K`). Drag textures from the asset browser onto
 the slots; the scene shows every change before it is saved.
 
-## Making it yours
+## Customizing the layout and themes
 
 All of this is in the View menu and in the command palette (`Ctrl+K`).
 
