@@ -1,6 +1,6 @@
 # What Mosaic Currently Supports
 
-Complete, codebase-verified inventory of everything currently implemented in **Mosaic** (`0.2.0`), followed by a clear split between **planned future capabilities** and **design non-goals**.
+Complete, codebase-verified inventory of everything currently implemented in **Mosaic** (`0.3.0`), followed by a clear split between **planned future capabilities** and **design non-goals**.
 
 For module-level targets and headers, see [Module Catalog](module-catalog.md). For architectural invariants, see [Architecture](../ARCHITECTURE.md) and [Manifesto](../MANIFESTO.md).
 
@@ -76,7 +76,7 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
 
 ## 6. First-Party Desktop Editor (`editor/`)
 
-Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.2 CONFIG REQUIRED ...)`), keeping `engine/` completely editor-free:
+Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.3 CONFIG REQUIRED ...)`), keeping `engine/` completely editor-free:
 
 - **Zen-Inspired Shell & Workspaces (`editor_shell`, `editor_theme`, `editor_theme_studio`):** 5 built-in workspaces (`Compose`, `Lookdev`, `Motion`, `World & AI`, `Profile`), 8 built-in themes (`Aurora`, `Blossom`, `Ember`, `Frost`, `Obsidian`, `Orchid`, `Tidal`, `Twilight`), live Theme Studio with draft preview and `.zip` theme pack import/export, Kawase glass blur composition, Windows Mica/Acrylic backdrop, command palette (`Ctrl+K`), dynamic panel toggling/compacting/collapsing, and Zen focus mode.
 - **Scene Authoring (`editor_viewport`, `editor_outliner`, `editor_inspector`, `editor_core`):** 3D viewport with camera controls, split/game camera views, `ImGuizmo` transform gizmos, selection outline, BVH entity picking, primitive creation, drag-and-drop mesh (`.glb`/`.gltf`/`.obj`/`.fbx`) & material (`*.mat.json`) placement, mesh/convex collider generation, scene hierarchy outliner, reflection-driven property inspector, and `EditId`-backed undo/redo (`UndoStack`).
@@ -86,12 +86,12 @@ Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.2
 ## 7. Examples, Starter Template, Presets & CI
 
 - **7 Runnable Samples (`examples/`):** `mosaic_headless`, `mosaic_dedicated_server`, `mosaic_hello_2d`, `mosaic_hello_3d`, `mosaic_vulkan_sandbox`, `mosaic_fps_sample` (with `--mod overdrive_patch`), and `mosaic_tps_sample`.
-- **Project Templates:** `templates/mosaic-game/` (window, input, ECS systems, physics, 3D, mod-able content, and a pause menu with display, language and key settings) and `templates/mosaic-starter/` (headless), both over `find_package(Mosaic 0.2 CONFIG REQUIRED ...)`; `mosaic_add_game_content` packages a game with `cmake --install`.
+- **Project Templates:** `templates/mosaic-game/` (window, input, ECS systems, physics, 3D, mod-able content, and a pause menu with display, language and key settings) and `templates/mosaic-starter/` (headless), both over `find_package(Mosaic 0.3 CONFIG REQUIRED ...)`; `mosaic_add_game_content` packages a game with `cmake --install`.
 - **Build Presets & Automation:** 17 engine CMake presets (`win-mingw-*`, `win-msvc-debug`, `linux-gcc14-*`, `linux-vulkan-*`, `linux-clang-asan-ubsan`, `linux-clang-tsan`), 8 editor CMake presets (Windows, Linux, macOS), 20+ verification/packaging scripts (`scripts/verify.py`, `check_docs.py`, `check_layering.py`, `check_header_firewall.py`, `check_comments.py`, `check_code_hygiene.py`, `check_tree_hygiene.py`, `verify_sdk.py`, `install_sdk.py`, `package_sdk.py`, `package_release.py`, `golden_frames.py`, `smoke_run.py`, `setup.py`), and 4 GitHub Actions workflows (`ci.yml`, `editor-ci.yml`, `release.yml`, `setup.yml`).
 
 ## 8. Planned vs. Out of Scope by Design
 
-| Area | Current Status (`0.2.0`) | Direction |
+| Area | Current Status (`0.3.0`) | Direction |
 |---|---|---|
 | **Desktop Editor** | **Supported** in `editor/` (built on public SDK) | Ongoing feature & platform expansion (see [Roadmap](../ROADMAP.md)) |
 | **Networking (Transport & Replication)** | **Not built in yet** (headless server runtime & `examples/dedicated_server` exist today) | **Planned** for a future release |

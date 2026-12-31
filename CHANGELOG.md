@@ -6,9 +6,11 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-31
+
 ### Added
 
-- `install.ps1`, `install.sh` and `scripts/setup.py` set up Windows and Linux with one command: tools, SDK and editor, or with `--release` a published SDK and the compiler it needs. The SDK gets a `toolchain.cmake` for projects that use it. On Windows the editor gets a Start menu shortcut.
+- `install.ps1`, `install.sh` and `scripts/setup.py` set up Windows and Linux with one command: tools, SDK and editor, or with `--release` a published SDK and the compiler it needs. The SDK gets a `toolchain.cmake` for projects that use it. On Windows the editor gets a Start menu shortcut, unless `--no-path` is given. The setup ends with the commands that copy, build and run a first game.
 - `find_package(Mosaic)` warns when a project uses another compiler than the SDK was built with.
 - `templates/mosaic-game`, a small windowed 3D game to copy, and the CMake function `mosaic_add_game_content`, which places a game's content next to the program and makes `cmake --install` write a folder that runs without the SDK. With a shared SDK on Windows it also copies the DLLs next to the program.
 - `templates/mosaic-game` has a pause menu for display, language and key settings, which are kept for each player.
@@ -130,6 +132,15 @@ These still work, and will be removed in the next minor release after this one.
 - Editor: a file that another program changed is not written over without a question.
 - Editor: a project asks again before it runs build commands that have changed.
 - Editor: an SDK of the other build type is refused when configuring, and an editor with a static engine says why it loads no game code.
+
+### Migrating to 0.3.0
+
+1. In every `pack.json`, set `"host_api": "^0.3.0"`, which means `[0.3.0, 0.4.0)`. A native module with `mosaic::HostApiRange()` needs no edit, only a rebuild against the 0.3.0 SDK.
+2. Ask for `find_package(Mosaic 0.3)`, and set `CMAKE_BUILD_TYPE` to the kind of build that the SDK is.
+3. Use or pass on every `VoidResult`; the compiler names the places.
+4. Name shaders without `.spv`, and rename the `*_spv` descriptor fields to `*_shader`.
+5. Rename `Forward3DConfig::enable_water`, `enable_decals`, `enable_outlines` and `enable_particles_3d` to `water`, `decals`, `outlines` and `particles_3d`.
+6. Replace what is listed under Removed. What is listed under Deprecated still compiles, with a warning that names the replacement.
 
 ## [0.2.0] - 2026-12-27
 

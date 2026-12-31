@@ -879,7 +879,7 @@ TEST_CASE("game build: a project compiles its library and the editor loads it" *
   Write(editor.dir / "CMakeLists.txt",
         "cmake_minimum_required(VERSION 3.25)\n"
         "project(game CXX)\n"
-        "find_package(Mosaic 0.2 CONFIG REQUIRED COMPONENTS app ecs modules serialize)\n"
+        "find_package(Mosaic 0.3 CONFIG REQUIRED COMPONENTS app ecs modules serialize)\n"
         "add_library(game MODULE \"" EDITOR_TEST_GAME_SOURCE "\")\n"
         "set_target_properties(game PROPERTIES PREFIX \"\" SUFFIX .dll)\n"
         "target_compile_features(game PRIVATE cxx_std_23)\n"

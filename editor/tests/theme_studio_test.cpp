@@ -220,7 +220,7 @@ TEST_CASE("files that are no themes are refused") {
   ThemeLibrary library(content.assets, Utf8(files / "theme_mods"));
   std::ofstream(files / "text.zip") << "not a zip";
   CHECK_FALSE(library.Add(Utf8(files / "text.zip")));
-  const std::string manifest = R"({"id": "x.y", "version": "1.0.0", "host_api": "^0.2.0"})";
+  const std::string manifest = R"({"id": "x.y", "version": "1.0.0", "host_api": "^0.3.0"})";
   const ZipEntryInput entries[] = {
       {.path = "pack.json", .data = std::vector<u8>(manifest.begin(), manifest.end())}};
   Require(WriteZipArchive(Utf8(files / "empty.zip"), entries));

@@ -31,7 +31,7 @@ constexpr std::string_view kExtension = ".json";
   JsonValue manifest = JsonValue::Object();
   (void)manifest.Set("id", JsonValue(std::string_view(std::format("theme.{}", theme_id))));
   (void)manifest.Set("version", JsonValue("1.0.0"));
-  (void)manifest.Set("host_api", JsonValue("^0.2.0"));
+  (void)manifest.Set("host_api", JsonValue("^0.3.0"));
   (void)manifest.Set("load_order", JsonValue(20));
   (void)manifest.Set("deps", std::move(deps));
   return manifest.Dump(2) + "\n";

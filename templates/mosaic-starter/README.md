@@ -1,6 +1,6 @@
 # Mosaic Starter
 
-Minimal external project consuming **Mosaic** via `find_package(Mosaic 0.2 CONFIG REQUIRED COMPONENTS app assets)`.
+Minimal external project consuming **Mosaic** via `find_package(Mosaic 0.3 CONFIG REQUIRED COMPONENTS app assets)`.
 
 ## Quickstart
 
