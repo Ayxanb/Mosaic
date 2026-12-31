@@ -288,6 +288,25 @@ struct Table {
   return true;
 }
 
+/* Whether a component that passed CheckOutline keeps to 16-bit coordinates once `matrix` has placed
+   it. The library computes the same and converts the result without a check. */
+[[nodiscard]] inline bool FitsPlaced(const stbtt_fontinfo &info, int glyph,
+                                     const f32 (&matrix)[6]) {
+  stbtt_vertex *vertices = nullptr;
+  const int count = stbtt_GetGlyphShape(&info, glyph, &vertices);
+  const f32 scale_x = std::sqrt(matrix[0] * matrix[0] + matrix[1] * matrix[1]);
+  const f32 scale_y = std::sqrt(matrix[2] * matrix[2] + matrix[3] * matrix[3]);
+  const auto fits = [&](f32 x, f32 y) {
+    return std::abs(scale_x * (matrix[0] * x + matrix[2] * y + matrix[4])) <= 32767.0f &&
+           std::abs(scale_y * (matrix[1] * x + matrix[3] * y + matrix[5])) <= 32767.0f;
+  };
+  bool all_fit = true;
+  for (int i = 0; i < count && all_fit; ++i)
+    all_fit = fits(vertices[i].x, vertices[i].y) && fits(vertices[i].cx, vertices[i].cy);
+  stbtt_FreeShape(&info, vertices);
+  return all_fit;
+}
+
 [[nodiscard]] inline bool CheckOutline(const stbtt_fontinfo &info, size_t font_size, int glyph,
                                        u32 depth, u32 &cost) {
   if (glyph >= info.numGlyphs || info.indexToLocFormat >= 2)
@@ -339,17 +358,30 @@ struct Table {
     if (++cost > kMaxGlyphCost)
       return false;
     flags = U16(data, at);
-    if (!CheckOutline(info, font_size, static_cast<int>(U16(data, at + 2u)), depth + 1u, cost))
+    const int component = static_cast<int>(U16(data, at + 2u));
+    if (!CheckOutline(info, font_size, component, depth + 1u, cost))
       return false;
     at += 4u;
-    if ((flags & 2u) != 0u) /* offsets, as words or bytes */
-      at += (flags & 1u) != 0u ? 4u : 2u;
-    if ((flags & 8u) != 0u) /* one scale, two scales or a matrix */
+    f32 matrix[6] = {1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+    const auto next_word = [&] {
       at += 2u;
-    else if ((flags & 64u) != 0u)
-      at += 4u;
-    else if ((flags & 128u) != 0u)
-      at += 8u;
+      return static_cast<f32>(static_cast<i16>(U16(data, at - 2u)));
+    };
+    if ((flags & 2u) != 0u) { /* offsets, as words or bytes */
+      for (f32 *offset : {&matrix[4], &matrix[5]})
+        *offset = (flags & 1u) != 0u ? next_word() : static_cast<f32>(static_cast<i8>(data[at++]));
+    }
+    if ((flags & 8u) != 0u) { /* one scale, two scales or a matrix */
+      matrix[0] = matrix[3] = next_word() / 16384.0f;
+    } else if ((flags & 64u) != 0u) {
+      matrix[0] = next_word() / 16384.0f;
+      matrix[3] = next_word() / 16384.0f;
+    } else if ((flags & 128u) != 0u) {
+      for (size_t i = 0u; i < 4u; ++i)
+        matrix[i] = next_word() / 16384.0f;
+    }
+    if (!FitsPlaced(info, component, matrix))
+      return false;
   } while ((flags & 32u) != 0u);
   return true;
 }

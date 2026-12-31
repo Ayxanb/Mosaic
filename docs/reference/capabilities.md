@@ -1,6 +1,6 @@
 # What Mosaic Currently Supports
 
-What Mosaic `0.3.0` implements, then what is planned and what is out of scope.
+What Mosaic `0.3.2` implements, then what is planned and what is out of scope.
 
 For module-level targets and headers, see [Module Catalog](module-catalog.md). For the design, see [Architecture](../ARCHITECTURE.md) and [design rules](../MANIFESTO.md).
 
@@ -91,7 +91,7 @@ Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.3
 
 ## 8. Planned vs. Out of Scope by Design
 
-| Area | Current Status (`0.3.0`) | Direction |
+| Area | Current Status (`0.3.2`) | Direction |
 |---|---|---|
 | **Desktop Editor** | **Supported** in `editor/` (built on public SDK) | Ongoing feature & platform expansion (see [Roadmap](../ROADMAP.md)) |
 | **Networking (Transport & Replication)** | **Not built in yet** (headless server runtime & `examples/dedicated_server` exist today) | **Planned** for a future release |
