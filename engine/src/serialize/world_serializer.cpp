@@ -6,9 +6,11 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
+#include <vector>
 
 #include <mosaic/base/hash.hpp>
 #include <mosaic/base/logging.hpp>
@@ -16,6 +18,7 @@
 #include <mosaic/ecs/relations.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
 
+#include <mosaic_internal/hierarchy_links.hpp>
 #include <mosaic_internal/json_access.hpp>
 
 namespace mosaic::serialize {
@@ -34,6 +37,9 @@ constexpr u32 kMaxChunkCount = 100'000u;
 constexpr u64 kMinComponentChunkBytes = 29u;
 constexpr u32 kMaxFieldCount = 4'096u;
 constexpr u32 kMaxRelationEdges = 50'000'000u;
+/* Records share the strings and arrays of their chunk and each gets a copy. Copies may add up to
+   the size of the blob plus this. */
+constexpr u64 kMaxSharedPayloadBytes = 512ull * 1024ull * 1024ull;
 
 [[nodiscard]] bool IsFiniteVec4(const glm::vec4 &v) noexcept {
   return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) && std::isfinite(v.w);
@@ -152,6 +158,12 @@ struct ParsedRelationChunk {
   std::string stable_name;
   u32 edge_count = 0u;
   const u8 *edges_raw = nullptr;
+
+  [[nodiscard]] RelationEdgeSlot Edge(u32 index) const noexcept {
+    RelationEdgeSlot edge{};
+    std::memcpy(&edge, edges_raw + static_cast<std::size_t>(index) * sizeof(edge), sizeof(edge));
+    return edge;
+  }
 };
 
 [[nodiscard]] bool IsTagDescriptor(const ComponentTypeDesc &desc) noexcept {
@@ -249,6 +261,38 @@ ecs::Entity LoadSlotToEntity(const void *user, u32 slot) {
   if (!nul)
     return {};
   return std::string(start, static_cast<const char *>(nul));
+}
+
+/* Takes the strings and arrays that decoding `chunk` copies out of `remaining`; false when they do
+   not fit. */
+[[nodiscard]] bool ChargePayloads(const ParsedComponentChunk &chunk, u64 &remaining) {
+  const std::string_view strings(chunk.strtbl, chunk.strtbl_size);
+  for (const ParsedFieldMeta &field : chunk.fields) {
+    const auto type = static_cast<ComponentFieldType>(field.type);
+    const bool is_string = type == ComponentFieldType::String || type == ComponentFieldType::Path;
+    if ((!is_string && type != ComponentFieldType::Array) || field.stored_size < sizeof(u32) ||
+        static_cast<u64>(field.offset) + field.stored_size > chunk.stride)
+      continue;
+    for (u32 r = 0u; r < chunk.record_count; ++r) {
+      u32 at = 0u;
+      std::memcpy(&at, chunk.records + static_cast<std::size_t>(r) * chunk.stride + field.offset,
+                  sizeof(at));
+      u64 bytes = 0u;
+      if (is_string) {
+        /* A string without an end is dropped later, but costs the same search. */
+        if (at < strings.size())
+          bytes = std::min(strings.find('\0', at), strings.size()) - at;
+      } else if (static_cast<u64>(at) + sizeof(u32) <= chunk.varblob_size) {
+        u32 length = 0u;
+        std::memcpy(&length, chunk.varblob + at, sizeof(length));
+        bytes = length;
+      }
+      if (bytes > remaining)
+        return false;
+      remaining -= bytes;
+    }
+  }
+  return true;
 }
 
 /* Converts one binary record into a JSON object for SchemaMigratorRegistry
@@ -651,34 +695,36 @@ template <std::size_t N> [[nodiscard]] bool ReadFloats(const nlohmann::json &val
   if (listed != linked)
     return torn("Hierarchy child missing from its parent's list in world blob");
 
-  /* Depth below a root is bounded by the link count; exceeding it is a cycle.
-     `rooted` keeps the walk linear over the whole world. */
-  std::unordered_set<u64> rooted;
-  std::vector<u64> path;
-  for (const ecs::Entity e : entities) {
-    path.clear();
-    for (ecs::Entity at = e; at.IsValid() && !rooted.contains(EntityKey(at));) {
-      path.push_back(EntityKey(at));
-      if (path.size() > linked + 1u)
-        return torn("Cyclic hierarchy in world blob");
-      const auto *link = world.TryGetConst<ecs::HierarchyComponent>(at);
-      at = link ? link->parent : ecs::InvalidEntity;
-    }
-    rooted.insert(path.begin(), path.end());
-  }
-
-  /* Reverse order: TrySetParent pushes at the head of the child list. */
-  for (std::size_t slot = entities.size(); slot-- > 0u;) {
+  /* The links and the ChildOf edges must agree and form one acyclic hierarchy before any of them is
+     applied. */
+  std::unordered_map<u64, u32> slots;
+  slots.reserve(entities.size());
+  for (u32 slot = 0u; slot < entities.size(); ++slot)
+    slots.emplace(EntityKey(entities[slot]), slot);
+  std::vector<u32> parents(entities.size(), mosaic::detail::kNoParent);
+  for (u32 slot = 0u; slot < entities.size(); ++slot) {
     const auto *link = world.TryGetConst<ecs::HierarchyComponent>(entities[slot]);
-    const ecs::Entity parent = link ? link->parent : ecs::InvalidEntity;
-    if (parent.IsValid()) {
-      if (child_of[slot].IsValid() && child_of[slot] != parent)
-        return torn("ChildOf relation contradicts HierarchyComponent in world blob");
+    ecs::Entity parent = link ? link->parent : ecs::InvalidEntity;
+    if (!parent.IsValid())
+      parent = child_of[slot];
+    else if (child_of[slot].IsValid() && child_of[slot] != parent)
+      return torn("ChildOf relation contradicts HierarchyComponent in world blob");
+    if (parent.IsValid())
+      parents[slot] = slots.at(EntityKey(parent));
+  }
+  if (mosaic::detail::FindParentCycle(parents) != mosaic::detail::kNoParent)
+    return torn("Cyclic hierarchy in world blob");
+
+  /* Reverse order: LinkParent pushes at the head of the child list. */
+  for (std::size_t slot = entities.size(); slot-- > 0u;) {
+    if (parents[slot] == mosaic::detail::kNoParent)
+      continue;
+    const ecs::Entity parent = entities[parents[slot]];
+    const auto *link = world.TryGetConst<ecs::HierarchyComponent>(entities[slot]);
+    if (link && link->parent.IsValid())
       world.AddRelation<ecs::ChildOf>(entities[slot], parent);
-    } else if (child_of[slot].IsValid() &&
-               !world::TrySetParent(world, entities[slot], child_of[slot])) {
-      return torn("Cyclic ChildOf relation in world blob");
-    }
+    else
+      mosaic::detail::LinkParent(world, entities[slot], parent);
   }
   return {};
 }
@@ -722,6 +768,12 @@ using SlotLinks = std::map<u32, ecs::HierarchyComponent>;
 }
 
 void RollbackEntities(ecs::World &world, std::span<const ecs::Entity> entities) noexcept {
+  /* The links of a rejected blob may loop, and destroying an entity walks its siblings. All of them
+     lead to entities that go away here. */
+  for (const ecs::Entity e : entities) {
+    if (auto *link = world.TryGet<ecs::HierarchyComponent>(e))
+      *link = {};
+  }
   for (auto it = entities.rbegin(); it != entities.rend(); ++it) {
     if (world.IsValid(*it))
       world.Destroy(*it);
@@ -1215,6 +1267,13 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
   if (cursor != body.size()) {
     return std::unexpected(Error{ErrorCategory::InvalidArgument, "Trailing bytes in world blob"});
   }
+  u64 remaining_payload = blob.size() + kMaxSharedPayloadBytes;
+  for (const ParsedComponentChunk &chunk : chunks) {
+    if (!ChargePayloads(chunk, remaining_payload)) {
+      return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                   "World blob strings and arrays expand past the limit"});
+    }
+  }
 
   /* Pass 2: Spawn fresh entities and decode all registered component chunks. */
   std::vector<ecs::Entity> slot_to_entity;
@@ -1423,29 +1482,30 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
   /* Restore registered entity relations with remapped entity handles. ChildOf
      edges are held back for RestoreHierarchy. */
   std::vector<ecs::Entity> child_of(slot_to_entity.size());
+  std::vector<std::pair<ecs::RelationId, const ParsedRelationChunk *>> other_relations;
   for (const ParsedRelationChunk &rchunk : relation_chunks) {
     const RelationTypeDesc *rel = registry.FindRelation(rchunk.stable_name);
     if (!rel || rel->relation_id == ecs::kInvalidRelationId) {
       ++summary.relation_types_skipped;
       continue;
     }
+    summary.relation_edges_loaded += rchunk.edge_count;
+    ++summary.relation_types_loaded;
+    if (rel->relation_id != ecs::RelationIdFor<ecs::ChildOf>()) {
+      other_relations.emplace_back(rel->relation_id, &rchunk);
+      continue;
+    }
     for (u32 ei = 0u; ei < rchunk.edge_count; ++ei) {
-      RelationEdgeSlot edge{};
-      std::memcpy(&edge, rchunk.edges_raw + static_cast<std::size_t>(ei) * sizeof(edge),
-                  sizeof(edge));
+      const RelationEdgeSlot edge = rchunk.Edge(ei);
       const ecs::Entity target = slot_to_entity[edge.target_slot];
-      if (rel->relation_id != ecs::RelationIdFor<ecs::ChildOf>()) {
-        world.AddRelationById(rel->relation_id, slot_to_entity[edge.source_slot], target);
-      } else if (ecs::Entity &parent = child_of[edge.source_slot]; !parent.IsValid()) {
+      if (ecs::Entity &parent = child_of[edge.source_slot]; !parent.IsValid()) {
         parent = target;
       } else if (parent != target) {
         RollbackEntities(world, slot_to_entity);
         return std::unexpected(
             Error{ErrorCategory::InvalidArgument, "Entity has two parents in world blob"});
       }
-      ++summary.relation_edges_loaded;
     }
-    ++summary.relation_types_loaded;
   }
 
   /* Pass 3: Post-load invariants - ensure TransformComponent entities carry
@@ -1473,6 +1533,14 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
   if (VoidResult restored = RestoreHierarchy(world, slot_to_entity, child_of); !restored) {
     RollbackEntities(world, slot_to_entity);
     return std::unexpected(std::move(restored.error()));
+  }
+  /* Nothing below can fail, so a rejected blob never has to remove these edges one by one. */
+  for (const auto &[relation_id, rchunk] : other_relations) {
+    for (u32 ei = 0u; ei < rchunk->edge_count; ++ei) {
+      const RelationEdgeSlot edge = rchunk->Edge(ei);
+      world.AddRelationById(relation_id, slot_to_entity[edge.source_slot],
+                            slot_to_entity[edge.target_slot]);
+    }
   }
 
   if (!slot_to_entity.empty()) {

@@ -1,0 +1,1 @@
+{"executable":"code","file_args":["-g","{file}:{line}"],"project_args":["{project}"],"mosaic_sdk_dir":"/opt/sdk"}

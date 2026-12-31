@@ -1,6 +1,8 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/world_hierarchy.hpp>
 
+#include <mosaic_internal/hierarchy_links.hpp>
+
 namespace mosaic::world {
 
 namespace detail {
@@ -27,7 +29,6 @@ void SetParent(ecs::World &world, ecs::Entity child, ecs::Entity parent) {
 }
 
 bool TrySetParent(ecs::World &world, ecs::Entity child, ecs::Entity parent) {
-  EnsureHierarchyHooks(world);
   if (!world.IsValid(child) || child == parent)
     return false;
   if (parent.IsValid() && !world.IsValid(parent))
@@ -41,35 +42,7 @@ bool TrySetParent(ecs::World &world, ecs::Entity child, ecs::Entity parent) {
     ancestor = link ? link->parent : ecs::InvalidEntity;
   }
 
-  if (!world.Has<ecs::HierarchyComponent>(child))
-    world.Add<ecs::HierarchyComponent>(child);
-  if (parent.IsValid() && !world.Has<ecs::HierarchyComponent>(parent))
-    world.Add<ecs::HierarchyComponent>(parent);
-
-  /* Acquire pointers after all additions: both live in the same dense storage.
-   */
-  auto *ch = world.TryGet<ecs::HierarchyComponent>(child);
-  if (!ch)
-    return false;
-
-  if (ch->parent.IsValid()) {
-    world.RemoveRelation<ecs::ChildOf>(child, ch->parent);
-    detail::SpliceFromParent(world, child, *ch);
-    ch->next_sibling = ecs::InvalidEntity;
-  }
-
-  ch->parent = parent;
-  detail::InvalidateWorldTransform(world, child);
-  ch->next_sibling = ecs::InvalidEntity;
-
-  if (parent.IsValid()) {
-    world.AddRelation<ecs::ChildOf>(child, parent);
-    auto *ph = world.TryGet<ecs::HierarchyComponent>(parent);
-    /* Push at the head of the child list - O(1). */
-    ch->next_sibling = ph->first_child;
-    ph->first_child = child;
-  }
-  world.Hierarchy().NotifyDirty();
+  mosaic::detail::LinkParent(world, child, parent);
   return true;
 }
 
@@ -81,3 +54,37 @@ void DestroyEntity(ecs::World &world, ecs::Entity e) {
 }
 
 } /* namespace mosaic::world */
+
+namespace mosaic::detail {
+
+void LinkParent(ecs::World &world, ecs::Entity child, ecs::Entity parent) {
+  world::EnsureHierarchyHooks(world);
+  if (!world.Has<ecs::HierarchyComponent>(child))
+    world.Add<ecs::HierarchyComponent>(child);
+  if (parent.IsValid() && !world.Has<ecs::HierarchyComponent>(parent))
+    world.Add<ecs::HierarchyComponent>(parent);
+
+  /* Acquire pointers after all additions: both live in the same dense storage. */
+  auto *ch = world.TryGet<ecs::HierarchyComponent>(child);
+
+  if (ch->parent.IsValid()) {
+    world.RemoveRelation<ecs::ChildOf>(child, ch->parent);
+    world::detail::SpliceFromParent(world, child, *ch);
+    ch->next_sibling = ecs::InvalidEntity;
+  }
+
+  ch->parent = parent;
+  world::detail::InvalidateWorldTransform(world, child);
+  ch->next_sibling = ecs::InvalidEntity;
+
+  if (parent.IsValid()) {
+    world.AddRelation<ecs::ChildOf>(child, parent);
+    auto *ph = world.TryGet<ecs::HierarchyComponent>(parent);
+    /* Push at the head of the child list - O(1). */
+    ch->next_sibling = ph->first_child;
+    ph->first_child = child;
+  }
+  world.Hierarchy().NotifyDirty();
+}
+
+} /* namespace mosaic::detail */

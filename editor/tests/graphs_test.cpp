@@ -619,6 +619,43 @@ TEST_CASE("the arrangement goes from left to right without overlap") {
   CheckNoOverlap(big.asset, ArrangeGraph(big.asset));
 }
 
+TEST_CASE("a graph with very many nodes and states is arranged at once") {
+  constexpr u32 kCount = 100'000u;
+  AnimGraphAsset graph;
+  graph.nodes.resize(kCount);
+  for (u32 id = 1u; id < kCount; ++id) {
+    graph.nodes[id].kind = NodeKind::Blend;
+    graph.nodes[id].inputs = {id - 1u};
+  }
+  graph.result_node = kCount - 1u;
+  GraphNode &machine = graph.nodes[0];
+  machine.kind = NodeKind::StateMachine;
+  machine.states.resize(kCount);
+  for (u32 state = 1u; state < kCount; ++state) {
+    machine.transitions.push_back({.from = state - 1u, .to = state});
+  }
+  const GraphPlaces places = ArrangeGraph(graph);
+  CHECK(places.nodes[0].position.x < places.nodes[1].position.x);
+  CHECK(places.nodes[kCount - 2u].position.x < places.nodes[kCount - 1u].position.x);
+  CHECK(places.nodes[0].states[1].x < places.nodes[0].states[kCount - 1u].x);
+
+  graph.nodes[0].inputs = {kCount - 1u}; // a cycle, which only a file can hold
+  CHECK(ArrangeGraph(graph).nodes.size() == kCount);
+}
+
+TEST_CASE("a file places a limited number of texture nodes") {
+  std::string text = R"({"schema_version": 1, "textures": [)";
+  for (u32 i = 0u; i < 50'000u; ++i) {
+    text += (i > 0u ? "," : "") + std::string(R"({"path": ")") + std::to_string(i) +
+            R"(.png", "position": [1, 2]})";
+  }
+  MaterialContent content;
+  content.asset.albedo_map = "albedo.png";
+  Require(ReadMaterialPlaces(Require(JsonValue::Parse(text + "]}")).View(), content));
+  REQUIRE(content.textures.size() == 1025u);
+  CHECK(content.textures.back().path == "albedo.png");
+}
+
 TEST_CASE("places that no longer fit are arranged anew") {
   GraphContent content = MakeRichGraph();
   content.places = ArrangeGraph(content.asset);

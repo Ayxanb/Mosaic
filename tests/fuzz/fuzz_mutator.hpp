@@ -5,7 +5,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace mosaic::fuzz {
@@ -82,6 +84,20 @@ inline void RunMutatedCorpus(std::uint64_t seed,
     }
     fn(std::span<const std::uint8_t>(work.data(), work.size()));
   }
+}
+
+/* RunMutatedCorpus over text seeds, on the first call only. */
+template <typename Fn>
+inline void RunTextCorpusOnce(std::uint64_t seed, std::initializer_list<std::string_view> texts,
+                              std::size_t iterations, Fn &&fn) {
+  static bool ran = false;
+  if (ran)
+    return;
+  ran = true;
+  std::vector<std::span<const std::uint8_t>> seeds;
+  for (const std::string_view text : texts)
+    seeds.emplace_back(reinterpret_cast<const std::uint8_t *>(text.data()), text.size());
+  RunMutatedCorpus(seed, seeds, 1u, iterations, fn);
 }
 
 } /* namespace mosaic::fuzz */

@@ -604,7 +604,7 @@ jobs:
     name: Linux libFuzzer (Clang, ASan)
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     env:
       BUILD_DIR: build/linux-clang-asan-ubsan
       SECONDS_PER_HARNESS: "300"
@@ -636,6 +636,7 @@ jobs:
             libxkbcommon-dev \
             libdrm-dev \
             libgbm-dev \
+            libdbus-1-dev \
             pkg-config
 
       - name: Configure with libFuzzer
@@ -643,7 +644,7 @@ jobs:
           cmake --preset linux-clang-asan-ubsan -DMOSAIC_BUILD_LIBFUZZERS=ON
           -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
 
-      - name: Build and run every harness
+      - name: Build the engine's harnesses
         run: |
           set -u
           targets=$(ninja -C "$BUILD_DIR" -t targets all |
@@ -653,22 +654,51 @@ jobs:
             exit 1
           fi
           cmake --build "$BUILD_DIR" --parallel 3 --target $targets
-          status=0
-          for target in $targets; do
-            seed_name="${target#mosaic_fuzz_}"
-            seed_dir="tests/fuzz/corpus/$seed_name"
-            corpus_args=("build/fuzz/corpus/$target")
+
+      - name: Build the editor's harnesses
+        env:
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          cmake --build "$BUILD_DIR" --parallel 3 --target engine/all tools/all
+          python3 scripts/install_sdk.py --preset linux-clang-asan-ubsan --prefix sdk
+          slang=$(PYTHONPATH=scripts python3 -c \
+            'import setup; print(setup.install_download(setup.SLANG) / "bin")' | tail -n 1)
+          export PATH="$slang:$PATH"
+          cd editor
+          cmake --preset linux-clang-asan-ubsan \
+            -DCMAKE_C_COMPILER=clang-19 -DCMAKE_CXX_COMPILER=clang++-19
+          cmake --build --preset linux-clang-asan-ubsan --parallel 3 --target tests/fuzz/all
+
+      - name: Run every harness
+        env:
+          LSAN_OPTIONS: suppressions=${{ github.workspace }}/tests/fuzz/lsan.supp
+        run: |
+          mkdir -p build/fuzz/artifacts build/fuzz/logs
+          fuzz_one() {
+            name=$(basename "$1")
+            case "$name" in
+              editor_fuzz_*) seed_dir="editor/tests/fuzz/corpus/${name#editor_fuzz_}" ;;
+              *) seed_dir="tests/fuzz/corpus/${name#mosaic_fuzz_}" ;;
+            esac
+            corpus_args=("build/fuzz/corpus/$name")
             if [ -d "$seed_dir" ]; then
               corpus_args+=("$seed_dir")
             fi
-            mkdir -p "build/fuzz/corpus/$target" build/fuzz/artifacts
-            echo "::group::$target"
-            "$BUILD_DIR/bin/$target" -max_total_time="$SECONDS_PER_HARNESS" -timeout=25 \
-              -rss_limit_mb=4096 -artifact_prefix="build/fuzz/artifacts/$target-" \
-              "${corpus_args[@]}" || { echo "::error::$target failed"; status=1; }
-            echo "::endgroup::"
-          done
-          exit $status
+            mkdir -p "build/fuzz/corpus/$name"
+            status=0
+            "$1" -max_total_time="$SECONDS_PER_HARNESS" -timeout=25 -rss_limit_mb=4096 \
+              -artifact_prefix="build/fuzz/artifacts/$name-" \
+              "${corpus_args[@]}" > "build/fuzz/logs/$name.log" 2>&1 || status=1
+            # One write per harness, so that the groups of parallel runs do not mix.
+            printf '::group::%s\n%s\n::endgroup::\n' "$name" "$(cat "build/fuzz/logs/$name.log")"
+            if [ "$status" -ne 0 ]; then
+              echo "::error::$name failed"
+            fi
+            return "$status"
+          }
+          export -f fuzz_one
+          ls "$BUILD_DIR"/bin/mosaic_fuzz_* editor/"$BUILD_DIR"/bin/editor_fuzz_* |
+            grep -v '_smoke$' | xargs -P 3 -I{} bash -c 'fuzz_one "$1"' _ {}
 
       - name: Upload crash artifacts
         if: failure()

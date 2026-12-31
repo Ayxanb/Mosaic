@@ -9,7 +9,8 @@ namespace {
 
 constexpr u64 kVersion = 1u;
 constexpr glm::vec2 kColumn{-280.0f, 0.0f};
-constexpr f32 kStep = 140.0f; // a texture node with its picture, and a gap
+constexpr f32 kStep = 140.0f;          // a texture node with its picture, and a gap
+constexpr size_t kMaxTextures = 1024u; // that a file places; the rest are left out
 
 [[nodiscard]] JsonValue Point(glm::vec2 position) {
   JsonValue point = JsonValue::Array();
@@ -106,7 +107,7 @@ VoidResult ReadMaterialPlaces(JsonView document, MaterialContent &content) {
     content.material = PointOf(*material, content.material);
   }
   if (const auto textures = document.Find("textures"); textures && textures->IsArray()) {
-    for (u64 i = 0u; i < textures->Size(); ++i) {
+    for (u64 i = 0u; i < textures->Size() && content.textures.size() < kMaxTextures; ++i) {
       const auto path = textures->At(i).Find("path");
       const auto position = textures->At(i).Find("position");
       const std::string_view name = path ? path->AsString().value_or("") : "";

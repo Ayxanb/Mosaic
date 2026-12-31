@@ -392,6 +392,18 @@ TEST_SUITE("GltfMeshLoader") {
     CHECK(mesh->materials[0].albedo_texture_path == "../textures/paint.tga");
     CHECK(mesh->materials[0].albedo_image.has_value());
 
+    /* Many buffers can name one file, which is then read once. */
+    WriteBytes(root / "pack" / "models" / "shared.bin", std::vector<u8>(1024u * 1024u));
+    std::string shared = glb.Json(StaticBody(R"({"mesh":0})"), "tri%20data.bin");
+    std::string more;
+    for (u32 i = 0u; i < 20'000u; ++i)
+      more += R"(,{"byteLength":16,"uri":"shared.bin"})";
+    const size_t buffers = shared.find("\"buffers\"");
+    REQUIRE(buffers != std::string::npos);
+    shared.insert(shared.find(']', buffers), more);
+    WriteBytes(root / "pack" / "models" / "shared.gltf", {shared.begin(), shared.end()});
+    CHECK(mosaic::assets::LoadMesh(assets, "models/shared.gltf").has_value());
+
     const std::string model_path = (root / "pack" / "models" / "tri.gltf").string();
     write_model("tri%20data.bin", "missing.tga");
     const auto from_file = mosaic::assets::LoadMeshFromFile(model_path);

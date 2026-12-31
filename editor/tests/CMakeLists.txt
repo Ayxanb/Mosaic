@@ -259,6 +259,8 @@ target_link_libraries(theme_studio_render_check PRIVATE
 )
 add_dependencies(theme_studio_render_check editor_shaders editor_engine_content editor_base_content)
 
+add_subdirectory(fuzz)
+
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
   add_test(NAME check_editor_layers

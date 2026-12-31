@@ -74,6 +74,16 @@
       }
     },
     {
+      "name": "linux-clang-asan-ubsan",
+      "displayName": "Linux Clang ASan+UBSan and libFuzzer",
+      "inherits": "linux-gcc14-relwithdebinfo",
+      "cacheVariables": {
+        "CMAKE_C_COMPILER": "clang",
+        "CMAKE_CXX_COMPILER": "clang++",
+        "EDITOR_BUILD_LIBFUZZERS": "ON"
+      }
+    },
+    {
       "name": "macos-clang-debug",
       "displayName": "macOS Clang Debug",
       "inherits": "base",
@@ -104,6 +114,7 @@
     { "name": "linux-gcc14-debug", "configurePreset": "linux-gcc14-debug" },
     { "name": "linux-gcc14-relwithdebinfo", "configurePreset": "linux-gcc14-relwithdebinfo" },
     { "name": "linux-gcc14-release", "configurePreset": "linux-gcc14-release" },
+    { "name": "linux-clang-asan-ubsan", "configurePreset": "linux-clang-asan-ubsan" },
     { "name": "macos-clang-debug", "configurePreset": "macos-clang-debug" },
     { "name": "macos-clang-release", "configurePreset": "macos-clang-release" }
   ],
