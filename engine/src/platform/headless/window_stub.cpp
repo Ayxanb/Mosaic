@@ -55,6 +55,7 @@ void Minimize(WindowHandle) {}
 void Maximize(WindowHandle) {}
 void Restore(WindowHandle) {}
 bool IsMaximized(WindowHandle) { return false; }
+bool ShowError(std::string_view, std::string_view) { return false; }
 
 } /* namespace mosaic::window */
 

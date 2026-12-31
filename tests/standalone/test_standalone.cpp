@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -13,12 +14,15 @@
 #include <mosaic/assets/assets.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/ecs_runtime.hpp>
+#include <mosaic/platform/filesystem.hpp>
 #include <mosaic/standalone/standalone.hpp>
 #include <mosaic/ui/app_view.hpp>
 
 using namespace mosaic;
 
 namespace {
+
+constexpr const char *kTitle = "mosaic_standalone_test";
 
 /* What the modules of the test saw; hooks of a module are plain functions. */
 struct Seen {
@@ -30,6 +34,9 @@ struct Seen {
   bool services = false;
   std::string value{};
   f32 height = 0.0f;
+  standalone::Settings settings{};
+  /* Set by a test for the module to choose. */
+  std::optional<standalone::Settings> choice{};
 };
 Seen seen;
 
@@ -65,6 +72,10 @@ struct CountSystem final : ecs::System {
             seen.engine_first = seen.engine == 1;
             auto *runtime = app.Query<ecs::EcsRuntime>();
             auto *assets = app.Query<Assets>();
+            auto *settings = app.Query<standalone::Settings>();
+            REQUIRE(settings != nullptr);
+            seen.settings = *settings;
+            *settings = seen.choice.value_or(*settings);
             seen.services = runtime != nullptr && assets != nullptr && app.Query<ui::AppView>();
             if (assets != nullptr) {
               if (const auto bytes = assets->ReadBytes("assets/value.txt")) {
@@ -88,6 +99,7 @@ struct Rig {
   Rig() {
     seen = {};
     const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    std::filesystem::remove(SettingsFile());
     root = std::filesystem::temp_directory_path() / ("mosaic_standalone_" + std::to_string(stamp));
     Write("project/pack.json", R"({"id": "harbor", "version": "1.0.0"})");
     Write("project/assets/value.txt", "one");
@@ -99,6 +111,11 @@ struct Rig {
   ~Rig() {
     std::error_code ignored;
     std::filesystem::remove_all(root, ignored);
+    std::filesystem::remove(SettingsFile(), ignored);
+  }
+
+  [[nodiscard]] static std::filesystem::path SettingsFile() {
+    return std::filesystem::path(platform::fs::UserDataDir(kTitle)) / "settings.json";
   }
 
   void Write(const std::string &name, std::string_view text) const {
@@ -110,11 +127,12 @@ struct Rig {
     const auto content = root.u8string();
     const std::array<const char *, 6> argv{"test", "--headless",     "--max-frames",
                                            "4",    "--target-fps=0", extra};
-    return standalone::Run({.title = "mosaic_standalone_test",
+    return standalone::Run({.title = kTitle,
                             .content_directory = std::string(content.begin(), content.end()),
                             .startup_scene = std::move(scene),
                             .engine_modules = engine,
-                            .modules = project},
+                            .modules = project,
+                            .settings = {.fullscreen = true}},
                            static_cast<int>(argv.size()), argv.data());
   }
 };
@@ -162,4 +180,24 @@ TEST_CASE("standalone: what is missing ends the program with an error") {
   CHECK(seen.stopped == seen.project);
   std::filesystem::remove(rig.root / "project/pack.json");
   CHECK(rig.Run("") == 1);
+}
+
+TEST_CASE("standalone: what the player chooses is kept for the next start") {
+  const Rig rig;
+  CHECK(rig.Run("") == 0);
+  CHECK(seen.settings == standalone::Settings{.fullscreen = true});
+  CHECK_FALSE(std::filesystem::exists(Rig::SettingsFile()));
+
+  constexpr standalone::Settings kChoice{.fullscreen = false, .vsync = false};
+  seen.choice = kChoice;
+  CHECK(rig.Run("") == 0);
+  seen.choice.reset();
+  CHECK(rig.Run("") == 0);
+  CHECK(seen.settings == kChoice);
+  CHECK(rig.Run("", "--screenshot=unused.png") == 0);
+  CHECK(seen.settings == standalone::Settings{.fullscreen = true});
+
+  std::ofstream(Rig::SettingsFile(), std::ios::binary) << "{";
+  CHECK(rig.Run("") == 0);
+  CHECK(seen.settings == standalone::Settings{.fullscreen = true});
 }
