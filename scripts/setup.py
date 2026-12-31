@@ -384,7 +384,7 @@ def save_user_path(directories: list[Path]) -> None:
 
     # HWND_BROADCAST, WM_SETTINGCHANGE, SMTO_ABORTIFHUNG: running programs read the PATH again.
     ctypes.windll.user32.SendMessageTimeoutW(0xFFFF, 0x1A, 0, "Environment", 2, 5000, None)
-    say("Added to your PATH: " + ", ".join(map(str, directories)))
+    say("Added to the PATH of new terminals: " + ", ".join(map(str, directories)))
     # Windows puts the PATH of the computer before that of the user.
     machine_key = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
     with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, machine_key) as key:
@@ -392,7 +392,50 @@ def save_user_path(directories: list[Path]) -> None:
     for tool in TOOLS:
         if first := shutil.which(tool.program, path=machine):
             if tool.version(first) < tool.minimum:
-                say(f"New terminals will still find {first} first, which Mosaic cannot use.")
+                say(older_tool_note(tool, first))
+
+
+def older_tool_note(tool: Tool, first: str) -> str:
+    """What an older program that Windows finds before the one of Mosaic means for the user."""
+    if tool is SLANGC:
+        # CMake takes only its own version, whatever is on PATH.
+        return f"You also have an older slangc, {first}. That is fine: Mosaic builds with its own copy."
+    return (
+        f"New terminals find {first} first, which is too old for Mosaic. "
+        "Update it, or take it off the PATH of the computer."
+    )
+
+
+def has_other_python(path: str) -> bool:
+    """True when PATH has a Python that is neither Mosaic's nor the link to the Microsoft Store."""
+    for entry in filter(None, path.split(os.pathsep)):
+        directory = Path(entry)
+        if directory.name.lower() == "windowsapps" or directory.is_relative_to(home()):
+            continue
+        if (directory / f"python{EXE}").is_file():
+            return True
+    return False
+
+
+def create_shortcut(program: Path, link: Path) -> bool:
+    """Make a Windows shortcut that starts a program in its own directory."""
+    link.parent.mkdir(parents=True, exist_ok=True)
+    script = (
+        "$ErrorActionPreference = 'Stop'; "
+        "$link = (New-Object -ComObject WScript.Shell).CreateShortcut($env:MOSAIC_LINK); "
+        "$link.TargetPath = $env:MOSAIC_PROGRAM; "
+        "$link.WorkingDirectory = Split-Path $env:MOSAIC_PROGRAM; "
+        "$link.Save()"
+    )
+    try:
+        done = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+            env={**os.environ, "MOSAIC_LINK": str(link), "MOSAIC_PROGRAM": str(program)},
+            capture_output=True, timeout=60, check=False,
+        )  # fmt: skip
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return done.returncode == 0 and link.is_file()
 
 
 def link_program(program: Path, directory: Path) -> None:
@@ -417,7 +460,12 @@ def install_tools(exact: tuple[int, ...] = (), save_path: bool = True) -> dict[s
     for tool in TOOLS:
         wanted = exact if tool is COMPILER else ()
         present = shutil.which(tool.program)
-        usable = bool(present) and tool.version(present) >= tool.minimum
+        # install.ps1 puts its git on the PATH of this process only, so Mosaic's own do not count.
+        usable = (
+            bool(present)
+            and not Path(present).is_relative_to(home())
+            and tool.version(present) >= tool.minimum
+        )
         found = tool.find(wanted)
         if not found and tool.download:
             install_download(tool.download)
@@ -426,11 +474,14 @@ def install_tools(exact: tuple[int, ...] = (), save_path: bool = True) -> dict[s
             need = f"exactly {dotted(wanted)}" if wanted else f"{dotted(tool.minimum)} or newer"
             raise SetupError(f"{tool.program} {need} was not found; install it and run this again")
         programs[tool.program] = found[0]
-        if tool.download and found[0].is_relative_to(home()):
+        if found[0].is_relative_to(home()):
             own.append(found[0].parent)
             # A published SDK may need another compiler than the usable one that is there already.
             if not usable:
                 saved.append(found[0].parent)
+    python = Path(sys.executable)
+    if WINDOWS and python.is_relative_to(home()) and not has_other_python(os.environ.get("PATH", "")):
+        saved.append(python.parent)
     vulkan = find_vulkan()
     if not vulkan:
         install_download(VULKAN_HEADERS)
@@ -556,7 +607,7 @@ def finish_sdk(sdk: Path, programs: dict[str, Path], build_type: str, templates:
     return toolchain
 
 
-def build_from_source(programs: dict[str, Path], jobs: int) -> None:
+def build_from_source(programs: dict[str, Path], jobs: int, shortcut: bool) -> None:
     check_space(ROOT)
     say("Building the engine. The first time takes a while.")
     build_engine(SDK_PRESET, jobs)
@@ -568,17 +619,44 @@ def build_from_source(programs: dict[str, Path], jobs: int) -> None:
     toolchain = finish_sdk(sdk, programs, "Debug", ROOT / "templates")
     say("Building the editor.")
     configure_and_build(ROOT / "editor", EDITOR_PRESET, jobs)
+    editor = ROOT / "editor/build" / EDITOR_PRESET / "bin" / f"mosaic_editor{EXE}"
+    in_menu = False
+    if WINDOWS and shortcut:
+        menu = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs"
+        in_menu = create_shortcut(editor, menu / "Mosaic Editor.lnk")
+        if not in_menu:
+            say("The Start menu shortcut of the editor could not be made.")
     say()
     say("Mosaic is ready.")
-    say(f"  Editor     {ROOT / 'editor/build' / EDITOR_PRESET / 'bin' / f'mosaic_editor{EXE}'}")
-    say(f"  SDK        {sdk}")
+    if in_menu:
+        say('  Editor  "Mosaic Editor" in the Start menu, or')
+        say(f"          {editor}")
+    else:
+        say(f"  Editor  {editor}")
+    say(f"  SDK     {sdk}")
     show_next_step(toolchain, ROOT / "templates")
 
 
+def next_step(toolchain: Path, templates: Path) -> list[str]:
+    """The commands that copy a template, build it and run it."""
+    # Releases up to 0.2.0 have only the starter, which opens no window.
+    name = "mosaic-game" if (templates / "mosaic-game").is_dir() else "mosaic-starter"
+    program = name.replace("-", "_")
+    copy = "Copy-Item -Recurse" if WINDOWS else "cp -r"
+    return [
+        f'{copy} "{templates / name}" "$HOME/my-game"',
+        'cd "$HOME/my-game"',
+        f'cmake -S . -B build -G Ninja "-DCMAKE_TOOLCHAIN_FILE={toolchain.as_posix()}"',
+        "cmake --build build",
+        f"./build/{program}{EXE}",
+    ]
+
+
 def show_next_step(toolchain: Path, templates: Path) -> None:
-    say(f"  Your game  copy {templates / 'mosaic-starter'}, then in the copy:")
-    say(f'             cmake -S . -B build -G Ninja "-DCMAKE_TOOLCHAIN_FILE={toolchain.as_posix()}"')
-    say("             cmake --build build")
+    say()
+    say(f"To make and run your first game, open a new {'PowerShell window' if WINDOWS else 'terminal'}:")
+    for command in next_step(toolchain, templates):
+        say(f"  {command}")
 
 
 # Published SDKs
@@ -681,7 +759,9 @@ def main() -> int:
     )
     parser.add_argument("--jobs", type=int, help="compile this many files at once")
     parser.add_argument(
-        "--no-path", action="store_true", help="leave your PATH and ~/.local/bin as they are"
+        "--no-path",
+        action="store_true",
+        help="leave your PATH, Start menu and ~/.local/bin as they are",
     )
     args = parser.parse_args()
     try:
@@ -703,7 +783,7 @@ def main() -> int:
             build_engine(args.preset, jobs)
             say(f"The programs are in {ROOT / 'build' / args.preset / 'bin'}")
         else:
-            build_from_source(programs, jobs)
+            build_from_source(programs, jobs, shortcut=not args.no_path)
     except KeyboardInterrupt:
         say("\nStopped. Run the same command again to go on.")
         return 130
