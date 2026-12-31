@@ -1,9 +1,14 @@
 #include <mosaic/animation/anim_graph.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <format>
+#include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
+
+#include "graph_order.hpp"
 
 namespace mosaic::animation {
 
@@ -14,9 +19,32 @@ namespace mosaic::animation {
 
 namespace {
 
+/* Names come from the file and end up in many messages. Cuts between UTF-8 characters. */
+[[nodiscard]] std::string_view Short(std::string_view name) {
+  constexpr size_t kMaxNameBytes = 64u;
+  if (name.size() <= kMaxNameBytes)
+    return name;
+  size_t end = kMaxNameBytes;
+  while (end > 0u && (static_cast<u8>(name[end]) & 0xC0u) == 0x80u)
+    --end;
+  return name.substr(0u, end);
+}
+
 class Report {
 public:
-  explicit Report(const AnimGraphAsset &asset) : asset_(asset) {}
+  explicit Report(const AnimGraphAsset &asset) : asset_(asset) {
+    for (const AnimVar &v : asset.variables)
+      variables_.try_emplace(v.name, &v);
+    for (const BoneMask &m : asset.masks)
+      masks_.insert(m.name);
+  }
+
+  /* The first of a name; null if undeclared. */
+  [[nodiscard]] const AnimVar *FindVar(std::string_view name) const {
+    const auto it = variables_.find(name);
+    return it != variables_.end() ? it->second : nullptr;
+  }
+  [[nodiscard]] bool HasMask(std::string_view name) const { return masks_.contains(name); }
 
   void Graph(IssueSeverity sev, std::string msg) {
     issues_.push_back({sev, U32_MAX, std::move(msg)});
@@ -26,58 +54,53 @@ public:
     const std::string &name = asset_.nodes[id].name;
     issues_.push_back({sev, id,
                        name.empty() ? std::format("node #{}: {}", id, msg)
-                                    : std::format("node '{}' (#{}): {}", name, id, msg)});
+                                    : std::format("node '{}' (#{}): {}", Short(name), id, msg)});
   }
 
   std::vector<GraphIssue> Take() { return std::move(issues_); }
 
 private:
   const AnimGraphAsset &asset_;
+  std::unordered_map<std::string_view, const AnimVar *> variables_;
+  std::unordered_set<std::string_view> masks_;
   std::vector<GraphIssue> issues_;
 };
 
-const AnimVar *FindVar(const AnimGraphAsset &asset, const std::string &name) {
-  for (const AnimVar &v : asset.variables)
-    if (v.name == name)
-      return &v;
-  return nullptr;
-}
-
 /* Warn when a non-empty variable reference is missing or not of the expected
  * type(s). */
-void CheckVarRef(Report &r, const AnimGraphAsset &asset, u32 node, const std::string &var,
-                 std::string_view role, std::initializer_list<VarType> expected) {
+void CheckVarRef(Report &r, u32 node, const std::string &var, std::string_view role,
+                 std::initializer_list<VarType> expected) {
   if (var.empty())
     return;
-  const AnimVar *v = FindVar(asset, var);
+  const AnimVar *v = r.FindVar(var);
   if (!v) {
     r.Node(IssueSeverity::Warning, node,
-           std::format("{} references undeclared variable '{}' (reads as 0)", role, var));
+           std::format("{} references undeclared variable '{}' (reads as 0)", role, Short(var)));
     return;
   }
   for (VarType t : expected)
     if (v->type == t)
       return;
   r.Node(IssueSeverity::Warning, node,
-         std::format("{} variable '{}' has the wrong type", role, var));
+         std::format("{} variable '{}' has the wrong type", role, Short(var)));
 }
 
-void CheckMaskRef(Report &r, const AnimGraphAsset &asset, u32 node, const std::string &mask,
-                  std::string_view role) {
-  if (mask.empty())
+void CheckMaskRef(Report &r, u32 node, const std::string &mask, std::string_view role) {
+  if (mask.empty() || r.HasMask(mask))
     return;
-  for (const BoneMask &m : asset.masks)
-    if (m.name == mask)
-      return;
-  r.Node(IssueSeverity::Warning, node,
-         std::format("{} references unknown bone mask '{}' (applies full-body)", role, mask));
+  r.Node(
+      IssueSeverity::Warning, node,
+      std::format("{} references unknown bone mask '{}' (applies full-body)", role, Short(mask)));
 }
 
 constexpr auto kFloatish = {VarType::Float, VarType::Int};
 
+/* Both the duplicate check here and every evaluation compare all pairs. */
+constexpr u64 kMaxSamples2D = 1024u;
+
 void CheckSource(Report &r, const AnimGraphAsset &asset, u32 id) {
   const GraphNode &n = asset.nodes[id];
-  CheckVarRef(r, asset, id, n.rate_var, "playback rate", kFloatish);
+  CheckVarRef(r, id, n.rate_var, "playback rate", kFloatish);
 
   if (n.kind == NodeKind::ClipSampler) {
     if (n.clip.empty())
@@ -92,19 +115,27 @@ void CheckSource(Report &r, const AnimGraphAsset &asset, u32 id) {
   if (n.x_var.empty())
     r.Node(IssueSeverity::Warning, id, "blend space has no X-axis variable (stuck at 0)");
   else
-    CheckVarRef(r, asset, id, n.x_var, "X axis", kFloatish);
+    CheckVarRef(r, id, n.x_var, "X axis", kFloatish);
   if (n.kind == NodeKind::BlendSpace2D) {
     if (n.y_var.empty())
       r.Node(IssueSeverity::Warning, id, "2D blend space has no Y-axis variable (stuck at 0)");
     else
-      CheckVarRef(r, asset, id, n.y_var, "Y axis", kFloatish);
+      CheckVarRef(r, id, n.y_var, "Y axis", kFloatish);
   }
-  for (u64 i = 0; i + 1 < n.samples_1d.size(); ++i)
-    for (u64 j = i + 1; j < n.samples_1d.size(); ++j)
-      if (n.samples_1d[i].threshold == n.samples_1d[j].threshold) {
-        r.Node(IssueSeverity::Warning, id, "blend space has duplicate sample thresholds");
-        return;
-      }
+  std::vector<f32> thresholds;
+  thresholds.reserve(n.samples_1d.size());
+  for (const BlendSample1D &s : n.samples_1d)
+    thresholds.push_back(s.threshold);
+  std::ranges::sort(thresholds);
+  if (std::ranges::adjacent_find(thresholds) != thresholds.end()) {
+    r.Node(IssueSeverity::Warning, id, "blend space has duplicate sample thresholds");
+    return;
+  }
+  if (n.samples_2d.size() > kMaxSamples2D) {
+    r.Node(IssueSeverity::Error, id,
+           std::format("2D blend space has more than {} samples", kMaxSamples2D));
+    return;
+  }
   if (n.kind == NodeKind::BlendSpace2D && n.samples_2d.size() >= 2) {
     constexpr f32 kEps = 1.0e-5f;
     for (u64 i = 0; i + 1 < n.samples_2d.size(); ++i) {
@@ -142,34 +173,30 @@ void CheckSource(Report &r, const AnimGraphAsset &asset, u32 id) {
   }
 }
 
-void CheckCondition(Report &r, const AnimGraphAsset &asset, u32 id, const Condition &c) {
+void CheckCondition(Report &r, u32 id, const Condition &c) {
   if (c.var.empty()) {
     r.Node(IssueSeverity::Warning, id, "transition condition has no variable (never fires)");
     return;
   }
   switch (c.op) {
   case Compare::TriggerSet:
-    CheckVarRef(r, asset, id, c.var, "trigger condition", {VarType::Trigger});
+    CheckVarRef(r, id, c.var, "trigger condition", {VarType::Trigger});
     break;
   case Compare::IsTrue:
   case Compare::IsFalse:
-    CheckVarRef(r, asset, id, c.var, "bool condition", {VarType::Bool});
+    CheckVarRef(r, id, c.var, "bool condition", {VarType::Bool});
     break;
   default:
-    CheckVarRef(r, asset, id, c.var, "condition", kFloatish);
+    CheckVarRef(r, id, c.var, "condition", kFloatish);
     break;
   }
 }
 
-struct SubGraphCache {
-  std::unordered_map<const AnimGraphAsset *, std::vector<GraphIssue>> results;
-  std::unordered_set<const AnimGraphAsset *> visiting;
-  u32 depth = 0u;
-};
+std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, u32 depth);
 
-std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphCache *cache);
-
-void CheckStateMachine(Report &r, const AnimGraphAsset &asset, u32 id, SubGraphCache *cache) {
+/* `reported` marks the sub-graphs of `asset` whose issues are in the report. */
+void CheckStateMachine(Report &r, const AnimGraphAsset &asset, u32 id, u32 depth,
+                       std::vector<u8> &reported) {
   const GraphNode &n = asset.nodes[id];
   const u32 nstates = static_cast<u32>(n.states.size());
 
@@ -203,60 +230,50 @@ void CheckStateMachine(Report &r, const AnimGraphAsset &asset, u32 id, SubGraphC
              std::format("transition #{} ({} -> {}) has no conditions and no "
                          "exit time - it "
                          "fires immediately",
-                         t, any ? std::string("Any") : n.states[tr.from].name,
-                         n.states[tr.to].name));
+                         t, any ? "Any" : Short(n.states[tr.from].name),
+                         Short(n.states[tr.to].name)));
     for (const Condition &c : tr.conditions)
-      CheckCondition(r, asset, id, c);
+      CheckCondition(r, id, c);
   }
   for (u32 s = 0; s < nstates; ++s)
     if (!entered[s])
       r.Node(IssueSeverity::Warning, id,
-             std::format("state '{}' is unreachable (no transition enters it)", n.states[s].name));
+             std::format("state '{}' is unreachable (no transition enters it)",
+                         Short(n.states[s].name)));
 
   /* Recurse into nested sub-state-machines. Compile validates the flattened
      graph, but the host validates the authoring asset directly, so surface
-     sub-SM issues on the owning SM node. */
+     sub-SM issues on the owning SM node. States can share a sub-graph; its issues
+     go to the first one only, or they would multiply at every level. */
   for (u32 s = 0; s < nstates; ++s) {
     const u32 sub_idx = n.states[s].sub_graph_index;
     if (sub_idx == U32_MAX)
       continue;
     if (sub_idx >= asset.sub_graphs.size()) {
       r.Node(IssueSeverity::Error, id,
-             std::format("state '{}' references out-of-range sub-graph #{}", n.states[s].name,
-                         sub_idx));
+             std::format("state '{}' references out-of-range sub-graph #{}",
+                         Short(n.states[s].name), sub_idx));
       continue;
     }
-    if (cache && cache->depth >= 32u) {
+    if (reported[sub_idx] != 0u)
+      continue;
+    reported[sub_idx] = 1u;
+    if (depth >= 32u) {
       r.Node(IssueSeverity::Error, id, "sub-state-machine nesting exceeds maximum depth (32)");
       continue;
     }
-    std::vector<GraphIssue> sub_issues;
-    if (cache) {
-      const AnimGraphAsset *sub_ptr = &asset.sub_graphs[sub_idx];
-      if (const auto it = cache->results.find(sub_ptr); it != cache->results.end()) {
-        sub_issues = it->second;
-      } else if (!cache->visiting.contains(sub_ptr)) {
-        cache->visiting.insert(sub_ptr);
-        ++cache->depth;
-        sub_issues = ValidateGraphImpl(*sub_ptr, cache);
-        --cache->depth;
-        cache->visiting.erase(sub_ptr);
-        cache->results.emplace(sub_ptr, sub_issues);
-      }
-    } else {
-      sub_issues = ValidateGraphImpl(asset.sub_graphs[sub_idx], nullptr);
-    }
-    for (const GraphIssue &sub : sub_issues)
-      r.Node(sub.severity, id,
-             std::format("sub-state-machine of state '{}': {}", n.states[s].name, sub.message));
+    for (const GraphIssue &sub : ValidateGraphImpl(asset.sub_graphs[sub_idx], depth + 1u))
+      r.Node(
+          sub.severity, id,
+          std::format("sub-state-machine of state '{}': {}", Short(n.states[s].name), sub.message));
   }
 }
 
 void CheckIK(Report &r, const AnimGraphAsset &asset, u32 id) {
   const GraphNode &n = asset.nodes[id];
-  CheckVarRef(r, asset, id, n.weight_var, "IK weight", kFloatish);
-  CheckVarRef(r, asset, id, n.target_var, "IK target", {VarType::Vec3});
-  CheckVarRef(r, asset, id, n.pole_var, "IK pole", {VarType::Vec3});
+  CheckVarRef(r, id, n.weight_var, "IK weight", kFloatish);
+  CheckVarRef(r, id, n.target_var, "IK target", {VarType::Vec3});
+  CheckVarRef(r, id, n.pole_var, "IK pole", {VarType::Vec3});
 
   const auto require_joints = [&](std::initializer_list<const std::string *> joints,
                                   std::string_view what) {
@@ -290,14 +307,14 @@ void CheckIK(Report &r, const AnimGraphAsset &asset, u32 id) {
   case NodeKind::FootIK:
     require_joints({&n.joint_a, &n.joint_b, &n.joint_c, &n.joint_a2, &n.joint_b2, &n.joint_c2},
                    "FootIK leg");
-    CheckVarRef(r, asset, id, n.target_var2, "right-foot target", {VarType::Vec3});
+    CheckVarRef(r, id, n.target_var2, "right-foot target", {VarType::Vec3});
     break;
   default:
     break;
   }
 }
 
-std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphCache *cache) {
+std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, u32 depth) {
   Report r(asset);
   const u32 n = static_cast<u32>(asset.nodes.size());
 
@@ -313,17 +330,17 @@ std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphC
     r.Graph(IssueSeverity::Error, "result node id does not point at a Result node");
 
   {
-    std::unordered_set<std::string> seen;
+    std::unordered_set<std::string_view> seen;
     for (const AnimVar &v : asset.variables) {
       if (v.name.empty())
         r.Graph(IssueSeverity::Warning, "a graph variable has no name");
       else if (!seen.insert(v.name).second)
-        r.Graph(IssueSeverity::Error, std::format("duplicate variable name '{}'", v.name));
+        r.Graph(IssueSeverity::Error, std::format("duplicate variable name '{}'", Short(v.name)));
     }
     seen.clear();
     for (const BoneMask &m : asset.masks)
       if (!m.name.empty() && !seen.insert(m.name).second)
-        r.Graph(IssueSeverity::Error, std::format("duplicate bone mask name '{}'", m.name));
+        r.Graph(IssueSeverity::Error, std::format("duplicate bone mask name '{}'", Short(m.name)));
   }
 
   bool inputs_ok = true;
@@ -338,28 +355,13 @@ std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphC
      are legal - kept but never evaluated - so flag them as warnings, and detect
      cycles on the way. */
   if (inputs_ok) {
-    enum : u8 { kWhite, kGray, kBlack };
-    std::vector<u8> color(n, kWhite);
-    bool cycle = false;
-    auto dfs = [&](auto &&self, u32 u) -> void {
-      color[u] = kGray;
-      for (u32 child : asset.nodes[u].inputs) {
-        if (color[child] == kGray)
-          cycle = true;
-        else if (color[child] == kWhite)
-          self(self, child);
-        if (cycle)
-          return;
-      }
-      color[u] = kBlack;
-    };
+    DepthFirstOrder walk(asset.nodes);
+    bool cycle = !walk.Visit(asset.result_node);
     std::vector<u8> reachable(n, 0);
-    dfs(dfs, asset.result_node);
     for (u32 id = 0; id < n; ++id)
-      reachable[id] = color[id] != kWhite;
+      reachable[id] = walk.Visited(id) ? 1u : 0u;
     for (u32 id = 0; id < n && !cycle; ++id)
-      if (color[id] == kWhite)
-        dfs(dfs, id);
+      cycle = !walk.Visit(id);
     if (cycle)
       r.Graph(IssueSeverity::Error, "graph contains a cycle");
     else
@@ -368,6 +370,7 @@ std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphC
           r.Node(IssueSeverity::Warning, id, "not connected to the Result node (never evaluated)");
   }
 
+  std::vector<u8> reported(asset.sub_graphs.size(), 0u);
   for (u32 id = 0; id < n; ++id) {
     const GraphNode &node = asset.nodes[id];
     switch (node.kind) {
@@ -386,10 +389,10 @@ std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphC
       if (node.weight_var.empty())
         r.Node(IssueSeverity::Warning, id, "Blend has no weight variable (stuck on input A)");
       else
-        CheckVarRef(r, asset, id, node.weight_var, "blend weight", kFloatish);
+        CheckVarRef(r, id, node.weight_var, "blend weight", kFloatish);
       break;
     case NodeKind::StateMachine:
-      CheckStateMachine(r, asset, id, cache);
+      CheckStateMachine(r, asset, id, depth, reported);
       break;
     case NodeKind::LayeredBlend:
       if (node.inputs.empty())
@@ -397,15 +400,15 @@ std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphC
       else if (node.layers.size() + 1 != node.inputs.size())
         r.Node(IssueSeverity::Warning, id, "layer count does not match overlay input count");
       for (const LayerDesc &l : node.layers) {
-        CheckMaskRef(r, asset, id, l.mask, "layer");
-        CheckVarRef(r, asset, id, l.weight_var, "layer weight", kFloatish);
+        CheckMaskRef(r, id, l.mask, "layer");
+        CheckVarRef(r, id, l.weight_var, "layer weight", kFloatish);
       }
       break;
     case NodeKind::Additive:
       if (node.inputs.size() < 2)
         r.Node(IssueSeverity::Warning, id, "Additive needs a base and an additive input");
-      CheckMaskRef(r, asset, id, node.mask, "additive");
-      CheckVarRef(r, asset, id, node.weight_var, "additive alpha", kFloatish);
+      CheckMaskRef(r, id, node.mask, "additive");
+      CheckVarRef(r, id, node.weight_var, "additive alpha", kFloatish);
       break;
     case NodeKind::TwoBoneIK:
     case NodeKind::FootIK:
@@ -424,8 +427,7 @@ std::vector<GraphIssue> ValidateGraphImpl(const AnimGraphAsset &asset, SubGraphC
 } /* namespace */
 
 std::vector<GraphIssue> ValidateGraph(const AnimGraphAsset &asset) {
-  SubGraphCache cache;
-  return ValidateGraphImpl(asset, &cache);
+  return ValidateGraphImpl(asset, 0u);
 }
 
 } /* namespace mosaic::animation */
