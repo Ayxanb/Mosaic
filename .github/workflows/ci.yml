@@ -523,22 +523,27 @@ jobs:
       - name: Install a software Vulkan driver
         shell: pwsh
         run: |
-          $dir = "$env:RUNNER_TEMP\vulkan-driver"
-          $runtime = "$env:RUNNER_TEMP\vulkan-runtime.zip"
-          $mesa = "$env:RUNNER_TEMP\mesa.7z"
-          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan-runtime-components.zip" -OutFile $runtime
-          Invoke-WebRequest -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z" -OutFile $mesa
-          if ((Get-FileHash $mesa -Algorithm SHA256).Hash -ne $env:MESA_SHA256) {
+          $installer = Get-ChildItem -Path $env:VULKAN_SDK -Recurse -Filter "VulkanRT*.exe" | Select-Object -First 1
+          if (-not $installer) {
+            throw "No Vulkan runtime installer under $env:VULKAN_SDK"
+          }
+          Write-Host "Vulkan runtime installer: $($installer.FullName)"
+          $proc = Start-Process -FilePath $installer.FullName -ArgumentList "/S" -Wait -PassThru
+          if ($proc.ExitCode -ne 0 -or -not (Test-Path "$env:SystemRoot\System32\vulkan-1.dll")) {
+            throw "The Vulkan runtime was not installed (exit code $($proc.ExitCode))"
+          }
+
+          $archive = "$env:RUNNER_TEMP\mesa.7z"
+          $dest = "$env:RUNNER_TEMP\mesa"
+          Invoke-WebRequest -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) {
             throw "The Mesa archive does not match MESA_SHA256"
           }
-          Expand-Archive -Path $runtime -DestinationPath $dir -Force
-          7z x $mesa "-o$dir" "x64\vulkan_lvp.dll" "x64\lvp_icd.x86_64.json" -y | Out-Null
+          7z x $archive "-o$dest" "x64\vulkan_lvp.dll" "x64\lvp_icd.x86_64.json" -y | Out-Null
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $loader = Get-ChildItem -Path $dir -Recurse -Filter "vulkan-1.dll" | Where-Object { $_.Directory.Name -eq "x64" }
-          Copy-Item $loader.FullName "$env:SystemRoot\System32\vulkan-1.dll" -Force
           $key = "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers"
           New-Item -Path $key -Force | Out-Null
-          New-ItemProperty -Path $key -Name "$dir\x64\lvp_icd.x86_64.json" -Value 0 -PropertyType DWord | Out-Null
+          New-ItemProperty -Path $key -Name "$dest\x64\lvp_icd.x86_64.json" -Value 0 -PropertyType DWord | Out-Null
 
       - name: Smoke run the packages
         shell: pwsh
