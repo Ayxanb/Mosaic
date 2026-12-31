@@ -99,17 +99,6 @@ public:
     return StealResult::Empty;
   }
 
-  bool Empty() const noexcept {
-    const i64 t = top_.load(std::memory_order_acquire);
-    const i64 b = bottom_.load(std::memory_order_acquire);
-    return t >= b;
-  }
-
-  void Reset() noexcept {
-    top_.store(0, std::memory_order_relaxed);
-    bottom_.store(0, std::memory_order_relaxed);
-  }
-
 private:
   static constexpr size_t kMask = Capacity - 1;
 

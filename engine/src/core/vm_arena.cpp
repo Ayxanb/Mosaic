@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <utility>
 
 #include <mosaic/platform/virtual_memory.hpp>
 
@@ -37,33 +38,18 @@ VmLinearArena::VmLinearArena(u64 capacity_bytes, u64 commit_granule, bool guard_
 
 VmLinearArena::~VmLinearArena() { Release(); }
 
-VmLinearArena::VmLinearArena(VmLinearArena &&other) noexcept
-    : base_(other.base_), capacity_(other.capacity_), reserved_(other.reserved_),
-      commit_granule_(other.commit_granule_),
-      offset_(other.offset_.load(std::memory_order_relaxed)),
-      committed_(other.committed_.load(std::memory_order_relaxed)) {
-  other.base_ = nullptr;
-  other.capacity_ = 0;
-  other.reserved_ = 0;
-  other.offset_.store(0, std::memory_order_relaxed);
-  other.committed_.store(0, std::memory_order_relaxed);
-}
-
+VmLinearArena::VmLinearArena(VmLinearArena &&other) noexcept { *this = std::move(other); }
 VmLinearArena &VmLinearArena::operator=(VmLinearArena &&other) noexcept {
   if (this == &other)
     return *this;
   Release();
-  base_ = other.base_;
-  capacity_ = other.capacity_;
-  reserved_ = other.reserved_;
+  base_ = std::exchange(other.base_, nullptr);
+  capacity_ = std::exchange(other.capacity_, 0);
+  reserved_ = std::exchange(other.reserved_, 0);
   commit_granule_ = other.commit_granule_;
-  offset_.store(other.offset_.load(std::memory_order_relaxed), std::memory_order_relaxed);
-  committed_.store(other.committed_.load(std::memory_order_relaxed), std::memory_order_relaxed);
-  other.base_ = nullptr;
-  other.capacity_ = 0;
-  other.reserved_ = 0;
-  other.offset_.store(0, std::memory_order_relaxed);
-  other.committed_.store(0, std::memory_order_relaxed);
+  offset_.store(other.offset_.exchange(0, std::memory_order_relaxed), std::memory_order_relaxed);
+  committed_.store(other.committed_.exchange(0, std::memory_order_relaxed),
+                   std::memory_order_relaxed);
   return *this;
 }
 
@@ -94,8 +80,6 @@ bool VmLinearArena::Init(u64 capacity_bytes, u64 commit_granule, bool guard_page
   capacity_ = cap;
   reserved_ = reserved;
   commit_granule_ = granule;
-  offset_.store(0, std::memory_order_relaxed);
-  committed_.store(0, std::memory_order_relaxed);
   return true;
 }
 
@@ -140,8 +124,6 @@ void *VmLinearArena::Alloc(u64 bytes, u64 align) noexcept {
     return nullptr;
   const u64 cur = offset_.load(std::memory_order_relaxed);
   const u64 base_val = reinterpret_cast<u64>(base_);
-  if (cur > U64_MAX - base_val)
-    return nullptr;
   u64 aligned_addr = 0;
   if (!CheckedAlignUp(base_val + cur, align, aligned_addr))
     return nullptr;
@@ -164,8 +146,6 @@ void *VmLinearArena::AllocConcurrent(u64 bytes, u64 align) noexcept {
   const u64 base_val = reinterpret_cast<u64>(base_);
   u64 cur = offset_.load(std::memory_order_relaxed);
   for (;;) {
-    if (cur > U64_MAX - base_val)
-      return nullptr;
     u64 aligned_addr = 0;
     if (!CheckedAlignUp(base_val + cur, align, aligned_addr))
       return nullptr;
@@ -193,11 +173,8 @@ void VmLinearArena::Reset(bool decommit) noexcept {
     std::scoped_lock lock(commit_mutex_);
     offset_.store(0, std::memory_order_release);
     const u64 cur = committed_.load(std::memory_order_relaxed);
-    if (cur > 0) {
-      if (platform::vm::Decommit(base_, cur)) {
-        committed_.store(0, std::memory_order_release);
-      }
-    }
+    if (cur > 0 && platform::vm::Decommit(base_, cur))
+      committed_.store(0, std::memory_order_release);
     return;
   }
   offset_.store(0, std::memory_order_release);
