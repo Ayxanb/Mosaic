@@ -80,6 +80,17 @@ struct DecodedModel {
   return bytes;
 }
 
+/* The texels of every mip level of an uploaded texture, without what the driver adds to them. */
+[[nodiscard]] u64 TexelBytes(const gfx::GpuTexture2D &texture,
+                             assets::TextureFormat format) noexcept {
+  u64 bytes = 0u;
+  for (u32 mip = 0u; mip < texture.mip_levels; ++mip) {
+    bytes += assets::ComputeTextureMipBytes(std::max(texture.width >> mip, 1u),
+                                            std::max(texture.height >> mip, 1u), format);
+  }
+  return bytes;
+}
+
 [[nodiscard]] Result<assets::LoadedMesh> MakeShape(std::string_view name) {
   if (name == "box") {
     return assets::MakeBoxMesh();
@@ -197,6 +208,7 @@ struct FileState {
 struct TextureEntry {
   FileState state{};
   gfx::GpuTexture2D texture{};
+  u64 bytes = 0u;
 };
 
 struct MaterialEntry {
@@ -209,6 +221,7 @@ struct ModelEntry {
   FileState state{};
   std::vector<MeshHandle> parts{};
   std::vector<u32> part_materials{};
+  u64 texture_bytes = 0u;
   std::vector<MaterialHandle> materials{};
   std::vector<gfx::GpuTexture2D> textures{};
 
@@ -366,6 +379,7 @@ struct MeshAssets::Impl {
           }
           gfx::DestroyTexture2D(device, entry.texture);
           entry.texture = texture;
+          entry.bytes = TexelBytes(texture, (*decoded)->format);
           for (auto &[path, material] : materials) {
             if (std::ranges::contains(TextureKeys(material.asset), key)) {
               ApplyMaterial(material);
@@ -416,6 +430,7 @@ struct MeshAssets::Impl {
     entry.part_materials = std::move(fresh.part_materials);
     entry.materials = std::move(fresh.materials);
     entry.textures = std::move(fresh.textures);
+    entry.texture_bytes = fresh.texture_bytes;
     for (u32 i = 0u; i < entry.parts.size(); ++i) {
       Own({.handle = entry.parts[i], .path = &path, .model = &entry, .submesh = i});
     }
@@ -501,6 +516,7 @@ struct MeshAssets::Impl {
         MOSAIC_TRY_ASSIGN(const gfx::GpuTexture2D gpu,
                           gfx::UploadDecodedTexture2D(device, uploader, encoder, *texture));
         fresh.textures.push_back(gpu);
+        fresh.texture_bytes += TexelBytes(gpu, texture->format);
         uploaded_bytes += ByteSize(*texture);
         return gpu.bindless_slot;
       };
@@ -531,6 +547,7 @@ struct MeshAssets::Impl {
     entry.part_materials.clear();
     entry.materials.clear();
     entry.textures.clear();
+    entry.texture_bytes = 0u;
   }
 
   /* Slot of a texture, 0 until it has been loaded. */
@@ -916,5 +933,31 @@ void MeshAssets::Unload(const ecs::World &world) {
 }
 
 void MeshAssets::Clear() { impl_->Clear(); }
+
+MeshAssetsMemory MeshAssets::Memory() const {
+  MeshAssetsMemory memory{};
+  const auto add_mesh = [&](MeshHandle handle) {
+    if (const GpuMesh *mesh = impl_->scene.GetMesh(handle)) {
+      ++memory.meshes;
+      memory.geometry_bytes += u64{mesh->vertex_count} * sizeof(assets::MeshVertex) +
+                               u64{mesh->index_count} * sizeof(u32);
+    }
+  };
+  for (const auto &[path, model] : impl_->models) {
+    std::ranges::for_each(model.parts, add_mesh);
+    memory.textures += static_cast<u32>(model.textures.size());
+    memory.texture_bytes += model.texture_bytes;
+  }
+  for (const auto &[source, entry] : impl_->runtime) {
+    add_mesh(entry.mesh);
+  }
+  for (const auto &[key, entry] : impl_->textures) {
+    if (entry.texture.texture) {
+      ++memory.textures;
+      memory.texture_bytes += entry.bytes;
+    }
+  }
+  return memory;
+}
 
 } // namespace mosaic::gfx_3d

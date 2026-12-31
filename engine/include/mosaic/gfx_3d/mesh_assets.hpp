@@ -84,6 +84,15 @@ struct MeshAssetsConfig {
   u32 max_concurrent_loads = 2u;
 };
 
+/// What a MeshAssets holds on the GPU. The bytes are those of the vertices, indices and texels,
+/// without the driver's alignment and padding.
+struct MeshAssetsMemory {
+  u32 meshes = 0u;
+  u32 textures = 0u;
+  u64 geometry_bytes = 0u;
+  u64 texture_bytes = 0u;
+};
+
 /// Loads what MeshAssetComponents name and binds it to their entities. Files are read and decoded
 /// on mosaic::jobsystem background jobs, each once however many entities name it, and stay loaded
 /// until Unload, Clear or destruction. Main thread only.
@@ -125,6 +134,9 @@ public:
   /// Draws a material with other values than its file has, such as while it is being edited, until
   /// Reload or Unload.
   [[nodiscard]] VoidResult SetMaterial(std::string_view path, const MaterialAsset &material);
+
+  /// Everything loaded at the moment, whether an entity is drawn with it or not.
+  [[nodiscard]] MeshAssetsMemory Memory() const;
 
   /// Releases everything no entity of the world names.
   void Unload(const ecs::World &world);
