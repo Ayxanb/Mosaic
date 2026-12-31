@@ -61,7 +61,7 @@ Two jobs run weekly, and on a manual start; a scheduled run runs only these.
 | Tracy and deterministic FP | builds and tests `linux-gcc14-debug` with `MOSAIC_ENABLE_TRACY=ON` and `MOSAIC_DETERMINISTIC_FP=ON` |
 | Benchmarks | runs `mosaic_bench` from a Release build and prints its report |
 
-`linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds, three at a time, seeded from `tests/fuzz/corpus/<name>/`, does the same with the editor's harnesses and an SDK from that build, and uploads crashing inputs as the `fuzz-artifacts` artifact.
+`linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds, three at a time, seeded from `tests/fuzz/corpus/<name>/`, does the same with the editor's harnesses and an SDK from that build. A failure names the harness and the kind of error. The input and the full log are not published, because `.github/SECURITY.md` asks for private reports: run the harness locally to find the input.
 
 CI does not run `win-mingw-profile` or `win-mingw-shared-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
 
