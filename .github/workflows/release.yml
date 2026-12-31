@@ -9,8 +9,11 @@ permissions:
 
 jobs:
   check:
-    name: Tag, VERSION and changelog agree
+    name: Tag, VERSION, changelog and CI agree
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -19,6 +22,18 @@ jobs:
         env:
           RELEASE_TAG: ${{ github.ref_name }}
         run: python3 scripts/package_sdk.py --check-release "$RELEASE_TAG" --notes build/release-notes.md
+
+      # The shipping presets build no tests, so CI must have passed on main for this commit.
+      - name: Check that CI passed for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          passed="$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs" \
+            -f head_sha="$GITHUB_SHA" -f branch=main -f event=push -f status=success --jq .total_count)"
+          if [ "$passed" -eq 0 ]; then
+            echo "::error::CI has not passed on main for $GITHUB_SHA. Run this job again when it has."
+            exit 1
+          fi
 
       - name: Upload the release notes
         uses: actions/upload-artifact@v7
