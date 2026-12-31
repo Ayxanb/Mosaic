@@ -314,6 +314,14 @@ VoidResult WriteFileAtomic(PathArg path_arg, std::span<const std::byte> data) {
     return std::unexpected(Error(ErrorCategory::IoFailure, "rename '" + Utf8(tmp) + "' -> '" +
                                                                Utf8(path) + "' failed: " + reason));
   }
+  /* Keeps the rename through a power loss. The file is already in place, so where a directory
+     cannot be synced the write still counts. */
+  const std::filesystem::path parent = path.parent_path();
+  fd = ::open(parent.empty() ? "." : parent.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd >= 0) {
+    (void)::fsync(fd);
+    ::close(fd);
+  }
   return {};
 #endif
 }
