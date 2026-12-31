@@ -11,6 +11,12 @@ endif()
 
 target_compile_features(mosaic_build_config INTERFACE cxx_std_23)
 
+# Every first-party target links mosaic_build_config, so each one gets the PCH from here.
+if(MOSAIC_PCH)
+  target_precompile_headers(mosaic_build_config INTERFACE
+    "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CXX>:${CMAKE_CURRENT_LIST_DIR}/mosaic_pch.hpp>>")
+endif()
+
 target_compile_definitions(mosaic_build_config INTERFACE
   MOSAIC_NO_EXCEPTIONS=1
   MOSAIC_NO_RTTI=1

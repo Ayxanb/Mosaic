@@ -415,6 +415,8 @@ function(mosaic_add_fuzzer name)
     list(APPEND _targets ${_fuzzer})
   endif()
   foreach(_target IN LISTS _targets)
+    # One small source each: building a PCH would cost more than it saves.
+    set_target_properties(${_target} PROPERTIES DISABLE_PRECOMPILE_HEADERS ON)
     mosaic_apply_common_target(${_target})
     mosaic_apply_config_opt(${_target})
     target_link_libraries(${_target} PRIVATE ${ARGN})

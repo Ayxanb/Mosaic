@@ -26,6 +26,7 @@ option(MOSAIC_BUILD_TESTS       "Build automated unit, contract, and integration
 option(MOSAIC_BUILD_TOOLS       "Build offline CLI tools (mosaic-cook)" ON)
 option(MOSAIC_BUILD_LIBFUZZERS  "Also build tests/fuzz as libFuzzer binaries (Clang only)" OFF)
 option(MOSAIC_DETERMINISTIC_FP  "Enforce deterministic floating-point contraction rules (-ffp-contract=off)" OFF)
+option(MOSAIC_PCH "Precompile standard library headers for first-party targets" ${PROJECT_IS_TOP_LEVEL})
 
 # RHI backend: every directory in engine/src/rhi with a backend.cmake.
 file(GLOB _backends CONFIGURE_DEPENDS RELATIVE "${PROJECT_SOURCE_DIR}/engine/src/rhi"
