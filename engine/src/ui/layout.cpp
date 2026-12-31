@@ -40,13 +40,36 @@ constexpr u32 kMaxHierarchyWalk = 1024u;
   return AuthoredDesiredSize(world, c);
 }
 
+[[nodiscard]] ecs::UILayoutBoxComponent &LayoutBox(ecs::World &world, ecs::Entity entity) {
+  if (!world.Has<ecs::UILayoutBoxComponent>(entity))
+    world.Add<ecs::UILayoutBoxComponent>(entity);
+  return world.Get<ecs::UILayoutBoxComponent>(entity);
+}
+
 void ApplyChildRect(ecs::World &world, ecs::Entity c, glm::vec2 pos, glm::vec2 sz) {
-  if (!world.Has<ecs::UILayoutBoxComponent>(c))
-    world.Add<ecs::UILayoutBoxComponent>(c);
-  auto &box = world.Get<ecs::UILayoutBoxComponent>(c);
+  auto &box = LayoutBox(world, c);
   box.computed_pos = pos;
   box.computed_size = sz;
   box.arranged = true;
+}
+
+/* An authored size wins over the size of the content, per axis. */
+void SetMeasuredSize(ecs::World &world, ecs::Entity container, glm::vec2 content) {
+  const glm::vec2 authored = AuthoredDesiredSize(world, container);
+  LayoutBox(world, container).measured_size = {authored.x > 0.0f ? authored.x : content.x,
+                                               authored.y > 0.0f ? authored.y : content.y};
+}
+
+/* Shrinks a span to `desired` and moves it within the space it had. */
+void AlignSpan(ecs::UIAlignment align, f32 desired, f32 &pos, f32 &size) {
+  if (desired <= 0.0f)
+    return;
+  const f32 available = size;
+  size = std::min(desired, available);
+  if (align == ecs::UIAlignment::Center)
+    pos += 0.5f * (available - size);
+  else if (align == ecs::UIAlignment::End)
+    pos += available - size;
 }
 
 struct ChildMeasureInfo {
@@ -87,14 +110,8 @@ void MeasureLinearContainer(ecs::World &world, ecs::Entity container, bool verti
       main_sum += spacing;
     cross_max = std::max(cross_max, (vertical ? c.desired.x : c.desired.y) + pad_cross);
   }
-  if (!world.Has<ecs::UILayoutBoxComponent>(container))
-    world.Add<ecs::UILayoutBoxComponent>(container);
-  auto &box = world.Get<ecs::UILayoutBoxComponent>(container);
-  const glm::vec2 authored = AuthoredDesiredSize(world, container);
-  const glm::vec2 content =
-      vertical ? glm::vec2{cross_max, main_sum} : glm::vec2{main_sum, cross_max};
-  box.measured_size.x = (authored.x > 0.0f) ? authored.x : content.x;
-  box.measured_size.y = (authored.y > 0.0f) ? authored.y : content.y;
+  SetMeasuredSize(world, container,
+                  vertical ? glm::vec2{cross_max, main_sum} : glm::vec2{main_sum, cross_max});
 }
 
 void MeasureGridContainer(ecs::World &world, ecs::Entity container,
@@ -116,32 +133,22 @@ void MeasureGridContainer(ecs::World &world, ecs::Entity container,
       (rows > 0u)
           ? (static_cast<f32>(rows) * max_cell_h + static_cast<f32>(rows - 1u) * grid.v_spacing)
           : 0.0f;
-  if (!world.Has<ecs::UILayoutBoxComponent>(container))
-    world.Add<ecs::UILayoutBoxComponent>(container);
-  auto &box = world.Get<ecs::UILayoutBoxComponent>(container);
-  const glm::vec2 authored = AuthoredDesiredSize(world, container);
-  box.measured_size.x = (authored.x > 0.0f) ? authored.x : total_w;
-  box.measured_size.y = (authored.y > 0.0f) ? authored.y : total_h;
+  SetMeasuredSize(world, container, {total_w, total_h});
+}
+
+[[nodiscard]] glm::vec2 ScrollContentSize(std::span<const ChildMeasureInfo> children) noexcept {
+  glm::vec2 content{0.0f};
+  for (const auto &c : children) {
+    content.x = std::max(content.x, c.desired.x + c.slot.padding.x + c.slot.padding.z);
+    content.y += c.desired.y + c.slot.padding.y + c.slot.padding.w;
+  }
+  return content;
 }
 
 void MeasureScrollContainer(ecs::World &world, ecs::Entity container,
                             ecs::UIScrollBoxComponent &scroll) {
-  auto children = CollectChildren(world, container);
-  f32 content_w = 0.0f;
-  f32 content_h = 0.0f;
-  for (const auto &c : children) {
-    const f32 cw = c.desired.x + c.slot.padding.x + c.slot.padding.z;
-    const f32 ch = c.desired.y + c.slot.padding.y + c.slot.padding.w;
-    content_w = std::max(content_w, cw);
-    content_h += ch;
-  }
-  scroll.content_size = {content_w, content_h};
-  if (!world.Has<ecs::UILayoutBoxComponent>(container))
-    world.Add<ecs::UILayoutBoxComponent>(container);
-  auto &box = world.Get<ecs::UILayoutBoxComponent>(container);
-  const glm::vec2 authored = AuthoredDesiredSize(world, container);
-  box.measured_size.x = (authored.x > 0.0f) ? authored.x : content_w;
-  box.measured_size.y = (authored.y > 0.0f) ? authored.y : content_h;
+  scroll.content_size = ScrollContentSize(CollectChildren(world, container));
+  SetMeasuredSize(world, container, scroll.content_size);
 }
 
 void ArrangeLinearContainer(ecs::World &world, ecs::Entity container, bool vertical, f32 spacing) {
@@ -152,7 +159,7 @@ void ArrangeLinearContainer(ecs::World &world, ecs::Entity container, bool verti
   if (children.empty())
     return;
 
-  f32 fixed_main = (children.size() > 1u) ? spacing * static_cast<f32>(children.size() - 1u) : 0.0f;
+  f32 fixed_main = spacing * static_cast<f32>(children.size() - 1u);
   f32 fill_sum = 0.0f;
   for (const auto &c : children) {
     const f32 pad =
@@ -178,21 +185,14 @@ void ArrangeLinearContainer(ecs::World &world, ecs::Entity container, bool verti
     const f32 pad_cb = vertical ? c.slot.padding.x : c.slot.padding.y;
     const f32 pad_ca = vertical ? c.slot.padding.z : c.slot.padding.w;
     const f32 w = vertical ? c.slot.fill_v : c.slot.fill_h;
-    const f32 main_sz = (w > 0.0f && fill_sum > 0.0f) ? (rem * (w / fill_sum))
-                                                      : (vertical ? c.desired.y : c.desired.x);
+    const f32 main_sz = w > 0.0f ? (rem * (w / fill_sum)) : (vertical ? c.desired.y : c.desired.x);
 
-    const f32 max_cross = std::max(0.0f, cross_avail - pad_cb - pad_ca);
     const ecs::UIAlignment align = vertical ? c.slot.h_align : c.slot.v_align;
     const f32 want_cross = vertical ? c.desired.x : c.desired.y;
-    f32 cross_sz = max_cross;
+    f32 cross_sz = std::max(0.0f, cross_avail - pad_cb - pad_ca);
     f32 cross_pos = cross_origin + pad_cb;
-    if (align != ecs::UIAlignment::Fill && want_cross > 0.0f) {
-      cross_sz = std::min(want_cross, max_cross);
-      if (align == ecs::UIAlignment::Center)
-        cross_pos += 0.5f * (max_cross - cross_sz);
-      else if (align == ecs::UIAlignment::End)
-        cross_pos += (max_cross - cross_sz);
-    }
+    if (align != ecs::UIAlignment::Fill)
+      AlignSpan(align, want_cross, cross_pos, cross_sz);
 
     const f32 main_pos = cursor + pad_b;
     const glm::vec2 pos =
@@ -228,31 +228,14 @@ void ArrangeGridContainer(ecs::World &world, ecs::Entity container,
     const auto &c = children[i];
     const f32 ox = box->computed_pos.x + static_cast<f32>(col) * (cell_w + grid.h_spacing);
     const f32 oy = box->computed_pos.y + static_cast<f32>(row) * (cell_h + grid.v_spacing);
-    const f32 inner_w = std::max(0.0f, cell_w - c.slot.padding.x - c.slot.padding.z);
-    const f32 inner_h = std::max(0.0f, cell_h - c.slot.padding.y - c.slot.padding.w);
-
-    f32 w = inner_w;
-    f32 h = inner_h;
+    f32 w = std::max(0.0f, cell_w - c.slot.padding.x - c.slot.padding.z);
+    f32 h = std::max(0.0f, cell_h - c.slot.padding.y - c.slot.padding.w);
     f32 px = ox + c.slot.padding.x;
     f32 py = oy + c.slot.padding.y;
-    if (!grid.uniform_cells || c.slot.h_align != ecs::UIAlignment::Fill) {
-      if (c.desired.x > 0.0f) {
-        w = std::min(c.desired.x, inner_w);
-        if (c.slot.h_align == ecs::UIAlignment::Center)
-          px += 0.5f * (inner_w - w);
-        else if (c.slot.h_align == ecs::UIAlignment::End)
-          px += (inner_w - w);
-      }
-    }
-    if (!grid.uniform_cells || c.slot.v_align != ecs::UIAlignment::Fill) {
-      if (c.desired.y > 0.0f) {
-        h = std::min(c.desired.y, inner_h);
-        if (c.slot.v_align == ecs::UIAlignment::Center)
-          py += 0.5f * (inner_h - h);
-        else if (c.slot.v_align == ecs::UIAlignment::End)
-          py += (inner_h - h);
-      }
-    }
+    if (!grid.uniform_cells || c.slot.h_align != ecs::UIAlignment::Fill)
+      AlignSpan(c.slot.h_align, c.desired.x, px, w);
+    if (!grid.uniform_cells || c.slot.v_align != ecs::UIAlignment::Fill)
+      AlignSpan(c.slot.v_align, c.desired.y, py, h);
     ApplyChildRect(world, c.entity, glm::vec2{px, py} + c.slot.local_offset, glm::vec2{w, h});
   }
 }
@@ -264,16 +247,12 @@ void ArrangeScrollContainer(ecs::World &world, ecs::Entity container,
     return;
   auto children = CollectChildren(world, container);
 
-  f32 content_w = 0.0f;
-  f32 content_h = 0.0f;
-  for (const auto &c : children) {
-    content_w = std::max(content_w, c.desired.x + c.slot.padding.x + c.slot.padding.z);
-    content_h += c.desired.y + c.slot.padding.y + c.slot.padding.w;
-  }
-  scroll.content_size = {content_w, content_h};
+  scroll.content_size = ScrollContentSize(children);
 
-  const f32 max_x = scroll.scroll_x ? std::max(0.0f, content_w - box->computed_size.x) : 0.0f;
-  const f32 max_y = scroll.scroll_y ? std::max(0.0f, content_h - box->computed_size.y) : 0.0f;
+  const f32 max_x =
+      scroll.scroll_x ? std::max(0.0f, scroll.content_size.x - box->computed_size.x) : 0.0f;
+  const f32 max_y =
+      scroll.scroll_y ? std::max(0.0f, scroll.content_size.y - box->computed_size.y) : 0.0f;
   scroll.scroll_offset.x = std::clamp(scroll.scroll_offset.x, 0.0f, max_x);
   scroll.scroll_offset.y = std::clamp(scroll.scroll_offset.y, 0.0f, max_y);
 
@@ -365,36 +344,23 @@ bool ResolveRect(const ecs::World &world, ecs::Entity e, glm::vec2 vp, glm::vec2
     sz = b->computed_size;
     return true;
   }
-  if (const auto *p = world.TryGet<ecs::PanelComponent>(e)) {
-    sz = p->size_px;
-    pos = AnchoredPos(p->anchor, p->pivot, p->position, sz, glm::vec2{0.0f}, vp);
+  const auto anchored = [&](const auto &widget, glm::vec2 offset) {
+    sz = widget.size_px;
+    pos = AnchoredPos(widget.anchor, widget.pivot, offset, sz, glm::vec2{0.0f}, vp);
     return true;
-  }
-  if (const auto *r = world.TryGet<ecs::UIRectComponent>(e)) {
-    sz = r->size_px;
-    pos = AnchoredPos(r->anchor, r->pivot, r->offset_px, sz, glm::vec2{0.0f}, vp);
-    return true;
-  }
-  if (const auto *btn = world.TryGet<ecs::ButtonComponent>(e)) {
-    sz = btn->size_px;
-    pos = AnchoredPos(btn->anchor, btn->pivot, btn->position, sz, glm::vec2{0.0f}, vp);
-    return true;
-  }
-  if (const auto *cb = world.TryGet<ecs::UICheckboxComponent>(e)) {
-    sz = cb->size_px;
-    pos = AnchoredPos(cb->anchor, cb->pivot, cb->position, sz, glm::vec2{0.0f}, vp);
-    return true;
-  }
-  if (const auto *sl = world.TryGet<ecs::UISliderComponent>(e)) {
-    sz = sl->size_px;
-    pos = AnchoredPos(sl->anchor, sl->pivot, sl->position, sz, glm::vec2{0.0f}, vp);
-    return true;
-  }
-  if (const auto *ti = world.TryGet<ecs::UITextInputComponent>(e)) {
-    sz = ti->size_px;
-    pos = AnchoredPos(ti->anchor, ti->pivot, ti->position, sz, glm::vec2{0.0f}, vp);
-    return true;
-  }
+  };
+  if (const auto *p = world.TryGet<ecs::PanelComponent>(e))
+    return anchored(*p, p->position);
+  if (const auto *r = world.TryGet<ecs::UIRectComponent>(e))
+    return anchored(*r, r->offset_px);
+  if (const auto *btn = world.TryGet<ecs::ButtonComponent>(e))
+    return anchored(*btn, btn->position);
+  if (const auto *cb = world.TryGet<ecs::UICheckboxComponent>(e))
+    return anchored(*cb, cb->position);
+  if (const auto *sl = world.TryGet<ecs::UISliderComponent>(e))
+    return anchored(*sl, sl->position);
+  if (const auto *ti = world.TryGet<ecs::UITextInputComponent>(e))
+    return anchored(*ti, ti->position);
   return false;
 }
 
@@ -420,12 +386,10 @@ void MeasureUI(ecs::World &world, glm::vec2 viewport_px) {
       MeasureLinearContainer(world, c.entity, false, c.spacing);
       break;
     case ContainerKind::Grid:
-      if (const auto *gb = world.TryGet<ecs::UIGridBoxComponent>(c.entity))
-        MeasureGridContainer(world, c.entity, *gb);
+      MeasureGridContainer(world, c.entity, world.GetConst<ecs::UIGridBoxComponent>(c.entity));
       break;
     case ContainerKind::Scroll:
-      if (auto *sb = world.TryGet<ecs::UIScrollBoxComponent>(c.entity))
-        MeasureScrollContainer(world, c.entity, *sb);
+      MeasureScrollContainer(world, c.entity, world.Get<ecs::UIScrollBoxComponent>(c.entity));
       break;
     }
   }
@@ -477,12 +441,10 @@ void ArrangeUI(ecs::World &world, glm::vec2 viewport_px) {
       ArrangeLinearContainer(world, c.entity, false, c.spacing);
       break;
     case ContainerKind::Grid:
-      if (const auto *gb = world.TryGet<ecs::UIGridBoxComponent>(c.entity))
-        ArrangeGridContainer(world, c.entity, *gb);
+      ArrangeGridContainer(world, c.entity, world.GetConst<ecs::UIGridBoxComponent>(c.entity));
       break;
     case ContainerKind::Scroll:
-      if (auto *sb = world.TryGet<ecs::UIScrollBoxComponent>(c.entity))
-        ArrangeScrollContainer(world, c.entity, *sb);
+      ArrangeScrollContainer(world, c.entity, world.Get<ecs::UIScrollBoxComponent>(c.entity));
       break;
     }
   }
@@ -490,10 +452,15 @@ void ArrangeUI(ecs::World &world, glm::vec2 viewport_px) {
 
 namespace {
 
+struct Focusable {
+  ecs::Entity entity = ecs::InvalidEntity;
+  i32 tab_index = 0;
+};
+
 /* The widget whose center is nearest along `direction`; sideways distance counts double. */
 [[nodiscard]] ecs::Entity NearestFocusable(const ecs::World &world, glm::vec2 viewport_px,
-                                           std::span<const ecs::Entity> focusables,
-                                           ecs::Entity from, glm::vec2 direction) {
+                                           std::span<const Focusable> focusables, ecs::Entity from,
+                                           glm::vec2 direction) {
   const auto center = [&](ecs::Entity entity) {
     glm::vec2 pos{0.0f}, size{0.0f};
     (void)ResolveRect(world, entity, viewport_px, pos, size);
@@ -502,7 +469,7 @@ namespace {
   const glm::vec2 origin = center(from);
   ecs::Entity best = from;
   f32 best_score = std::numeric_limits<f32>::max();
-  for (const ecs::Entity entity : focusables) {
+  for (const auto &[entity, tab_index] : focusables) {
     const glm::vec2 delta = center(entity) - origin;
     const f32 ahead = glm::dot(delta, direction);
     const f32 score = ahead + 2.0f * glm::length(delta - direction * ahead);
@@ -522,14 +489,17 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
 
   UIFrameResult result{};
 
-  // 1. Wheel scrolling for hovered UIScrollBoxComponent containers.
+  /* Also gives the rect, which every widget has. */
+  const auto hovers = [&](ecs::Entity entity, glm::vec2 &pos, glm::vec2 &sz) {
+    return ResolveRect(world, entity, input.viewport_px, pos, sz) &&
+           HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
+  };
+
   if (input.wheel_delta != 0 || input.hwheel_delta != 0) {
     bool any_scrolled = false;
     for (auto [entity, sb] : world.View<ecs::UIScrollBoxComponent>()) {
       glm::vec2 pos{0.0f}, sz{0.0f};
-      if (!ResolveRect(world, entity, input.viewport_px, pos, sz))
-        continue;
-      if (!HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y))
+      if (!hovers(entity, pos, sz))
         continue;
       const f32 step = (sb.wheel_step_px > 0.0f) ? sb.wheel_step_px : input.scroll_step_px;
       if (sb.scroll_y && input.wheel_delta != 0 && step > 0.0f) {
@@ -546,69 +516,47 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
       ArrangeUI(world, input.viewport_px);
   }
 
-  // 2. Focus management (click-to-focus + Tab / Shift+Tab traversal).
-  struct FocusEntry {
-    ecs::Entity entity = ecs::InvalidEntity;
-    i32 tab_index = 0;
-  };
-  std::vector<FocusEntry> focusables;
+  /* A click or Tab moves the focus. */
+  std::vector<Focusable> focusables;
   ecs::Entity current_focus = ecs::InvalidEntity;
   for (auto [entity, foc] : world.View<ecs::UIFocusableComponent>()) {
     if (!foc.enabled) {
       foc.focused = false;
       continue;
     }
-    focusables.push_back(FocusEntry{entity, foc.tab_index});
+    focusables.push_back({entity, foc.tab_index});
     if (foc.focused && current_focus == ecs::InvalidEntity)
       current_focus = entity;
   }
-  std::stable_sort(focusables.begin(), focusables.end(),
-                   [](const FocusEntry &a, const FocusEntry &b) {
-                     if (a.tab_index != b.tab_index)
-                       return a.tab_index < b.tab_index;
-                     return a.entity.index < b.entity.index;
-                   });
+  std::ranges::sort(focusables, {},
+                    [](const Focusable &f) { return std::pair(f.tab_index, f.entity.index); });
 
-  if (input.mouse_down && !focusables.empty()) {
-    ecs::Entity clicked_focus = ecs::InvalidEntity;
-    for (const auto &fe : focusables) {
+  if (input.mouse_down) {
+    for (const auto &[entity, tab_index] : focusables) {
       glm::vec2 pos{0.0f}, sz{0.0f};
-      if (ResolveRect(world, fe.entity, input.viewport_px, pos, sz) &&
-          HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y)) {
-        clicked_focus = fe.entity;
-      }
+      if (hovers(entity, pos, sz))
+        current_focus = entity;
     }
-    if (clicked_focus != ecs::InvalidEntity)
-      current_focus = clicked_focus;
   }
 
   for (const auto &ke : input.key_events) {
     if (ke.pressed && ke.key == input::Keys::Tab && !focusables.empty()) {
-      size_t cur_idx = focusables.size();
-      for (size_t i = 0; i < focusables.size(); ++i) {
-        if (focusables[i].entity == current_focus) {
-          cur_idx = i;
-          break;
-        }
-      }
-      if (cur_idx == focusables.size()) {
+      const size_t count = focusables.size();
+      const size_t index = static_cast<size_t>(
+          std::ranges::find(focusables, current_focus, &Focusable::entity) - focusables.begin());
+      if (index == count)
         current_focus = input.shift_held ? focusables.back().entity : focusables.front().entity;
-      } else if (input.shift_held) {
-        current_focus = focusables[(cur_idx + focusables.size() - 1u) % focusables.size()].entity;
-      } else {
-        current_focus = focusables[(cur_idx + 1u) % focusables.size()].entity;
-      }
+      else
+        current_focus = focusables[(index + (input.shift_held ? count - 1u : 1u)) % count].entity;
       result.want_capture_keyboard = true;
     }
   }
 
-  auto key_triggered = [&](input::Keys k) -> bool {
-    for (const auto &ke : input.key_events) {
-      if (ke.pressed && ke.key == k)
-        return true;
-    }
-    return false;
+  const auto key_triggered = [&](input::Keys key) {
+    return std::ranges::any_of(input.key_events,
+                               [key](const auto &ke) { return ke.pressed && ke.key == key; });
   };
+
   const bool activated = input.navigate == UINavigation::Activate ||
                          key_triggered(input::Keys::Enter) || key_triggered(input::Keys::Space);
   const bool go_left = input.navigate == UINavigation::Left || key_triggered(input::Keys::Left);
@@ -624,92 +572,60 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     direction.x = go_left ? -1.0f : 1.0f;
   }
   if (direction != glm::vec2{0.0f} && !focusables.empty()) {
-    if (current_focus == ecs::InvalidEntity) {
-      current_focus = focusables.front().entity;
-    } else {
-      std::vector<ecs::Entity> targets;
-      targets.reserve(focusables.size());
-      for (const auto &fe : focusables)
-        targets.push_back(fe.entity);
-      current_focus = NearestFocusable(world, input.viewport_px, targets, current_focus, direction);
-    }
+    current_focus =
+        current_focus == ecs::InvalidEntity
+            ? focusables.front().entity
+            : NearestFocusable(world, input.viewport_px, focusables, current_focus, direction);
     result.want_capture_keyboard = true;
   }
 
-  for (const auto &fe : focusables) {
-    if (auto *foc = world.TryGet<ecs::UIFocusableComponent>(fe.entity))
-      foc->focused = (fe.entity == current_focus);
-  }
+  for (const auto &[entity, tab_index] : focusables)
+    world.Get<ecs::UIFocusableComponent>(entity).focused = entity == current_focus;
   result.focused_entity = current_focus;
 
-  // 3. Retained ButtonComponent.
-  for (auto [entity, btn] : world.View<ecs::ButtonComponent>()) {
-    if (!btn.active) {
-      btn.hovered = btn.pressed = btn.was_down = false;
-      continue;
+  /* Whether a button or checkbox was clicked, or activated from the keyboard. */
+  const auto clicked = [&](ecs::Entity entity, auto &widget) {
+    if (!widget.active) {
+      widget.hovered = widget.pressed = widget.was_down = false;
+      return false;
     }
     glm::vec2 pos{0.0f}, sz{0.0f};
-    if (!ResolveRect(world, entity, input.viewport_px, pos, sz)) {
-      sz = btn.size_px;
-      pos =
-          AnchoredPos(btn.anchor, btn.pivot, btn.position, sz, glm::vec2{0.0f}, input.viewport_px);
-    }
-    btn.hovered = HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
-    if (btn.hovered || btn.pressed)
+    widget.hovered = hovers(entity, pos, sz);
+    if (widget.hovered || widget.pressed)
       result.want_capture_mouse = true;
-    bool clicked = btn.pressed && !input.mouse_down && btn.hovered;
-    btn.pressed = btn.hovered && input.mouse_down && (btn.pressed || !btn.was_down);
-    btn.was_down = input.mouse_down;
-    if (entity == current_focus && activated) {
-      clicked = true;
+
+    const bool released = widget.pressed && !input.mouse_down && widget.hovered;
+    widget.pressed = widget.hovered && input.mouse_down && (widget.pressed || !widget.was_down);
+    widget.was_down = input.mouse_down;
+
+    const bool by_key = entity == current_focus && activated;
+    if (by_key)
       result.want_capture_keyboard = true;
-    }
-    if (clicked) {
+    return released || by_key;
+  };
+
+  for (auto [entity, btn] : world.View<ecs::ButtonComponent>()) {
+    if (clicked(entity, btn)) {
       ++result.clicked_count;
       result.last_clicked = entity;
     }
   }
 
-  // 4. Retained UICheckboxComponent.
   for (auto [entity, cb] : world.View<ecs::UICheckboxComponent>()) {
-    if (!cb.active) {
-      cb.hovered = cb.pressed = cb.was_down = false;
-      continue;
-    }
-    glm::vec2 pos{0.0f}, sz{0.0f};
-    if (!ResolveRect(world, entity, input.viewport_px, pos, sz)) {
-      sz = cb.size_px;
-      pos = AnchoredPos(cb.anchor, cb.pivot, cb.position, sz, glm::vec2{0.0f}, input.viewport_px);
-    }
-    cb.hovered = HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
-    if (cb.hovered || cb.pressed)
-      result.want_capture_mouse = true;
-    bool toggled = cb.pressed && !input.mouse_down && cb.hovered;
-    cb.pressed = cb.hovered && input.mouse_down && (cb.pressed || !cb.was_down);
-    cb.was_down = input.mouse_down;
-    if (entity == current_focus && activated) {
-      toggled = true;
-      result.want_capture_keyboard = true;
-    }
-    if (toggled) {
+    if (clicked(entity, cb)) {
       cb.checked = !cb.checked;
       ++result.toggled_count;
       result.last_toggled = entity;
     }
   }
 
-  // 5. Retained UISliderComponent.
   for (auto [entity, sl] : world.View<ecs::UISliderComponent>()) {
     if (!sl.active) {
       sl.hovered = sl.dragging = sl.was_down = false;
       continue;
     }
     glm::vec2 pos{0.0f}, sz{0.0f};
-    if (!ResolveRect(world, entity, input.viewport_px, pos, sz)) {
-      sz = sl.size_px;
-      pos = AnchoredPos(sl.anchor, sl.pivot, sl.position, sz, glm::vec2{0.0f}, input.viewport_px);
-    }
-    sl.hovered = HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
+    sl.hovered = hovers(entity, pos, sz);
     if (sl.hovered || sl.dragging)
       result.want_capture_mouse = true;
     if (sl.hovered && input.mouse_down && !sl.was_down)
@@ -749,7 +665,7 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
     }
   }
 
-  // 6. Retained UITextInputComponent (UTF-8 editing + IME pre-edit composition).
+  /* UTF-8 editing and IME composition. */
   for (auto [entity, ti] : world.View<ecs::UITextInputComponent>()) {
     ti.submitted = false;
     if (!ti.active) {
@@ -759,38 +675,27 @@ UIFrameResult StepUI(ecs::World &world, const UIFrameInput &input) {
       continue;
     }
     glm::vec2 pos{0.0f}, sz{0.0f};
-    if (!ResolveRect(world, entity, input.viewport_px, pos, sz)) {
-      sz = ti.size_px;
-      pos = AnchoredPos(ti.anchor, ti.pivot, ti.position, sz, glm::vec2{0.0f}, input.viewport_px);
-    }
-    ti.hovered = HitTestRect(input.mouse_px.x, input.mouse_px.y, pos.x, pos.y, sz.x, sz.y);
+    ti.hovered = hovers(entity, pos, sz);
     if (ti.hovered)
       result.want_capture_mouse = true;
 
     ti.cursor_byte = std::min(ti.cursor_byte, static_cast<u32>(ti.text.size()));
-    if (entity != current_focus) {
-      ti.composing = false;
-      ti.composition_text.clear();
-      ti.composition_start = 0;
-      ti.composition_length = 0;
-      continue;
-    }
-
-    result.want_capture_keyboard = true;
-    bool changed = false;
-
-    if (input.composition && input.composition->active) {
-      ti.composing = true;
+    const bool focused = entity == current_focus;
+    ti.composing = focused && input.composition && input.composition->active;
+    if (ti.composing) {
       ti.composition_text = input.composition->text;
       ti.composition_start = input.composition->start;
       ti.composition_length = input.composition->length;
     } else {
-      ti.composing = false;
       ti.composition_text.clear();
       ti.composition_start = 0;
       ti.composition_length = 0;
     }
+    if (!focused)
+      continue;
 
+    result.want_capture_keyboard = true;
+    bool changed = false;
     for (const auto &ke : input.key_events) {
       if (!ke.pressed)
         continue;
