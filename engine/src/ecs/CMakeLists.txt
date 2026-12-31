@@ -8,4 +8,5 @@ mosaic_add_module(
     transforms.cpp
     world_hierarchy.cpp
   PUBLIC_DEPS mosaic::core mosaic::app
+  PRIVATE_DEPS $<BUILD_INTERFACE:mosaic_json_internal>
 )
