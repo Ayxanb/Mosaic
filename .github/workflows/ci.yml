@@ -693,21 +693,17 @@ jobs:
             "$1" -max_total_time="$SECONDS_PER_HARNESS" -timeout=25 -rss_limit_mb=4096 \
               -artifact_prefix="build/fuzz/artifacts/$name-" \
               "${corpus_args[@]}" > "build/fuzz/logs/$name.log" 2>&1 || status=1
-            # One write per harness, so that the groups of parallel runs do not mix.
-            printf '::group::%s\n%s\n::endgroup::\n' "$name" "$(cat "build/fuzz/logs/$name.log")"
+            # The log and the inputs stay on the runner: anyone can read what this job prints or
+            # uploads, and SECURITY.md asks for private reports. Name the kind of error only.
             if [ "$status" -ne 0 ]; then
-              echo "::error::$name failed"
+              kind=$(sed -nE 's/^SUMMARY: ([A-Za-z]+): .*leaked.*/\1: leak/p; t
+                s/^SUMMARY: ([A-Za-z]+: [a-z-]+).*/\1/p' "build/fuzz/logs/$name.log" | head -n 1)
+              echo "::error::$name failed (${kind:-no summary}). Run it locally to find the input."
+            else
+              echo "$name: $(grep -E '^#[0-9]+[[:space:]]+DONE' "build/fuzz/logs/$name.log" || true)"
             fi
             return "$status"
           }
           export -f fuzz_one
           ls "$BUILD_DIR"/bin/mosaic_fuzz_* editor/"$BUILD_DIR"/bin/editor_fuzz_* |
             grep -v '_smoke$' | xargs -P 3 -I{} bash -c 'fuzz_one "$1"' _ {}
-
-      - name: Upload crash artifacts
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: fuzz-artifacts
-          path: build/fuzz/artifacts
-          if-no-files-found: ignore
