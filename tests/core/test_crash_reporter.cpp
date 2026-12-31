@@ -101,6 +101,11 @@ TEST_CASE("crash::Install without a user data directory writes nothing to the wo
 
 TEST_CASE("A fatal signal leaves a report that ends with the backtrace") {
   crash::Uninstall();
+  /* Sanitizer builds keep a handler that is already there, such as the one of doctest. */
+  struct sigaction doctest_handler {};
+  struct sigaction no_handler {};
+  no_handler.sa_handler = SIG_DFL;
+  ::sigaction(SIGABRT, &no_handler, &doctest_handler);
   crash::Install("MosaicTests");
   const std::filesystem::path report = std::filesystem::path(crash::CrashDumpDir()) /
                                        ("crash_" + std::to_string(::getpid()) + ".log");
@@ -112,6 +117,9 @@ TEST_CASE("A fatal signal leaves a report that ends with the backtrace") {
   }
   int status = 0;
   REQUIRE(::waitpid(child, &status, 0) == child);
+  crash::Uninstall();
+  ::sigaction(SIGABRT, &doctest_handler, nullptr);
+  crash::Install("MosaicTests");
   CHECK(WIFSIGNALED(status));
 
   std::string text;
