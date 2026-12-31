@@ -1,6 +1,6 @@
 #pragma once
 
-// Canonical non-cryptographic hash primitives (FNV-1a 64-bit, SplitMix64,
+// Non-cryptographic hash primitives (FNV-1a 64-bit, SplitMix64,
 // compile-time type-signature hashing, and transparent string map functors).
 // Use these rather than reimplementing inline FNV-1a or SplitMix64 loops.
 
