@@ -7,15 +7,17 @@
 #include <mosaic/ecs/world.hpp>
 #include <mosaic/scene/scene.hpp>
 
+#include "fuzz_component.hpp"
 #include "fuzz_mutator.hpp"
 
 namespace {
 
 void FuzzSceneBytes(std::span<const std::uint8_t> bytes) {
-  static const mosaic::serialize::TypeRegistry kRegistry;
+  const auto &registry = mosaic::fuzz::UnitRegistry();
   const std::string_view text(reinterpret_cast<const char *>(bytes.data()), bytes.size());
   mosaic::ecs::World world;
-  (void)mosaic::scene::InstantiateSceneFromJsonText(world, text, kRegistry);
+  if (const auto scene = mosaic::scene::InstantiateSceneFromJsonText(world, text, registry))
+    (void)mosaic::scene::SerializeScene(world, scene->entities, registry);
 }
 
 #if !defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
@@ -35,13 +37,19 @@ void RunSmokeCorpusOnce() {
       R"({"entities":[{"components":{"unknown":{"version":99}}},{"parent":18446744073709551615}]})";
   static constexpr char kSeed3[] = R"({"entities":[[[[[[{"a":null}]]]]]],"packs":{}})";
 
+  static constexpr char kSeed4[] =
+      R"({"schema_version":1,"entities":[{"name":"a","components":{"fuzz.unit":{"version":1,"data":{)"
+      R"("label":"scout","counts":[1,2,3],"tags":["x","y"],"target":"b","stance":"Guard",)"
+      R"("alive":false,"level":-4,"health":0.5,"home":[1,2,3],"facing":[1,0,0,0]}}},)"
+      R"("relations":{"fuzz.follows":["b",1]}},{"name":"b","parent":0}]})";
+
   auto as_bytes = [](std::string_view sv) {
     return std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t *>(sv.data()),
                                          sv.size());
   };
-  const std::array<std::span<const std::uint8_t>, 4> seeds{as_bytes(kSeed0), as_bytes(kSeed1),
-                                                           as_bytes(kSeed2), as_bytes(kSeed3)};
-  mosaic::fuzz::RunMutatedCorpus(0x5343454E454A534Full, seeds, 1u, 640u, FuzzSceneBytes);
+  const std::array<std::span<const std::uint8_t>, 5> seeds{
+      as_bytes(kSeed0), as_bytes(kSeed1), as_bytes(kSeed2), as_bytes(kSeed3), as_bytes(kSeed4)};
+  mosaic::fuzz::RunMutatedCorpus(0x5343454E454A534Full, seeds, 1u, 800u, FuzzSceneBytes);
 }
 #endif
 

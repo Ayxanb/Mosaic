@@ -1,0 +1,1 @@
+{"tokens":{"accent":"#3366FF","gap":8},"classes":{"button":{"extends":"panel","size_px":[120,32],"padding":[4,4,8,8],"text_color":"$accent","font_path":"fonts/ui.ttf"},"panel":{"extends":"button","border":1}}}
