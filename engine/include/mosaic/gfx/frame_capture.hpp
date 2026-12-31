@@ -83,9 +83,9 @@ private:
   std::optional<rhi::TimelinePoint> submitted_{};
 };
 
-/// The --screenshot <path> and --screenshot-frame <n> options of the graphical samples: one PNG of
-/// the first frame whose index is at least n. Pair it with RuntimeHostConfig::fixed_frame_time so
-/// that frame n always shows the same thing. Call Finish() before destroying the device.
+/// The `--screenshot <path>` and `--screenshot-frame <n>` options of the graphical samples: one PNG
+/// of the first frame whose index is at least n. Pair it with RuntimeHostConfig::fixed_frame_time
+/// so that frame n always shows the same thing. Call Finish() before destroying the device.
 class MOSAIC_GFX_API ScreenshotOption {
 public:
   static constexpr u64 kDefaultFrame = 60u;

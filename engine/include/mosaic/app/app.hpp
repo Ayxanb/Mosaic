@@ -44,7 +44,7 @@ struct AppConfig {
   bool install_crash_handler = true;
   /// Names the per-user data folder for crash dumps; empty means "Mosaic".
   std::string app_name = {};
-  /// Session log file; empty disables the file sink. Existing files rotate to <name>.1.log ... at
+  /// Session log file; empty disables the file sink. Existing files rotate to `<name>.1.log` ... at
   /// startup. A file that cannot be opened is a warning, not an error. Ignored, like
   /// log_to_console, when logging is already initialized.
   std::string log_file = {};
