@@ -783,6 +783,36 @@ TEST_SUITE("AssetsAndScene") {
     CHECK(parent.first_child == family->entities[2]);
   }
 
+  TEST_CASE("ResolvePatchedJson $remove compares values and handles long lists") {
+    ScopedTempDir tmp("remove");
+    const fs::path base = tmp.Path() / "base";
+    const fs::path mod = tmp.Path() / "mod";
+    fs::create_directories(base);
+    fs::create_directories(mod);
+    const auto write = [](const fs::path &p, std::string_view text) {
+      std::ofstream(p, std::ios::binary) << text;
+    };
+    write(base / "a.json", R"({"v":[1,2.0,-3,"1",{"k":[1,true]},null,[],1]})");
+    write(mod / "a.json", R"({"v":{"$remove":[1.0,2,{"k":[1.0,true]},[]]}})");
+    std::string list = "0", removed = "1";
+    for (u32 i = 1u; i < 50'000u; ++i) {
+      list += "," + std::to_string(i);
+      removed += "," + std::to_string(i + 1u);
+    }
+    write(base / "long.json", R"({"v":[)" + list + "]}");
+    write(mod / "long.json", R"({"v":{"$remove":[)" + removed + "]}}");
+
+    mosaic::Assets assets;
+    REQUIRE(assets.MountDirectory("base", base.string(), 0).has_value());
+    REQUIRE(assets.MountDirectory("mod", mod.string(), 10).has_value());
+    const auto small = assets.ResolvePatchedJson("a.json");
+    REQUIRE(small.has_value());
+    CHECK(small->value.Dump() == R"({"v":[-3,"1",null]})");
+    const auto large = assets.ResolvePatchedJson("long.json");
+    REQUIRE(large.has_value());
+    CHECK(large->value.Dump() == R"({"v":[0]})");
+  }
+
   TEST_CASE("ResolvePatchedJson enforces mixin node budget and preserves overlay directives") {
     ScopedTempDir tmp("mixin_safety");
     const fs::path base = tmp.Path() / "base";
@@ -817,6 +847,17 @@ TEST_SUITE("AssetsAndScene") {
 
     const auto boom = assets.ResolvePatchedJson("l14.json", 64u);
     CHECK_FALSE(boom.has_value());
+
+    /* Few nodes can still hold many bytes, and each mixin that is named again is a copy. */
+    write(base / "big.json", R"({"text": ")" + std::string(4u * 1024u * 1024u, 'x') + "\"}");
+    std::string many = R"({"$mixins": ["big.json")";
+    for (int i = 1; i < 200; ++i)
+      many += R"(, "big.json")";
+    write(base / "many.json", many + "]}");
+    CHECK(assets.ResolvePatchedJson("big.json").has_value());
+    const auto heavy = assets.ResolvePatchedJson("many.json");
+    REQUIRE_FALSE(heavy.has_value());
+    CHECK(heavy.error().message.find("budget") != std::string::npos);
 
     /* A mixin named deeper in a patch leaves the directives beside it intact. */
     const auto nested = assets.ResolvePatchedJson("nested.json");

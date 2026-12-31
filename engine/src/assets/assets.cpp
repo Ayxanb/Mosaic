@@ -171,6 +171,63 @@ ResolveContainedPath(std::string_view canonical_root_utf8, std::string_view norm
   return true;
 }
 
+/* Charges what a copy of `node` allocates, and stops as soon as `remaining` is used up. */
+[[nodiscard]] bool ChargeJsonBytes(const nlohmann::json &node, size_t &remaining) noexcept {
+  const auto charge = [&remaining](size_t bytes) {
+    const bool fits = bytes <= remaining;
+    remaining = fits ? remaining - bytes : 0u;
+    return fits;
+  };
+  if (!charge(sizeof(node)))
+    return false;
+  if (node.is_string())
+    return charge(node.get_ref<const std::string &>().size());
+  if (node.is_object()) {
+    for (const auto &[key, value] : node.items()) {
+      if (!charge(sizeof(key) + key.size()) || !ChargeJsonBytes(value, remaining))
+        return false;
+    }
+  } else if (node.is_array()) {
+    for (const auto &element : node) {
+      if (!ChargeJsonBytes(element, remaining))
+        return false;
+    }
+  }
+  return true;
+}
+
+/* A hash that agrees with JSON equality, where 1 and 1.0 are the same number; std::hash does not.
+ */
+[[nodiscard]] u64 HashJson(const nlohmann::json &node) {
+  if (node.is_number())
+    return std::hash<double>{}(node.get<double>());
+  if (node.is_string())
+    return base::Fnv1a64(node.get_ref<const std::string &>());
+  u64 hash = static_cast<u64>(node.type());
+  if (node.is_boolean())
+    return base::HashCombine64(hash, node.get<bool>() ? 1u : 0u);
+  if (node.is_object()) {
+    for (const auto &[key, value] : node.items())
+      hash = base::HashCombine64(base::HashCombine64(hash, base::Fnv1a64(key)), HashJson(value));
+  } else if (node.is_array()) {
+    for (const auto &element : node)
+      hash = base::HashCombine64(hash, HashJson(element));
+  }
+  return hash;
+}
+
+struct JsonValueHash {
+  [[nodiscard]] size_t operator()(const nlohmann::json *value) const {
+    return static_cast<size_t>(HashJson(*value));
+  }
+};
+
+struct JsonValueEqual {
+  [[nodiscard]] bool operator()(const nlohmann::json *a, const nlohmann::json *b) const {
+    return *a == *b;
+  }
+};
+
 [[nodiscard]] VoidResult CheckJsonDepth(const nlohmann::json &node, u32 depth, u32 max_depth) {
   if (depth > max_depth) {
     return std::unexpected(
@@ -231,10 +288,12 @@ ResolveContainedPath(std::string_view canonical_root_utf8, std::string_view norm
         return std::unexpected(
             Error{ErrorCategory::ParseFailure, "'$remove' directive must be a JSON array"});
       }
-      for (const auto &item : rem) {
-        auto it = std::remove(target.begin(), target.end(), item);
-        target.erase(it, target.end());
-      }
+      std::unordered_set<const nlohmann::json *, JsonValueHash, JsonValueEqual> removed;
+      for (const auto &item : rem)
+        removed.insert(&item);
+      target.erase(std::remove_if(target.begin(), target.end(),
+                                  [&](const nlohmann::json &v) { return removed.contains(&v); }),
+                   target.end());
     }
 
     if (patch.contains("$prepend")) {
@@ -929,6 +988,8 @@ Result<PatchedJsonResult> Assets::ResolvePatchedJson(std::string_view virtual_pa
   std::shared_lock<std::shared_mutex> lock(mutex_);
   max_depth = std::min(max_depth, 128u);
   size_t remaining_documents = 4096, remaining_nodes = 1'000'000;
+  /* Mixins are copied into the cache and out of it, so a few large strings multiply. */
+  size_t remaining_copy_bytes = 512u * 1024u * 1024u;
   using StringSet =
       std::unordered_set<std::string, base::TransparentStringHash, base::TransparentStringEqual>;
   StringSet active_mixins;
@@ -972,7 +1033,8 @@ Result<PatchedJsonResult> Assets::ResolvePatchedJson(std::string_view virtual_pa
         if (!depth_ok) {
           return std::unexpected(std::move(depth_ok.error()));
         }
-        if (!ChargeJsonNodes(cached->second, remaining_nodes)) {
+        if (!ChargeJsonNodes(cached->second, remaining_nodes) ||
+            !ChargeJsonBytes(cached->second, remaining_copy_bytes)) {
           return std::unexpected(
               Error{ErrorCategory::InvalidArgument, "Mixin expansion budget exceeded"});
         }
@@ -1166,6 +1228,10 @@ Result<PatchedJsonResult> Assets::ResolvePatchedJson(std::string_view virtual_pa
     }
 
     if (depth > 0u) {
+      if (!ChargeJsonBytes(result.value, remaining_copy_bytes)) {
+        return std::unexpected(
+            Error{ErrorCategory::InvalidArgument, "Mixin expansion budget exceeded"});
+      }
       mixin_cache.try_emplace(*norm, result.value);
     }
     return result;
