@@ -188,6 +188,7 @@ void ThemeStudio::Draw() {
   if (!open_) {
     return;
   }
+  scale_ = ImGui::GetStyle().FontScaleMain;
   const ThemeTokens &theme = services_.theme.Current();
   const ImVec2 display = ImGui::GetMainViewport()->Size;
   const f32 margin = Px(24.0f);

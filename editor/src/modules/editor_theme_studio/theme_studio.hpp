@@ -78,11 +78,14 @@ private:
   void ExportToFile();
   [[nodiscard]] VoidResult Activate(const std::string &theme_id);
   void Report(const char *title, const VoidResult &result) const;
+  /// Not rounded to whole pixels, unlike the shared Px().
+  [[nodiscard]] f32 Px(f32 length) const noexcept { return length * scale_; }
   Services services_;
   ThemeLibrary library_;
   std::string state_directory_{};
   std::optional<ThemeTokens> draft_{};
   bool open_ = false;
+  f32 scale_ = 1.0f;
   u32 stop_ = 0u;                    // the selected one
   std::optional<FieldColor> held_{}; // of the stop being dragged: a grey keeps no hue
   std::vector<ThemeEntry> themes_{}; // as of when the list was opened
