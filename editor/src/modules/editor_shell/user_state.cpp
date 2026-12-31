@@ -106,6 +106,12 @@ Result<UserState> LoadUserState(std::string_view file) {
   state.active = *active;
   if (const auto shown = document.Find("status_bar"))
     state.status_bar = shown->AsBool().value_or(true);
+  if (const auto chosen = document.Find("status_items"); chosen && chosen->IsObject()) {
+    for (const StatusItem &item : kStatusItems) {
+      if (const auto shown = chosen->Find(item.key))
+        state.status_items.*item.shown = shown->AsBool().value_or(true);
+    }
+  }
   if (const auto reduced = document.Find("reduce_motion"))
     state.reduce_motion = reduced->AsBool().value_or(false);
   workspaces->ForEachMember([&](std::string_view id, JsonView entry) {
@@ -157,6 +163,10 @@ VoidResult SaveUserState(std::string_view file, const UserState &state) {
   (void)document.Set("schema_version", JsonValue(1));
   (void)document.Set("workspace", JsonValue(std::string_view(state.active)));
   (void)document.Set("status_bar", JsonValue(state.status_bar));
+  JsonValue status_items = JsonValue::Object();
+  for (const StatusItem &item : kStatusItems)
+    (void)status_items.Set(item.key, JsonValue(state.status_items.*item.shown));
+  (void)document.Set("status_items", std::move(status_items));
   (void)document.Set("reduce_motion", JsonValue(state.reduce_motion));
   (void)document.Set("workspaces", std::move(workspaces));
 

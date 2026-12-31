@@ -8,6 +8,7 @@
 #include <mosaic/base/error.hpp>
 
 #include "modules/editor_shell/panel_layout.hpp"
+#include "modules/editor_shell/status_metrics.hpp"
 #include "modules/editor_shell/workspace.hpp"
 
 namespace mosaic::editor {
@@ -31,6 +32,7 @@ struct WorkspaceState {
 struct UserState {
   std::string active{};
   bool status_bar = true;
+  StatusItems status_items{};
   bool reduce_motion = false; ///< Nothing in the interface moves by itself.
   std::map<std::string, WorkspaceState, std::less<>> workspaces{};
   bool operator==(const UserState &) const = default;

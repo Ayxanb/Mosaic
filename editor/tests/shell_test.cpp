@@ -320,6 +320,7 @@ TEST_CASE("the user state reads back what was saved") {
                                  .sidebar_lower_px = 190.0f};
   state.workspaces["lookdev"] = {.sidebar = SidebarMode::Rail};
   state.status_bar = false;
+  state.status_items.resolution = false;
   state.workspaces["lookdev"].panels = {
       .opened = {"console"},
       .hidden = {"inspector", "unknown"},
