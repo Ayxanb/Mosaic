@@ -322,6 +322,9 @@ void OutlinerPanel::Draw(UiFrame &ui) {
   app_ = &ui.GetApp();
   ImGui::SetNextItemWidth(-1.0f);
   SearchField("##search", "Search", search_, ImGuiInputTextFlags_EscapeClearsAll);
+  if (ctx_.document.Play() != PlayMode::Editing)
+    WarningNote(app_->Query<ThemeService>()->Current(),
+                ICON_LC_TRIANGLE_ALERT "  Changes made during play are lost on Stop.");
   RebuildWhenStale();
 
   if (seen_selection_ != ctx_.selection.Revision()) {

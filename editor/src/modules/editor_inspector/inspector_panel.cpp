@@ -740,6 +740,8 @@ void InspectorPanel::Draw(App &app) {
 
   ImGui::PushID(static_cast<int>(model_.Ids().back()));
   DrawHeader();
+  if (ctx_.document.Play() != PlayMode::Editing)
+    WarningNote(*theme_, ICON_LC_TRIANGLE_ALERT "  Changes made during play are lost on Stop.");
   if (!error_.empty()) {
     ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme_->colors.danger));
     ImGui::TextWrapped("%s", error_.c_str());
