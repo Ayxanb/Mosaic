@@ -275,11 +275,7 @@ void InspectorPanel::DrawVector(const Section &section, const FieldRow &row, f32
           glm::vec3 degrees(static_cast<f32>(numbers[0]), static_cast<f32>(numbers[1]),
                             static_cast<f32>(numbers[2]));
           degrees[static_cast<int>(i)] = static_cast<f32>(value);
-          const glm::quat turned = angles->Set(degrees);
-          JsonValue quat = JsonValue::Array();
-          for (const f32 part : {turned.w, turned.x, turned.y, turned.z})
-            (void)quat.Push(JsonValue(part));
-          Report(model_.Set(section.component, row.path, quat));
+          Report(model_.Set(section.component, row.path, RotationJson(angles->Set(degrees))));
         }
       } else {
         FieldPath path = row.path;
@@ -424,8 +420,8 @@ void InspectorPanel::DropAsset(const Section &section, const FieldRow &row) {
                                           ToImU32(theme_->colors.danger),
                                           ImGui::GetStyle().FrameRounding);
       ImGui::SetMouseCursor(ImGuiMouseCursor_NotAllowed);
-    } else if (const ImGuiPayload *payload = ImGui::AcceptDragDropPayload(kAssetPayload)) {
-      CommitText(section, row, static_cast<const char *>(payload->Data));
+    } else if (ImGui::AcceptDragDropPayload(kAssetPayload) != nullptr) {
+      CommitText(section, row, path);
     }
   }
   ImGui::EndDragDropTarget();
@@ -441,11 +437,10 @@ void InspectorPanel::DrawPathPill(const Section &section, const FieldRow &row, f
       ImGui::SetKeyboardFocusHere();
       focus_editing_ = false;
     }
-    char *const buffer = row.text.data();
     ImGui::SetNextItemWidth(field);
-    ImGui::InputText("##path", buffer, row.text.size(), ImGuiInputTextFlags_AutoSelectAll);
+    ImGui::InputText("##path", row.text.data(), row.text.size(), ImGuiInputTextFlags_AutoSelectAll);
     if (ImGui::IsItemDeactivated()) {
-      if (ImGui::IsItemDeactivatedAfterEdit() && (row.mixed || path != buffer))
+      if (ImGui::IsItemDeactivatedAfterEdit() && (row.mixed || path != row.text.data()))
         CommitText(section, row, row.text.data());
       editing_ = 0u;
     }
@@ -684,10 +679,8 @@ void InspectorPanel::DrawAddComponent() {
   const ImVec2 min = ImGui::GetItemRectMin();
   const ImVec2 max = ImGui::GetItemRectMax();
   // A request scrolls the button into view first and opens the list where it then is.
-  bool requested = false;
-  if (std::exchange(add_scrolled_, false))
-    requested = true;
-  else if (std::exchange(add_requested_, false)) {
+  const bool requested = std::exchange(add_scrolled_, false);
+  if (!requested && std::exchange(add_requested_, false)) {
     ImGui::SetScrollHereY(1.0f);
     add_scrolled_ = true;
   }
