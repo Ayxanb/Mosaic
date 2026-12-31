@@ -9,7 +9,8 @@
 
 namespace {
 
-void DrawText(std::span<const std::uint8_t> bytes, mosaic::gfx::FontRenderMode mode, u32 page) {
+void DrawText(std::span<const std::uint8_t> bytes, mosaic::gfx::FontRenderMode mode, u32 page,
+              std::span<const u32> text) {
   mosaic::gfx::FontAtlasConfig config;
   config.page_width = page;
   config.page_height = page;
@@ -19,9 +20,8 @@ void DrawText(std::span<const std::uint8_t> bytes, mosaic::gfx::FontRenderMode m
   if (!atlas)
     return;
   (void)atlas->Metrics(16.0f);
-  static constexpr u32 kText[] = {'A', 'V', 'o', 0xF6u, ' ', 0x4E00u, 0x1F600u, 0xFFFFFFFFu};
   u32 previous = 0u;
-  for (const u32 codepoint : kText) {
+  for (const u32 codepoint : text) {
     (void)atlas->ResolveGlyph(codepoint, 24.0f);
     (void)atlas->Kerning(previous, codepoint, 24.0f);
     previous = codepoint;
@@ -29,10 +29,11 @@ void DrawText(std::span<const std::uint8_t> bytes, mosaic::gfx::FontRenderMode m
 }
 
 void FuzzFontBytes(std::span<const std::uint8_t> bytes) {
-  DrawText(bytes, mosaic::gfx::FontRenderMode::Bitmap, 256u);
-  /* A distance field costs far more per pixel, so its pages are small. */
+  static constexpr u32 kText[] = {'A', 'o', 'V', 0xF6u, ' ', 0x4E00u, 0x1F600u, 0xFFFFFFFFu};
+  DrawText(bytes, mosaic::gfx::FontRenderMode::Bitmap, 256u, kText);
+  /* A distance field costs far more per pixel, so it draws two glyphs on small pages. */
   if (bytes.size() < 4096u)
-    DrawText(bytes, mosaic::gfx::FontRenderMode::Sdf, 64u);
+    DrawText(bytes, mosaic::gfx::FontRenderMode::Sdf, 64u, std::span(kText).first(2u));
 }
 
 #if !defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)

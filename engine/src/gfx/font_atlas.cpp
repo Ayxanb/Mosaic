@@ -174,12 +174,15 @@ constexpr u32 kFallbackGlyphH = 7u;
   if (glyph.width == 0)
     return true;
   const bool is_sdf = cfg.mode == FontRenderMode::Sdf;
-  const i64 border = 2 * (static_cast<i64>(cfg.glyph_padding) + (is_sdf ? cfg.sdf_padding : 0u));
-  if (glyph.width + border > cfg.page_width || glyph.height + border > cfg.page_height)
+  const i64 field = is_sdf ? 2 * static_cast<i64>(cfg.sdf_padding) : 0;
+  const i64 width = glyph.width + field;
+  const i64 height = glyph.height + field;
+  const i64 border = 2 * static_cast<i64>(cfg.glyph_padding);
+  if (width + border > cfg.page_width || height + border > cfg.page_height)
     return false;
-  /* The distance field measures every pixel against every point. */
-  constexpr i64 kMaxSdfWork = i64{1} << 28;
-  return !is_sdf || glyph.width * glyph.height <= kMaxSdfWork / std::max(1u, glyph.cost);
+  /* The distance field measures every pixel against every point, at up to 25 ns each. */
+  constexpr i64 kMaxSdfWork = i64{1} << 26;
+  return !is_sdf || width * height <= kMaxSdfWork / std::max(1u, glyph.cost);
 }
 
 [[nodiscard]] u32 QuantizePhysicalSize(f32 pixel_size, f32 dpi_scale) noexcept {
