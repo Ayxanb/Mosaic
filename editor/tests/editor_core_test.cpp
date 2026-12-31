@@ -585,6 +585,11 @@ TEST_CASE("log store: ring cap, counts, snapshot and clear") {
   }
   store.Snapshot(entries);
   CHECK(entries.size() == LogStore::kCapacity);
+  CHECK(store.WarnCount() == 0u);
+  CHECK(store.ErrorCount() == 0u);
+
+  store.Write(logging::Priority::Warning, "again");
+  CHECK(store.WarnCount() == 1u);
 
   store.Clear();
   store.Snapshot(entries);

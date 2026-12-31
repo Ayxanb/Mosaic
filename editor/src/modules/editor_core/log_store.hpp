@@ -36,6 +36,7 @@ public:
   void Clear();
   void Snapshot(std::vector<LogEntry> &out) const;
 
+  /// Warnings among the lines held, so it falls as old ones are dropped. The same for errors.
   [[nodiscard]] u32 WarnCount() const noexcept {
     return warn_count_.load(std::memory_order_relaxed);
   }
@@ -45,6 +46,8 @@ public:
   [[nodiscard]] u64 Revision() const noexcept { return revision_.load(std::memory_order_acquire); }
 
 private:
+  [[nodiscard]] std::atomic<u32> *CounterOf(logging::Priority priority) noexcept;
+
   mutable std::mutex mutex_{};
   std::deque<LogEntry> entries_{};
   u64 next_seq_ = 0u;
