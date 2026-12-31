@@ -21,6 +21,10 @@ struct ShaderEntry {
 /// entry points is an include file.
 [[nodiscard]] std::vector<ShaderEntry> ShaderEntries(std::string_view source);
 
+/// The file names after #include, __include and import, as written; `import a.b` gives
+/// "a/b.slang".
+[[nodiscard]] std::vector<std::string> IncludedNames(std::string_view source);
+
 /// The project files that the shader `path` includes or imports, directly or not, sorted. Names are
 /// resolved beside the including file; what is not found there is the compiler's or the engine's.
 [[nodiscard]] std::vector<std::string> ShaderDependencies(const Assets &assets,

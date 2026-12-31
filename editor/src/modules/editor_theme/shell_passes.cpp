@@ -216,11 +216,17 @@ gfx::GraphHandle ShellPasses::AddBlur(gfx::FrameBuilder &frame, gfx::GraphHandle
        "ShellBlurUp1_5"},
   }};
   const auto &names = kNames[std::min<size_t>(layer_index, kNames.size() - 1u)];
+  const std::array<u32, 2> full = frame.Extent(source);
+  if (radius_px <= 0.0f) {
+    // Glass still samples another image than the one it draws into.
+    const gfx::GraphHandle sharp = frame.Target(names[4], impl_->format, full[0], full[1]);
+    AddCopy(frame, source, sharp);
+    return sharp;
+  }
 
   const auto halve = [](std::array<u32, 2> size) {
     return std::array<u32, 2>{std::max((size[0] + 1u) / 2u, 1u), std::max((size[1] + 1u) / 2u, 1u)};
   };
-  const std::array<u32, 2> full = frame.Extent(source);
   const std::array<u32, 2> half = halve(full);
   const std::array<u32, 2> quarter = halve(half);
   const std::array<u32, 2> eighth = halve(quarter);

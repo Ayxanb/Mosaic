@@ -1,7 +1,8 @@
 #include "modules/editor_play/game_library.hpp"
 
-#include <system_error>
+#include <algorithm>
 #include <format>
+#include <system_error>
 #include <utility>
 
 #include <mosaic/app/app.hpp>
@@ -67,8 +68,13 @@ Result<GameFile> ParseGameFile(std::string_view json_text) {
   MOSAIC_TRY_ASSIGN(const std::string_view path, library->AsString());
   // Linux takes a path with a drive letter for a relative one, but the project is for each system.
   const bool has_drive = path.size() > 1u && path[1] == ':';
-  if (path.empty() || has_drive || PathFromUtf8<fs::path>(path).is_absolute()) {
-    return std::unexpected(Malformed("\"library\" must be a path relative to the project"));
+  // Backslashes separate on Windows only, and must not hide a way out of the project elsewhere.
+  std::string portable(path);
+  std::ranges::replace(portable, '\\', '/');
+  const fs::path relative = PathFromUtf8<fs::path>(portable).lexically_normal();
+  if (path.empty() || has_drive || PathFromUtf8<fs::path>(path).has_root_path() ||
+      relative.has_root_path() || (!relative.empty() && *relative.begin() == "..")) {
+    return std::unexpected(Malformed("\"library\" must be a path inside the project"));
   }
   GameFile file{.library = std::string(path)};
   if (!PathFromUtf8<fs::path>(path).has_extension()) {

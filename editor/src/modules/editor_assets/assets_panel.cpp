@@ -31,6 +31,8 @@ namespace mosaic::editor {
 
 namespace {
 
+constexpr size_t kMostUsersShown = 8u;
+
 // Lengths at a UI scale of 1.
 constexpr f32 kRowHeight = 26.0f;
 constexpr f32 kIndent = 14.0f;
@@ -685,6 +687,15 @@ void AssetsPanel::RequestRename(std::string_view path) {
 void AssetsPanel::RequestDelete(std::string_view path, bool is_dir) {
   modal_target_.assign(path);
   delete_is_dir_ = is_dir;
+  const Result<std::vector<std::string>> users =
+      FindAssetUsers(*app_->Query<ProjectManager>(), *app_->Query<serialize::TypeRegistry>(), path);
+  delete_users_ = users ? *users : std::vector<std::string>{};
+  delete_unsaved_.clear();
+  for (const UnsavedDocument &document : app_->Query<UnsavedChanges>()->Documents()) {
+    if (document.is_dirty()) {
+      delete_unsaved_.push_back(document.title());
+    }
+  }
   open_delete_modal_ = true;
 }
 
@@ -724,6 +735,7 @@ void AssetsPanel::Rename(std::string from, std::string to) {
           return;
         }
         selected_ = to;
+        FollowRename(*renamed);
         app->Query<UnsavedChanges>()->Renamed(*renamed);
         if (!renamed->warnings.empty()) {
           std::string text;
@@ -736,6 +748,16 @@ void AssetsPanel::Rename(std::string from, std::string to) {
                std::format("Rewrote {} file(s).", renamed->rewritten.size()));
         }
       });
+}
+
+void AssetsPanel::FollowRename(const AssetRename &rename) {
+  std::unordered_set<std::string> open;
+  for (const std::string &directory : open_) {
+    open.insert(rename.NewPath(directory));
+  }
+  open_ = std::move(open);
+  directory_ = rename.NewPath(directory_);
+  ++open_revision_;
 }
 
 void AssetsPanel::DrawModals() {
@@ -808,17 +830,35 @@ void AssetsPanel::DrawModals() {
     ImGui::OpenPopup("Delete Asset");
   }
   if (ImGui::BeginPopupModal("Delete Asset", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
+    const ThemeTokens &theme = app_->Query<ThemeService>()->Current();
     ImGui::Text("Delete '%s'?", modal_target_.c_str());
     if (delete_is_dir_) {
-      ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered),
+      ImGui::TextColored(ToImVec4(theme.colors.warning),
                          "This removes the folder and all files inside it.");
     }
+    if (!delete_users_.empty()) {
+      ImGui::Spacing();
+      ImGui::TextUnformatted("These files use it:");
+      const size_t shown = std::min(delete_users_.size(), kMostUsersShown);
+      for (size_t i = 0u; i < shown; ++i) {
+        ImGui::BulletText("%s", delete_users_[i].c_str());
+      }
+      if (shown < delete_users_.size()) {
+        ImGui::BulletText("and %zu more", delete_users_.size() - shown);
+      }
+    }
+    for (const std::string &title : delete_unsaved_) {
+      ImGui::TextDisabled("'%s' has unsaved changes, which were not searched.", title.c_str());
+    }
+    ImGui::Spacing();
+    ImGui::TextDisabled("It is moved to .editor/trash in the project.");
     if (ImGui::Button("Delete")) {
-      const VoidResult res = DeleteAsset(project, modal_target_);
-      if (!res) {
+      const Result<std::string> moved = DeleteAsset(project, modal_target_);
+      if (!moved) {
         PostNotice(*app_, "assets", NoticeLevel::Error, "Could not delete asset",
-                   res.error().message);
+                   moved.error().message);
       } else {
+        PostNotice(*app_, "assets", NoticeLevel::Info, "Moved to the trash", *moved);
         library_.Refresh();
         if (selected_ == modal_target_) {
           selected_.clear();

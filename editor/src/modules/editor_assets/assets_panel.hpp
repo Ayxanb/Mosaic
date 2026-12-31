@@ -17,6 +17,7 @@ class App;
 
 namespace mosaic::editor {
 
+struct AssetRename;
 class AssetLibrary;
 struct AssetSnapshot;
 class Thumbnails;
@@ -74,6 +75,8 @@ private:
   /// Renames a file or directory and lets open documents follow. Posts a notice either way.
   void Rename(std::string from, std::string to);
 
+  void FollowRename(const AssetRename &rename);
+
   AssetLibrary &library_;
   Thumbnails &thumbnails_;
   App *app_ = nullptr; // of the frame being drawn
@@ -94,6 +97,8 @@ private:
   bool open_rename_modal_ = false;
   bool open_delete_modal_ = false;
   bool delete_is_dir_ = false;
+  std::vector<std::string> delete_users_{};   // files that would miss what is deleted
+  std::vector<std::string> delete_unsaved_{}; // titles of documents with unsaved changes
   std::string modal_target_{};
   std::array<char, 256> modal_input_{};
 };

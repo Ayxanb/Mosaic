@@ -94,7 +94,8 @@ A project can name a hot-reloadable library in `game.json` next to its `pack.jso
 }
 ```
 
-The library's path is relative to the project and gets the platform's extension if it has none. The library exports `mosaic_hot_reload_query` and registers its
+The library's path is relative to the project, stays inside it, and gets the platform's extension if
+it has none. The library exports `mosaic_hot_reload_query` and registers its
 components and systems in `on_load`, as `tests/play_game/game.cpp` does. It links the shared engine
 libraries of the same SDK. The editor loads it again whenever the file changes.
 

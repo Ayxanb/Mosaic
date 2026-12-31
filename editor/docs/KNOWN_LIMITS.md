@@ -6,7 +6,7 @@
 - Components with a field that JSON cannot express are not saved in scenes. A notice names them after saving.
 - A collider made from a mesh does not follow changes of the mesh file.
 - The Build Output window floats and cannot be docked.
-- Undo does not cover project settings, or renaming and deleting assets.
+- Undo does not cover project settings, or renaming and deleting assets. A deleted asset is moved to `.editor/trash` in the project, which is emptied by hand.
 - A keymap in which two commands share a shortcut is ignored as a whole. A notice says so, and a copy stays beside it.
 - A new project is set up for the compiler and configuration of the editor. One made by an earlier version keeps its `CMakePresets.json`.
 - Game code loads only in an editor built with a shared SDK. One with a static SDK says so. On Windows, `win-mingw-shared-profile` makes an optimized shared SDK; no preset does on Linux, so an optimized editor cannot load game code there yet.

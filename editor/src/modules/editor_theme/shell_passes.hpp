@@ -51,7 +51,8 @@ public:
   /// Overwrites the whole target.
   void AddBackdrop(gfx::FrameBuilder &frame, const ShellBackdropInput &input);
   /// Blurs `source` at reduced resolution with a dual Kawase filter and returns the result, which
-  /// covers the same area. `radius_px` is the approximate blur radius in source pixels.
+  /// covers the same area. `radius_px` is the approximate blur radius in source pixels; at 0 the
+  /// result is a copy at full resolution.
   [[nodiscard]] gfx::GraphHandle AddBlur(gfx::FrameBuilder &frame, gfx::GraphHandle source,
                                          f32 radius_px, u32 layer_index = 0u);
   /// Overwrites `target` with `source`, which has the same size.

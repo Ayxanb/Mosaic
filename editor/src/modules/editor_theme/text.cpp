@@ -37,6 +37,12 @@ void PushTextSize(f32 size, ImFont *font) {
   ImGui::PushFont(font, std::round(ImGui::GetStyle().FontSizeBase * size * 2.0f) * 0.5f);
 }
 
+void WarningNote(const ThemeTokens &theme, const char *text) {
+  ImGui::PushStyleColor(ImGuiCol_Text, ToImVec4(theme.colors.warning));
+  ImGui::TextWrapped("%s", text);
+  ImGui::PopStyleColor();
+}
+
 bool EmptyState(const ThemeTokens &theme, const char *icon, const char *title, const char *hint,
                 const char *action, f32 below) {
   const ImVec2 room = ImGui::GetContentRegionAvail();

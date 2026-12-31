@@ -24,4 +24,7 @@ void PushTextSize(f32 size, ImFont *font = nullptr);
 bool EmptyState(const ThemeTokens &theme, const char *icon, const char *title, const char *hint,
                 const char *action = nullptr, f32 below = 0.0f);
 
+/// A line in the warning color, wrapped to the width that is left.
+void WarningNote(const ThemeTokens &theme, const char *text);
+
 } // namespace mosaic::editor
