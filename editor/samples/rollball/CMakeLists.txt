@@ -5,7 +5,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
   message(FATAL_ERROR "In-source builds are not supported. Use a preset or separate build directory (e.g. -B build/dev).")
 endif()
 
-find_package(Mosaic 0.2 CONFIG REQUIRED)
+find_package(Mosaic 0.3 CONFIG REQUIRED)
 
 add_library(game MODULE src/game.cpp)
 set_target_properties(game PROPERTIES PREFIX "" SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}")

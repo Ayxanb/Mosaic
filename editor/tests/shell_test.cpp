@@ -199,7 +199,7 @@ TEST_CASE("the shipped workspaces are the five of the editor") {
 
 TEST_CASE("mods patch and add workspaces") {
   const TempDir mod("workspace_mod");
-  mod.Write("pack.json", R"({ "id": "test.mod", "version": "1.0.0", "host_api": "^0.2.0",
+  mod.Write("pack.json", R"({ "id": "test.mod", "version": "1.0.0", "host_api": "^0.3.0",
                               "load_order": 100, "deps": ["mosaic.editor.base"] })");
   mod.Write("workspaces/compose.json",
             R"({ "name": "Edit", "right": { "size_px": null, "fraction": 0.2 } })");

@@ -56,7 +56,7 @@ void Write(const fs::path &file, std::string_view text) {
 
 [[nodiscard]] std::string Manifest(std::string_view id, std::string_view deps) {
   return R"({"id":")" + std::string(id) +
-         R"(","version":"1.0.0","host_api":"^0.2.0","load_order":0,)" + R"("deps":[)" +
+         R"(","version":"1.0.0","host_api":"^0.3.0","load_order":0,)" + R"("deps":[)" +
          std::string(deps) + "]}";
 }
 
