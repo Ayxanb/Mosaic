@@ -1,0 +1,1 @@
+{"schema_version":1,"asset_dirs":{"scenes":"levels"},"source_dir":"code/src","startup_scene":"assets/levels/a.scene.json","modules":[{"name":"Game","id":"my.game","version":"1.0.0","load_order":2,"enabled":true,"deps":["mosaic.ecs"]}]}

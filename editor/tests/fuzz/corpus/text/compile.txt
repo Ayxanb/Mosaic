@@ -1,0 +1,5 @@
+Compiling a.slang failed: 
+shaders/a.slang(12): error 30015: undefined identifier 'x'
+error[E30015]: undefined identifier
+ --> shaders/b.slang:4:2
+src/main.cpp:7:3: warning: unused variable 'y'
