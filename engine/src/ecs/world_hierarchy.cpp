@@ -48,26 +48,21 @@ bool TrySetParent(ecs::World &world, ecs::Entity child, ecs::Entity parent) {
 
   /* Acquire pointers after all additions: both live in the same dense storage.
    */
-  auto *ch = world.TryGet<ecs::HierarchyComponent>(child);
-  if (!ch)
-    return false;
-
-  if (ch->parent.IsValid()) {
-    world.RemoveRelation<ecs::ChildOf>(child, ch->parent);
-    detail::SpliceFromParent(world, child, *ch);
-    ch->next_sibling = ecs::InvalidEntity;
+  auto &link = world.Get<ecs::HierarchyComponent>(child);
+  if (link.parent.IsValid()) {
+    world.RemoveRelation<ecs::ChildOf>(child, link.parent);
+    detail::SpliceFromParent(world, child, link);
   }
-
-  ch->parent = parent;
+  link.parent = parent;
+  link.next_sibling = ecs::InvalidEntity;
   detail::InvalidateWorldTransform(world, child);
-  ch->next_sibling = ecs::InvalidEntity;
 
   if (parent.IsValid()) {
     world.AddRelation<ecs::ChildOf>(child, parent);
-    auto *ph = world.TryGet<ecs::HierarchyComponent>(parent);
+    auto &parent_link = world.Get<ecs::HierarchyComponent>(parent);
     /* Push at the head of the child list - O(1). */
-    ch->next_sibling = ph->first_child;
-    ph->first_child = child;
+    link.next_sibling = parent_link.first_child;
+    parent_link.first_child = child;
   }
   world.Hierarchy().NotifyDirty();
   return true;

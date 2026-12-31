@@ -15,6 +15,7 @@
 #include <format>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -25,10 +26,8 @@ namespace mosaic::ecs {
 namespace {
 
 bool ModuleAllowed(const ExecutionFilter &filter, u16 owner_module) noexcept {
-  if (filter.active_modules.empty())
-    return true;
-  return std::find(filter.active_modules.begin(), filter.active_modules.end(), owner_module) !=
-         filter.active_modules.end();
+  return filter.active_modules.empty() ||
+         std::ranges::contains(filter.active_modules, owner_module);
 }
 
 } /* namespace */
@@ -36,10 +35,8 @@ bool ModuleAllowed(const ExecutionFilter &filter, u16 owner_module) noexcept {
 SystemScheduler::CompiledPhaseDag &SystemScheduler::DomainDags::GetOrCreate(StageId stage) {
   if (stage < kFastPhaseCount) {
     auto &slot = fast[stage];
-    if (!slot.has_value()) {
-      CompiledPhaseDag empty;
-      slot.emplace(std::move(empty));
-    }
+    if (!slot)
+      slot.emplace();
     return *slot;
   }
   return custom[stage];
@@ -142,24 +139,17 @@ VoidResult SystemScheduler::BuildPhase(SystemDomain domain, StageId stage, Compi
   }
 
   const u32 count = static_cast<u32>(out.node_indices.size());
-  if (count == 0u)
-    return {};
-
   std::vector<std::vector<u32>> adj(count);
   std::vector<u32> in_degree(count, 0u);
   /* Bitset transitive closure: reach[a].Test(b) == true iff a is ordered before
    * b. */
   std::vector<detail::DynamicBitset> reach(count);
 
-  const auto add_edge = [&](u32 before, u32 after) {
-    if (std::find(adj[before].begin(), adj[before].end(), after) == adj[before].end()) {
+  const auto add_ordered = [&](u32 before, u32 after) {
+    if (!std::ranges::contains(adj[before], after)) {
       adj[before].push_back(after);
       ++in_degree[after];
     }
-  };
-
-  const auto add_ordered = [&](u32 before, u32 after) {
-    add_edge(before, after);
     reach[before].Set(after);
     reach[before].OrWith(reach[after]);
     for (u32 x = 0u; x < count; ++x) {
@@ -169,17 +159,17 @@ VoidResult SystemScheduler::BuildPhase(SystemDomain domain, StageId stage, Compi
       }
     }
   };
-
-  /* O(words) bitwise write->read and write->write hazard test across both id
-   * spaces. */
-  const auto hazard = [&](const CompiledAccess &writer, const CompiledAccess &other) noexcept {
-    return writer.comp_writes.Intersects(other.comp_all) ||
-           writer.res_writes.Intersects(other.res_all);
+  /* Whether what `writer` writes keeps `other` from running beside it. */
+  const auto conflicts = [&](u32 writer, u32 other) noexcept {
+    const Node &a = nodes_[out.node_indices[writer]];
+    const Node &b = nodes_[out.node_indices[other]];
+    return a.desc.exclusive || b.desc.exclusive ||
+           a.access.comp_writes.Intersects(b.access.comp_all) ||
+           a.access.res_writes.Intersects(b.access.res_all);
   };
 
-  /* Pass 1: explicit semantic ordering (SystemDescription::before/after) first
-     so transitive reachability is established before orienting implicit data
-     hazards. */
+  /* Explicit ordering (SystemDescription::before/after) comes first, so that the implicit data
+     hazards are oriented along it. */
   for (u32 local = 0u; local < count; ++local) {
     const SystemDescription &d = nodes_[out.node_indices[local]].desc;
     const auto resolve = [&](std::string_view name) -> u32 {
@@ -204,45 +194,20 @@ VoidResult SystemScheduler::BuildPhase(SystemDomain domain, StageId stage, Compi
     }
   }
 
-  /* Pass 2: one-directional data hazards (write->read), only when neither
-     direction is already ordered by explicit constraints or transitive closure.
-   */
-  for (u32 a = 0u; a < count; ++a) {
-    for (u32 b = a + 1u; b < count; ++b) {
-      if (reach[a].Test(b) || reach[b].Test(a))
-        continue;
-      const Node &na = nodes_[out.node_indices[a]];
-      const Node &nb = nodes_[out.node_indices[b]];
-
-      const bool a_before_b =
-          na.desc.exclusive || nb.desc.exclusive || hazard(na.access, nb.access);
-      const bool b_before_a =
-          na.desc.exclusive || nb.desc.exclusive || hazard(nb.access, na.access);
-
-      if (a_before_b && !b_before_a)
-        add_ordered(a, b);
-      else if (b_before_a && !a_before_b)
-        add_ordered(b, a);
-    }
-  }
-
-  /* Pass 3: mutual conflicts (write-write ties, exclusive pairs) broken
-     deterministically by registration order when not already ordered by
-     closure. */
-  for (u32 a = 0u; a < count; ++a) {
-    for (u32 b = a + 1u; b < count; ++b) {
-      if (reach[a].Test(b) || reach[b].Test(a))
-        continue;
-      const Node &na = nodes_[out.node_indices[a]];
-      const Node &nb = nodes_[out.node_indices[b]];
-
-      const bool a_before_b =
-          na.desc.exclusive || nb.desc.exclusive || hazard(na.access, nb.access);
-      const bool b_before_a =
-          na.desc.exclusive || nb.desc.exclusive || hazard(nb.access, na.access);
-
-      if (a_before_b && b_before_a)
-        add_ordered(a, b);
+  /* Then the data hazards that explicit ordering leaves open: first the one-directional ones, where
+     the writer runs first, then the mutual ones, in registration order. */
+  for (const bool mutual : {false, true}) {
+    for (u32 a = 0u; a < count; ++a) {
+      for (u32 b = a + 1u; b < count; ++b) {
+        if (reach[a].Test(b) || reach[b].Test(a))
+          continue;
+        const bool a_first = conflicts(a, b);
+        const bool b_first = conflicts(b, a);
+        if (a_first && b_first == mutual)
+          add_ordered(a, b);
+        else if (b_first && !a_first)
+          add_ordered(b, a);
+      }
     }
   }
 
@@ -328,9 +293,6 @@ VoidResult SystemScheduler::BuildPhase(SystemDomain domain, StageId stage, Compi
           break;
       }
     }
-    if (cycle_msg.empty()) {
-      cycle_msg = std::format("Dependency cycle detected in stage {}", stage);
-    }
     return fail(std::move(cycle_msg));
   }
 
@@ -373,23 +335,12 @@ void SystemScheduler::ExecuteSingleNode(u32 global_idx, const SystemContext &bas
   local_ctx.current_tick = local_ctx.world ? local_ctx.world->CurrentTick() : 0u;
 
   if (ecs::detail::SystemProfilingEnabled()) {
-    struct ScopedParallelAccum {
-      f64 *prev = nullptr;
-      explicit ScopedParallelAccum(f64 *next) noexcept
-          : prev(ecs::detail::CurrentNodeParallelAccum()) {
-        ecs::detail::SetCurrentNodeParallelAccum(next);
-      }
-      ~ScopedParallelAccum() noexcept { ecs::detail::SetCurrentNodeParallelAccum(prev); }
-      ScopedParallelAccum(const ScopedParallelAccum &) = delete;
-      ScopedParallelAccum &operator=(const ScopedParallelAccum &) = delete;
-    };
-
     f64 parallel_ms = 0.0;
     const auto t0 = std::chrono::steady_clock::now();
-    {
-      const ScopedParallelAccum accum_guard(&parallel_ms);
-      node.system->Execute(local_ctx);
-    }
+    f64 *const outer = ecs::detail::CurrentNodeParallelAccum();
+    ecs::detail::SetCurrentNodeParallelAccum(&parallel_ms);
+    node.system->Execute(local_ctx);
+    ecs::detail::SetCurrentNodeParallelAccum(outer);
     const f64 ms =
         std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - t0).count();
     node.accum_ms += ms;
@@ -448,7 +399,7 @@ VoidResult SystemScheduler::Run(SystemDomain domain, SystemPhase phase, SystemCo
       for (const u32 global_idx : layer)
         if (ModuleAllowed(filter, nodes_[global_idx].owner_module))
           ExecuteSingleNode(global_idx, context);
-  } else if (count > 1u) {
+  } else {
     /* Barrier-free lock-free atomic in-degree DAG dispatch.
        Each counter occupies its own 64-byte cache line so sibling parallel
        systems decrementing fan-in dependencies never false-share.
@@ -507,35 +458,36 @@ VoidResult SystemScheduler::Run(SystemDomain domain, SystemPhase phase, SystemCo
         return idx;
       }
 
+      [[nodiscard]] bool NeedsMain(u32 local_idx) const {
+        const Node &node = self->nodes_[dag->node_indices[local_idx]];
+        return node.desc.main_thread_only && ModuleAllowed(*filter, node.owner_module);
+      }
+
+      void Submit(u32 local_idx) {
+        worker_counter.Submit(
+            [this, local_idx](const jobsystem::JobArgs &) { ExecuteChain(local_idx, false); });
+      }
+
       void ExecuteChain(u32 start_local, bool on_main_drain) {
         u32 current = start_local;
         while (current != U32_MAX) {
           const u32 global_idx = dag->node_indices[current];
-          if (ModuleAllowed(*filter, self->nodes_[global_idx].owner_module)) {
+          if (ModuleAllowed(*filter, self->nodes_[global_idx].owner_module))
             self->ExecuteSingleNode(global_idx, *base_context);
-          }
 
           u32 next_inline = U32_MAX;
           for (u32 e = dag->edge_offsets[current]; e < dag->edge_offsets[current + 1u]; ++e) {
             const u32 dep = dag->edge_targets[e];
             if (remaining[dep].value.fetch_sub(1u, std::memory_order_acq_rel) != 1u)
               continue;
-
-            const u32 dep_global = dag->node_indices[dep];
-            const bool need_main = self->nodes_[dep_global].desc.main_thread_only &&
-                                   ModuleAllowed(*filter, self->nodes_[dep_global].owner_module);
-            if (need_main) {
-              if (on_main_drain && next_inline == U32_MAX) {
-                next_inline = dep;
-              } else {
-                EnqueueMain(dep);
-              }
-            } else if (!on_main_drain && next_inline == U32_MAX) {
+            const bool need_main = NeedsMain(dep);
+            if (need_main == on_main_drain && next_inline == U32_MAX) {
               /* Tail-continuation avoids deque push/pop along serial chains. */
               next_inline = dep;
+            } else if (need_main) {
+              EnqueueMain(dep);
             } else {
-              worker_counter.Submit(
-                  [this, dep](const jobsystem::JobArgs &) { this->ExecuteChain(dep, false); });
+              Submit(dep);
             }
           }
 
@@ -557,34 +509,19 @@ VoidResult SystemScheduler::Run(SystemDomain domain, SystemPhase phase, SystemCo
     state.pending_nodes.store(count, std::memory_order_release);
 
     if (!dag.has_main_thread_nodes) {
-      /* All nodes can run on any worker; keep the last root inline on caller.
-       */
-      u32 inline_root = U32_MAX;
-      for (size_t r = 0u; r < dag.roots.size(); ++r) {
-        const u32 root = dag.roots[r];
-        if (r + 1u == dag.roots.size()) {
-          inline_root = root;
-        } else {
-          state.worker_counter.Submit(
-              [&state, root](const jobsystem::JobArgs &) { state.ExecuteChain(root, false); });
-        }
-      }
-      if (inline_root != U32_MAX)
-        state.ExecuteChain(inline_root, false);
+      /* All nodes can run on any worker; the caller runs the last root itself. */
+      for (const u32 root : std::span(dag.roots).first(dag.roots.size() - 1u))
+        state.Submit(root);
+      state.ExecuteChain(dag.roots.back(), false);
       state.worker_counter.Wait();
     } else {
       /* Calling thread owns main_thread_only nodes; workers run all others
        * concurrently. */
       for (const u32 root : dag.roots) {
-        const u32 global_idx = dag.node_indices[root];
-        const bool need_main = nodes_[global_idx].desc.main_thread_only &&
-                               ModuleAllowed(filter, nodes_[global_idx].owner_module);
-        if (need_main) {
+        if (state.NeedsMain(root))
           state.EnqueueMain(root);
-        } else {
-          state.worker_counter.Submit(
-              [&state, root](const jobsystem::JobArgs &) { state.ExecuteChain(root, false); });
-        }
+        else
+          state.Submit(root);
       }
 
       while (state.pending_nodes.load(std::memory_order_acquire) > 0u) {
