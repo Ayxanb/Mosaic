@@ -466,6 +466,8 @@ jobs:
       LLVM_MINGW_TAG: "20250402"
       LLVM_MINGW_ARCHIVE: "llvm-mingw-20250402-ucrt-x86_64.zip"
       VULKAN_SDK_VERSION: "1.4.341.1"
+      MESA_VERSION: "26.2.0"
+      MESA_SHA256: "dcb2719ef346dab5b609fcb193a5f13cfc4b0502e3f4de1ad43d349477402f47"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -515,6 +517,46 @@ jobs:
             python scripts/package_release.py --preset win-mingw-shipping --target $sample --no-build
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+
+      # Installs the loader and Lavapipe where a GPU driver would. The loader ignores VK_DRIVER_FILES
+      # in the elevated processes of a runner, so the driver has to be in the registry.
+      - name: Install a software Vulkan driver
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\vulkan-driver"
+          $runtime = "$env:RUNNER_TEMP\vulkan-runtime.zip"
+          $mesa = "$env:RUNNER_TEMP\mesa.7z"
+          Invoke-WebRequest -Uri "https://sdk.lunarg.com/sdk/download/$env:VULKAN_SDK_VERSION/windows/vulkan-runtime-components.zip" -OutFile $runtime
+          Invoke-WebRequest -Uri "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z" -OutFile $mesa
+          if ((Get-FileHash $mesa -Algorithm SHA256).Hash -ne $env:MESA_SHA256) {
+            throw "The Mesa archive does not match MESA_SHA256"
+          }
+          Expand-Archive -Path $runtime -DestinationPath $dir -Force
+          7z x $mesa "-o$dir" "x64\vulkan_lvp.dll" "x64\lvp_icd.x86_64.json" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $loader = Get-ChildItem -Path $dir -Recurse -Filter "vulkan-1.dll" | Where-Object { $_.Directory.Name -eq "x64" }
+          Copy-Item $loader.FullName "$env:SystemRoot\System32\vulkan-1.dll" -Force
+          $key = "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers"
+          New-Item -Path $key -Force | Out-Null
+          New-ItemProperty -Path $key -Name "$dir\x64\lvp_icd.x86_64.json" -Value 0 -PropertyType DWord | Out-Null
+
+      - name: Smoke run the packages
+        shell: pwsh
+        run: |
+          foreach ($sample in "mosaic_vulkan_sandbox", "mosaic_fps_sample") {
+            python scripts/smoke_run.py --preset win-mingw-shipping --target $sample --package --frames 30 --screenshot "build/packages/$sample.png" --screenshot-frame 20
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+
+      - name: Upload the screenshots and logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-package-smoke
+          path: |
+            build/packages/*.png
+            build/win-mingw-shipping/smoke-*/console.log
+          if-no-files-found: ignore
 
   # Configurations that no pull request builds, so that none breaks unseen before a release.
   linux-weekly:

@@ -46,7 +46,7 @@ These jobs run on pushes to `main`, on pull requests and when the workflow is st
 | Windows LLVM-MinGW variants | the same for `win-mingw-shared-debug` (`MOSAIC_LINK_MODE=SHARED`), and build and CTest for `win-mingw-null-debug`, which runs the render pass tests that need the Null RHI |
 | Windows headless | `win-mingw-headless` build, CTest, binary inspection and the SDK consumers |
 | Windows MSVC | builds `mosaic_tests` in `win-msvc-debug`, then the unit entries |
-| Windows shipping | builds `win-mingw-shipping`, inspects the binary with `check_binary.py`, and packages `mosaic_vulkan_sandbox` and `mosaic_fps_sample` with `package_release.py`. The packages are not run |
+| Windows shipping | builds `win-mingw-shipping`, inspects the binary with `check_binary.py`, and packages `mosaic_vulkan_sandbox` and `mosaic_fps_sample` with `package_release.py`, then runs each package for 30 frames on Lavapipe, without the toolchain on the search path |
 
 The SDK consumers are the projects in `tests/sdk_consumers/` (headless, 2D, 3D with a consumer shader, physics, audio, standalone) plus `templates/mosaic-starter/` (`mosaic-starter`). Only those the installed SDK's features allow are built. Before building consumers, `scripts/verify_sdk.py` audits the installed SDK layout to reject `pkgconfig` directories, leaked vendor headers, dissolved legacy libraries, raw `vendor::` targets, and (for SHARED SDKs) `include/SDL3`, debug-suffixed duplicate libraries, and private vendor libraries such as Assimp or zlib.
 
@@ -63,7 +63,7 @@ Two jobs run weekly, and on a manual start; a scheduled run runs only these.
 
 `linux-libfuzzer` builds every libFuzzer harness with the `linux-clang-asan-ubsan` preset (AddressSanitizer and UBSan), runs each for 300 seconds, three at a time, seeded from `tests/fuzz/corpus/<name>/`, does the same with the editor's harnesses and an SDK from that build, and uploads crashing inputs as the `fuzz-artifacts` artifact.
 
-CI does not run `win-mingw-profile` or `win-mingw-shared-profile`, smoke runs on Windows, or anything on a hardware GPU or macOS.
+CI does not run `win-mingw-profile`, `win-mingw-shared-profile`, or anything on a hardware GPU or macOS.
 
 ## Editor CI
 
