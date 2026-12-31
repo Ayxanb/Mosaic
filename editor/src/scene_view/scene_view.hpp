@@ -77,6 +77,9 @@ struct SceneViewInput {
   gfx_3d::Forward3DHook overlay{};
 };
 
+/// About the linear color that the tone mapping of the picture turns into `color`.
+[[nodiscard]] glm::vec3 BeforeToneMapping(const glm::vec3 &color);
+
 /// Renders a GpuScene from a camera into a texture of the current frame graph. It knows nothing of
 /// where the scene comes from. The picture is R8G8B8A8_UNORM holding sRGB-encoded color, which is
 /// what the UI samples.

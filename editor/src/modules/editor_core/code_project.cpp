@@ -15,6 +15,7 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -22,22 +23,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
-
 [[nodiscard]] fs::path Native(std::string_view utf8) { return PathFromUtf8<fs::path>(utf8); }
-
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
-
-[[nodiscard]] std::string ForwardSlashes(std::string_view text) {
-  std::string out(text);
-  std::ranges::replace(out, '\\', '/');
-  return out;
-}
 
 [[nodiscard]] bool IsFile(const fs::path &path) {
   std::error_code ec;

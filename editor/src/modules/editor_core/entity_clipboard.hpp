@@ -20,7 +20,6 @@ public:
   EntityClipboard &operator=(const EntityClipboard &) = delete;
 
   [[nodiscard]] bool HasEntities() const noexcept { return snapshot_.has_value(); }
-  void Clear() noexcept { snapshot_.reset(); }
 
   /// Captures `ids` (and their subtrees) as a copy snapshot.
   [[nodiscard]] VoidResult Copy(const EditContext &ctx, std::span<const EditId> ids);

@@ -1,6 +1,6 @@
 # Assets & Modding (Pack #0)
 
-Mosaic obeys [MANIFESTO.md](../MANIFESTO.md) Axiom #5: **the base game is just Pack #0**. Every content source—engine defaults, base game, DLC, or community mod—mounts through the exact same virtual filesystem (`mosaic::Assets`), `.zip` reader (`ZipPack`), and RFC 7396 JSON Merge Patch pipeline.
+The base game is Pack #0 ([design rule](../MANIFESTO.md) 5). Engine defaults, the base game, DLC and mods all mount through the same virtual filesystem (`mosaic::Assets`), `.zip` reader (`ZipPack`), and RFC 7396 JSON Merge Patch pipeline.
 
 ## 1. The `pack.json` Manifest
 
@@ -212,7 +212,7 @@ Text that is not translated comes from the fallback language, English by default
 
 ## 4. Standard Asset Formats & Loaders
 
-Per Axiom #4 (**Standard Formats First**), Mosaic ships and recommends standard formats:
+Mosaic ships and recommends standard formats:
 
 | Asset Type | Recommended Standard Format | Loader Header |
 |---|---|---|

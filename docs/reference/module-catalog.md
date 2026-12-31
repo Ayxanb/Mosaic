@@ -1,6 +1,6 @@
 # Module Catalog & Maturity Matrix
 
-Authoritative map of every Mosaic module: CMake target, C++ namespace, feature toggle, headless safety, key public headers, and **honest maturity tier**.
+Every Mosaic module: CMake target, C++ namespace, feature toggle, headless safety, key public headers, and maturity tier.
 
 ## Maturity Tiers
 

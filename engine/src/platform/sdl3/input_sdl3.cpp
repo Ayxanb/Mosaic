@@ -2,6 +2,8 @@
 
 #include <SDL3/SDL.h>
 
+#include <iterator>
+
 #include "platform_state.hpp"
 
 namespace mosaic::input {
@@ -76,7 +78,7 @@ void SetCursorVisible(bool visible) {
 
 void SetCursorShape(CursorShape s) {
   const u32 idx = static_cast<u32>(s);
-  if (idx >= 10)
+  if (idx >= std::size(g_cursors))
     return;
   if (!g_cursors[idx])
     g_cursors[idx] = SDL_CreateSystemCursor(ToSdlCursor(s));
@@ -88,9 +90,8 @@ void SetCursorLocked(bool locked) {
   if (locked == g_cursor_locked)
     return;
   g_cursor_locked = locked;
-  if (auto *win = static_cast<SDL_Window *>(platform::detail::State().window.native_handle)) {
-    detail::ApplyRelativeMouseLock(win, locked && platform::detail::State().window.focused);
-  }
+  const auto &window = platform::detail::State().window;
+  detail::ApplyRelativeMouseLock(window.native_handle, locked && window.focused);
   SetCursorVisible(!locked);
 }
 

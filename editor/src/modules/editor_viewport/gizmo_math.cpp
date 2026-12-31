@@ -1,4 +1,5 @@
 #include "modules/editor_viewport/gizmo_math.hpp"
+#include "modules/editor_core/util.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,11 +29,6 @@ struct Parts {
   Parts parts;
   world::DecomposeTRS(matrix, parts.position, parts.rotation, parts.scale);
   return parts;
-}
-
-[[nodiscard]] ecs::Entity ParentOf(ecs::World &world, ecs::Entity entity) {
-  const auto *links = world.TryGetConst<ecs::HierarchyComponent>(entity);
-  return links != nullptr && world.IsValid(links->parent) ? links->parent : ecs::InvalidEntity;
 }
 
 } // namespace

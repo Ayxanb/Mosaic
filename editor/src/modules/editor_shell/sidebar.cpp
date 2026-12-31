@@ -70,8 +70,7 @@ void DrawPanelCard(const ShellContext &context, UiFrame &ui, const PanelDesc &pa
   if (layout != nullptr && size.x > 1.0f && title_height > 1.0f) {
     ImGui::SetCursorScreenPos(origin);
     ImGui::InvisibleButton(("##sb_hdr_" + panel.id).c_str(), ImVec2(size.x, title_height));
-    hdr_hover = AnimFloat(ImGui::GetItemID() ^ 0x9e3779b9u, ImGui::IsItemHovered() ? 1.0f : 0.0f,
-                          kHoverSpeed);
+    hdr_hover = HoverFade(ImGui::GetItemID(), ImGui::IsItemHovered());
     if (ImGui::BeginPopupContextItem(("##sb_ctx_" + panel.id).c_str())) {
       if (ImGui::MenuItem("Auto-hide at the Right Edge"))
         layout->AutoHide(panel.id, Edge::Right);

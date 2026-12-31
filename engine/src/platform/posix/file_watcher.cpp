@@ -49,16 +49,9 @@ public:
     }
 
     stop_fd_ = ::eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    if (stop_fd_ < 0) {
-      CloseFds();
+    if (stop_fd_ < 0 || !AddWatchTree(dir_, {})) {
       return false;
     }
-
-    if (!AddWatchTree(dir_, {})) {
-      CloseFds();
-      return false;
-    }
-
     /* Arm all watches before starting the worker thread so early changes are
      * never missed. Hold a shared_ptr on the worker so destroying FileWatcher
      * from inside the callback cannot free State while Run() is unwinding. */
@@ -212,23 +205,13 @@ private:
 
           if (ev.len > 0u) {
             const char *name_ptr = buf + offset + sizeof(struct inotify_event);
-            const std::size_t max_name_len = static_cast<std::size_t>(ev.len);
-            const std::size_t name_len = ::strnlen(name_ptr, max_name_len);
-            if (name_len > 0u) {
-              const auto it = wd_to_rel_.find(ev.wd);
-              if (it != wd_to_rel_.end()) {
-                const std::filesystem::path name_path(name_ptr, name_ptr + name_len);
-                const std::filesystem::path rel_path =
-                    it->second.empty() ? name_path : (it->second / name_path);
-
-                if ((ev.mask & IN_ISDIR) != 0u) {
-                  if (recursive_ && (ev.mask & (IN_CREATE | IN_MOVED_TO)) != 0u) {
-                    (void)AddWatchTree(dir_ / rel_path, rel_path);
-                  }
-                } else if ((ev.mask & (IN_CLOSE_WRITE | IN_MODIFY | IN_MOVED_TO | IN_MOVED_FROM |
-                                       IN_CREATE | IN_DELETE)) != 0u) {
-                  changed.push_back(rel_path.generic_string());
-                }
+            const auto it = wd_to_rel_.find(ev.wd);
+            if (it != wd_to_rel_.end()) {
+              const std::filesystem::path rel_path = it->second / name_ptr;
+              if ((ev.mask & IN_ISDIR) == 0u) {
+                changed.push_back(rel_path.generic_string());
+              } else if (recursive_ && (ev.mask & (IN_CREATE | IN_MOVED_TO)) != 0u) {
+                (void)AddWatchTree(dir_ / rel_path, rel_path);
               }
             }
           }
@@ -263,24 +246,7 @@ private:
   std::thread thread_;
 };
 
-class InotifyFileWatcher final : public FileWatcher {
-public:
-  explicit InotifyFileWatcher(std::shared_ptr<InotifyState> state) : state_(std::move(state)) {}
-
-  ~InotifyFileWatcher() override {
-    if (state_)
-      state_->Stop(true);
-  }
-
-  void Stop() override {
-    if (state_)
-      state_->Stop(false);
-  }
-
-private:
-  std::shared_ptr<InotifyState> state_;
-};
-
+using WatchState = InotifyState;
 #else
 
 class PollingState final : public std::enable_shared_from_this<PollingState> {
@@ -288,7 +254,7 @@ public:
   PollingState(std::filesystem::path dir, FileChangedFn callback, bool recursive)
       : dir_(std::move(dir)), callback_(std::move(callback)), recursive_(recursive) {}
 
-  void Start() {
+  bool Start() {
     Snapshot(timestamps_);
     std::shared_ptr<PollingState> self = shared_from_this();
     thread_ = std::thread([self = std::move(self)] {
@@ -296,6 +262,7 @@ public:
       self->Run();
       self->worker_id_.store({}, std::memory_order_release);
     });
+    return true;
   }
 
   void Stop(bool destroying) {
@@ -389,45 +356,30 @@ private:
   std::thread thread_;
 };
 
-class PollingFileWatcher final : public FileWatcher {
-public:
-  explicit PollingFileWatcher(std::shared_ptr<PollingState> state) : state_(std::move(state)) {}
-
-  ~PollingFileWatcher() override {
-    if (state_)
-      state_->Stop(true);
-  }
-
-  void Stop() override {
-    if (state_)
-      state_->Stop(false);
-  }
-
-private:
-  std::shared_ptr<PollingState> state_;
-};
-
+using WatchState = PollingState;
 #endif
 
-} /* namespace */
+class PosixFileWatcher final : public FileWatcher {
+public:
+  explicit PosixFileWatcher(std::shared_ptr<WatchState> state) : state_(std::move(state)) {}
+  ~PosixFileWatcher() override { state_->Stop(true); }
+  void Stop() override { state_->Stop(false); }
 
+private:
+  std::shared_ptr<WatchState> state_;
+};
+
+} /* namespace */
 std::unique_ptr<FileWatcher> FileWatcher::Create(PathArg dir_arg, FileChangedFn callback,
                                                  bool recursive) {
   const auto dir = PathFromUtf8<std::filesystem::path>(dir_arg.Utf8());
   std::error_code ec;
   if (!std::filesystem::is_directory(dir, ec))
     return nullptr;
-#if defined(__linux__)
-  auto state = std::make_shared<InotifyState>(dir, std::move(callback), recursive);
-  if (!state->Start()) {
+  auto state = std::make_shared<WatchState>(dir, std::move(callback), recursive);
+  if (!state->Start())
     return nullptr;
-  }
-  return std::make_unique<InotifyFileWatcher>(std::move(state));
-#else
-  auto state = std::make_shared<PollingState>(dir, std::move(callback), recursive);
-  state->Start();
-  return std::make_unique<PollingFileWatcher>(std::move(state));
-#endif
+  return std::make_unique<PosixFileWatcher>(std::move(state));
 }
 
 } /* namespace mosaic::platform */

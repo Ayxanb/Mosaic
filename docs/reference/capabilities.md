@@ -1,10 +1,10 @@
 # What Mosaic Currently Supports
 
-Complete, codebase-verified inventory of everything currently implemented in **Mosaic** (`0.3.1`), followed by a clear split between **planned future capabilities** and **design non-goals**.
+What Mosaic `0.3.1` implements, then what is planned and what is out of scope.
 
-For module-level targets and headers, see [Module Catalog](module-catalog.md). For architectural invariants, see [Architecture](../ARCHITECTURE.md) and [Manifesto](../MANIFESTO.md).
+For module-level targets and headers, see [Module Catalog](module-catalog.md). For the design, see [Architecture](../ARCHITECTURE.md) and [design rules](../MANIFESTO.md).
 
-## 1. Core Spine, Runtime & Tooling Foundation
+## 1. Core, Runtime & Tooling
 
 - **C++23 Standard & Error Model (`mosaic::base`, `mosaic::math`):**
   - Strictly C++23 (`-fno-exceptions -fno-rtti` / `/EHs-c- /GR-`), `Result<T>` / `VoidResult` (`std::expected`), `MOSAIC_TRY` / `MOSAIC_TRY_ASSIGN`, `MOSAIC_ASSERT` / `MOSAIC_CHECK` / `MOSAIC_VERIFY`.
@@ -61,8 +61,8 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
 
 ## 4. Gameplay Subsystems
 
-- **Physics (`mosaic::physics` — Jolt Physics, headless-safe):** Static/kinematic/dynamic rigid bodies, box/sphere/capsule/cylinder/convex/triangle-mesh/in-memory colliders, async collider cooking (`QueueColliderUpdate`), joints (`Fixed`, `Hinge`, `Distance`, `Point`), capsule `CharacterControllerComponent` (slopes, steps, crouch, coyote time, root motion), raycasts (`RayCast`/`RayCastAll`), sweeps/overlaps, collision layers, contact & trigger events, `Teleport`, and transform interpolation.
-- **Spatial Audio (`mosaic::audio` — miniaudio + stb_vorbis, headless-safe):** WAV, FLAC, MP3, and Ogg Vorbis; 2D/3D one-shots (32-voice priority stealing) and `AudioSourceComponent`; Music/SFX/UI buses; LRU decoded cache + chunked streaming; low-pass occlusion (`SpatialOcclusion`); `AudioOutput::Device` / `Null` / `Offline`; JSON `AudioSettings`.
+- **Physics (`mosaic::physics`, Jolt Physics, headless-safe):** Static/kinematic/dynamic rigid bodies, box/sphere/capsule/cylinder/convex/triangle-mesh/in-memory colliders, async collider cooking (`QueueColliderUpdate`), joints (`Fixed`, `Hinge`, `Distance`, `Point`), capsule `CharacterControllerComponent` (slopes, steps, crouch, coyote time, root motion), raycasts (`RayCast`/`RayCastAll`), sweeps/overlaps, collision layers, contact & trigger events, `Teleport`, and transform interpolation.
+- **Spatial Audio (`mosaic::audio`, miniaudio + stb_vorbis, headless-safe):** WAV, FLAC, MP3, and Ogg Vorbis; 2D/3D one-shots (32-voice priority stealing) and `AudioSourceComponent`; Music/SFX/UI buses; LRU decoded cache + chunked streaming; low-pass occlusion (`SpatialOcclusion`); `AudioOutput::Device` / `Null` / `Offline`; JSON `AudioSettings`.
 - **Input (`mosaic::input`):** Named actions & axes (`ActionMap`), context stack (`PushContext`/`PopContext`), modifier chords, input buffering (`ConsumeBufferedAction`), up to 4 gamepads with deadzones and rumble/trigger rumble, mouse drag & wheel, UI capture flags, live rebinding of actions and axes, and JSON binding persistence (`SaveBindings`/`LoadBindings`).
 - **Skeletal Animation (`mosaic::animation`, headless-safe):** `AnimGraphAsset` / `AnimGraphDef` / `AnimGraphContext` (`ClipSampler`, `Blend`, `BlendSpace1D`, `BlendSpace2D`, `StateMachine` with nested sub-graphs, `LayeredBlend`, `Additive`, `TwoBoneIK`, `FootIK`, `LookAt`, `Fabrik`, `RefPose`), inertialization & cross-fade transitions, sync groups, montages, animation notifies (`.animevents`), root motion extraction, and locomotion warping.
 - **AI & Navigation (`mosaic::ai`, headless-safe):** Recast/Detour `TiledNavMesh` with async background dirty-tile builds, dynamic obstacles, off-mesh links, area costs, path/raycast/surface queries; `NavigationSystem` & `NavMeshAgentComponent`; `CrowdAvoidanceSystem` & `LocalAvoidanceSolver`; `PerceptionSystem` (sight/hearing/LOS); `BehaviorTree` (`Sequence`, `Selector`, `Parallel`, decorators, `UtilitySelector`/`UtilityOption`, `Blackboard`, optional parallel `BehaviorTreeSystem`).
@@ -72,7 +72,7 @@ For module-level targets and headers, see [Module Catalog](module-catalog.md). F
 
 - **Pack #0 VFS (`mosaic::assets`):** Layered `.zip` (`ZipPack` / `ZipStreamWriter`) and directory mounts (`MountEngineDefaults`, `MountPack`, `MountPackSet`, `Unmount`, `ClearMounts`), `pack.json` dependency/conflict/cycle resolution, strict traversal/symlink containment, `AssetReader` random access, and RFC 7396 JSON Merge Patch (`ResolvePatchedJson` with `$append`, `$prepend`, `$remove`, `$mixins`, and pack attribution). `TextTable` reads translated text the same way.
 - **Loaders, Caching & Hot-Reload:** `.glb`/`.gltf` via cgltf in all builds; `.fbx`/`.obj` via Assimp when `MOSAIC_ENABLE_IMPORTERS=ON`; `.ktx2`, `.dds` (DX9/DX10), and `.png`/`.jpg`/`.tga`/`.bmp`/`.psd`/`.gif`/`.hdr`/`.pic` via stb; thread-safe `AssetCache<Tag, T>` and `AsyncAssetLoader` with directory watching (`MOSAIC_ENABLE_FILE_WATCHER=ON`).
-- **`mosaic-cook` CLI (`tools/mosaic_cook/`):** 7 subcommands — `validate-pack`, `pack-zip` (4 KiB-aligned Store + Deflate), `reflect-spv`, `reflect-slang`, `cook-shader` (`spirv`, `dxil`, `metal`, `hlsl`), `cook-texture` (BC4/BC5/BC7 `.ktx2` + mipmaps), and `cook-mesh` (`.fbx`/`.obj` → `.glb` + `--skeleton`).
+- **`mosaic-cook` CLI (`tools/mosaic_cook/`):** 7 subcommands: `validate-pack`, `pack-zip` (4 KiB-aligned Store + Deflate), `reflect-spv`, `reflect-slang`, `cook-shader` (`spirv`, `dxil`, `metal`, `hlsl`), `cook-texture` (BC4/BC5/BC7 `.ktx2` + mipmaps), and `cook-mesh` (`.fbx`/`.obj` → `.glb` + `--skeleton`).
 
 ## 6. First-Party Desktop Editor (`editor/`)
 
@@ -97,5 +97,5 @@ Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.3
 | **Networking (Transport & Replication)** | **Not built in yet** (headless server runtime & `examples/dedicated_server` exist today) | **Planned** for a future release |
 | **Additional RHI Backends (D3D12, Metal)** | **Vulkan 1.3+ & Null RHI today** (`mosaic-cook` already compiles DXIL & Metal) | **Planned** for future releases |
 | **macOS & Console Ports** | **Windows & Linux CI-tested today** (the build accepts AppleClang; editor has macOS presets) | **Planned** (macOS is not built or tested in CI; consoles have no code yet) |
-| **Embedded Scripting VMs (Lua, C#, etc.)** | **Not included** | **Out of scope by design** ([Manifesto](../MANIFESTO.md) Axiom #7 — pure C++23 + hot-reload + Pack #0 JSON patches) |
+| **Embedded Scripting VMs (Lua, C#, etc.)** | **Not included** | **Out of scope by design** ([design rule](../MANIFESTO.md) 7: C++23 modules, hot reload and JSON patches) |
 | **Editor / ImGui Inside `engine/`** | **Not included** | **Out of scope by design** (editor stays decoupled in `editor/` over the public SDK) |

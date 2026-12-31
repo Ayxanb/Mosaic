@@ -336,23 +336,15 @@ struct ImGuiRenderer::Impl {
       slot_formats.emplace_back(ctx.BindlessSlot(h), ctx.TextureFormat(h));
     }
 
-    const bool has_range = input.cmd_end > 0u;
-    bool from_glass = false;
     u32 cmd_index = 0u;
     u32 first_vertex = 0u;
     u32 first_index = 0u;
     for (const ImDrawList *list : draw_data.CmdLists) {
       for (const ImDrawCmd &cmd : list->CmdBuffer) {
         const u32 current_cmd = cmd_index++;
-        const bool backdrop = IsBackdrop(cmd);
-        from_glass = from_glass || backdrop;
-        if (has_range) {
-          if (current_cmd < input.cmd_begin || current_cmd >= input.cmd_end)
-            continue;
-        } else if ((input.layer == UiLayer::BelowGlass && from_glass) ||
-                   (input.layer == UiLayer::FromGlass && !from_glass)) {
+        if (current_cmd < input.slice.first_cmd || current_cmd >= input.slice.end_cmd)
           continue;
-        }
+        const bool backdrop = IsBackdrop(cmd);
         if (cmd.UserCallback) {
           if (cmd.UserCallback == &ResetRenderState) {
             MOSAIC_TRY(bind());
@@ -498,42 +490,15 @@ void ImGuiRenderer::AddToGraph(gfx::FrameBuilder &frame, const ImGuiDrawInput &i
   if (!impl_ || frame.IsSkipped())
     return;
   MOSAIC_ASSERT(input.draw_data != nullptr, "ImGuiDrawInput::draw_data is required");
-  const bool has_range = input.cmd_end > 0u;
-  bool backdrop = false;
-  if (has_range) {
-    u32 idx = 0u;
-    for (const ImDrawList *list : input.draw_data->CmdLists) {
-      for (const ImDrawCmd &cmd : list->CmdBuffer) {
-        if (idx >= input.cmd_begin && idx < input.cmd_end && IsBackdrop(cmd)) {
-          backdrop = true;
-          break;
-        }
-        ++idx;
-      }
-      if (backdrop)
-        break;
-    }
-  } else {
-    backdrop = input.layer != UiLayer::BelowGlass && UsesBackdrop(*input.draw_data);
-  }
-  if (backdrop && !input.backdrop) {
-    frame.Fail({ErrorCategory::InvalidArgument,
-                "ImGui draws with kBackdropTexture but no backdrop was given"});
-    return;
-  }
-
+  const bool backdrop = input.slice.uses_backdrop;
+  MOSAIC_ASSERT(!backdrop || input.backdrop, "a slice with glass needs a backdrop");
   constexpr std::array<const char *, 8> kGlassPassNames = {
       "ImGuiGlassLayer0", "ImGuiGlassLayer1", "ImGuiGlassLayer2", "ImGuiGlassLayer3",
       "ImGuiGlassLayer4", "ImGuiGlassLayer5", "ImGuiGlassLayer6", "ImGuiGlassLayer7",
   };
   const char *name =
-      has_range
-          ? (backdrop
-                 ? kGlassPassNames[std::min<size_t>(input.pass_index, kGlassPassNames.size() - 1u)]
-                 : "ImGuiBelowGlass")
-      : input.layer == UiLayer::BelowGlass ? "ImGuiBelowGlass"
-      : input.layer == UiLayer::FromGlass  ? "ImGuiFromGlass"
-                                           : "ImGui";
+      backdrop ? kGlassPassNames[std::min<size_t>(input.pass_index, kGlassPassNames.size() - 1u)]
+               : "ImGui";
   gfx::PassBuilder pass = frame.AddPass(name);
   pass.Write(input.target);
   for (const gfx::GraphHandle handle : input.sampled)
@@ -546,12 +511,6 @@ void ImGuiRenderer::AddToGraph(gfx::FrameBuilder &frame, const ImGuiDrawInput &i
       [impl = impl_.get(), input, sampled = std::vector(input.sampled.begin(), input.sampled.end()),
        width = static_cast<f32>(width), height = static_cast<f32>(height)](
           gfx::RenderPassCtx &ctx) { return impl->Record(ctx, input, sampled, width, height); });
-}
-
-bool ImGuiRenderer::UsesBackdrop(const ImDrawData &draw_data) noexcept {
-  return std::ranges::any_of(draw_data.CmdLists, [](const ImDrawList *list) {
-    return std::ranges::any_of(list->CmdBuffer, IsBackdrop);
-  });
 }
 
 std::vector<GlassSlice> ImGuiRenderer::PlanGlassLayers(const ImDrawData &draw_data) {

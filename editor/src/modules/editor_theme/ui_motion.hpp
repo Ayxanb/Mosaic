@@ -40,6 +40,11 @@ void SetReducedMotion(bool reduced) noexcept;
 [[nodiscard]] f32 AnimFloat(ImGuiID id, f32 target, f32 speed = kHoverSpeed,
                             f32 initial = -1.0f) noexcept;
 
+/// How far a widget is hovered, held down or selected, 0 to 1. One item can have all three.
+[[nodiscard]] f32 HoverFade(ImGuiID id, bool hovered) noexcept;
+[[nodiscard]] f32 PressFade(ImGuiID id, bool pressed) noexcept;
+[[nodiscard]] f32 SelectFade(ImGuiID id, bool selected) noexcept;
+
 /// How far something that comes and goes is there, 0 to 1 and eased. It leaves faster than it
 /// comes. Call every frame while it is `shown`, and after that until it returns 0; then it is new
 /// again.

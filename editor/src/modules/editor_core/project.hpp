@@ -1,6 +1,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -21,6 +22,10 @@ struct ProjectPack {
   std::string path{}; ///< UTF-8 path of the directory or .zip.
   bool is_zip = false;
   bool is_base = false; ///< The project itself, its Pack #0.
+
+  /// `virtual_path` without the mount prefix, or nothing when it lies outside of the prefix.
+  [[nodiscard]] std::optional<std::string_view>
+  PathInside(std::string_view virtual_path) const noexcept;
 };
 
 /// Virtual paths of the content of one pack, in no order: no pack.json, no hidden files, and not
@@ -64,6 +69,8 @@ public:
   /// UTF-8 path of the file to edit for a virtual path; empty when no pack has it on disk. That is
   /// the highest one, but the lowest of a JSON file, which the others only patch.
   [[nodiscard]] std::string DiskPath(std::string_view virtual_path) const;
+  /// The same for a directory: that of the highest pack that has it on disk.
+  [[nodiscard]] std::string DiskDirectory(std::string_view virtual_path) const;
   /// Changes whenever Content() is remounted.
   [[nodiscard]] u64 Generation() const noexcept { return generation_; }
   /// Per-project editor configuration loaded from .editor/project.json.

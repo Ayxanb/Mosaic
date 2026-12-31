@@ -9,33 +9,11 @@
 
 #include <mosaic/core/frame_allocator.hpp>
 
+#include "agent_math.hpp"
+
 namespace mosaic::ai {
 
 namespace {
-
-[[nodiscard]] bool IsFiniteVec3(const glm::vec3 &v) noexcept {
-  return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
-}
-
-[[nodiscard]] glm::vec3 SanitizeVec3(const glm::vec3 &v) noexcept {
-  return glm::vec3(std::isfinite(v.x) ? v.x : 0.0f, std::isfinite(v.y) ? v.y : 0.0f,
-                   std::isfinite(v.z) ? v.z : 0.0f);
-}
-
-[[nodiscard]] f32 SanitizeNonNeg(f32 v, f32 fallback) noexcept {
-  if (!std::isfinite(v))
-    return fallback;
-  return v > 0.0f ? v : 0.0f;
-}
-
-[[nodiscard]] i32 QuantizeCell(f32 coord, f32 inv_cell_size) noexcept {
-  const f64 scaled = static_cast<f64>(coord) * static_cast<f64>(inv_cell_size);
-  if (!std::isfinite(scaled))
-    return 0;
-  constexpr f64 kMaxCell = 1.0e9;
-  const f64 clamped = std::clamp(std::floor(scaled), -kMaxCell, kMaxCell);
-  return static_cast<i32>(clamped);
-}
 
 [[nodiscard]] constexpr u32 HashCell(i32 cx, i32 cz, u32 mask) noexcept {
   const u32 ux = static_cast<u32>(cx) * 73856093u;
@@ -152,16 +130,9 @@ void LocalAvoidanceSolver::ComputeVelocities(std::span<const AvoidanceAgent> age
       for (i32 dz = -1; dz <= 1; ++dz) {
         for (i32 dx = -1; dx <= 1; ++dx) {
           const u32 bucket = HashCell(cx + dx, cz + dz, bucket_mask);
-          bool already_probed = false;
-          for (u32 p = 0u; p < probed_count; ++p) {
-            if (probed_buckets[p] == bucket) {
-              already_probed = true;
-              break;
-            }
-          }
-          if (already_probed) {
+          const auto probed_end = probed_buckets.begin() + probed_count;
+          if (std::find(probed_buckets.begin(), probed_end, bucket) != probed_end)
             continue;
-          }
           probed_buckets[probed_count++] = bucket;
 
           const u32 begin = cell_offsets[bucket];
@@ -189,19 +160,15 @@ void LocalAvoidanceSolver::ComputeVelocities(std::span<const AvoidanceAgent> age
 
             /* Immediate overlap separation */
             if (dist < combined_r) {
-              glm::vec2 push_dir(1.0f, 0.0f);
-              if (dist > 1e-5f) {
-                push_dir = -rel_pos / dist;
-              } else {
-                const f32 angle = static_cast<f32>(i) * 2.3999632f;
-                push_dir = glm::vec2(std::cos(angle), std::sin(angle));
-              }
+              const f32 angle = static_cast<f32>(i) * 2.3999632f;
+              const glm::vec2 push_dir =
+                  dist > 1e-5f ? -rel_pos / dist : glm::vec2(std::cos(angle), std::sin(angle));
               const f32 overlap = (combined_r - dist) * inv_horizon;
               steer += push_dir * (overlap * separation_weight * weight_a);
               continue;
             }
 
-            if (!std::isfinite(dist) || dist <= 1e-5f)
+            if (dist <= 1e-5f)
               continue;
 
             /* Predictive reciprocal velocity-obstacle repulsion */
@@ -212,7 +179,7 @@ void LocalAvoidanceSolver::ComputeVelocities(std::span<const AvoidanceAgent> age
               continue;
 
             const f32 ttc = (dist - combined_r) / closing;
-            if (std::isfinite(ttc) && ttc < time_horizon) {
+            if (ttc < time_horizon) {
               const glm::vec2 away = -rel_pos / dist;
               const glm::vec2 tangent(-away.y, away.x);
               const f32 urgency = (time_horizon - std::max(ttc, 0.0f)) * inv_horizon;

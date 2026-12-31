@@ -40,9 +40,6 @@ private:
   std::vector<OutlinerRow> rows_{};
 };
 
-/// The name of the entity, empty when it has none. Valid while the component is not changed.
-[[nodiscard]] std::string_view EntityName(const ecs::World &world, ecs::Entity entity) noexcept;
-
 /// The ids from the line of `anchor` to the line of `target`, `target` last so that it becomes the
 /// primary. Only `target` when the anchor has no line.
 [[nodiscard]] std::vector<EditId> RangeSelection(const OutlinerRows &rows, EditId anchor,

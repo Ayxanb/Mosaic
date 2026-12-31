@@ -27,14 +27,9 @@ std::vector<RawKeyEvent> g_raw_key_events;
 
 platform::InputState &State() noexcept { return platform::detail::State().input; }
 
-bool IsSet(const bool (&keys)[platform::KEY_COUNT], Keys key) noexcept {
-  const u32 index = static_cast<u32>(key);
-  return index < platform::KEY_COUNT && keys[index];
-}
-
-bool IsSet(const bool (&buttons)[platform::BUTTON_COUNT], Buttons button) noexcept {
-  const u32 index = static_cast<u32>(button);
-  return index < platform::BUTTON_COUNT && buttons[index];
+template <size_t N, typename Code> bool IsSet(const bool (&held)[N], Code code) noexcept {
+  const u32 index = static_cast<u32>(code);
+  return index < N && held[index];
 }
 } /* namespace */
 

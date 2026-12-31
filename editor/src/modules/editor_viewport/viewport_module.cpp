@@ -57,14 +57,14 @@ constexpr std::array kCommands = {
   return !View(app).IsFlying() && !input::IsButtonHeldRaw(input::Buttons::Right);
 }
 
+constexpr glm::quat kUpright{1.0f, 0.0f, 0.0f, 0.0f};
+
 [[nodiscard]] VoidResult Create(App &app, const char *name, const glm::quat &rotation,
                                 std::vector<NewComponent> components) {
-  const EditContext ctx{*app.Query<SceneDocument>(), *app.Query<EntityDirectory>(),
-                        *app.Query<SelectionService>(), *app.Query<serialize::TypeRegistry>()};
-  return app.Query<UndoStack>()->Execute(
-      MakeCreateEntity(ctx, {.name = name,
-                             .pose = {.position = View(app).FocusPoint(), .rotation = rotation},
-                             .components = std::move(components)}));
+  return app.Query<UndoStack>()->Execute(MakeCreateEntity(
+      View(app).Context(), {.name = name,
+                            .pose = {.position = View(app).FocusPoint(), .rotation = rotation},
+                            .components = std::move(components)}));
 }
 
 [[nodiscard]] VoidResult CreateLight(App &app, const char *name, const glm::quat &rotation,
@@ -77,7 +77,7 @@ constexpr std::array kCommands = {
 [[nodiscard]] VoidResult CreateShape(App &app, const char *name, const char *shape) {
   MOSAIC_TRY_ASSIGN(JsonValue data, ComponentJson(*app.Query<serialize::TypeRegistry>(), "mesh",
                                                   ecs::MeshAssetComponent{.mesh = shape}));
-  return Create(app, name, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {{"mesh", std::move(data)}});
+  return Create(app, name, kUpright, {{"mesh", std::move(data)}});
 }
 
 // The mesh component of the primary selected entity, or null.
@@ -109,9 +109,7 @@ constexpr std::array kCommands = {
          }
          MOSAIC_TRY_ASSIGN(ColliderGeometry geometry,
                            ReadCollider(app.Query<ProjectManager>()->Content(), *mesh));
-         const EditContext ctx{*app.Query<SceneDocument>(), *app.Query<EntityDirectory>(),
-                               *app.Query<SelectionService>(),
-                               *app.Query<serialize::TypeRegistry>()};
+         const EditContext ctx = View(app).Context();
          MOSAIC_TRY_ASSIGN(auto step, MakeMeshCollider(ctx, ctx.selection.Primary(),
                                                        std::move(geometry), convex));
          return app.Query<UndoStack>()->Execute(std::move(step));
@@ -123,16 +121,13 @@ constexpr std::array kCommands = {
                            .title = "Empty Entity",
                            .category = "Create",
                            .icon = ICON_LC_CIRCLE_DASHED,
-                           .run = [](App &app) {
-                             return Create(app, "Empty", glm::quat(1.0f, 0.0f, 0.0f, 0.0f), {});
-                           }}));
+                           .run = [](App &app) { return Create(app, "Empty", kUpright, {}); }}));
   MOSAIC_TRY(commands.Add({.id = "create.point_light",
                            .title = "Point Light",
                            .category = "Create",
                            .icon = ICON_LC_LIGHTBULB,
                            .run = [](App &app) {
-                             return CreateLight(app, "Point Light",
-                                                glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                             return CreateLight(app, "Point Light", kUpright,
                                                 {.type = rhi::LightType::POINT, .intensity = 8.0f});
                            }}));
   MOSAIC_TRY(commands.Add({.id = "create.spot_light",
@@ -166,32 +161,25 @@ constexpr std::array kCommands = {
                              MOSAIC_TRY_ASSIGN(JsonValue data,
                                                ComponentJson(*app.Query<serialize::TypeRegistry>(),
                                                              "camera", ecs::CameraComponent{}));
-                             return Create(app, "Camera", glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
-                                           {{"camera", std::move(data)}});
+                             return Create(app, "Camera", kUpright, {{"camera", std::move(data)}});
                            }}));
-  MOSAIC_TRY(commands.Add({.id = "create.cube",
-                           .title = "Cube",
-                           .category = "Create",
-                           .icon = ICON_LC_BOX,
-                           .run = [](App &app) { return CreateShape(app, "Cube", "shape:box"); }}));
-  MOSAIC_TRY(
-      commands.Add({.id = "create.sphere",
-                    .title = "Sphere",
-                    .category = "Create",
-                    .icon = ICON_LC_CIRCLE,
-                    .run = [](App &app) { return CreateShape(app, "Sphere", "shape:sphere"); }}));
-  MOSAIC_TRY(commands.Add(
-      {.id = "create.cylinder",
-       .title = "Cylinder",
-       .category = "Create",
-       .icon = ICON_LC_CYLINDER,
-       .run = [](App &app) { return CreateShape(app, "Cylinder", "shape:cylinder"); }}));
-  MOSAIC_TRY(
-      commands.Add({.id = "create.plane",
-                    .title = "Plane",
-                    .category = "Create",
-                    .icon = ICON_LC_SQUARE,
-                    .run = [](App &app) { return CreateShape(app, "Plane", "shape:plane"); }}));
+  struct Shape {
+    const char *id;
+    const char *title;
+    const char *icon;
+    const char *mesh;
+  };
+  for (const Shape &shape : {Shape{"create.cube", "Cube", ICON_LC_BOX, "shape:box"},
+                             {"create.sphere", "Sphere", ICON_LC_CIRCLE, "shape:sphere"},
+                             {"create.cylinder", "Cylinder", ICON_LC_CYLINDER, "shape:cylinder"},
+                             {"create.plane", "Plane", ICON_LC_SQUARE, "shape:plane"}}) {
+    MOSAIC_TRY(commands.Add(
+        {.id = shape.id,
+         .title = shape.title,
+         .category = "Create",
+         .icon = shape.icon,
+         .run = [shape](App &app) { return CreateShape(app, shape.title, shape.mesh); }}));
+  }
   return {};
 }
 
@@ -211,26 +199,12 @@ constexpr std::array kCommands = {
     const char *title;
     const char *icon;
     Keys key;
-    VoidResult (*run)(App &);
+    GizmoMode value;
   };
-  const std::array<Mode, 3> modes{{
-      {"gizmo.translate", "Move", ICON_LC_MOVE, Keys::W,
-       [](App &app) -> VoidResult {
-         View(app).Gizmo().mode = GizmoMode::Translate;
-         return {};
-       }},
-      {"gizmo.rotate", "Rotate", ICON_LC_ROTATE_3D, Keys::E,
-       [](App &app) -> VoidResult {
-         View(app).Gizmo().mode = GizmoMode::Rotate;
-         return {};
-       }},
-      {"gizmo.scale", "Scale", ICON_LC_SCALE_3D, Keys::R,
-       [](App &app) -> VoidResult {
-         View(app).Gizmo().mode = GizmoMode::Scale;
-         return {};
-       }},
-  }};
-  for (const Mode &mode : modes) {
+  for (const Mode &mode :
+       {Mode{"gizmo.translate", "Move", ICON_LC_MOVE, Keys::W, GizmoMode::Translate},
+        {"gizmo.rotate", "Rotate", ICON_LC_ROTATE_3D, Keys::E, GizmoMode::Rotate},
+        {"gizmo.scale", "Scale", ICON_LC_SCALE_3D, Keys::R, GizmoMode::Scale}}) {
     MOSAIC_TRY(commands.Add({.id = mode.id,
                              .title = mode.title,
                              .category = "Gizmo",
@@ -238,7 +212,10 @@ constexpr std::array kCommands = {
                              .shortcut = KeyChord{.key = mode.key},
                              .enabled = &NotFlying,
                              .needs = "Not while the camera flies.",
-                             .run = mode.run}));
+                             .run = [value = mode.value](App &app) -> VoidResult {
+                               View(app).Gizmo().mode = value;
+                               return {};
+                             }}));
   }
   MOSAIC_TRY(commands.Add({.id = "gizmo.space",
                            .title = "Toggle Local Axes",

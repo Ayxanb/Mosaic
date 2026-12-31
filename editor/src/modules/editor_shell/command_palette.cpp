@@ -15,7 +15,6 @@
 #include <mosaic/ecs/components_core.hpp>
 
 #include "modules/editor_core/asset_drag.hpp"
-#include "modules/editor_core/asset_hooks.hpp"
 #include "modules/editor_core/asset_list.hpp"
 #include "modules/editor_core/asset_preview.hpp"
 #include "modules/editor_core/code_editor.hpp"
@@ -44,10 +43,6 @@ constexpr f32 kRows = 10.0f;
 constexpr f32 kIconColumn = 34.0f;
 constexpr f32 kColumnGap = 14.0f;
 
-[[nodiscard]] f32 TextWidth(std::string_view text) {
-  return ImGui::CalcTextSize(text.data(), text.data() + text.size()).x;
-}
-
 } // namespace
 
 void CommandPalette::Collect(const ShellContext &context, const PaletteSources &sources) {
@@ -69,21 +64,15 @@ void CommandPalette::Collect(const ShellContext &context, const PaletteSources &
 
   const ecs::World &world = sources.scene.World();
   for (const ecs::Entity entity : world.Entities()) {
-    const auto *name = world.TryGetConst<ecs::NameComponent>(entity);
-    if (name != nullptr && !name->Get().empty())
-      entries_.push_back(
-          {Kind::Entity, std::string(name->Get()), {}, sources.directory.IdOf(entity)});
+    const std::string_view name = EntityName(world, entity);
+    if (!name.empty())
+      entries_.push_back({Kind::Entity, std::string(name), {}, sources.directory.IdOf(entity)});
   }
 
   if (sources.project.IsOpen()) {
-    const auto add = [&](const std::vector<std::string> &paths) {
-      for (const std::string &path : paths)
+    if (const auto paths = ProjectFiles(context.app)) {
+      for (const std::string &path : **paths)
         entries_.push_back({Kind::Asset, path, path});
-    };
-    if (const AssetList *kept = context.app.Query<AssetList>(); kept && kept->paths) {
-      add(*kept->paths);
-    } else if (const auto paths = sources.project.Files()) {
-      add(*paths);
     } else {
       context.notices.Post("palette.assets", NoticeLevel::Error, "Assets cannot be listed",
                            paths.error().message);
@@ -146,25 +135,16 @@ void CommandPalette::Pick(const ShellContext &context, const PaletteSources &sou
     context.app.Query<FileActions>()->OpenProject(entry.id);
     break;
   case Kind::Asset: {
-    const AssetKind kind = KindOfPath(entry.id);
-    const auto *hooks = context.app.Query<AssetHooks>();
-    if (kind == AssetKind::Scene) {
-      context.app.Query<FileActions>()->OpenSceneAsset(entry.id);
-    } else if (kind == AssetKind::Material && hooks && hooks->open_material) {
-      hooks->open_material(entry.id);
-    } else if (kind == AssetKind::AnimGraph && hooks && hooks->open_anim_graph) {
-      hooks->open_anim_graph(entry.id);
-    } else if (kind == AssetKind::Code) {
-      if (auto *editor = context.app.Query<CodeEditorService>(); editor && editor->IsConfigured()) {
-        if (const VoidResult opened = editor->OpenVirtualFile(sources.project, entry.id); !opened) {
-          context.notices.Post("palette.code", NoticeLevel::Error, "Cannot open in code editor",
-                               opened.error().message);
-        }
-      } else {
-        context.app.Query<AssetPreview>()->Show(entry.id);
-      }
-    } else {
+    if (context.app.Query<FileActions>()->OpenAsset(entry.id)) {
+      break;
+    }
+    auto *editor = context.app.Query<CodeEditorService>();
+    if (KindOfPath(entry.id) != AssetKind::Code || editor == nullptr || !editor->IsConfigured()) {
       context.app.Query<AssetPreview>()->Show(entry.id);
+    } else if (const VoidResult opened = editor->OpenVirtualFile(sources.project, entry.id);
+               !opened) {
+      context.notices.Post("palette.code", NoticeLevel::Error, "Cannot open in code editor",
+                           opened.error().message);
     }
     break;
   }
@@ -232,18 +212,13 @@ void CommandPalette::DrawResults(const ShellContext &context, const PaletteSourc
       std::string detail;
       switch (entry.kind) {
       case Kind::Command:
-        icon =
-            command != nullptr && !command->icon.empty() ? command->icon : ICON_LC_SQUARE_TERMINAL;
-        detail = command != nullptr ? command->category : std::string();
+        icon = command->icon.empty() ? ICON_LC_SQUARE_TERMINAL : command->icon;
+        detail = command->category;
         break;
-      case Kind::Workspace: {
-        const auto found = std::ranges::find_if(sources.workspaces, [&](const Workspace &w) {
-          return entry.id == "workspace." + w.id;
-        });
-        icon = found != sources.workspaces.end() ? found->icon : std::string();
+      case Kind::Workspace:
+        icon = command->icon;
         detail = "Workspace";
         break;
-      }
       case Kind::Project:
         icon = ICON_LC_FOLDER_OPEN;
         detail = "Recent project";

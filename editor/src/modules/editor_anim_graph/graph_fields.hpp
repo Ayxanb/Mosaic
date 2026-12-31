@@ -61,16 +61,18 @@ private:
   /// A list of the variables of these types, with one to create a new one.
   [[nodiscard]] bool Variable(const char *id, std::string &value,
                               std::initializer_list<VarType> types);
-  [[nodiscard]] bool Mask(const char *id, std::string &value);
+  /// A field for the name of a variable or mask. True once the user is done typing another one,
+  /// which is then in typed_name_: on the way it might be that of another item.
+  [[nodiscard]] bool Rename(std::string_view name);
+  [[nodiscard]] bool Mask(std::string &value);
 
   /// Puts the changed node into the graph of the level. The change is one step with those of the
   /// same control before it, if the control was the last item drawn.
   void Commit(const char *label, u32 id, const Node &changed);
   void Apply(const char *label, const std::function<VoidResult(GraphContent &)> &change,
              u64 merge_key = 0u);
-  [[nodiscard]] std::vector<animation::AnimVar> VisibleVariables() const;
-  [[nodiscard]] std::vector<animation::BoneMask> VisibleMasks() const;
-
+  template <typename T>
+  [[nodiscard]] std::vector<T> Visible(std::vector<T> animation::AnimGraphAsset::*list) const;
   GraphDocument &document_;
   GraphCanvas &canvas_;
   std::function<void(const VoidResult &)> report_;

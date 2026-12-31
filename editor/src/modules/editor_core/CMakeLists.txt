@@ -1,5 +1,6 @@
 editor_add_library(core
   SOURCES
+    asset_list.cpp
     code_editor.cpp
     code_project.cpp
     command_registry.cpp
@@ -21,6 +22,7 @@ editor_add_library(core
     undo_stack.cpp
     unsaved_changes.cpp
   HEADERS
+    ascii.hpp
     asset_drag.hpp
     asset_hooks.hpp
     asset_list.hpp

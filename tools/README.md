@@ -1,10 +1,10 @@
 # Mosaic Tools
 
-Offline asset, shader, and content-pack CLI tooling for **Mosaic** (see [`docs/MANIFESTO.md`](../docs/MANIFESTO.md), [`docs/ARCHITECTURE.md`](../docs/ARCHITECTURE.md), and [`docs/guides/assets-and-modding.md`](../docs/guides/assets-and-modding.md)).
+Offline tools for assets, shaders and content packs (see [`docs/guides/assets-and-modding.md`](../docs/guides/assets-and-modding.md)).
 
 ## `mosaic-cook` (`tools/mosaic_cook/`)
 
-All 7 supported subcommands (exact contract from `tools/mosaic_cook/main.cpp`):
+Subcommands, as implemented in `tools/mosaic_cook/main.cpp`:
 
 ### Pack & Modding Commands
 

@@ -100,16 +100,10 @@ bool SetCurrentThreadAffinity(u64 core_mask) noexcept {
 #if defined(__linux__)
   cpu_set_t cpuset;
   CPU_ZERO(&cpuset);
-  bool any_bit = false;
-  const u32 max_bits = std::min<u32>(64u, static_cast<u32>(CPU_SETSIZE));
-  for (u32 bit = 0u; bit < max_bits; ++bit) {
-    if ((core_mask & (u64{1} << bit)) != 0u) {
-      CPU_SET(static_cast<int>(bit), &cpuset);
-      any_bit = true;
-    }
+  for (int bit = 0; bit < 64; ++bit) {
+    if ((core_mask & (u64{1} << bit)) != 0u)
+      CPU_SET(bit, &cpuset);
   }
-  if (!any_bit)
-    return false;
   return pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &cpuset) == 0;
 #else
   (void)core_mask;

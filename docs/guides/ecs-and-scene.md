@@ -248,5 +248,5 @@ The blob is larger, so use JSON for content that is edited or shipped and the bl
 ## 7. JSON Helper Note
 
 Public headers expose exactly two JSON layers; no public header includes `nlohmann/json.hpp`:
-- **`mosaic::JsonValue` / `mosaic::JsonView`** (`<mosaic/base/json.hpp>`) — Opaque PIMPL DOM (owning value plus non-owning read-only view) used by scene codecs, schema migrators, prefabs, and `ResolvePatchedJson`. Parsing is bounded and never aborts under `-fno-exceptions`.
-- **`mosaic::core::SaveJson` / `LoadJson`** (`<mosaic/core/json_reflect.hpp>`) — Reflection-driven struct serialization (`MOSAIC_REFLECT_BEGIN` / `MOSAIC_REFLECT_FIELD`); `ReadJsonObject` / `WriteJsonObject` apply the same contract to an in-memory `JsonValue`.
+- **`mosaic::JsonValue` / `mosaic::JsonView`** (`<mosaic/base/json.hpp>`): Opaque PIMPL DOM (owning value plus non-owning read-only view) used by scene codecs, schema migrators, prefabs, and `ResolvePatchedJson`. Parsing is bounded and never aborts under `-fno-exceptions`.
+- **`mosaic::core::SaveJson` / `LoadJson`** (`<mosaic/core/json_reflect.hpp>`): Reflection-driven struct serialization (`MOSAIC_REFLECT_BEGIN` / `MOSAIC_REFLECT_FIELD`); `ReadJsonObject` / `WriteJsonObject` apply the same contract to an in-memory `JsonValue`.

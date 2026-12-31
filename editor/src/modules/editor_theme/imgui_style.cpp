@@ -11,6 +11,7 @@
 
 #include <mosaic/assets/assets.hpp>
 
+#include "modules/editor_theme/ui_motion.hpp"
 #include "rhi_imgui/imgui_renderer.hpp"
 
 namespace mosaic::editor {
@@ -69,14 +70,7 @@ struct FontFile {
 
 void SetColors(ImVec4 *colors, const ThemeTokens &tokens) {
   const bool dark = tokens.polarity == ThemePolarity::Dark;
-  // White over a dark theme, black over a light one.
-  const auto veil = [dark](f32 alpha) {
-    const f32 value = dark ? 1.0f : 0.0f;
-    return ImVec4(value, value, value, alpha);
-  };
-  const auto fade = [](const glm::vec4 &color, f32 alpha) {
-    return ImVec4(color.r, color.g, color.b, alpha);
-  };
+  const auto veil = [&tokens](f32 alpha) { return VeilColor(tokens, alpha); };
   const ImVec4 clear(0.0f, 0.0f, 0.0f, 0.0f);
   const ImVec4 accent = ToImVec4(tokens.colors.accent);
   const ImVec4 accent_hover = ToImVec4(tokens.colors.accent_hover);
@@ -88,12 +82,12 @@ void SetColors(ImVec4 *colors, const ThemeTokens &tokens) {
   colors[ImGuiCol_ChildBg] = clear;
   // Menus and tooltips have no blurred card under them, so they are close to opaque.
   colors[ImGuiCol_PopupBg] =
-      fade(tokens.glass_overlays.surface, std::max(tokens.glass_overlays.surface.a, 0.96f));
+      WithAlpha(tokens.glass_overlays.surface, std::max(tokens.glass_overlays.surface.a, 0.96f));
   colors[ImGuiCol_Border] = veil(0.12f);
   colors[ImGuiCol_BorderShadow] = clear;
   colors[ImGuiCol_FrameBg] = veil(0.06f);
   colors[ImGuiCol_FrameBgHovered] = veil(0.11f);
-  colors[ImGuiCol_FrameBgActive] = fade(tint, 0.26f);
+  colors[ImGuiCol_FrameBgActive] = WithAlpha(tint, 0.26f);
   colors[ImGuiCol_TitleBg] = clear;
   colors[ImGuiCol_TitleBgActive] = clear;
   colors[ImGuiCol_TitleBgCollapsed] = clear;
@@ -101,23 +95,23 @@ void SetColors(ImVec4 *colors, const ThemeTokens &tokens) {
   colors[ImGuiCol_ScrollbarBg] = clear;
   colors[ImGuiCol_ScrollbarGrab] = veil(0.15f);
   colors[ImGuiCol_ScrollbarGrabHovered] = veil(0.24f);
-  colors[ImGuiCol_ScrollbarGrabActive] = fade(tint, 0.58f);
+  colors[ImGuiCol_ScrollbarGrabActive] = WithAlpha(tint, 0.58f);
   colors[ImGuiCol_CheckMark] = accent;
-  colors[ImGuiCol_CheckboxSelectedBg] = fade(tint, 0.26f);
+  colors[ImGuiCol_CheckboxSelectedBg] = WithAlpha(tint, 0.26f);
   colors[ImGuiCol_SliderGrab] = accent;
   colors[ImGuiCol_SliderGrabActive] = accent_hover;
   colors[ImGuiCol_Button] = veil(0.08f);
   colors[ImGuiCol_ButtonHovered] = veil(0.14f);
-  colors[ImGuiCol_ButtonActive] = fade(tint, 0.38f);
+  colors[ImGuiCol_ButtonActive] = WithAlpha(tint, 0.38f);
   colors[ImGuiCol_Header] = veil(0.06f);
   colors[ImGuiCol_HeaderHovered] = veil(0.11f);
-  colors[ImGuiCol_HeaderActive] = fade(tint, 0.26f);
+  colors[ImGuiCol_HeaderActive] = WithAlpha(tint, 0.26f);
   colors[ImGuiCol_Separator] = veil(0.11f);
-  colors[ImGuiCol_SeparatorHovered] = fade(tint, 0.55f);
+  colors[ImGuiCol_SeparatorHovered] = WithAlpha(tint, 0.55f);
   colors[ImGuiCol_SeparatorActive] = accent;
   colors[ImGuiCol_ResizeGrip] = veil(0.08f);
-  colors[ImGuiCol_ResizeGripHovered] = fade(tint, 0.45f);
-  colors[ImGuiCol_ResizeGripActive] = fade(tint, 0.75f);
+  colors[ImGuiCol_ResizeGripHovered] = WithAlpha(tint, 0.45f);
+  colors[ImGuiCol_ResizeGripActive] = WithAlpha(tint, 0.75f);
   colors[ImGuiCol_InputTextCursor] = ToImVec4(tokens.colors.text_primary);
   colors[ImGuiCol_TabHovered] = veil(0.11f);
   colors[ImGuiCol_Tab] = clear;
@@ -126,7 +120,7 @@ void SetColors(ImVec4 *colors, const ThemeTokens &tokens) {
   colors[ImGuiCol_TabDimmed] = clear;
   colors[ImGuiCol_TabDimmedSelected] = veil(0.04f);
   colors[ImGuiCol_TabDimmedSelectedOverline] = veil(0.16f);
-  colors[ImGuiCol_DockingPreview] = fade(tint, 0.35f);
+  colors[ImGuiCol_DockingPreview] = WithAlpha(tint, 0.35f);
   colors[ImGuiCol_DockingEmptyBg] = clear;
   colors[ImGuiCol_PlotLines] = accent;
   colors[ImGuiCol_PlotLinesHovered] = accent_hover;
@@ -138,13 +132,13 @@ void SetColors(ImVec4 *colors, const ThemeTokens &tokens) {
   colors[ImGuiCol_TableRowBg] = clear;
   colors[ImGuiCol_TableRowBgAlt] = veil(0.025f);
   colors[ImGuiCol_TextLink] = accent_hover;
-  colors[ImGuiCol_TextSelectedBg] = fade(tint, 0.35f);
+  colors[ImGuiCol_TextSelectedBg] = WithAlpha(tint, 0.35f);
   colors[ImGuiCol_TreeLines] = veil(0.12f);
   colors[ImGuiCol_DragDropTarget] = accent;
-  colors[ImGuiCol_DragDropTargetBg] = fade(tint, 0.12f);
+  colors[ImGuiCol_DragDropTargetBg] = WithAlpha(tint, 0.12f);
   colors[ImGuiCol_UnsavedMarker] = ToImVec4(tokens.colors.warning);
   colors[ImGuiCol_NavCursor] = accent;
-  colors[ImGuiCol_NavWindowingHighlight] = fade(tint, 0.70f);
+  colors[ImGuiCol_NavWindowingHighlight] = WithAlpha(tint, 0.70f);
   colors[ImGuiCol_NavWindowingDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.30f);
   colors[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, dark ? 0.45f : 0.25f);
   static_assert(ImGuiCol_COUNT == 63, "a new ImGui color needs a value here");

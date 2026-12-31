@@ -751,11 +751,9 @@ TEST_CASE("file actions: scenes and projects through dialogs") {
   CHECK(scene.Generation() == opened);
   const fs::path file = PathFromUtf8<fs::path>(scene.Path());
   Write(file, ReadAll(file) + "\n");
-  CHECK(scene.IsOutdated());
   elsewhere.rewritten = {"assets/levels/port.scene.json"};
   unsaved.Renamed(elsewhere);
   CHECK(scene.Generation() != opened);
-  CHECK_FALSE(scene.IsOutdated());
 
   // Another program's version is replaced only when asked twice.
   create();

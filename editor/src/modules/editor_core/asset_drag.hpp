@@ -1,10 +1,11 @@
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <string_view>
 
 #include <mosaic/base/defines.hpp>
+
+#include "modules/editor_core/ascii.hpp"
 
 namespace mosaic::editor {
 
@@ -40,12 +41,6 @@ inline constexpr u32 kAssetKindCount = 10u;
   const std::string_view name = path.substr(path.rfind('/') + 1u);
   const size_t dot = name.rfind('.');
   return dot == std::string_view::npos || dot == 0u ? std::string_view{} : name.substr(dot + 1u);
-}
-
-/// Compares ASCII letters without case.
-[[nodiscard]] constexpr bool EqualsIgnoringCase(std::string_view a, std::string_view b) noexcept {
-  const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; };
-  return std::ranges::equal(a, b, [&](char x, char y) { return lower(x) == lower(y); });
 }
 
 [[nodiscard]] constexpr AssetKind KindOfPath(std::string_view path) noexcept {

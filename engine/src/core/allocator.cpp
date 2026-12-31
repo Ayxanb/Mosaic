@@ -1,5 +1,6 @@
 #include <mosaic/base/allocator.hpp>
 
+#include <algorithm>
 #include <bit>
 #include <cstdlib>
 
@@ -29,8 +30,7 @@ ScopedNoAllocGuard::ScopedNoAllocGuard(bool fail_fast) noexcept
 }
 
 ScopedNoAllocGuard::~ScopedNoAllocGuard() noexcept {
-  if (tl_no_alloc_depth > 0u)
-    --tl_no_alloc_depth;
+  --tl_no_alloc_depth;
   tl_no_alloc_abort = prev_fail_fast_;
 }
 
@@ -51,11 +51,7 @@ void *TaggedHeapAllocator::Allocate(std::size_t bytes, std::size_t align, AllocT
   if (align > kMaxPow2Align)
     return nullptr;
 
-  std::size_t eff_align = (align < alignof(void *)) ? alignof(void *) : align;
-  if ((eff_align & (eff_align - 1u)) != 0u) {
-    eff_align = std::bit_ceil(eff_align);
-  }
-
+  const std::size_t eff_align = std::bit_ceil(std::max(align, alignof(void *)));
   void *ptr = nullptr;
 #if defined(_WIN32)
   ptr = _aligned_malloc(bytes, eff_align);

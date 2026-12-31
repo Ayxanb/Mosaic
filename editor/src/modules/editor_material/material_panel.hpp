@@ -80,9 +80,7 @@ private:
   bool drawn_ = false;   // since the last Update
   bool visible_ = false; // as of the last Update
   bool focused_ = false; // the panel or a popup opened from it
-  bool holds_commands_ = false;
-
-  std::string root_{}; // of the project that the document belongs to
+  std::string root_{};   // of the project that the document belongs to
   std::string shown_path_{};
   u64 shown_layout_ = 0u;
   std::string previewed_{}; // whose values the entities are drawn with

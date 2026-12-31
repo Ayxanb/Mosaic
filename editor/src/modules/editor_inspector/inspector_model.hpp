@@ -174,6 +174,9 @@ private:
   void Rebuild();
   void BuildSection(const serialize::ComponentTypeDesc &type);
   [[nodiscard]] VoidResult Execute(std::unique_ptr<EditCommand> command);
+  /// One step in the history for all of them, which nothing merges with.
+  [[nodiscard]] VoidResult ExecuteAll(std::string label,
+                                      std::vector<std::unique_ptr<EditCommand>> steps);
   /// `change` turns one entity's JSON form into the new one.
   template <typename Change>
   [[nodiscard]] VoidResult Edit(std::string_view component, std::string_view field, Change change);
@@ -194,6 +197,9 @@ private:
   u64 edits_ = 0u;
   bool built_ = false;
 };
+
+/// The JSON form of a rotation field.
+[[nodiscard]] JsonValue RotationJson(const glm::quat &rotation);
 
 /// The value at `path` inside `root`; a null view when the path does not exist.
 [[nodiscard]] JsonView At(JsonView root, const FieldPath &path);

@@ -19,33 +19,23 @@ ecs::SystemDescription BehaviorTreeSystem::Describe() const {
 
 void BehaviorTreeSystem::Execute(ecs::SystemContext &ctx) {
   auto &world = *ctx.world;
-  if (parallel) {
-    world.View<BehaviorTreeComponent>().ForEachParallel(
-        [&](ecs::Entity e, BehaviorTreeComponent &bt) {
-          if (!bt.tree)
-            return;
-          BtContext bt_ctx;
-          bt_ctx.world = &world;
-          bt_ctx.entity = e;
-          bt_ctx.blackboard = &bt.blackboard;
-          bt_ctx.dt = ctx.dt;
-          bt_ctx.commands = &ctx.commands;
-          bt.tree->Tick(bt_ctx);
-        });
-    return;
-  }
-
-  for (auto [e, bt] : world.View<BehaviorTreeComponent>()) {
+  const auto tick = [&](ecs::Entity entity, BehaviorTreeComponent &bt) {
     if (!bt.tree)
-      continue;
+      return;
     BtContext bt_ctx;
     bt_ctx.world = &world;
-    bt_ctx.entity = e;
+    bt_ctx.entity = entity;
     bt_ctx.blackboard = &bt.blackboard;
     bt_ctx.dt = ctx.dt;
     bt_ctx.commands = &ctx.commands;
     bt.tree->Tick(bt_ctx);
+  };
+  if (parallel) {
+    world.View<BehaviorTreeComponent>().ForEachParallel(tick);
+    return;
   }
+  for (auto [entity, bt] : world.View<BehaviorTreeComponent>())
+    tick(entity, bt);
 }
 
 } /* namespace mosaic::ai */

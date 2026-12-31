@@ -156,49 +156,29 @@ VkRenderingAttachmentInfo Attachment(const RenderingAttachment &attachment, VkIm
 }
 void Barrier(VulkanBackend &backend, VkCommandBuffer command, u32 command_family,
              const Barriers &desc, std::span<NativeObject *const> objects) {
-  std::array<VkMemoryBarrier2, 4> inline_memory;
-  std::array<VkBufferMemoryBarrier2, 16> inline_buffers;
-  std::array<VkImageMemoryBarrier2, 16> inline_images;
-  std::vector<VkMemoryBarrier2> large_memory;
-  std::vector<VkBufferMemoryBarrier2> large_buffers;
-  std::vector<VkImageMemoryBarrier2> large_images;
-
-  VkMemoryBarrier2 *memory_ptr = inline_memory.data();
-  if (desc.memory.size() > inline_memory.size()) {
-    large_memory.resize(desc.memory.size());
-    memory_ptr = large_memory.data();
-  }
-  VkBufferMemoryBarrier2 *buffers_ptr = inline_buffers.data();
-  if (desc.buffers.size() > inline_buffers.size()) {
-    large_buffers.resize(desc.buffers.size());
-    buffers_ptr = large_buffers.data();
-  }
-  VkImageMemoryBarrier2 *images_ptr = inline_images.data();
-  if (desc.textures.size() > inline_images.size()) {
-    large_images.resize(desc.textures.size());
-    images_ptr = large_images.data();
-  }
-
+  Scratch<VkMemoryBarrier2, 4> memory(desc.memory.size());
+  Scratch<VkBufferMemoryBarrier2, 16> buffers(desc.buffers.size());
+  Scratch<VkImageMemoryBarrier2, 16> images(desc.textures.size());
   for (size_t i = 0; i < desc.memory.size(); ++i) {
     const auto &barrier = desc.memory[i];
-    memory_ptr[i] = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr,
-                     Stages(barrier.before.stage),       Access(barrier.before.access),
-                     Stages(barrier.after.stage),        Access(barrier.after.access)};
+    memory[i] = {VK_STRUCTURE_TYPE_MEMORY_BARRIER_2, nullptr,
+                 Stages(barrier.before.stage),       Access(barrier.before.access),
+                 Stages(barrier.after.stage),        Access(barrier.after.access)};
   }
   size_t index = 0;
   for (size_t i = 0; i < desc.buffers.size(); ++i) {
     const auto &barrier = desc.buffers[i];
-    buffers_ptr[i] = {VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
-                      nullptr,
-                      Stages(barrier.before.stage),
-                      Access(barrier.before.access),
-                      Stages(barrier.after.stage),
-                      Access(barrier.after.access),
-                      VK_QUEUE_FAMILY_IGNORED,
-                      VK_QUEUE_FAMILY_IGNORED,
-                      static_cast<VulkanObject *>(objects[index++])->buffer,
-                      barrier.offset,
-                      barrier.size};
+    buffers[i] = {VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2,
+                  nullptr,
+                  Stages(barrier.before.stage),
+                  Access(barrier.before.access),
+                  Stages(barrier.after.stage),
+                  Access(barrier.after.access),
+                  VK_QUEUE_FAMILY_IGNORED,
+                  VK_QUEUE_FAMILY_IGNORED,
+                  static_cast<VulkanObject *>(objects[index++])->buffer,
+                  barrier.offset,
+                  barrier.size};
   }
   for (size_t i = 0; i < desc.textures.size(); ++i) {
     const auto &barrier = desc.textures[i];
@@ -221,30 +201,29 @@ void Barrier(VulkanBackend &backend, VkCommandBuffer command, u32 command_family
         dst_family = requested_dst;
       }
     }
-    images_ptr[i] = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
-                     nullptr,
-                     Stages(barrier.before.stage),
-                     Access(barrier.before.access),
-                     Stages(barrier.after.stage),
-                     Access(barrier.after.access),
-                     Layout(barrier.old_layout),
-                     Layout(barrier.new_layout),
-                     src_family,
-                     dst_family,
-                     vk_obj->image,
-                     {Aspect(barrier.range.aspects), barrier.range.first_mip,
-                      barrier.range.mip_count, barrier.range.first_layer,
-                      barrier.range.layer_count}};
+    images[i] = {VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
+                 nullptr,
+                 Stages(barrier.before.stage),
+                 Access(barrier.before.access),
+                 Stages(barrier.after.stage),
+                 Access(barrier.after.access),
+                 Layout(barrier.old_layout),
+                 Layout(barrier.new_layout),
+                 src_family,
+                 dst_family,
+                 vk_obj->image,
+                 {Aspect(barrier.range.aspects), barrier.range.first_mip, barrier.range.mip_count,
+                  barrier.range.first_layer, barrier.range.layer_count}};
   }
   const VkDependencyInfo info{VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
                               nullptr,
                               0,
                               static_cast<u32>(desc.memory.size()),
-                              desc.memory.empty() ? nullptr : memory_ptr,
+                              memory.data(),
                               static_cast<u32>(desc.buffers.size()),
-                              desc.buffers.empty() ? nullptr : buffers_ptr,
+                              buffers.data(),
                               static_cast<u32>(desc.textures.size()),
-                              desc.textures.empty() ? nullptr : images_ptr};
+                              images.data()};
   vkCmdPipelineBarrier2(command, &info);
 }
 } /* namespace */
@@ -332,22 +311,20 @@ Result<std::unique_ptr<NativeEncoder>> VulkanBackend::Begin(QueueType queue) {
   static_assert(kMaxFastThreads == kNoFastSlot, "thread slot mask holds one bit per fast slot");
   encoder->owner_thread = CurrentThreadPoolSlot();
   const auto index = QueueIndex(encoder->queue);
+  const auto reuse = [&](const auto &pools, auto &size) {
+    if (size) {
+      encoder->pool = pools[--size].pool;
+      encoder->command = pools[size].command;
+    }
+  };
   if (encoder->owner_thread < kMaxFastThreads) {
     auto &cache = thread_command_caches_[encoder->owner_thread];
     std::scoped_lock lock(cache.mutex);
-    if (cache.sizes[index]) {
-      const auto &cached = cache.pools[index][--cache.sizes[index]];
-      encoder->pool = cached.pool;
-      encoder->command = cached.command;
-    }
+    reuse(cache.pools[index], cache.sizes[index]);
   }
   if (!encoder->pool) {
     std::scoped_lock lock(command_cache_mutex);
-    if (command_cache_size[index]) {
-      const auto &cached = command_cache[index][--command_cache_size[index]];
-      encoder->pool = cached.pool;
-      encoder->command = cached.command;
-    }
+    reuse(command_cache[index], command_cache_size[index]);
   }
   if (encoder->pool) {
     const auto reset = vkResetCommandPool(device, encoder->pool, 0);
@@ -625,10 +602,9 @@ VoidResult VulkanBackend::Record(NativeEncoder &native, const Operation &operati
           if (end_debug_label)
             end_debug_label(command);
         } else if constexpr (std::is_same_v<T, BeginTimestampOp>) {
-          if (timestamp_period_ns > 0.0 && encoder.timestamp_slot != InvalidIndex &&
-              !encoder.timestamp_open) {
+          if (encoder.timestamp_slot != InvalidIndex && !encoder.timestamp_open) {
             auto &slot = timestamp_ring_[encoder.timestamp_slot];
-            if (slot.pool != VK_NULL_HANDLE && slot.pair_count < kMaxGpuPassTimings) {
+            if (slot.pair_count < kMaxGpuPassTimings) {
               const u32 pair = slot.pair_count;
               const size_t copy_len = std::min(op.label.size(), sizeof(slot.names[pair]) - 1u);
               std::memcpy(slot.names[pair], op.label.data(), copy_len);
@@ -639,14 +615,11 @@ VoidResult VulkanBackend::Record(NativeEncoder &native, const Operation &operati
             }
           }
         } else if constexpr (std::is_same_v<T, EndTimestampOp>) {
-          if (timestamp_period_ns > 0.0 && encoder.timestamp_slot != InvalidIndex &&
-              encoder.timestamp_open) {
+          if (encoder.timestamp_open) {
             auto &slot = timestamp_ring_[encoder.timestamp_slot];
-            if (slot.pool != VK_NULL_HANDLE && slot.pair_count < kMaxGpuPassTimings) {
-              vkCmdWriteTimestamp2(command, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.pool,
-                                   slot.pair_count * 2u + 1u);
-              ++slot.pair_count;
-            }
+            vkCmdWriteTimestamp2(command, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, slot.pool,
+                                 slot.pair_count * 2u + 1u);
+            ++slot.pair_count;
             encoder.timestamp_open = false;
           }
         }
@@ -655,25 +628,13 @@ VoidResult VulkanBackend::Record(NativeEncoder &native, const Operation &operati
       operation);
 }
 
-VoidResult VulkanBackend::Submit(QueueType type, NativeEncoder *native, u64 value,
-                                 std::span<const NativeWait> waits, NativeObject *wsi) {
-  if (native) {
-    NativeEncoder *single[1] = {native};
-    return SubmitBatch(type, single, value, waits, wsi);
-  }
-  return SubmitBatch(type, {}, value, waits, wsi);
-}
-
-VoidResult VulkanBackend::SubmitBatch(QueueType type, std::span<NativeEncoder *const> encoders,
-                                      u64 value, std::span<const NativeWait> waits,
-                                      NativeObject *wsi) {
+VoidResult VulkanBackend::Submit(QueueType type, std::span<NativeEncoder *const> encoders,
+                                 u64 value, std::span<const NativeWait> waits, NativeObject *wsi) {
   auto &queue = Queue(type);
   auto *swapchain = static_cast<VulkanObject *>(wsi);
   if (swapchain && (swapchain->release_consumed || swapchain->active_image == InvalidIndex))
     return Invalid("No active Vulkan acquisition to submit");
   std::array<VkSemaphoreSubmitInfo, QueueCount + 1> wait_infos{};
-  if (waits.size() + (swapchain ? 1u : 0u) > wait_infos.size())
-    return Invalid("Vulkan submit wait count exceeds capacity");
   u32 count = 0;
   for (const auto &wait : waits)
     wait_infos[count++] = SemaphoreInfo(Queue(wait.queue).timeline, wait.value, Stages(wait.stage));
@@ -684,30 +645,20 @@ VoidResult VulkanBackend::SubmitBatch(QueueType type, std::span<NativeEncoder *c
                                             VK_PIPELINE_STAGE_2_TRANSFER_BIT);
     signals[1] = SemaphoreInfo(swapchain->CurrentPresentReady(), 0);
   }
-  std::array<VkCommandBufferSubmitInfo, 16> inline_commands{};
-  std::vector<VkCommandBufferSubmitInfo> large_commands;
-  VkCommandBufferSubmitInfo *command_ptr = inline_commands.data();
-  if (encoders.size() > inline_commands.size()) {
-    large_commands.resize(encoders.size());
-    command_ptr = large_commands.data();
-  }
-  u32 command_count = 0;
-  for (NativeEncoder *native : encoders) {
-    if (!native)
-      continue;
-    VkCommandBuffer cb = static_cast<VulkanEncoder *>(native)->command;
+  Scratch<VkCommandBufferSubmitInfo, 16> commands(encoders.size());
+  for (size_t i = 0; i < encoders.size(); ++i) {
+    VkCommandBuffer cb = static_cast<VulkanEncoder *>(encoders[i])->command;
     if (auto result = vkEndCommandBuffer(cb); result != VK_SUCCESS)
       return VkError(result, "End Vulkan RHI command buffer");
-    command_ptr[command_count++] =
-        VkCommandBufferSubmitInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, cb, 0};
+    commands[i] = {VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, cb, 0};
   }
   const VkSubmitInfo2 submit{VK_STRUCTURE_TYPE_SUBMIT_INFO_2,
                              nullptr,
                              0,
                              count,
                              wait_infos.data(),
-                             command_count,
-                             command_count ? command_ptr : nullptr,
+                             static_cast<u32>(encoders.size()),
+                             commands.data(),
                              swapchain ? 2u : 1u,
                              signals.data()};
   auto result = VkStatus(vkQueueSubmit2(queue.queue, 1, &submit, VK_NULL_HANDLE),
@@ -719,8 +670,6 @@ VoidResult VulkanBackend::SubmitBatch(QueueType type, std::span<NativeEncoder *c
   }
   if (result) {
     for (NativeEncoder *native : encoders) {
-      if (!native)
-        continue;
       auto *vk_enc = static_cast<VulkanEncoder *>(native);
       if (vk_enc->timestamp_slot != InvalidIndex) {
         std::scoped_lock ts_lock(timestamp_mutex_);

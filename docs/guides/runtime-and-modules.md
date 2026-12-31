@@ -4,7 +4,7 @@ How a Mosaic program runs: who owns what, what happens in each frame, how engine
 
 ## 1. Ownership
 
-One process runs one `App`, and every object has an explicit owner that destroys it in reverse order. There are no hidden singletons ([MANIFESTO.md](../MANIFESTO.md), Axiom 3).
+One process runs one `App`, and every object has an explicit owner that destroys it in reverse order. There are no hidden singletons ([design rule](../MANIFESTO.md) 3).
 
 ```mermaid
 flowchart TD

@@ -33,19 +33,6 @@ namespace mosaic::ecs::detail {
   return IsTickNewer(b, a) ? b : a;
 }
 
-/// Atomically advances `target` to `tick` if `tick` is strictly newer.
-inline void UpdateMaxChangedTick(std::atomic<u32> &target, u32 tick) noexcept {
-  if (tick == 0u)
-    return;
-  u32 cur = target.load(std::memory_order_acquire);
-  while (cur == 0u || IsTickNewer(tick, cur)) {
-    if (target.compare_exchange_weak(cur, tick, std::memory_order_release,
-                                     std::memory_order_acquire)) {
-      return;
-    }
-  }
-}
-
 /// Per-world type-erased component lifecycle descriptors. Stored strictly inside
 /// each ecs::World (never process-global) and cleared by World::ResetComponent() so
 /// unloading a gameplay DLL never leaves dangling code pointers.

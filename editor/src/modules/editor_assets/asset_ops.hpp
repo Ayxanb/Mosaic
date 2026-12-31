@@ -15,7 +15,6 @@ class TypeRegistry;
 namespace mosaic::editor {
 
 class ProjectManager;
-struct AssetRename;
 
 /// Resolves a virtual path inside Pack #0 (the project directory itself). Rejects closed projects,
 /// zip-backed Pack #0, absolute paths, backslashes, `..` traversal, and `pack.json`.

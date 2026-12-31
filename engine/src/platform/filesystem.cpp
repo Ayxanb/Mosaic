@@ -95,10 +95,7 @@ VoidResult ReadTextFile(PathArg path, std::string *out) {
     std::vector<std::byte> bytes;
     if (VoidResult r = ReadFile(path, &bytes); !r)
       return r;
-    if (bytes.empty())
-      out->clear();
-    else
-      out->assign(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+    out->assign(reinterpret_cast<const char *>(bytes.data()), bytes.size());
     return {};
   }
   /* Binary, not text mode: avoid Windows "\r\n" -> "\n" tellg/read size
@@ -312,11 +309,10 @@ VoidResult WriteFileAtomic(PathArg path_arg, std::span<const std::byte> data) {
   std::error_code ec;
   std::filesystem::rename(tmp, path, ec);
   if (ec) {
-    std::error_code rm_ec;
-    std::filesystem::remove(tmp, rm_ec);
-    return std::unexpected(
-        Error(ErrorCategory::IoFailure,
-              "rename '" + Utf8(tmp) + "' -> '" + Utf8(path) + "' failed: " + ec.message()));
+    const std::string reason = ec.message();
+    std::filesystem::remove(tmp, ec);
+    return std::unexpected(Error(ErrorCategory::IoFailure, "rename '" + Utf8(tmp) + "' -> '" +
+                                                               Utf8(path) + "' failed: " + reason));
   }
   return {};
 #endif

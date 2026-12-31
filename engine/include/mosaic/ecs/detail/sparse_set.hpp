@@ -48,18 +48,6 @@ template <typename T> struct SparseSet final : BaseSparseSet {
   u32 max_added_tick = 0;
   std::atomic<u32> max_changed_tick{0u};
 
-  static void UpdateMaxTick(std::atomic<u32> &target, u32 tick) noexcept {
-    if (tick == 0u)
-      return;
-    u32 cur = target.load(std::memory_order_acquire);
-    while (cur == 0u || IsTickNewer(tick, cur)) {
-      if (target.compare_exchange_weak(cur, tick, std::memory_order_release,
-                                       std::memory_order_acquire)) {
-        return;
-      }
-    }
-  }
-
   SparseSet() : BaseSparseSet(sizeof(T), alignof(T)) {
     sparse.reserve(256);
     dense.reserve(256);
@@ -131,7 +119,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
     changed_ticks.push_back(tick);
     sparse[e.index] = slot;
     max_added_tick = tick;
-    UpdateMaxTick(max_changed_tick, tick);
+    detail::UpdateMaxChangedTick(max_changed_tick, tick);
     return dense.back();
   }
 
@@ -172,7 +160,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
       return nullptr;
     const u32 slot = sparse[index];
     changed_ticks[slot] = tick;
-    UpdateMaxTick(max_changed_tick, tick);
+    detail::UpdateMaxChangedTick(max_changed_tick, tick);
     return &dense[slot];
   }
 
@@ -208,7 +196,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
     if (index >= sparse.size() || sparse[index] == ABSENT)
       return;
     changed_ticks[sparse[index]] = tick;
-    UpdateMaxTick(max_changed_tick, tick);
+    detail::UpdateMaxChangedTick(max_changed_tick, tick);
   }
 
   void ClampChangeTicks(u32 now) noexcept override {
@@ -221,7 +209,7 @@ template <typename T> struct SparseSet final : BaseSparseSet {
 
   MOSAIC_INLINE void TouchDense(u64 dense_index, u32 tick) noexcept {
     changed_ticks[dense_index] = tick;
-    UpdateMaxTick(max_changed_tick, tick);
+    detail::UpdateMaxChangedTick(max_changed_tick, tick);
   }
 
   [[nodiscard]] MOSAIC_INLINE u32 *ChangedTickPtrAtDense(u64 dense_index) noexcept {

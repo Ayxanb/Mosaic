@@ -15,6 +15,7 @@
 #include "modules/editor_core/project.hpp"
 #include "node_graph/document_files.hpp"
 #include "modules/editor_anim_graph/graph_layout.hpp"
+#include "modules/editor_core/util.hpp"
 #include "node_graph/snapshot_step.hpp"
 
 namespace mosaic::editor {
@@ -24,10 +25,6 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view kExtension = ".animgraph";
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 // How many nodes, states and transitions a level has. Every step that moves indices changes them.
 [[nodiscard]] std::array<size_t, 3> CountItems(const animation::AnimGraphAsset &asset,
@@ -95,28 +92,7 @@ VoidResult GraphDocument::Open(const ProjectManager &project, std::string_view v
 }
 
 VoidResult GraphDocument::Create(const ProjectManager &project, std::string_view virtual_path) {
-  if (!project.IsOpen()) {
-    return std::unexpected(Invalid("no project is open"));
-  }
-  if (!virtual_path.ends_with(kExtension) || virtual_path.size() == kExtension.size() ||
-      !IsInsideProject(virtual_path)) {
-    return std::unexpected(Invalid("the path must be inside of the project and end in .animgraph"));
-  }
-  if (project.Packs().empty()) {
-    return std::unexpected(Invalid("no project pack is mounted"));
-  }
-  const ProjectPack &base = project.Packs().front();
-  std::string_view rel = virtual_path;
-  if (const std::string &prefix = base.manifest.mount_prefix; !prefix.empty()) {
-    if (!rel.starts_with(prefix) || !rel.substr(prefix.size()).starts_with('/')) {
-      return std::unexpected(Invalid("the path must start with '" + prefix + "/'"));
-    }
-    rel.remove_prefix(prefix.size() + 1u);
-  }
-  const fs::path file = PathFromUtf8<fs::path>(base.path) / PathFromUtf8<fs::path>(rel);
-  if (platform::fs::Exists(file)) {
-    return std::unexpected(Invalid("there is already such a file"));
-  }
+  MOSAIC_TRY_ASSIGN(const fs::path file, NewDocumentFile(project, virtual_path, kExtension));
   MOSAIC_TRY(platform::fs::CreateDirectories(file.parent_path()));
   GraphContent content = MakeEmptyGraph();
   MOSAIC_TRY(animation::SaveGraph(content.asset, file));
@@ -167,13 +143,10 @@ VoidResult GraphDocument::WriteCopy(std::string_view file) const {
 VoidResult GraphDocument::RestoreCopy(const ProjectManager &project, std::string_view file,
                                       std::string_view virtual_path) {
   const fs::path path = PathFromUtf8<fs::path>(file);
-  const auto directory = path.parent_path().u8string();
-  const auto name = path.filename().u8string();
   Assets copies;
-  MOSAIC_TRY(copies.MountDirectory("recovery", std::string(directory.begin(), directory.end())));
+  MOSAIC_TRY(copies.MountDirectory("recovery", Utf8(path.parent_path())));
   GraphContent content;
-  MOSAIC_TRY_ASSIGN(content.asset,
-                    animation::LoadGraph(copies, std::string(name.begin(), name.end())));
+  MOSAIC_TRY_ASSIGN(content.asset, animation::LoadGraph(copies, Utf8(path.filename())));
   std::string text;
   MOSAIC_TRY(platform::fs::ReadTextFile(std::string(file) + ".places", &text));
   MOSAIC_TRY_ASSIGN(const JsonValue places, JsonValue::Parse(text));
@@ -190,7 +163,7 @@ bool GraphDocument::IsOutdated(const ProjectManager &project) const {
 }
 
 void GraphDocument::SetLevel(const GraphPath &level) {
-  if (level != level_ && IsOpen() && LevelExists(*state_.asset, level)) {
+  if (level != level_ && IsOpen() && FindGraph(*state_.asset, level) != nullptr) {
     level_ = level;
     undo_.Seal();
     ++layout_revision_;

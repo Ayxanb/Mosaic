@@ -4,6 +4,7 @@
 #include <cctype>
 #include <filesystem>
 #include <iterator>
+#include <ranges>
 #include <system_error>
 #include <unordered_set>
 #include <utility>
@@ -13,6 +14,8 @@
 #include <mosaic/base/path_arg.hpp>
 #include <mosaic/base/version.hpp>
 #include <mosaic/platform/filesystem.hpp>
+
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -25,11 +28,6 @@ namespace fs = std::filesystem;
 constexpr std::string_view kManifest = "pack.json";
 
 [[nodiscard]] fs::path Native(std::string_view utf8) { return PathFromUtf8<fs::path>(utf8); }
-
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
 
 // The one spelling of a directory that Root() and the recent list use.
 [[nodiscard]] std::string Normalize(std::string_view directory) {
@@ -53,10 +51,6 @@ constexpr std::string_view kManifest = "pack.json";
 [[nodiscard]] bool IsFile(const fs::path &path) {
   std::error_code ec;
   return fs::is_regular_file(path, ec);
-}
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
 }
 
 // Reads and checks the manifest of one directory or .zip.
@@ -250,15 +244,7 @@ VoidResult ProjectManager::Create(std::string_view directory, std::string_view p
   MOSAIC_TRY(manifest.Set("deps", std::move(deps)));
 
   const ProjectConfig defaults{};
-  constexpr AssetKind kDefaultKinds[] = {
-      AssetKind::Scene,  AssetKind::AnimGraph, AssetKind::Material, AssetKind::Prefab,
-      AssetKind::Shader, AssetKind::Mesh,      AssetKind::Texture,  AssetKind::Sound,
-      AssetKind::Other,  AssetKind::Code,
-  };
-  for (const AssetKind kind : kDefaultKinds) {
-    MOSAIC_TRY(platform::fs::CreateDirectories(
-        root / PathFromUtf8<fs::path>(defaults.AssetDirectory(kind))));
-  }
+  MOSAIC_TRY(CreateAssetDirectories(directory, defaults));
   const std::string text = manifest.Dump(2) + "\n";
   MOSAIC_TRY(platform::fs::WriteFileAtomic(manifest_path, std::as_bytes(std::span(text))));
   const VoidResult cfg_saved = SaveProjectConfig(directory, defaults);
@@ -271,6 +257,18 @@ VoidResult ProjectManager::Create(std::string_view directory, std::string_view p
     fs::remove(manifest_path, ec);
   }
   return opened;
+}
+
+std::optional<std::string_view>
+ProjectPack::PathInside(std::string_view virtual_path) const noexcept {
+  const std::string &prefix = manifest.mount_prefix;
+  if (prefix.empty()) {
+    return virtual_path;
+  }
+  if (!virtual_path.starts_with(prefix) || !virtual_path.substr(prefix.size()).starts_with('/')) {
+    return std::nullopt;
+  }
+  return virtual_path.substr(prefix.size() + 1u);
 }
 
 Result<std::vector<std::string>> ListPackFiles(const ProjectPack &pack) {
@@ -330,17 +328,11 @@ Result<std::vector<std::string>> ProjectManager::Files() const {
 std::string ProjectManager::DiskPath(std::string_view virtual_path) const {
   std::string found;
   for (const ProjectPack &pack : packs_) {
-    std::string_view path = virtual_path;
-    if (const std::string &prefix = pack.manifest.mount_prefix; !prefix.empty()) {
-      if (!path.starts_with(prefix) || !path.substr(prefix.size()).starts_with('/')) {
-        continue;
-      }
-      path.remove_prefix(prefix.size() + 1u);
-    }
-    if (pack.is_zip || !IsFile(Native(pack.path) / Native(path))) {
+    const auto path = pack.PathInside(virtual_path);
+    if (!path || pack.is_zip || !IsFile(Native(pack.path) / Native(*path))) {
       continue;
     }
-    found = Utf8(Native(pack.path) / Native(path));
+    found = Utf8(Native(pack.path) / Native(*path));
     if (virtual_path.ends_with(".json")) {
       break;
     }
@@ -348,11 +340,23 @@ std::string ProjectManager::DiskPath(std::string_view virtual_path) const {
   return found;
 }
 
+std::string ProjectManager::DiskDirectory(std::string_view virtual_path) const {
+  for (const ProjectPack &pack : packs_ | std::views::reverse) {
+    const auto path = pack.PathInside(virtual_path);
+    if (!path || pack.is_zip) {
+      continue;
+    }
+    std::string directory = Utf8(Native(pack.path) / Native(*path));
+    if (IsDirectory(directory)) {
+      return directory;
+    }
+  }
+  return {};
+}
+
 void ProjectManager::AddBeforeRemount(const void *owner, std::function<void()> hook) {
   RemoveBeforeRemount(owner);
-  if (hook) {
-    before_remount_hooks_.emplace_back(owner, std::move(hook));
-  }
+  before_remount_hooks_.emplace_back(owner, std::move(hook));
 }
 
 void ProjectManager::RemoveBeforeRemount(const void *owner) noexcept {
@@ -360,11 +364,8 @@ void ProjectManager::RemoveBeforeRemount(const void *owner) noexcept {
 }
 
 void ProjectManager::RunBeforeRemount() {
-  for (const auto &[owner, hook] : before_remount_hooks_) {
-    if (hook) {
-      hook();
-    }
-  }
+  for (const auto &[owner, hook] : before_remount_hooks_)
+    hook();
 }
 
 VoidResult ProjectManager::SaveConfig(ProjectConfig config) {

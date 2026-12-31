@@ -52,10 +52,6 @@ VoidResult Activate(App &app) {
         Error{ErrorCategory::InvalidArgument,
               "editor.material needs editor.core and the host's services on the App"});
   }
-  if (panels->FindPanel(MaterialPanel::kId) != nullptr) {
-    return std::unexpected(
-        Error{ErrorCategory::InvalidArgument, "the material panel already exists"});
-  }
   MOSAIC_TRY_ASSIGN(MaterialPanel *const material, app.EmplaceResource<MaterialPanel>(app));
   const auto added = [&]() -> VoidResult {
     MOSAIC_TRY(panels->AddPanel({.id = MaterialPanel::kId,

@@ -69,10 +69,7 @@ VkBorderColor ToVkBorderColor(const f32 color[4]) noexcept {
 
 VulkanObject::~VulkanObject() {
   const auto device = owner.device;
-  bool has_desc = false;
-  for (u32 slot : descriptor)
-    has_desc = has_desc || (slot != InvalidIndex);
-  if (has_desc) {
+  if (std::ranges::any_of(descriptor, [](u32 slot) { return slot != InvalidIndex; })) {
     std::scoped_lock lock(owner.descriptor_mutex);
     for (size_t i = 0; i < TableCount; ++i)
       if (descriptor[i] != InvalidIndex)
@@ -109,15 +106,9 @@ VulkanObject::~VulkanObject() {
   if (!image && !buffer && allocation)
     vmaFreeMemory(owner.allocator, allocation);
   if (swapchain && !drained_for_destroy && !owner.device_lost.load(std::memory_order_relaxed)) {
-    u64 max_timeline = 0;
-    for (u32 i = 0; i < kAcquireRingSize; ++i)
-      max_timeline = std::max(max_timeline, acquire_consumed[i]);
-    for (const u64 submitted : present_ready_submitted)
-      max_timeline = std::max(max_timeline, submitted);
-    if (max_timeline)
-      (void)owner.Wait(QueueType::Graphics, max_timeline, WholeSize);
-    if (owner.Queue(QueueType::Graphics).queue != VK_NULL_HANDLE)
-      (void)vkQueueWaitIdle(owner.Queue(QueueType::Graphics).queue);
+    if (const u64 last = LastSemaphoreUse())
+      (void)owner.Wait(QueueType::Graphics, last, WholeSize);
+    (void)vkQueueWaitIdle(owner.Queue(QueueType::Graphics).queue);
   }
   recycled_wrappers.clear();
   for (const auto &backbuffer : images) {
@@ -154,13 +145,10 @@ VkBufferCreateInfo VulkanBackend::BufferInfo(const BufferDesc &desc) const {
 }
 VkImageCreateInfo VulkanBackend::ImageInfo(const TextureDesc &desc, bool alias) const {
   VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
-  info.flags = 0u;
-  if (alias) {
+  if (alias)
     info.flags |= VK_IMAGE_CREATE_ALIAS_BIT;
-  }
-  if (desc.cube) {
+  if (desc.cube)
     info.flags |= VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT;
-  }
   info.imageType = desc.depth > 1 ? VK_IMAGE_TYPE_3D : VK_IMAGE_TYPE_2D;
   info.format = ToVkFormat(desc.format);
   info.extent = {desc.width, desc.height, desc.depth};
@@ -227,9 +215,8 @@ VulkanBackend::CreateObject(const CreateInfo &info, std::span<NativeObject *cons
         if constexpr (std::is_same_v<T, TextureDesc>)
           return Create(*object, desc, dependencies, offset);
         else if constexpr (std::is_same_v<T, GraphicsPipelineDesc> ||
-                           std::is_same_v<T, ComputePipelineDesc>)
-          return Create(*object, desc, dependencies);
-        else if constexpr (std::is_same_v<T, TextureViewDesc>)
+                           std::is_same_v<T, ComputePipelineDesc> ||
+                           std::is_same_v<T, TextureViewDesc>)
           return Create(*object, desc, dependencies);
         else if constexpr (std::is_same_v<T, SwapchainDesc>)
           return Create(*object, desc,
@@ -271,9 +258,7 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const BufferDesc &desc) {
     return VkError(result, "Allocate Vulkan buffer");
   if (mapped.pMappedData && desc.memory != MemoryAccess::Device)
     object.mapped = {static_cast<std::byte *>(mapped.pMappedData), static_cast<size_t>(desc.size)};
-  if (!desc.debug_name.empty()) {
-    SetDebugObjectName(VK_OBJECT_TYPE_BUFFER, VkHandleToU64(object.buffer), desc.debug_name);
-  }
+  SetDebugObjectName(VK_OBJECT_TYPE_BUFFER, VkHandleToU64(object.buffer), desc.debug_name);
   const VkDescriptorBufferInfo buffer{object.buffer, 0, desc.size};
   if (Has(desc.usage, BufferUsage::Uniform))
     if (auto result = BindDescriptor(object, DescriptorTable::UniformBuffer, nullptr, &buffer);
@@ -373,9 +358,7 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const TextureDesc &desc,
         result != VK_SUCCESS)
       return VkError(result, "Allocate Vulkan image");
   }
-  if (!desc.debug_name.empty()) {
-    SetDebugObjectName(VK_OBJECT_TYPE_IMAGE, VkHandleToU64(object.image), desc.debug_name);
-  }
+  SetDebugObjectName(VK_OBJECT_TYPE_IMAGE, VkHandleToU64(object.image), desc.debug_name);
   object.exclusive_sharing = (info.sharingMode == VK_SHARING_MODE_EXCLUSIVE);
   object.queue_family.store(VK_QUEUE_FAMILY_IGNORED, std::memory_order_relaxed);
   object.texture = desc;
@@ -397,8 +380,7 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const TextureViewDesc &de
                         VkImageLayout layout) -> VoidResult {
     if (auto result = vkCreateImageView(device, &info, nullptr, &view); result != VK_SUCCESS)
       return VkError(result, "Create Vulkan texture view");
-    if (!desc.debug_name.empty())
-      SetDebugObjectName(VK_OBJECT_TYPE_IMAGE_VIEW, VkHandleToU64(view), desc.debug_name);
+    SetDebugObjectName(VK_OBJECT_TYPE_IMAGE_VIEW, VkHandleToU64(view), desc.debug_name);
     const VkDescriptorImageInfo descriptor{VK_NULL_HANDLE, view, layout};
     return BindDescriptor(object, table, &descriptor, nullptr);
   };
@@ -446,7 +428,7 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const SamplerDesc &desc) 
                        desc.filter == FilterMode::COMPARISON_TRILINEAR ||
                        desc.filter == FilterMode::COMPARISON_ANISOTROPIC;
   if (info.anisotropyEnable &&
-      (!anisotropy || info.maxAnisotropy > properties.limits.maxSamplerAnisotropy ||
+      (!caps.sampler_anisotropy || info.maxAnisotropy > properties.limits.maxSamplerAnisotropy ||
        info.maxAnisotropy < 1))
     return Invalid("Sampler anisotropy exceeds Vulkan support");
   if (std::abs(info.mipLodBias) > properties.limits.maxSamplerLodBias || info.minLod > info.maxLod)
@@ -455,9 +437,8 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const SamplerDesc &desc) 
   info.borderColor = ToVkBorderColor(desc.border_color);
   if (auto result = vkCreateSampler(device, &info, nullptr, &object.sampler); result != VK_SUCCESS)
     return VkError(result, "Create Vulkan sampler");
-  if (desc.debug_name != nullptr && desc.debug_name[0] != '\0') {
+  if (desc.debug_name)
     SetDebugObjectName(VK_OBJECT_TYPE_SAMPLER, VkHandleToU64(object.sampler), desc.debug_name);
-  }
   const VkDescriptorImageInfo descriptor{object.sampler, VK_NULL_HANDLE, VK_IMAGE_LAYOUT_UNDEFINED};
   return BindDescriptor(object, DescriptorTable::Sampler, &descriptor, nullptr);
 }
@@ -478,9 +459,7 @@ VoidResult VulkanBackend::Create(VulkanObject &object, const ShaderDesc &desc) {
   if (auto result = vkCreateShaderModule(device, &info, nullptr, &object.shader);
       result != VK_SUCCESS)
     return VkError(result, "Create Vulkan shader");
-  if (!desc.debug_name.empty()) {
-    SetDebugObjectName(VK_OBJECT_TYPE_SHADER_MODULE, VkHandleToU64(object.shader), desc.debug_name);
-  }
+  SetDebugObjectName(VK_OBJECT_TYPE_SHADER_MODULE, VkHandleToU64(object.shader), desc.debug_name);
   return {};
 }
 VoidResult VulkanBackend::SyncMapped(NativeObject &object, u64 offset, u64 size, bool flush) {

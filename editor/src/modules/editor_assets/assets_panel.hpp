@@ -47,6 +47,8 @@ private:
     bool operator==(const Stamp &) const = default;
   };
 
+  /// The selected directory, or the one of the selected file.
+  [[nodiscard]] std::string SelectedDirectory() const;
   void DrawToolbar();
   void DrawFilter();
   void DrawEmpty();
@@ -55,17 +57,19 @@ private:
   void DrawBreadcrumbs();
   void DrawGrid();
   void DrawCell(const AssetSnapshot &snapshot, const AssetNode &node, f32 width, f32 height);
-  /// What every row and cell does with the mouse. The item is the one drawn last.
   void ShowOnDisk(const AssetNode &node);
   void OpenInCodeEditor(std::string_view virtual_path, bool is_dir);
+  /// What every row and cell does with the mouse. The item is the one drawn last.
   void Interact(const AssetSnapshot &snapshot, const AssetNode &node);
   void Open(const AssetNode &node);
   void Run(const char *command);
   void RebuildWhenStale();
-  void RequestCreate(int kind, std::string_view dir, bool from_folder);
+  void RequestCreate(size_t what, std::string_view dir);
+  void SetModalInput(std::string_view text);
   void RequestRename(std::string_view path);
   void RequestDelete(std::string_view path, bool is_dir);
-  void DrawCreateMenu(std::string_view dir, bool from_folder);
+  /// `dir` is where a new file goes; empty for the directory of its kind.
+  void DrawCreateMenu(std::string_view dir);
   void DrawModals();
   /// Renames a file or directory and lets open documents follow. Posts a notice either way.
   void Rename(std::string from, std::string to);
@@ -85,7 +89,7 @@ private:
   std::vector<AssetRow> rows_{};
   std::vector<u32> cells_{};
 
-  int create_kind_ = -1; // 0=Folder, 1=Scene, 2=Material, 3=AnimGraph, 4=Prefab, 5=Shader
+  size_t creating_ = 0u; // in the table of what can be created
   bool open_create_modal_ = false;
   bool open_rename_modal_ = false;
   bool open_delete_modal_ = false;

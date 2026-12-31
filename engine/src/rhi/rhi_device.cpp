@@ -100,7 +100,7 @@ DeviceState::~DeviceState() {
     if (!lost.load(std::memory_order_acquire))
       (void)Observe(backend->Drain());
   }
-  if (lost.load(std::memory_order_acquire) && backend)
+  if (lost.load(std::memory_order_acquire))
     backend->device_lost.store(true, std::memory_order_relaxed);
   commands.clear();
   const u32 slot_count = slots.size();
@@ -180,13 +180,8 @@ VoidResult DeviceState::Retire(u32 index) {
    * Collect() never frees live GPU objects or recycles bindless slots while
    * in-flight frames may still reference them. */
   if (slot.native) {
-    bool has_bindless = false;
-    for (u32 desc_index : slot.native->descriptor) {
-      if (desc_index != InvalidIndex) {
-        has_bindless = true;
-        break;
-      }
-    }
+    const bool has_bindless = std::ranges::any_of(
+        slot.native->descriptor, [](u32 descriptor) { return descriptor != InvalidIndex; });
     /* Track the precise set of older recordings. Unrelated timeline signals
        cannot release them, and discarded encoders need no synthetic submit. */
     if (has_bindless && !recordings.empty())
@@ -194,7 +189,7 @@ VoidResult DeviceState::Retire(u32 index) {
     for (size_t q = 0; q < QueueCount; ++q) {
       if (slot.kind == ResourceKind::Swapchain && q != QueueIndex(QueueType::Graphics))
         continue;
-      if (backend && backend->canonical[q] != QueueType(q))
+      if (backend->canonical[q] != QueueType(q))
         continue;
       if (has_bindless || slot.last_use[q] == 0)
         slot.last_use[q] = std::max(slot.last_use[q], issued[q]);
@@ -234,19 +229,9 @@ VoidResult DeviceState::Collect() {
     for (size_t i = 0; i < retired.size();) {
       const u32 index = retired[i];
       auto &slot = slots[index];
-      bool ready = true;
-      if (!recordings.empty() && recordings.front() <= slot.retire_through)
-        ready = false;
-      else if (slot.pins.load(std::memory_order_seq_cst) != 0)
-        ready = false;
-      else {
-        for (size_t q = 0; q < QueueCount; ++q) {
-          if (slot.last_use[q] > complete[q]) {
-            ready = false;
-            break;
-          }
-        }
-      }
+      const bool ready = (recordings.empty() || recordings.front() > slot.retire_through) &&
+                         slot.pins.load(std::memory_order_seq_cst) == 0 &&
+                         std::ranges::equal(slot.last_use, complete, std::ranges::less_equal{});
       if (!ready) {
         ++i;
         continue;
@@ -284,17 +269,20 @@ bool DeviceState::HasSwapchain(window::WindowHandle window) const {
 Result<u32> DeviceState::Create(ResourceKind kind, const CreateInfo &desc, ResourceInfo info,
                                 u64 heap, u64 offset) {
   std::array<NativeObject *, 4> dependencies{};
-  std::array<u32, 4> pinned_slots{InvalidIndex, InvalidIndex, InvalidIndex, InvalidIndex};
+  std::array<Slot *, 4> pinned_slots{};
   size_t dependency_count = 0;
   u32 parent = InvalidIndex;
   u64 placement_size = 0;
   /* Views are validated against their texture and recorded with resolved ranges. */
   std::optional<CreateInfo> resolved_view;
-  auto unpin_deps = [&]() noexcept {
-    for (size_t i = 0; i < dependency_count; ++i) {
-      if (pinned_slots[i] != InvalidIndex)
-        slots[pinned_slots[i]].pins.fetch_sub(1, std::memory_order_acq_rel);
-    }
+  const auto pin_dep = [&](Slot &slot) {
+    slot.pins.fetch_add(1, std::memory_order_acq_rel);
+    pinned_slots[dependency_count] = &slot;
+    dependencies[dependency_count++] = slot.native.get();
+  };
+  const auto unpin_deps = [&]() noexcept {
+    for (size_t i = 0; i < dependency_count; ++i)
+      pinned_slots[i]->pins.fetch_sub(1, std::memory_order_acq_rel);
   };
   {
     std::unique_lock lock(mutex);
@@ -326,9 +314,7 @@ Result<u32> DeviceState::Create(ResourceKind kind, const CreateInfo &desc, Resou
           !Fits(heap_desc.size, offset, req->size))
         return Invalid("Placement is incompatible with the heap");
       parent = static_cast<u32>(heap) & SlotMask;
-      slot->pins.fetch_add(1, std::memory_order_acq_rel);
-      pinned_slots[dependency_count] = parent;
-      dependencies[dependency_count++] = slot->native.get();
+      pin_dep(*slot);
       placement_size = req->size;
     }
     if (const auto *view = std::get_if<TextureViewDesc>(&desc)) {
@@ -343,18 +329,13 @@ Result<u32> DeviceState::Create(ResourceKind kind, const CreateInfo &desc, Resou
       info = *resolved;
       resolved_view.emplace(*resolved);
       parent = static_cast<u32>(view->texture.Bits()) & SlotMask;
-      slot->pins.fetch_add(1, std::memory_order_acq_rel);
-      pinned_slots[dependency_count] = parent;
-      dependencies[dependency_count++] = slot->native.get();
+      pin_dep(*slot);
     }
     const auto shader = [&](ShaderHandle handle, ShaderStage expected) {
       auto *slot = Lookup(handle.Bits(), ResourceKind::Shader);
       if (!slot || std::get<ShaderStage>(slot->info) != expected)
         return false;
-      const u32 slot_idx = static_cast<u32>(handle.Bits()) & SlotMask;
-      slot->pins.fetch_add(1, std::memory_order_acq_rel);
-      pinned_slots[dependency_count] = slot_idx;
-      dependencies[dependency_count++] = slot->native.get();
+      pin_dep(*slot);
       return true;
     };
     if (const auto *pipeline = std::get_if<GraphicsPipelineDesc>(&desc)) {
@@ -414,35 +395,18 @@ void DeviceState::InvalidateAcquisition(Slot &swapchain) {
   swapchain.submitted = false;
 }
 
-Result<TimelinePoint> DeviceState::Submit(QueueType queue, EncoderState *encoder,
+Result<TimelinePoint> DeviceState::Submit(QueueType queue, std::span<EncoderState *const> encoders,
                                           const SubmitDesc &desc) {
-  if (encoder) {
-    EncoderState *single[1] = {encoder};
-    return SubmitBatch(queue, single, desc);
-  }
-  return SubmitBatch(queue, {}, desc);
-}
-
-Result<TimelinePoint> DeviceState::SubmitBatch(QueueType queue,
-                                               std::span<EncoderState *const> encoders,
-                                               const SubmitDesc &desc) {
   std::unique_lock wsi_lock(wsi_mutex, std::defer_lock);
   if (desc.acquisition)
     wsi_lock.lock();
   std::scoped_lock submit_lock(submit_mutex);
   const auto canonical = backend->canonical[QueueIndex(queue)];
   const size_t queue_index = QueueIndex(canonical);
-  std::array<NativeWait, 8> inline_waits{};
-  std::vector<NativeWait> large_waits;
+  /* Waits for the same queue merge into one. */
+  std::array<NativeWait, QueueCount> waits{};
   size_t wait_count = 0;
-  std::array<NativeEncoder *, 16> inline_native{};
-  std::vector<NativeEncoder *> large_native;
-  std::span<NativeEncoder *> native_encoders{inline_native};
-  if (encoders.size() > inline_native.size()) {
-    large_native.resize(encoders.size());
-    native_encoders = large_native;
-  }
-  native_encoders = native_encoders.first(encoders.size());
+  Scratch<NativeEncoder *, 16> native_encoders(encoders.size());
   Slot *swapchain = nullptr;
   NativeObject *wsi_native = nullptr;
   TimelinePoint point{};
@@ -455,19 +419,10 @@ Result<TimelinePoint> DeviceState::SubmitBatch(QueueType queue,
       if (wp.device != device || !ValidQueue(wp.queue) || !wp.value ||
           wp.value > issued[QueueIndex(wp.queue)] || wait.stage == PipelineStage::None)
         return Invalid("Invalid timeline wait");
-      NativeWait *begin = large_waits.empty() ? inline_waits.data() : large_waits.data();
-      NativeWait *end = begin + wait_count;
-      NativeWait *matching = std::ranges::find(begin, end, wp.queue, &NativeWait::queue);
+      const auto end = waits.begin() + wait_count;
+      const auto matching = std::ranges::find(waits.begin(), end, wp.queue, &NativeWait::queue);
       if (matching == end) {
-        const NativeWait entry{wp.queue, wp.value, wait.stage};
-        if (large_waits.empty() && wait_count < inline_waits.size()) {
-          inline_waits[wait_count++] = entry;
-        } else {
-          if (large_waits.empty())
-            large_waits.assign(inline_waits.begin(), inline_waits.begin() + wait_count);
-          large_waits.push_back(entry);
-          ++wait_count;
-        }
+        waits[wait_count++] = {wp.queue, wp.value, wait.stage};
       } else {
         matching->value = std::max(matching->value, wp.value);
         matching->stage = matching->stage | wait.stage;
@@ -482,7 +437,7 @@ Result<TimelinePoint> DeviceState::SubmitBatch(QueueType queue,
     bool references_swapchain = false;
     for (size_t i = 0; i < encoders.size(); ++i) {
       EncoderState *encoder = encoders[i];
-      if (!encoder || !encoder->native || encoder->queue != queue)
+      if (!encoder->native || encoder->queue != queue)
         return Invalid("Invalid command encoder in submission batch");
       if (encoder->rendering)
         return Invalid("Rendering is still active");
@@ -499,17 +454,14 @@ Result<TimelinePoint> DeviceState::SubmitBatch(QueueType queue,
     }
     if (swapchain && !references_swapchain)
       return Invalid("Submission must reference the acquired image");
-    if (!encoders.empty())
-      commands.reserve(commands.size() + encoders.size());
+    commands.reserve(commands.size() + encoders.size());
     if (issued[queue_index] == WholeSize)
       return Failure("RHI timeline exhausted");
     point = TimelinePoint{issued[queue_index] + 1, device, canonical};
     submitting[queue_index] = point.value;
   }
-  const std::span<const NativeWait> waits{
-      large_waits.empty() ? inline_waits.data() : large_waits.data(), wait_count};
-  auto result =
-      Observe(backend->SubmitBatch(queue, native_encoders, point.value, waits, wsi_native));
+  auto result = Observe(backend->Submit(queue, native_encoders, point.value,
+                                        std::span(waits).first(wait_count), wsi_native));
   if (!result)
     return std::unexpected(result.error());
   std::unique_lock lock(mutex);
@@ -543,22 +495,6 @@ EncoderState::~EncoderState() {
   }
   for (u32 index : references)
     device.slots[index].pins.fetch_sub(1, std::memory_order_acq_rel);
-}
-Result<EncoderState::Resolved> EncoderState::Resolve(Reference ref) {
-  if (auto *slot = device.Lookup(ref.bits, ref.kind))
-    return Resolved{slot, static_cast<u32>(ref.bits) & SlotMask};
-  return Invalid("Invalid RHI resource handle");
-}
-void EncoderState::Pin(u32 index) {
-  const size_t word = index >> 6;
-  const u64 mask = u64{1} << (index & 63u);
-  if (word < pinned_bits.size() && (pinned_bits[word] & mask) != 0)
-    return;
-  if (word >= pinned_bits.size())
-    pinned_bits.resize(word + 1, 0);
-  pinned_bits[word] |= mask;
-  references.push_back(index);
-  device.slots[index].pins.fetch_add(1, std::memory_order_acq_rel);
 }
 Result<EncoderState::Resolved> EncoderState::AcquirePin(Reference ref) {
   const u32 index = static_cast<u32>(ref.bits) & SlotMask;
@@ -595,8 +531,7 @@ void EncoderState::RollbackPins(size_t target_size) noexcept {
     references.pop_back();
     const size_t word = index >> 6;
     const u64 mask = u64{1} << (index & 63u);
-    if (word < pinned_bits.size())
-      pinned_bits[word] &= ~mask;
+    pinned_bits[word] &= ~mask;
     device.slots[index].pins.fetch_sub(1, std::memory_order_acq_rel);
   }
 }
@@ -605,20 +540,8 @@ VoidResult EncoderState::Record(const Operation &op, std::span<const Reference> 
     return device.Lost();
   if (resources.empty())
     return device.Observe(device.backend->Record(*native, op, {}));
-  std::array<NativeObject *, 18> inline_objects;
-  std::array<Slot *, 18> inline_slots;
-  std::vector<NativeObject *> large_objects;
-  std::vector<Slot *> large_slots;
-  std::span<NativeObject *> objects{inline_objects};
-  std::span<Slot *> slots{inline_slots};
-  if (resources.size() > inline_objects.size()) {
-    large_objects.resize(resources.size());
-    large_slots.resize(resources.size());
-    objects = large_objects;
-    slots = large_slots;
-  }
-  objects = objects.first(resources.size());
-  slots = slots.first(resources.size());
+  Scratch<NativeObject *, 18> objects(resources.size());
+  Scratch<Slot *, 18> slots(resources.size());
   const size_t prev_refs = references.size();
   for (size_t i = 0; i < resources.size(); ++i) {
     auto resolved = AcquirePin(resources[i]);
@@ -630,12 +553,12 @@ VoidResult EncoderState::Record(const Operation &op, std::span<const Reference> 
     objects[i] = resolved->slot->native.get();
   }
   if (device.validation_enabled) {
-    if (auto result = ValidateOperation(op, slots); !result) {
+    if (auto result = ValidateOperation(op, {slots.data(), resources.size()}); !result) {
       RollbackPins(prev_refs);
       return result;
     }
   }
-  return device.Observe(device.backend->Record(*native, op, objects));
+  return device.Observe(device.backend->Record(*native, op, {objects.data(), resources.size()}));
 }
 VoidResult EncoderState::Use(Reference ref) {
   if (device.lost.load(std::memory_order_acquire))
@@ -712,6 +635,15 @@ VoidResult SyncMapped(DeviceState &state, BufferHandle handle, u64 offset, u64 s
     return {};
   return state.Observe(state.backend->SyncMapped(*slot->native, offset, size, flush));
 }
+/* The new resource's index in `table`; without one the resource is destroyed again. */
+template <typename Handle>
+Result<u32> BindOrDestroy(RhiDevice &device, Handle resource, DescriptorTable table) {
+  auto index = device.GetBindlessIndex(resource, table);
+  if (!index)
+    (void)device.Destroy(resource);
+  return index;
+}
+
 } /* namespace */
 
 RhiDevice::RhiDevice(std::unique_ptr<DeviceState> state) : state_(std::move(state)) {}
@@ -907,7 +839,7 @@ Result<TimelinePoint> RhiDevice::Submit(CommandEncoder &&encoder, const SubmitDe
   auto command = std::move(encoder.state_);
   if (!command || &command->device != state_.get())
     return Invalid("Invalid command encoder");
-  return state_->Submit(command->queue, command.get(), desc);
+  return state_->Submit(command->queue, std::array{command.get()}, desc);
 }
 Result<TimelinePoint> RhiDevice::Submit(std::span<CommandEncoder> encoders,
                                         const SubmitDesc &desc) {
@@ -928,12 +860,12 @@ Result<TimelinePoint> RhiDevice::Submit(std::span<CommandEncoder> encoders,
     if (raw[i]->queue != queue)
       return Invalid("All encoders in a batch must target the same queue");
   }
-  return state_->SubmitBatch(queue, raw, desc);
+  return state_->Submit(queue, raw, desc);
 }
 Result<TimelinePoint> RhiDevice::Signal(QueueType queue) {
   if (!ValidQueue(queue))
     return Invalid("Invalid command queue");
-  return state_->Submit(queue, nullptr, {});
+  return state_->Submit(queue, {}, {});
 }
 Result<u64> RhiDevice::QueryTimeline(QueueType queue) {
   if (!ValidQueue(queue))
@@ -1140,14 +1072,11 @@ VoidResult CommandEncoder::SetBlendConstants(const f32 rgba[4]) {
 
 Result<BoundBuffer> RhiDevice::CreateBoundBuffer(const BufferDesc &desc, DescriptorTable table) {
   auto buf = CreateBuffer(desc);
-  if (!buf) {
+  if (!buf)
     return std::unexpected(std::move(buf.error()));
-  }
-  auto slot = GetBindlessIndex(*buf, table);
-  if (!slot) {
-    (void)Destroy(*buf);
+  auto slot = BindOrDestroy(*this, *buf, table);
+  if (!slot)
     return std::unexpected(std::move(slot.error()));
-  }
   return BoundBuffer{.handle = *buf, .slot = *slot};
 }
 
@@ -1159,19 +1088,15 @@ Result<BoundTexture> RhiDevice::CreateBoundTexture(const TextureDesc &desc, bool
   }
   BoundTexture out{.handle = *tex};
   if (sampled) {
-    auto slot = GetBindlessIndex(*tex, DescriptorTable::SampledImage);
-    if (!slot) {
-      (void)Destroy(*tex);
+    auto slot = BindOrDestroy(*this, *tex, DescriptorTable::SampledImage);
+    if (!slot)
       return std::unexpected(std::move(slot.error()));
-    }
     out.sampled_slot = *slot;
   }
   if (storage) {
-    auto slot = GetBindlessIndex(*tex, DescriptorTable::StorageImage);
-    if (!slot) {
-      (void)Destroy(*tex);
+    auto slot = BindOrDestroy(*this, *tex, DescriptorTable::StorageImage);
+    if (!slot)
       return std::unexpected(std::move(slot.error()));
-    }
     out.storage_slot = *slot;
   }
   return out;
@@ -1179,14 +1104,11 @@ Result<BoundTexture> RhiDevice::CreateBoundTexture(const TextureDesc &desc, bool
 
 Result<BoundSampler> RhiDevice::CreateBoundSampler(const SamplerDesc &desc) {
   auto samp = CreateSampler(desc);
-  if (!samp) {
+  if (!samp)
     return std::unexpected(std::move(samp.error()));
-  }
-  auto slot = GetBindlessIndex(*samp, DescriptorTable::Sampler);
-  if (!slot) {
-    (void)Destroy(*samp);
+  auto slot = BindOrDestroy(*this, *samp, DescriptorTable::Sampler);
+  if (!slot)
     return std::unexpected(std::move(slot.error()));
-  }
   return BoundSampler{.handle = *samp, .slot = *slot};
 }
 } /* namespace mosaic::rhi */

@@ -89,7 +89,7 @@ DecodeKtx2FromMemory(std::span<const u8> ktx2_bytes);
 /// variant where the format has one; volume textures and partial cubemaps are rejected.
 DecodeDdsFromMemory(std::span<const u8> dds_bytes, bool srgb_hint = true);
 
-/// Canonical unified texture decoder: auto-dispatches by magic bytes across
+/// Decodes a texture, choosing the format by its magic bytes:
 /// KTX2, DDS ("DDS "), and standard images
 /// (PNG, JPEG, TGA, BMP, PSD, GIF, HDR, PIC).
 [[nodiscard]] MOSAIC_ASSETS_API Result<DecodedTexture>
