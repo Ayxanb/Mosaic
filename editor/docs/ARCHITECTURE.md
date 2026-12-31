@@ -1,6 +1,6 @@
 # Mosaic Editor Architecture
 
-The editor is a standalone program built on an installed Mosaic SDK. It shares no source with the engine and uses only `find_package(Mosaic 0.2 CONFIG REQUIRED)` and the public `<mosaic/...>` headers.
+The editor is a standalone program built on an installed Mosaic SDK. It shares no source with the engine and uses only `find_package(Mosaic 0.3 CONFIG REQUIRED)` and the public `<mosaic/...>` headers.
 
 ## 1. Rules
 

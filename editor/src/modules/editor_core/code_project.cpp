@@ -117,7 +117,7 @@ namespace fs = std::filesystem;
       "  message(FATAL_ERROR \"In-source builds are not supported. Use -B build/dev.\")\n"
       "endif()\n"
       "\n"
-      "find_package(Mosaic 0.2 CONFIG REQUIRED)\n"
+      "find_package(Mosaic 0.3 CONFIG REQUIRED)\n"
       "\n"
       "file(GLOB_RECURSE GAME_SOURCES CONFIGURE_DEPENDS\n"
       "  \"${{CMAKE_CURRENT_SOURCE_DIR}}/{}/*.cpp\")\n"

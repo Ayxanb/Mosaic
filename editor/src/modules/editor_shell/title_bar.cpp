@@ -365,7 +365,7 @@ TitleBarActions DrawTitleBar(const ShellContext &context, const TitleBarModel &m
     command_item("palette.open");
     command_item("keys.edit");
     ImGui::Separator();
-    ImGui::MenuItem("Mosaic Editor 0.1.0 (SDK 0.2.0)", nullptr, false, false);
+    ImGui::MenuItem("Mosaic Editor 0.1.0 (SDK 0.3.0)", nullptr, false, false);
   });
 
   const f32 button = context.Px(kWindowButtonWidth);
