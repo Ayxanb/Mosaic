@@ -14,6 +14,8 @@ from tempfile import mkdtemp
 sys.dont_write_bytecode = True
 
 from _common import PRESETS, ROOT, SAMPLE_BINARIES
+from compare_images import read_png
+from verify_sdk import is_blank, player_environment
 
 TROUBLE = re.compile(
     r"VUID-|Vulkan-Validation|\[Error\]|\bFATAL\b|assertion failed|unhandled exception",
@@ -84,6 +86,11 @@ def main() -> int:
         "--build-dir", type=Path, help="override the preset build directory under build/"
     )
     parser.add_argument(
+        "--package",
+        action="store_true",
+        help="run the package made by package_release.py, without the toolchain on the search path",
+    )
+    parser.add_argument(
         "--frames", type=int, default=180, help="frame limit (default: 180)"
     )
     parser.add_argument(
@@ -115,9 +122,10 @@ def main() -> int:
         parser.error("the build directory must be under build/")
 
     suffix = ".exe" if sys.platform == "win32" else ""
-    binary = build / "bin" / f"{args.target}{suffix}"
+    folder = build_root / "packages" / args.preset / args.target if args.package else build / "bin"
+    binary = folder / f"{args.target}{suffix}"
     if not binary.is_file():
-        parser.error(f"build the sample first: {binary}")
+        parser.error(f"{'package' if args.package else 'build'} the sample first: {binary}")
 
     output = Path(mkdtemp(prefix="smoke-", dir=build)) / "console.log"
     deadline = time.monotonic() + args.timeout
@@ -134,6 +142,7 @@ def main() -> int:
                 cwd=binary.parent,
                 stdout=stream,
                 stderr=subprocess.STDOUT,
+                env=player_environment() if args.package else None,
             )
             memory: list[float] = []
             try:
@@ -170,6 +179,8 @@ def main() -> int:
             raise RuntimeError(failure)
         if args.screenshot and not args.screenshot.is_file():
             raise RuntimeError(f"no screenshot was written to {args.screenshot}")
+        if args.screenshot and is_blank(read_png(args.screenshot)):
+            raise RuntimeError("the sample drew nothing: its screenshot has a single color")
     except (OSError, RuntimeError, subprocess.TimeoutExpired) as error:
         print(f"FAIL: {error} | {output.relative_to(ROOT)}", file=sys.stderr)
         return 1
