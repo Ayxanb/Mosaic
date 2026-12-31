@@ -342,3 +342,84 @@ TEST_CASE("ui: arrow keys and gamepad steps move focus by position and use the w
   CHECK(ui::StepUI(world, {.viewport_px = {400.0f, 300.0f}, .key_events = down}).focused_entity ==
         slider);
 }
+
+TEST_CASE("ui: only the topmost control under the pointer reacts") {
+  ecs::World world;
+  const auto add_button = [&](i32 layer) {
+    const ecs::Entity e = world.Create();
+    world.Add<ecs::ButtonComponent>(
+        e, ecs::ButtonComponent{.size_px = {50.0f, 50.0f}, .layer = layer});
+    world.Add<ecs::UIFocusableComponent>(e);
+    return e;
+  };
+  const ecs::Entity above = add_button(3);
+  const ecs::Entity below = add_button(1);
+
+  ui::UIFrameInput in{.viewport_px = {200.0f, 200.0f}, .mouse_px = {20.0f, 20.0f}};
+  in.mouse_down = true;
+  CHECK(ui::StepUI(world, in).focused_entity == above);
+  CHECK_FALSE(world.Get<ecs::ButtonComponent>(below).hovered);
+  in.mouse_down = false;
+  const ui::UIFrameResult released = ui::StepUI(world, in);
+  CHECK(released.clicked_count == 1u);
+  CHECK(released.last_clicked == above);
+
+  /* A checkbox is drawn over a button of its layer. */
+  const ecs::Entity box = world.Create();
+  world.Add<ecs::UICheckboxComponent>(
+      box, ecs::UICheckboxComponent{.size_px = {50.0f, 50.0f}, .layer = 3});
+  (void)ui::StepUI(world, in);
+  CHECK(world.Get<ecs::UICheckboxComponent>(box).hovered);
+  CHECK_FALSE(world.Get<ecs::ButtonComponent>(above).hovered);
+
+  /* An inactive control is not drawn and covers nothing. */
+  world.Get<ecs::UICheckboxComponent>(box).active = false;
+  (void)ui::StepUI(world, in);
+  CHECK(world.Get<ecs::ButtonComponent>(above).hovered);
+}
+
+TEST_CASE("ui: a control that is scrolled out of its box cannot be clicked") {
+  ecs::World world;
+  const ecs::Entity scroller = world.Create();
+  world.Add<ecs::UICanvasComponent>(scroller).explicit_size = {200.0f, 100.0f};
+  world.Add<ecs::UILayoutBoxComponent>(scroller);
+  world.Add<ecs::UIScrollBoxComponent>(scroller);
+  const ecs::Entity shown = world.Create();
+  const ecs::Entity hidden = world.Create();
+  for (const ecs::Entity e : {shown, hidden}) {
+    world.Add<ecs::ButtonComponent>(e);
+    world.Add<ecs::UILayoutBoxComponent>(e).desired_size = {200.0f, 90.0f};
+  }
+  LinkChildren(world, scroller, 0u, {shown, hidden});
+
+  const auto clicks_at = [&](f32 y) {
+    ui::UIFrameInput in{.viewport_px = {200.0f, 300.0f}, .mouse_px = {50.0f, y}};
+    in.mouse_down = true;
+    (void)ui::StepUI(world, in);
+    in.mouse_down = false;
+    return ui::StepUI(world, in).last_clicked;
+  };
+  CHECK(clicks_at(50.0f) == shown);
+  CHECK(clicks_at(95.0f) == hidden);
+  CHECK(clicks_at(150.0f) == ecs::InvalidEntity);
+}
+
+TEST_CASE("ui: a pressed button clicks when the pointer comes back before the release") {
+  ecs::World world;
+  const ecs::Entity button = world.Create();
+  world.Add<ecs::ButtonComponent>(button, ecs::ButtonComponent{.size_px = {50.0f, 50.0f}});
+  const auto step = [&](f32 x, bool down) {
+    return ui::StepUI(
+        world, {.viewport_px = {200.0f, 200.0f}, .mouse_px = {x, 20.0f}, .mouse_down = down});
+  };
+
+  (void)step(20.0f, true);
+  CHECK(step(120.0f, true).want_capture_mouse);
+  (void)step(20.0f, true);
+  CHECK(step(20.0f, false).clicked_count == 1u);
+
+  (void)step(20.0f, true);
+  (void)step(120.0f, true);
+  CHECK(step(120.0f, false).clicked_count == 0u);
+  CHECK(step(20.0f, false).clicked_count == 0u);
+}
