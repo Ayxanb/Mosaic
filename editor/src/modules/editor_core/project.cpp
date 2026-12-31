@@ -1,4 +1,5 @@
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -26,11 +27,6 @@ constexpr std::string_view kManifest = "pack.json";
 
 [[nodiscard]] fs::path Native(std::string_view utf8) { return PathFromUtf8<fs::path>(utf8); }
 
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
-
 // The one spelling of a directory that Root() and the recent list use.
 [[nodiscard]] std::string Normalize(std::string_view directory) {
   std::error_code ec;
@@ -53,10 +49,6 @@ constexpr std::string_view kManifest = "pack.json";
 [[nodiscard]] bool IsFile(const fs::path &path) {
   std::error_code ec;
   return fs::is_regular_file(path, ec);
-}
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
 }
 
 // Reads and checks the manifest of one directory or .zip.

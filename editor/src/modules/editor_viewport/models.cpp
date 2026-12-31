@@ -19,6 +19,7 @@
 #include "modules/editor_core/entity_directory.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/undo_stack.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -28,10 +29,6 @@ namespace {
 constexpr f32 kGroundReach = 500.0f;
 // The scene file holds the triangles as text.
 constexpr size_t kMostColliderTriangles = 20000u;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] std::string Stem(std::string_view path) {
   const std::string_view name = path.substr(path.rfind('/') + 1u);

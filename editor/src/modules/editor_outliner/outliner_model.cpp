@@ -8,15 +8,11 @@
 
 #include "modules/editor_core/fuzzy_match.hpp"
 #include "modules/editor_core/undo_stack.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
 namespace {
-
-[[nodiscard]] ecs::Entity ParentOf(const ecs::World &world, ecs::Entity entity) noexcept {
-  const auto *links = world.TryGetConst<ecs::HierarchyComponent>(entity);
-  return links != nullptr && world.IsValid(links->parent) ? links->parent : ecs::InvalidEntity;
-}
 
 struct Node {
   ecs::Entity entity{};

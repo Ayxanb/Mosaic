@@ -1,4 +1,5 @@
 #include "modules/editor_anim_graph/graph_model.hpp"
+#include "modules/editor_core/util.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,10 +21,6 @@ using animation::StateDesc;
 using animation::TransitionDesc;
 
 namespace {
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 template <typename T, typename U>
 using SameConst = std::conditional_t<std::is_const_v<T>, const U, U>;

@@ -16,6 +16,7 @@
 #include "modules/editor_core/fuzzy_match.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -28,10 +29,6 @@ using serialize::ComponentTypeDesc;
 constexpr f64 kInfinity = std::numeric_limits<f64>::infinity();
 // Room to type beyond the text that is there.
 constexpr size_t kTextRoom = 256u;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] bool SameRotation(const glm::quat &a, const glm::quat &b) noexcept {
   // q and -q turn the same way.

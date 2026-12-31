@@ -10,6 +10,7 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 #include "node_graph/document_files.hpp"
 #include "node_graph/snapshot_step.hpp"
 
@@ -18,10 +19,6 @@ namespace mosaic::editor {
 namespace {
 
 namespace fs = std::filesystem;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] VoidResult WriteText(const fs::path &file, const std::string &text) {
   MOSAIC_TRY(platform::fs::CreateDirectories(file.parent_path()));

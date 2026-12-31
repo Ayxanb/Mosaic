@@ -17,6 +17,7 @@
 #include "modules/editor_core/asset_drag.hpp"
 #include "modules/editor_core/asset_rename.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 #include "node_graph/document_files.hpp"
 
 namespace mosaic::editor {
@@ -24,10 +25,6 @@ namespace mosaic::editor {
 namespace {
 
 namespace fs = std::filesystem;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] Error IoFail(std::string message) {
   return Error{ErrorCategory::IoFailure, std::move(message)};

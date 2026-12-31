@@ -15,6 +15,7 @@
 #include "modules/editor_core/project.hpp"
 #include "node_graph/document_files.hpp"
 #include "modules/editor_anim_graph/graph_layout.hpp"
+#include "modules/editor_core/util.hpp"
 #include "node_graph/snapshot_step.hpp"
 
 namespace mosaic::editor {
@@ -24,10 +25,6 @@ namespace {
 namespace fs = std::filesystem;
 
 constexpr std::string_view kExtension = ".animgraph";
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 // How many nodes, states and transitions a level has. Every step that moves indices changes them.
 [[nodiscard]] std::array<size_t, 3> CountItems(const animation::AnimGraphAsset &asset,

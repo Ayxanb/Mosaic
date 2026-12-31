@@ -16,6 +16,7 @@
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -28,11 +29,6 @@ constexpr const char *kLeftOutNotice = "files.left_out";
 constexpr const char *kConfigNotice = "files.config";
 
 [[nodiscard]] fs::path Native(std::string_view utf8) { return PathFromUtf8<fs::path>(utf8); }
-
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
 
 [[nodiscard]] FileDialogs::Filter SceneFilter() {
   return {.name = "Scene", .extension = std::string(kSceneExtension.substr(1u))};

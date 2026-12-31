@@ -5,14 +5,11 @@
 
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
 namespace {
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] detail::Snapshot CloneSnapshot(const detail::Snapshot &src) {
   detail::Snapshot out;

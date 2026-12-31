@@ -17,21 +17,13 @@
 #include "modules/editor_core/asset_hooks.hpp"
 #include "modules/editor_core/notifications.hpp"
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
 namespace {
 
 namespace fs = std::filesystem;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
-
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
 
 [[nodiscard]] std::string Lower(std::string_view text) {
   std::string out(text);

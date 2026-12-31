@@ -16,6 +16,7 @@
 #include "modules/editor_core/entity_snapshot.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -24,10 +25,6 @@ namespace {
 using detail::ComponentData;
 using detail::Snapshot;
 using serialize::ComponentTypeDesc;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] Result<ecs::Entity> Live(const EditContext &ctx, EditId id) {
   const ecs::Entity entity = ctx.directory.Resolve(id);

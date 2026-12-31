@@ -11,6 +11,7 @@
 #include <mosaic/ecs/world_hierarchy.hpp>
 
 #include "modules/editor_core/scene_document.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor::detail {
 
@@ -24,10 +25,6 @@ using EntitySet = std::unordered_set<u64>;
 
 [[nodiscard]] u64 Key(ecs::Entity entity) noexcept {
   return (static_cast<u64>(entity.index) << 32u) | entity.version;
-}
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
 }
 
 [[nodiscard]] bool IsHierarchy(const ComponentTypeDesc &type) {

@@ -16,16 +16,13 @@
 #include <mosaic/platform/filesystem.hpp>
 
 #include "modules/editor_core/project.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
 namespace {
 
 namespace fs = std::filesystem;
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
-}
 
 [[nodiscard]] Error ParseFail(std::string message) {
   return Error{ErrorCategory::ParseFailure, std::move(message)};
@@ -39,12 +36,6 @@ namespace fs = std::filesystem;
     text.remove_suffix(1u);
   }
   return text;
-}
-
-[[nodiscard]] std::string ForwardSlashes(std::string_view text) {
-  std::string out(text);
-  std::ranges::replace(out, '\\', '/');
-  return out;
 }
 
 [[nodiscard]] bool EndsWithIgnoringCase(std::string_view text, std::string_view suffix) noexcept {

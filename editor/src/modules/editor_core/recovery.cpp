@@ -16,6 +16,7 @@
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/unsaved_changes.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -27,11 +28,6 @@ namespace fs = std::filesystem;
 
 constexpr const char *kSessionFile = "session.json";
 constexpr const char *kNotice = "recovery";
-
-[[nodiscard]] std::string Utf8(const fs::path &path) {
-  const auto text = path.u8string();
-  return std::string(text.begin(), text.end());
-}
 
 [[nodiscard]] std::string Text(JsonView object, std::string_view key) {
   const auto value = object.Find(key);

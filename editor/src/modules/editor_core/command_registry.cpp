@@ -1,4 +1,5 @@
 #include "modules/editor_core/command_registry.hpp"
+#include "modules/editor_core/util.hpp"
 
 #include <algorithm>
 #include <array>
@@ -134,10 +135,6 @@ constexpr auto kKeyNames = std::to_array<KeyName>({
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
   };
   return std::ranges::equal(a, b, {}, lower, lower);
-}
-
-[[nodiscard]] Error Invalid(std::string message) {
-  return Error{ErrorCategory::InvalidArgument, std::move(message)};
 }
 
 } // namespace
