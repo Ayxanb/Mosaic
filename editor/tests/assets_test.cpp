@@ -297,6 +297,19 @@ TEST_CASE("JSON comparison of arrays aligns at both ends and keeps short plain o
   CHECK(Sides(CompareJson(reshaped)) ==
         Strings{"=0 { | {", "*1 \"v\": 3 | \"v\": {", "*1  | \"x\": 1", "*1  | }", "=0 } | }"});
   CHECK(CompareJson({}).empty());
+
+  // Elements of a very long array are all told as changed where the array was.
+  std::vector<JsonValue> longer;
+  for (u32 layer = 0u; layer < 3u; ++layer) {
+    JsonValue array = JsonValue::Array();
+    for (u32 i = 0u; i < 50'000u; ++i) {
+      (void)array.Push(JsonValue(i + layer * 100'000u));
+    }
+    longer.push_back(std::move(array));
+  }
+  const std::vector<JsonRow> many = CompareJson(longer);
+  REQUIRE(many.size() == 50'002u);
+  CHECK(many[1].origin == 2u);
 }
 
 TEST_CASE("the cache keeps its limit and returns what it lets go") {

@@ -22,20 +22,33 @@ constexpr u64 kVersion = 1u;
 // Longest way from each node to one that nobody uses, so that every node is left of its users.
 [[nodiscard]] std::vector<u32> Columns(const AnimGraphAsset &graph) {
   const u32 count = static_cast<u32>(graph.nodes.size());
-  std::vector<u32> column(count, 0u);
-  // A file may hold a cycle; then it ends after as many rounds as the longest way can have.
-  bool changed = true;
-  for (u32 round = 0u; changed && round < count; ++round) {
-    changed = false;
-    for (u32 id = 0u; id < count; ++id) {
-      for (const u32 input : graph.nodes[id].inputs) {
-        if (input < count && input != id && column[input] < column[id] + 1u &&
-            column[id] + 1u < count) {
-          column[input] = column[id] + 1u;
-          changed = true;
-        }
+  const auto for_each_input = [&](u32 id, auto &&fn) {
+    for (const u32 input : graph.nodes[id].inputs) {
+      if (input < count && input != id) {
+        fn(input);
       }
     }
+  };
+  std::vector<u32> users(count, 0u);
+  for (u32 id = 0u; id < count; ++id) {
+    for_each_input(id, [&](u32 input) { ++users[input]; });
+  }
+  // A node follows its last user. A file may hold a cycle, whose nodes never do.
+  std::vector<u32> column(count, 0u);
+  std::vector<u32> open;
+  for (u32 id = 0u; id < count; ++id) {
+    if (users[id] == 0u) {
+      open.push_back(id);
+    }
+  }
+  for (size_t at = 0u; at < open.size(); ++at) {
+    const u32 id = open[at];
+    for_each_input(id, [&](u32 input) {
+      column[input] = std::max(column[input], column[id] + 1u);
+      if (--users[input] == 0u) {
+        open.push_back(input);
+      }
+    });
   }
   return column;
 }
@@ -64,14 +77,21 @@ void ArrangeStates(const GraphNode &machine, NodePlace &place) {
     column[machine.default_state] = 0u;
     open.push_back(machine.default_state);
   }
+  std::vector<const TransitionDesc *> leaving;
+  leaving.reserve(machine.transitions.size());
+  for (const TransitionDesc &transition : machine.transitions) {
+    leaving.push_back(&transition);
+  }
+  std::ranges::stable_sort(leaving, {}, &TransitionDesc::from);
   u32 last = 0u;
   for (size_t at = 0u; at < open.size(); ++at) {
-    for (const TransitionDesc &transition : machine.transitions) {
-      if (transition.from == open[at] && transition.to < count &&
-          column[transition.to] == U32_MAX) {
-        column[transition.to] = column[open[at]] + 1u;
-        last = std::max(last, column[transition.to]);
-        open.push_back(transition.to);
+    const u32 from = open[at];
+    for (const TransitionDesc *transition :
+         std::ranges::equal_range(leaving, from, {}, &TransitionDesc::from)) {
+      if (transition->to < count && column[transition->to] == U32_MAX) {
+        column[transition->to] = column[from] + 1u;
+        last = std::max(last, column[transition->to]);
+        open.push_back(transition->to);
       }
     }
   }
