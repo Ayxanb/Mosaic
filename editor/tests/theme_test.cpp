@@ -495,10 +495,10 @@ TEST_CASE("a theme file is reloaded when it changes, and a broken one is not tak
 TEST_CASE("a theme mod in a zip pack patches the base theme") {
   const TempDir directory("mod");
   Write(directory.Path("engine/pack.json"),
-        R"({"id": "engine", "version": "1.0.0", "host_api": "^0.2.0", "load_order": 0})");
+        R"({"id": "engine", "version": "1.0.0", "host_api": "^0.3.0", "load_order": 0})");
 
   const std::string_view manifest =
-      R"({"id": "test.theme_mod", "version": "1.0.0", "host_api": "^0.2.0", "load_order": 20,
+      R"({"id": "test.theme_mod", "version": "1.0.0", "host_api": "^0.3.0", "load_order": 20,
           "deps": ["mosaic.editor.base"]})";
   const std::string_view patch = R"({
     "colors": {"accent": "#FF8800"},

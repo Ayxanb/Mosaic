@@ -83,7 +83,8 @@ struct SkeletonAsset {
   /// transform the inverse binds expect.
   std::vector<glm::mat4> node_prefix;
 
-  /// Inverse of the root node transform that node_prefix folds in.
+  /// Applied after the joints: takes out a transform of the root that the inverse binds leave out.
+  /// Identity for glTF, whose inverse binds include all nodes above a joint.
   glm::mat4 global_inverse{1.0f};
 
   /// Filled by EnsureBindTrsCache, guarded by bind_trs_lock.

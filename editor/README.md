@@ -31,7 +31,7 @@ Unsaved work is copied while the editor runs. If it closes unexpectedly, the nex
 
 - A C++23 toolchain matching the installed Mosaic SDK: Windows 11 with LLVM-MinGW (UCRT, CI-tested; see [`../.github/SUPPORT.md`](../.github/SUPPORT.md)), Linux with GCC 14 (`linux-gcc14-*` presets), or macOS with Clang (`macos-clang-*` presets; not yet CI-tested)
 - CMake 3.25 or newer, Ninja, and `slangc` on `PATH`
-- A Mosaic SDK (0.2+) with the Vulkan backend, importers and file watcher, static or shared. A shared one
+- A Mosaic SDK (0.3) with the Vulkan backend, importers and file watcher, static or shared. A shared one
   (`win-mingw-shared-debug` on Windows, `linux-vulkan-shared-debug` on Linux) lets a game library link the same engine as the editor.
   For an optimized editor on Windows, install `win-mingw-shared-profile` and use the preset `win-mingw-relwithdebinfo`
 

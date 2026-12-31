@@ -4,7 +4,7 @@
 
 | Version | Security fixes |
 |---|---|
-| `0.2.x`, the latest released minor line | Yes |
+| `0.3.x`, the latest released minor line | Yes |
 | Older releases | No |
 
 Fixes land on `main` and are released as a patch of the latest minor line.

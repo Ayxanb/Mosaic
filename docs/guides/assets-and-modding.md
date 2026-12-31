@@ -10,7 +10,7 @@ Every directory or `.zip` pack contains a root `pack.json`:
 {
   "id": "mygame.base",
   "version": "1.0.0",
-  "host_api": "^0.2.0",
+  "host_api": "^0.3.0",
   "load_order": 0,
   "mount_prefix": "",
   "deps": [],
@@ -19,7 +19,7 @@ Every directory or `.zip` pack contains a root `pack.json`:
 ```
 
 - **`load_order`:** Lower values mount first (`0` for engine/base content, higher values override lower ones; among equal values the pack mounted last wins). In a `MountPackSet`, a pack always overrides the packs in its `deps`, even with a lower `load_order`.
-- **`host_api`:** Range of engine versions the pack accepts, checked against `mosaic::kHostApiVersion` at mount time. `^0.2.0` means `[0.2.0, 0.3.0)`; see [Versioning and ABI](../reference/versioning-and-abi.md#module-and-pack-ranges).
+- **`host_api`:** Range of engine versions the pack accepts, checked against `mosaic::kHostApiVersion` at mount time. `^0.3.0` means `[0.3.0, 0.4.0)`; see [Versioning and ABI](../reference/versioning-and-abi.md#module-and-pack-ranges).
 - **`deps` / `conflicts`:** Validated deterministically by `Assets::MountPackSet(...)` with cycle detection.
 
 ## 2. Mounting Packs with `mosaic::Assets`
@@ -102,7 +102,7 @@ The mod's manifest depends on the sample, so it always ranks above it:
 {
   "id": "overdrive_patch",
   "version": "1.0.0",
-  "host_api": "^0.2.0",
+  "host_api": "^0.3.0",
   "load_order": 10,
   "deps": [
     {

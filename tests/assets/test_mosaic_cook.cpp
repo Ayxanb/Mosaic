@@ -297,7 +297,6 @@ void CheckSameMesh(const assets::LoadedMesh &source, const assets::LoadedMesh &c
                         glm::mat4_cast(glm::angleAxis(0.5f, glm::vec3(1.0f, 0.0f, 0.0f)));
   skeleton.local_bind_poses = {root, tip};
   skeleton.inverse_bind_matrices = {glm::inverse(root), glm::inverse(root * tip)};
-  skeleton.global_inverse = glm::inverse(root);
   mesh.skeleton = std::move(skeleton);
 
   assets::AnimationClip held;
@@ -699,6 +698,46 @@ TEST_SUITE("MosaicCook") {
     CHECK(NearMat(cooked->skeleton->inverse_bind_matrices[1],
                   source.skeleton->inverse_bind_matrices[1]));
     CheckSamePoses(*source.skeleton, source.clips, cooked->clips);
+  }
+
+  TEST_CASE("cook-mesh keeps the pose of a skeleton with a global inverse") {
+    assets::LoadedMesh source = SkinnedQuad();
+    source.skeleton->global_inverse =
+        glm::translate(glm::mat4(1.0f), glm::vec3(1.0f, -2.0f, 0.5f)) *
+        glm::mat4_cast(glm::angleAxis(0.7f, glm::vec3(1.0f, 0.0f, 0.0f))) *
+        glm::scale(glm::mat4(1.0f), glm::vec3(0.5f));
+    assets::JointTrack sway;
+    sway.pos_times = sway.rot_times = {0.0f, 1.0f};
+    sway.positions = {glm::vec3(0.0f), glm::vec3(1.0f, 2.0f, 3.0f)};
+    sway.rotations = {glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                      glm::angleAxis(0.4f, glm::vec3(0.0f, 1.0f, 0.0f))};
+    sway.scl_times = {0.0f};
+    sway.scales = {glm::vec3(2.0f)};
+    source.clips[0].tracks.push_back(sway);
+
+    const auto glb = cook::EncodeGlb(source);
+    REQUIRE_MESSAGE(glb.has_value(), (glb ? "" : glb.error().message));
+    const auto cooked = assets::LoadMeshFromMemory(*glb);
+    REQUIRE_MESSAGE(cooked.has_value(), (cooked ? "" : cooked.error().message));
+    const auto palette = [](const assets::LoadedMesh &mesh, f32 time) {
+      const assets::SkeletonAsset &skeleton = *mesh.skeleton;
+      std::vector<glm::mat4> out = PoseAt(skeleton, mesh.clips[0], time);
+      for (u32 j = 1u; j < skeleton.JointCount(); ++j) {
+        out[j] = out[static_cast<u32>(skeleton.parent_indices[j])] * out[j];
+      }
+      for (u32 j = 0u; j < skeleton.JointCount(); ++j) {
+        out[j] = skeleton.global_inverse * out[j] * skeleton.inverse_bind_matrices[j];
+      }
+      return out;
+    };
+    for (const f32 time : {0.0f, 0.4f, 1.0f}) {
+      const auto expected = palette(source, time);
+      const auto actual = palette(*cooked, time);
+      REQUIRE(actual.size() == expected.size());
+      for (std::size_t j = 0u; j < expected.size(); ++j) {
+        CHECK(NearMat(actual[j], expected[j]));
+      }
+    }
   }
 
   TEST_CASE("cook-mesh rejects a skeleton that is not one tree listed parent first") {

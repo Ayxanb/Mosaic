@@ -5,7 +5,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_BINARY_DIR)
   message(FATAL_ERROR "In-source builds are not supported. Use a separate build directory (e.g. -B build).")
 endif()
 
-find_package(Mosaic 0.2 CONFIG REQUIRED COMPONENTS app assets)
+find_package(Mosaic 0.3 CONFIG REQUIRED COMPONENTS app assets)
 
 add_executable(mosaic_starter src/main.cpp)
 target_compile_features(mosaic_starter PRIVATE cxx_std_23)
