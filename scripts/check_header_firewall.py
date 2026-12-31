@@ -2,12 +2,18 @@
 """Enforce Mosaic's Public Header Firewall on public SDK headers in engine/include/mosaic/ under -fno-exceptions -fno-rtti.
 
 Every violation fails; there is no allow list.
+
+Each header's result is cached under build/cache/header-firewall/ and reused only while the compiler,
+its flags and search paths, this script, the set of files in the include roots, and the content of
+every file the compile read are unchanged. Delete that directory to force a cold run.
 """
 
 from __future__ import annotations
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
 import os
 import pathlib
 import re
@@ -21,6 +27,8 @@ INCLUDE_DIR = ROOT / "engine" / "include"
 LEGACY_ENGINE_INCLUDE = INCLUDE_DIR / "engine"
 HEADER_SUFFIXES = {".h", ".hpp", ".hxx"}
 VERSION_FILE = ROOT / "VERSION"
+CACHE_DIR = ROOT / "build" / "cache" / "header-firewall"
+VENDOR_INCLUDE_DIRS = (ROOT / "engine/vendor/glm", ROOT / "engine/vendor/nlohmann/include")
 
 # Headers CMake generates: `<name>.in` is installed as `<name>` and checked like the others.
 HEADER_TEMPLATES = tuple(
@@ -96,15 +104,36 @@ def render_templates(out_dir: pathlib.Path) -> None:
         unknown = sorted(set(re.findall(r"@(\w+)@", text)) - values.keys())
         if unknown:
             raise ValueError(f"{template}: no value for {', '.join(unknown)}")
-        target = out_dir / template.removesuffix(".in")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(
-            re.sub(r"@(\w+)@", lambda m: values[m.group(1)], text), encoding="utf-8", newline="\n"
+        write_if_changed(
+            out_dir / template.removesuffix(".in"),
+            re.sub(r"@(\w+)@", lambda m: values[m.group(1)], text),
         )
+    expected = {out_dir / template.removesuffix(".in") for template in HEADER_TEMPLATES}
+    for path in out_dir.rglob("*"):
+        if path.suffix in HEADER_SUFFIXES and path not in expected:
+            path.unlink(missing_ok=True)
 
 
-def check(compiler, rel, generated_dir):
-    cmd = [
+def write_if_changed(path: pathlib.Path, text: str) -> None:
+    """Atomically replace path with text, leaving an already identical file untouched."""
+    data = text.encode("utf-8")
+    try:
+        if path.read_bytes() == data:
+            return
+    except FileNotFoundError:
+        pass
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle, temp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    try:
+        with os.fdopen(handle, "wb") as output:
+            output.write(data)
+        os.replace(temp, path)
+    finally:
+        pathlib.Path(temp).unlink(missing_ok=True)
+
+
+def compile_command(compiler, generated_dir):
+    return [
         compiler,
         f"-std={os.environ.get('MOSAIC_FIREWALL_CXX_STD', 'c++23')}",
         *os.environ.get("MOSAIC_FIREWALL_CXXFLAGS", "").split(),
@@ -121,18 +150,26 @@ def check(compiler, rel, generated_dir):
         str(INCLUDE_DIR),
         "-I",
         str(generated_dir),
-        "-isystem",
-        str(ROOT / "engine/vendor/glm"),
-        "-isystem",
-        str(ROOT / "engine/vendor/nlohmann/include"),
+        *(arg for path in VENDOR_INCLUDE_DIRS for arg in ("-isystem", str(path))),
         "-fsyntax-only",
         "-H",
         "-x",
         "c++",
         "-",
     ]
-    r = subprocess.run(cmd, input=f"#include <{rel}>\n", text=True, capture_output=True)
+
+
+def check(compiler, rel, generated_dir):
+    """Compile one header alone; return its leaks, its errors, the files read and cacheability."""
+    r = subprocess.run(
+        compile_command(compiler, generated_dir),
+        input=f"#include <{rel}>\n",
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+    )
     leaks = set()
+    deps = set()
     diagnostics = []
     project_dirs = tuple(
         str(path).replace("\\", "/").lower() for path in (INCLUDE_DIR, generated_dir)
@@ -143,6 +180,7 @@ def check(compiler, rel, generated_dir):
             dots, _, raw_path = line.partition(" ")
             depth = len(dots)
             path = raw_path.strip().replace("\\", "/")
+            deps.add(path)
             while stack and stack[-1][0] >= depth:
                 stack.pop()
             parent_is_project = not stack or stack[-1][1].lower().startswith(
@@ -160,12 +198,125 @@ def check(compiler, rel, generated_dir):
             stack.append((depth, path))
         elif "error:" in line:
             diagnostics.append(line)
-    if r.returncode:
-        return leaks, [
-            f"{rel} failed syntax check",
-            *(diagnostics[:6] or [r.stderr[-1500:]]),
-        ]
-    return leaks, []
+    if not r.returncode:
+        return leaks, [], deps, True
+    errors = [f"{rel} failed syntax check", *(diagnostics[:6] or [r.stderr[-1500:]])]
+    # A crash or kill can pass on retry, and a missing include names no file to watch.
+    repeatable = (
+        r.returncode == 1
+        and bool(diagnostics)
+        and not any("file not found" in line or "No such file" in line for line in diagnostics)
+    )
+    return leaks, errors, deps, repeatable
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+class FileHashes:
+    """Content hashes of dependencies, each file read at most once per run."""
+
+    def __init__(self):
+        self._hashes: dict[str, str | None] = {}
+
+    def get(self, path: str) -> str | None:
+        key = os.path.normcase(os.path.abspath(os.path.join(ROOT, path)))
+        if key not in self._hashes:
+            try:
+                self._hashes[key] = digest(pathlib.Path(key).read_bytes())
+            except OSError:
+                self._hashes[key] = None
+        return self._hashes[key]
+
+
+def fingerprint(compiler, generated_dir, hashes: FileHashes) -> str | None:
+    """Hash everything that can change a result other than the content of the files read.
+
+    Returns None when the compiler cannot describe itself, which disables the cache.
+    """
+    command = compile_command(compiler, generated_dir)
+    # -v reports the version, target, config files and the resolved include search list.
+    probe = subprocess.run(
+        [arg for arg in command if arg not in {"-fsyntax-only", "-H"}][:-1] + ["-E", "-v", "-"],
+        input="",
+        text=True,
+        capture_output=True,
+        cwd=ROOT,
+    )
+    if probe.returncode:
+        return None
+    binary = os.stat(shutil.which(compiler) or compiler)
+    # The names matter: a new file can shadow an include or flip __has_include.
+    # Hashing here also records each file as it was before the compiles started.
+    listing = []
+    for root in (INCLUDE_DIR, generated_dir, *VENDOR_INCLUDE_DIRS):
+        for path in sorted(root.rglob("*")):
+            if path.is_file() and path.suffix != ".tmp":
+                hashes.get(str(path))
+                listing.append(path.as_posix())
+    identity = [
+        command,
+        probe.stderr,
+        binary.st_size,
+        binary.st_mtime_ns,
+        digest(pathlib.Path(__file__).read_bytes()),
+        listing,
+    ]
+    return digest(json.dumps(identity).encode("utf-8"))
+
+
+def cache_entry_path(rel: str) -> pathlib.Path:
+    return CACHE_DIR / "results" / f"{digest(rel.encode('utf-8'))}.json"
+
+
+def load_result(rel: str, key: str, hashes: FileHashes):
+    """Return the cached (leaks, errors) for rel, or None when it has to be compiled."""
+    try:
+        entry = json.loads(cache_entry_path(rel).read_text(encoding="utf-8"))
+        if entry["key"] != key:
+            return None
+        if any(hashes.get(path) != value for path, value in entry["deps"].items()):
+            return None
+        return set(entry["leaks"]), list(entry["errors"])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def store_result(rel, key, hashes: FileHashes, leaks, errors, deps) -> None:
+    recorded = {path: hashes.get(path) for path in sorted(deps)}
+    if None in recorded.values():
+        return
+    entry = {"key": key, "deps": recorded, "leaks": sorted(leaks), "errors": errors}
+    try:
+        write_if_changed(cache_entry_path(rel), json.dumps(entry))
+    except OSError:
+        pass  # An unwritable entry only costs a recompile next time.
+
+
+def check_headers(compiler, headers):
+    """Check each header, reusing cached results; return (leaks, errors, cached count)."""
+    generated_dir = CACHE_DIR / "generated"
+    generated_dir.mkdir(parents=True, exist_ok=True)
+    render_templates(generated_dir)
+    hashes = FileHashes()
+    key = fingerprint(compiler, generated_dir, hashes)
+
+    def run(rel):
+        if key and (cached := load_result(rel, key, hashes)):
+            return *cached, True
+        leaks, errors, deps, repeatable = check(compiler, rel, generated_dir)
+        if key and repeatable:
+            store_result(rel, key, hashes, leaks, errors, deps)
+        return leaks, errors, False
+
+    errors, leaks, reused = [], set(), 0
+    with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
+        for found, issues, cached in pool.map(run, headers):
+            errors.extend(issues)
+            leaks.update(found)
+            reused += cached
+    return leaks, errors, reused
 
 
 def main() -> int:
@@ -174,23 +325,14 @@ def main() -> int:
     if not compiler or not PUBLIC_SDK_HEADERS or LEGACY_ENGINE_INCLUDE.exists():
         print("Missing compiler, missing SDK, or legacy include tree", file=sys.stderr)
         return 1
-    errors, leaks = [], set()
-    with tempfile.TemporaryDirectory(prefix="mosaic-firewall-") as scratch:
-        generated_dir = pathlib.Path(scratch)
-        render_templates(generated_dir)
-        with ThreadPoolExecutor(max_workers=os.cpu_count() or 1) as pool:
-            for found, issues in pool.map(
-                lambda p: check(compiler, p, generated_dir), PUBLIC_SDK_HEADERS
-            ):
-                errors.extend(issues)
-                leaks.update(found)
+    leaks, errors, reused = check_headers(compiler, PUBLIC_SDK_HEADERS)
     for leak in sorted(leaks):
         errors.append(f"Forbidden include {leak}")
     for error in errors:
         print(error, file=sys.stderr)
     print(
-        f"Checked {len(PUBLIC_SDK_HEADERS)} headers individually with {compiler}, "
-        f"{len(errors)} errors"
+        f"Checked {len(PUBLIC_SDK_HEADERS)} headers individually with {compiler} "
+        f"({reused} from cache), {len(errors)} errors"
     )
     return int(bool(errors))
 
