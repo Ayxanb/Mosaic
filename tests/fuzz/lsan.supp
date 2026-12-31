@@ -1,0 +1,6 @@
+# Leaks in third-party code that no release fixes yet. Name the function that allocates.
+
+# Assimp 6.0.5: the FBX parser loses the elements it has made when it meets a syntax error. Fixed on
+# Assimp's master; remove these with the release that has the fix.
+leak:Assimp::FBX::Element::Element
+leak:Assimp::FBX::Scope::Scope
