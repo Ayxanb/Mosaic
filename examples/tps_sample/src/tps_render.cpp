@@ -1,4 +1,5 @@
 #include "tps_state.hpp"
+#include "../../common/debug_build.hpp"
 #include "../../common/procedural_surface_maps.hpp"
 
 namespace tps_sample {
@@ -96,7 +97,7 @@ mosaic::VoidResult RunOnInit(TpsSampleState &state, mosaic::RuntimeHost &host) {
   state.actions->BindKey(state.jump_action_id, mosaic::input::Keys::Space);
 
   auto dev_res = mosaic::rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
-                                                 .validation = true,
+                                                 .validation = kDebugBuild,
                                                  .app_name = host.Config().title});
   if (!dev_res) {
     return std::unexpected(dev_res.error());

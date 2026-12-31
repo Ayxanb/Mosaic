@@ -55,10 +55,10 @@ MOSAIC_PLATFORM_API void SetReadOverlay(ReadOverlayFn fn);
 [[nodiscard]] MOSAIC_PLATFORM_API bool IsDirectory(PathArg path);
 [[nodiscard]] MOSAIC_PLATFORM_API i64 LastWriteTime(PathArg path);
 
-/// Per-user writable data root for `app_name` as UTF-8, not created: %LOCALAPPDATA%/<app> on
-/// Windows, $XDG_DATA_HOME/<app> or ~/.local/share/<app> on POSIX, <temp>/<app> as the fallback.
-/// Logs and crash dumps live in its "logs" and "crashes" subdirectories. Characters that cannot
-/// appear in a path segment are replaced by '_'. Empty only if no candidate root exists.
+/// Per-user writable data root for `app_name` as UTF-8, not created: `%LOCALAPPDATA%/<app>` on
+/// Windows, `$XDG_DATA_HOME/<app>` or `~/.local/share/<app>` on POSIX, `<temp>/<app>` as the
+/// fallback. Logs and crash dumps live in its "logs" and "crashes" subdirectories. Characters that
+/// cannot appear in a path segment are replaced by '_'. Empty only if no candidate root exists.
 [[nodiscard]] MOSAIC_PLATFORM_API std::string UserDataDir(std::string_view app_name);
 
 } // namespace mosaic::platform::fs

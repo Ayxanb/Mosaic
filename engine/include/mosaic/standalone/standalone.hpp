@@ -37,7 +37,7 @@ struct RunConfig {
 /// world::TransformSystem, ui::AppView, and gfx_3d::MeshAssets unless headless. The world is drawn
 /// from its primary camera, with its 2D and UI components on top.
 ///
-/// Takes the arguments of RuntimeHost and ScreenshotOption, and --scene=<virtual path> to begin
+/// Takes the arguments of RuntimeHost and ScreenshotOption, and `--scene=<virtual path>` to begin
 /// with another scene. With --headless there is no window and nothing is drawn.
 [[nodiscard]] MOSAIC_STANDALONE_API int Run(const RunConfig &config, int argc,
                                             const char *const *argv);
