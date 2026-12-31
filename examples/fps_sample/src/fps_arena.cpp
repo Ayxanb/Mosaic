@@ -1,4 +1,5 @@
 #include "fps_state.hpp"
+#include "../../common/debug_build.hpp"
 #include "../../common/procedural_surface_maps.hpp"
 
 namespace fps_sample {
@@ -585,7 +586,7 @@ mosaic::VoidResult FpsSampleState::OnInit(mosaic::RuntimeHost &host) {
   audio_runtime = app.Query<mosaic::audio::Runtime>();
 
   auto dev_res = mosaic::rhi::RhiDevice::Create({.presentation_window = host.GetWindow(),
-                                                 .validation = true,
+                                                 .validation = kDebugBuild,
                                                  .app_name = host.Config().title});
   if (!dev_res) {
     return std::unexpected(dev_res.error());

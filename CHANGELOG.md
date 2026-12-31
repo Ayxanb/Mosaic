@@ -9,6 +9,7 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 ### Fixed
 
 - `world::UpdateTransforms` gives children their local pose when the parent loses its transform, and moves an entity without `TransformComponent` when it gets a new parent.
+- The samples `vulkan_sandbox`, `fps_sample` and `tps_sample` turn on Vulkan validation in debug builds only. Before, release builds ran it too where the Vulkan SDK is installed.
 
 ## [0.3.0] - 2026-12-31
 
