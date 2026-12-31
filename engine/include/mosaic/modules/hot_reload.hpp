@@ -58,7 +58,7 @@ struct ReloadHooks {
   std::function<void(App &)> end;
 };
 
-/// Development-time loader that loads a copy of a library (foo.dll -> foo.hot.<tag>.dll, with
+/// Development-time loader that loads a copy of a library (foo.dll -> foo.hot.TAG.dll, with
 /// foo.pdb when present) so the build can overwrite the original. A new library is loaded and its
 /// ABI hash checked while the old one is still running; the old one is unmapped only after the new
 /// one has loaded, so a failed reload leaves it loaded and working. Not thread-safe.

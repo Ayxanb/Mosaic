@@ -29,6 +29,8 @@
 #include <mosaic/rhi/rhi_device.hpp>
 #include <mosaic/ecs/transforms.hpp>
 
+#include "../../common/debug_build.hpp"
+
 namespace {
 
 struct alignas(16) PushData {
@@ -252,7 +254,7 @@ int main(int argc, char **argv) {
   }
 
   auto dev_res =
-      mosaic::rhi::RhiDevice::Create({.presentation_window = ctx.win, .validation = true});
+      mosaic::rhi::RhiDevice::Create({.presentation_window = ctx.win, .validation = kDebugBuild});
   if (!dev_res) {
     std::fprintf(stderr, "RhiDevice::Create failed: %s\n", dev_res.error().message.c_str());
     return 1;

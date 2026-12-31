@@ -54,7 +54,7 @@ private:
   u64 id_ = 0u;
 };
 
-/// One shader cooked from a .slang file into <name>.<stage>.spv.
+/// One shader cooked from a .slang file into `<name>.<stage>.spv`.
 struct ShaderSourceRule {
   std::string source; ///< File name inside ShaderRecompileConfig::source_dir.
   std::string name;

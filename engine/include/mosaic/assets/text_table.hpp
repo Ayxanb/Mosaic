@@ -12,8 +12,8 @@
 namespace mosaic::assets {
 
 /// The game's text in one language. Each language is a flat object of UTF-8 strings in
-/// lang/<language>.json, for example {"menu.quit": "Quit"}. Every mounted pack can patch it or add
-/// a new language.
+/// `lang/<language>.json`, for example {"menu.quit": "Quit"}. Every mounted pack can patch it or
+/// add a new language.
 class TextTable {
 public:
   /// Reads `language` over `fallback`, whose text stands in for what is not translated yet. Fails
