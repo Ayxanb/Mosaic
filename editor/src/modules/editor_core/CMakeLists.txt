@@ -45,6 +45,7 @@ editor_add_library(core
     project_config.hpp
     recovery.hpp
     scene_document.hpp
+    scene_report.hpp
     selection.hpp
     undo_stack.hpp
     unsaved_changes.hpp

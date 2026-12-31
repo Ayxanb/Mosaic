@@ -179,6 +179,30 @@ TEST_SUITE("MeshAssets") {
     CHECK(EcsRenderSync::SubmitRenderables(rig.world, rig.scene) == 4u);
   }
 
+  TEST_CASE("Memory counts the geometry and texels of what is loaded") {
+    Rig rig;
+    if (!rig.device) {
+      return;
+    }
+    CHECK(rig.meshes->Memory().geometry_bytes == 0u);
+    CHECK(rig.meshes->Memory().texture_bytes == 0u);
+
+    (void)rig.Spawn({.mesh = "models/two.gltf", .material = "materials/a.json"});
+    rig.Settle();
+    MeshAssetsMemory memory = rig.meshes->Memory();
+    CHECK(memory.meshes == 2u);
+    CHECK(memory.geometry_bytes == 6u * sizeof(assets::MeshVertex) + 6u * sizeof(u32));
+    CHECK(memory.textures == 1u);
+    CHECK(memory.texture_bytes == 3u * 4u); // 2x1 and 1x1, RGBA8
+
+    rig.meshes->Clear();
+    memory = rig.meshes->Memory();
+    CHECK(memory.meshes == 0u);
+    CHECK(memory.geometry_bytes == 0u);
+    CHECK(memory.textures == 0u);
+    CHECK(memory.texture_bytes == 0u);
+  }
+
   TEST_CASE("A binding follows its component") {
     Rig rig;
     if (!rig.device) {

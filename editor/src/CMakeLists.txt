@@ -25,3 +25,5 @@ add_custom_target(editor_cook_tool
   VERBATIM)
 add_dependencies(mosaic_editor editor_engine_content editor_base_content editor_cook_tool
   editor_shaders)
+
+target_link_libraries(mosaic_editor PRIVATE editor::statistics editor::rendering)

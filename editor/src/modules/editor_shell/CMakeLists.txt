@@ -13,6 +13,7 @@ editor_add_library(shell
     sidebar.cpp
     spring.cpp
     status_bar.cpp
+    status_metrics.cpp
     title_bar.cpp
     user_state.cpp
     workspace.cpp
@@ -21,6 +22,7 @@ editor_add_library(shell
     panel_layout.hpp
     spring.hpp
     status_bar.hpp
+    status_metrics.hpp
     workspace.hpp
   PUBLIC_DEPS
     editor::theme

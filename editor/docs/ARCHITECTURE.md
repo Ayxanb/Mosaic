@@ -20,6 +20,7 @@ mosaic_editor (src/main.cpp)
     editor::viewport    editor::outliner   editor::inspector     editor::assets
     editor::anim_graph  editor::material   editor::ai_debug      editor::profiler
     editor::play        editor::console    editor::code          editor::theme_studio
+    editor::statistics  editor::rendering
     editor::shell
       editor::scene_view    a GpuScene from a camera into a texture of the frame graph
       editor::node_graph    shared ImNodes graph canvas
@@ -64,6 +65,8 @@ Every feature is a `mosaic::ModuleDesc` with an id such as `editor.viewport`, de
 | `ConsolePanel`, `LogStore` | `editor.console` | The filterable log and console panel |
 | `CodeTools`, `CodeEditorService` | `editor.code` | External code editor launching and C++ project/module scaffolding |
 | `Viewport` | `editor.viewport` | The cameras, the gizmo, and the `GpuScene` that holds the edited world's meshes |
+| `SceneReport` | `editor.viewport` | Counts, draw calls and GPU memory of the shown scene |
+| `ViewSettings` | `editor.rendering` | How lit views are drawn; the viewport uses the defaults without it |
 | `ui::AppView` | `mosaic.ui` | Where the playing world is shown and what its UI took |
 | `gfx_3d::MeshAssets` | `editor.viewport` | The mesh, material and texture files that the world names |
 | `Notifications` | `EditorShell` | Messages shown in a corner |
@@ -131,7 +134,14 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **The host measures the frame** (`GraphicsServices::times`), because only it knows how long `BeginFrame` waited. It also passes a RenderDoc hook on to `EndFrame` when `GraphicsServices::capture` is set.
 - **The frame graph is read in the `FrameUpdate` stage,** since `BeginFrame` empties it before the UI is drawn.
 
-## 9. Graphs
+## 9. Statistics and rendering
+
+- **The panels measure nothing themselves.** The viewport fills `SceneReport`; `editor.statistics` draws it.
+- **Sizes are of the data** that geometry, textures and shadow maps hold, not of what the driver reserves.
+- **`ViewSettings` is how the view looks, not what the scene is.** A scene file holds its lights only, so the sun of a scene is edited through undoable commands, and everything else is kept in `.editor/view.json`.
+- **The sky light is built again** when the sky colors or the sun have stopped changing.
+
+## 10. Graphs
 
 - **An animation graph has an undo history of its own.** The scene's `UndoStack` says whether the scene is saved and is set aside while the game plays; a graph is another file and can be edited meanwhile. Closing a graph ends its history, so no step can refer to a graph that is gone.
 - **The panel with the focus answers the commands of editing.** `CommandRegistry::SetFocused` replaces what undo, delete, save and the like do while a graph has the focus, and the panel takes it back when it loses it or is no longer drawn.
@@ -143,7 +153,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **The asset browser and the panels meet in `AssetHooks`** (`editor.core`): thumbnails, opening a material, and `editor.code` hooks for creating C++ files/modules and opening project settings.
 - **ImNodes draws the canvas** and holds the selection while indices stay the same. It has no zoom of its own: `GraphCanvas` scales positions, sizes and the font, so all that it draws goes through `ToScreen`.
 
-## 10. Theme studio
+## 11. Theme studio
 
 - **A draft is a preview of `ThemeService`,** so the whole editor follows it at once. It is an unsaved document like a scene, and stays in effect while the window is closed.
 - **A theme made here is a directory in the user's `theme_mods`,** a pack with a complete `themes/<id>.json`. A mounted `.zip` cannot be written over. Export writes the same pack as a `.zip`; adding one copies it to that directory and mounts it.
@@ -151,7 +161,7 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **`backdrop.workspace_gradients`** says whether a dark theme gives way to the gradients of the workspaces. Files without it do, and changing the gradient in the studio switches it off.
 - **The chosen theme** is in `theme.json` of the user's directory. `--theme` goes before it, and a theme that no longer loads falls back to the default one.
 
-## 11. Shell
+## 12. Shell
 
 - **The arrangement belongs to the workspace.** `PanelLayout` says which panels are opened, hidden, locked open or auto-hidden. `shell.json` keeps one for each workspace, with the dock layout. "Save Layout as Workspace" writes a workspace of the user's own to `workspaces/`.
 - **The rail is always there** (`DrawRail`): a button for every panel of the workspace on top, the workspaces below. A button shows or hides its panel wherever that is. A panel of the sidebar unfolds the column beside the rail, and hiding the last one folds it again (`PanelLayout::ToggleInSidebar`). Nothing floats over the scene to bring a panel back.
@@ -163,6 +173,6 @@ Every UI color, theme token and gradient is sRGB-encoded and blended in that enc
 - **Shortcuts have two layers:** the shipped `keymaps/default.json` and the user's `keymap.json`, which "Keyboard Shortcuts" writes.
 - **The drifting lights** are part of the theme's `backdrop` (`lights`, `light_intensity`, `light_speed`). The host advances their phase, and Reduce Motion stops it.
 
-## 12. Content
+## 13. Content
 
 `assets/` is the pack `mosaic.editor.base`. Themes are JSON files in `themes/`. A theme mod is a pack that depends on `mosaic.editor.base` and carries a file with the same path; `Assets::ResolvePatchedJson` merges it as an RFC 7396 patch. Shaders in `assets/shaders_slang/` are compiled by `mosaic-cook` into the pack's `shaders/`.

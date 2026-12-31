@@ -27,6 +27,22 @@ All of this is in the View menu and in the command palette (`Ctrl+K`).
 
 Unsaved work is copied while the editor runs. If it closes unexpectedly, the next start offers it.
 
+## Looking at a scene
+
+Each of these is a panel on the rail and has a "Toggle" command.
+
+- **Statistics** counts the entities, objects, triangles, materials and textures of the open scene, and
+  the draw calls of the active view.
+- **Memory** shows what geometry, textures and shadow maps take on the GPU, beside what the whole
+  editor uses and may use.
+- **Renderer** sets shadows, ambient occlusion, bloom and anti-aliasing of lit views.
+- **Environment** sets the sun, the sky, the time of day and the exposure, and has presets. A
+  directional light of the scene is edited with undo. Sky and exposure belong to the editor's view,
+  not to the scene, and are kept in `.editor/view.json` of the project.
+
+The status bar shows the frame time, the resolution of the active view and the GPU memory. Right-click
+it, or use the "Status Bar" commands, to choose what it shows or to hide it.
+
 ## Prerequisites
 
 - A C++23 toolchain matching the installed Mosaic SDK: Windows 11 with LLVM-MinGW (UCRT, CI-tested; see [`../.github/SUPPORT.md`](../.github/SUPPORT.md)), Linux with GCC 14 (`linux-gcc14-*` presets), or macOS with Clang (`macos-clang-*` presets; not yet CI-tested)

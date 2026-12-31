@@ -11,6 +11,7 @@
 #include "modules/editor_core/log_store.hpp"
 #include "modules/editor_core/scene_document.hpp"
 #include "modules/editor_core/selection.hpp"
+#include "modules/editor_shell/status_metrics.hpp"
 #include "modules/editor_theme/ui_motion.hpp"
 
 namespace mosaic::editor {
@@ -96,15 +97,9 @@ StatusBarActions DrawStatusBar(const ShellContext &context, const SceneDocument 
     draw_text(std::format("{} selected", selected), muted);
   }
 
-  // On the right the frame time, when it matters, and what the console has to tell.
-  f32 rx = display.x - pad;
-  if (show_times && graphics != nullptr && graphics->times.frame_ms > 0.0f) {
-    const f32 fps = 1000.0f / graphics->times.frame_ms;
-    const std::string perf = std::format("{:.1f} ms ({:.0f} fps)", graphics->times.frame_ms, fps);
-    rx -= TextWidth(perf);
-    draw_list.AddText(ImVec2(rx, text_y), muted, perf.data(), perf.data() + perf.size());
-    rx -= 2.0f * sep_gap;
-  }
+  // On the right the measurements that the user chose, and what the console has to tell.
+  DrawStatusMenu(context);
+  f32 rx = DrawStatusMetrics(context, graphics, show_times, {display.x - pad, text_y}, muted);
 
   const u32 warnings = logs != nullptr ? logs->WarnCount() : 0u;
   const u32 errors = logs != nullptr ? logs->ErrorCount() : 0u;

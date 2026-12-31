@@ -6,6 +6,12 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+### Added
+
+- `gfx_3d::MeshAssets::Memory` tells how much GPU memory the loaded geometry and textures take.
+- Editor: Statistics, Memory, Renderer and Environment panels.
+- Editor: the status bar shows the frame time, the resolution and the GPU memory, each of which can be hidden.
+
 ### Fixed
 
 - `world::UpdateTransforms` gives children their local pose when the parent loses its transform, and moves an entity without `TransformComponent` when it gets a new parent.

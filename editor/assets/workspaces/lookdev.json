@@ -6,7 +6,7 @@
   "sidebar": "rail",
   "sidebar_panels": ["outliner", "assets"],
   "center": ["viewport"],
-  "right": { "panels": ["inspector"], "size_px": 320 },
+  "right": { "panels": ["inspector", "renderer", "environment"], "size_px": 380 },
   "bottom": { "panels": ["material_graph"], "fraction": 0.45 },
   "gradient": ["#1F1922", "#2D222B", "#382A29"]
 }

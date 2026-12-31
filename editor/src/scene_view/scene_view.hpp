@@ -2,6 +2,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -11,6 +12,8 @@
 #include <mosaic/gfx_3d/forward_3d_pipeline.hpp>
 #include <mosaic/gfx/shader_pipeline.hpp>
 #include <mosaic/gfx/texture_utils.hpp>
+
+#include "scene_view/view_settings.hpp"
 
 namespace mosaic {
 class Assets;
@@ -75,6 +78,10 @@ struct SceneViewInput {
   /// Adds passes over the finished picture, with the scene depth to test against. It runs after
   /// tone mapping, so a color written here appears as it is.
   gfx_3d::Forward3DHook overlay{};
+  /// Unlit and wireframe ignore them. Null is the same as the defaults.
+  const ViewSettings *settings = nullptr;
+  /// Lights the scene instead of the sky that the views share.
+  std::optional<gfx_3d::IblInput> ibl{};
 };
 
 /// Renders a GpuScene from a camera into a texture of the current frame graph. It knows nothing of
@@ -98,6 +105,14 @@ public:
   /// Call once per frame, outside BeginFrame and EndFrame.
   void Age(f32 delta_seconds) noexcept;
   [[nodiscard]] bool HasPipeline() const noexcept { return pipeline_.IsValid(); }
+  /// Counters of the last AddToGraph, complete once its frame has ended.
+  [[nodiscard]] const gfx_3d::Forward3DStats &Stats() const noexcept { return pipeline_.Stats(); }
+  /// What the shadow map takes on the GPU; 0 without a pipeline that draws shadows.
+  [[nodiscard]] u64 ShadowMapBytes() noexcept {
+    const auto *shadows = pipeline_.Shadows();
+    const u64 side = shadows != nullptr ? shadows->AtlasResolution() : 0u;
+    return side * side * sizeof(f32); // D32_FLOAT
+  }
 
 private:
   void AddOcclusion(gfx::FrameBuilder &frame, const gfx_3d::Forward3DTargets &targets) const;

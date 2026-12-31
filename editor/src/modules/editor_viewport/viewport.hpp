@@ -19,6 +19,7 @@
 #include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/gfx_3d/mesh_assets.hpp>
 
+#include "modules/editor_core/scene_report.hpp"
 #include "modules/editor_viewport/editor_camera.hpp"
 #include "modules/editor_viewport/gizmo_math.hpp"
 #include "modules/editor_viewport/markers.hpp"
@@ -64,6 +65,9 @@ public:
   /// Where code gives its entities meshes and materials, which they name in a
   /// ecs::RenderMeshRefComponent.
   [[nodiscard]] gfx_3d::GpuScene &Scene() noexcept { return scene_; }
+
+  /// Kept up to date by Update; the module provides it on the App.
+  [[nodiscard]] SceneReport &Report() noexcept { return report_; }
 
   /// Brings the scene up to date with the world. Call once per frame, before BeginFrame.
   void Update(f32 delta_seconds);
@@ -144,6 +148,11 @@ private:
   void Drop(size_t index, std::string_view path, ImVec2 mouse);
   void CreateModel(const ModelRead &read);
   void SubmitScene();
+  /// Keeps the image-based lighting in step with the environment settings and the sun.
+  void UpdateSky(f32 delta_seconds);
+  /// Null while no module provides any.
+  [[nodiscard]] const ViewSettings *Settings() const;
+  void UpdateReport(f32 delta_seconds);
   /// Tells the game where it is shown and steps its UI.
   void StepGame();
   /// Creates what draws the game's 2D and UI components; false when that has failed.
@@ -190,6 +199,11 @@ private:
   gfx_3d::EntityPicker picker_{};
   std::vector<gfx_3d::GpuLight> lights_{};
   gfx_3d::DirectionalSunDesc sun_{};
+  /// Invalid while the sky that the views share is the right one.
+  gfx::ProceduralIblResources sky_light_{};
+  gfx::ProceduralSkyIblDesc sky_built_{};  ///< What sky_light_ shows.
+  gfx::ProceduralSkyIblDesc sky_wanted_{}; ///< Built once it stops changing.
+  f32 sky_stable_seconds_ = 0.0f;
   std::array<std::unique_ptr<View>, kViews> views_{};
   std::array<gfx::GraphHandle, kViews> pictures_{};
 
@@ -201,6 +215,8 @@ private:
   Drag drag_{};
   std::optional<GizmoDrag> gizmo_drag_{};
 
+  SceneReport report_{};
+  f32 report_age_ = 1.0f; ///< Since the memory was measured; the first Update measures it.
   u64 generation_ = 0u;
   u64 world_revision_ = 0u;
   PlayMode last_play_ = PlayMode::Editing;

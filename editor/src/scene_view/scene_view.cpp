@@ -131,30 +131,57 @@ gfx::GraphHandle SceneView::Picture(gfx::FrameBuilder &frame, u32 width, u32 hei
 
 VoidResult SceneView::AddToGraph(gfx::FrameBuilder &frame, gfx::GraphHandle picture,
                                  const SceneViewInput &input) {
+  const ShadingMode mode = shared_->Supports(input.shading) ? input.shading : ShadingMode::Lit;
+  const bool surfaces = mode == ShadingMode::Unlit || mode == ShadingMode::Wireframe;
+  const RenderSettings render =
+      input.settings != nullptr ? input.settings->render : RenderSettings{};
+  const EnvironmentSettings environment =
+      input.settings != nullptr && !surfaces ? input.settings->environment : EnvironmentSettings{};
+  // The shadow atlas is made with the pipeline, so another size takes another one.
+  if (pipeline_.IsValid() && (pipeline_.Config().shadows != render.shadows ||
+                              pipeline_.Config().csm_resolution != render.shadow_resolution)) {
+    pipeline_.Destroy();
+  }
   if (!pipeline_.IsValid()) {
-    // FXAA rather than TAA: no history to smear while things are dragged, and a depth that does
-    // not move under the overlays.
-    MOSAIC_TRY_ASSIGN(
-        pipeline_,
-        gfx_3d::Forward3DPipeline::Create(
-            shared_->device_, shared_->assets_,
-            {.debug_draw = false, .hud = false, .aa_mode = gfx_3d::AntiAliasingMode::Fxaa}));
+    MOSAIC_TRY_ASSIGN(pipeline_,
+                      gfx_3d::Forward3DPipeline::Create(shared_->device_, shared_->assets_,
+                                                        {.shadows = render.shadows,
+                                                         .debug_draw = false,
+                                                         .hud = false,
+                                                         .csm_resolution = render.shadow_resolution,
+                                                         .aa_mode = render.anti_aliasing}));
   }
   idle_seconds_ = 0.0f;
 
-  const ShadingMode mode = shared_->Supports(input.shading) ? input.shading : ShadingMode::Lit;
   gfx_3d::Forward3DFrameInput in{};
   in.scene = input.scene;
   in.camera = input.camera;
   in.sun = input.sun;
   in.lights = input.lights;
-  in.ibl = gfx_3d::IblInput::From(shared_->sky_);
+  in.ibl = input.ibl && !surfaces ? *input.ibl : gfx_3d::IblInput::From(shared_->sky_);
   in.sky = input.sky && mode != ShadingMode::Wireframe;
   in.clear_color = {input.background.r, input.background.g, input.background.b, 1.0f};
   in.output = picture;
   in.target_prefix = prefix_;
   in.post.vignette_strength = 0.0f;
-  in.shadows = input.shadows;
+  in.shadows = input.shadows && render.shadows;
+  in.shadow_distance = render.shadow_distance;
+  // The occlusion mode shows what the pass produces, also while lit scenes go without it.
+  in.ssao = render.ambient_occlusion || mode == ShadingMode::AmbientOcclusion;
+  in.ssao_settings.radius = render.occlusion_radius;
+  in.ssao_strength = render.occlusion_strength;
+  in.post.bloom_enabled = render.bloom;
+  in.post.bloom_intensity = render.bloom_intensity;
+  in.post.bloom_threshold = render.bloom_threshold;
+  // The shaders of the surface modes are built for one sample.
+  in.aa_mode = surfaces ? gfx_3d::AntiAliasingMode::Fxaa : render.anti_aliasing;
+  in.exposure = environment.exposure;
+  in.edit_uniforms = [&environment](gfx_3d::FrameUniforms &uniforms) {
+    // The fourth components hold ambient and fog values.
+    uniforms.sky_zenith = {environment.zenith, uniforms.sky_zenith.w};
+    uniforms.sky_horizon = {environment.horizon, uniforms.sky_horizon.w};
+    uniforms.ground_col = {environment.ground, uniforms.ground_col.w};
+  };
 
   rhi::PipelineHandle surface{};
   if (mode == ShadingMode::Unlit) {

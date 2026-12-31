@@ -1,0 +1,26 @@
+editor_add_library(rendering
+  SOURCES
+    environment.cpp
+    rendering_module.cpp
+    rendering_panels.cpp
+    scene_sun.cpp
+    view_file.cpp
+  HEADERS
+    environment.hpp
+    rendering_module.hpp
+    rendering_panels.hpp
+    scene_sun.hpp
+    view_file.hpp
+  PUBLIC_DEPS
+    editor::core
+    editor::scene_view
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::app
+    mosaic::core
+    mosaic::platform
+)

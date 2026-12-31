@@ -285,6 +285,7 @@ EditorShell::Impl::~Impl() {
     commands.Remove(id);
   if (gradient_of)
     theme.SetGradientOverride(std::nullopt);
+  app.Unprovide<StatusItems>();
   app.RemoveResource<Notifications>();
 }
 
@@ -468,6 +469,17 @@ VoidResult EditorShell::Impl::AddCommands() {
                            state.status_bar = !state.status_bar;
                            return {};
                          }}));
+  for (const StatusItem &item : kStatusItems) {
+    MOSAIC_TRY(AddCommand(
+        {.id = item.command,
+         .title = std::string("Status Bar: ") + item.title,
+         .category = "View",
+         .checked = [this, shown = item.shown](App &) { return state.status_items.*shown; },
+         .run = [this, shown = item.shown](App &) -> VoidResult {
+           state.status_items.*shown = !(state.status_items.*shown);
+           return {};
+         }}));
+  }
   MOSAIC_TRY(AddCommand({.id = "view.reduce_motion",
                          .title = "Reduce Motion",
                          .category = "View",
@@ -723,6 +735,7 @@ VoidResult EditorShell::Impl::Init() {
   MOSAIC_TRY_ASSIGN(workspaces, LoadWorkspaces(content));
   LoadOwnWorkspaces();
   LoadState();
+  MOSAIC_TRY(app.Provide(&state.status_items));
   MOSAIC_TRY(AddCommands());
   ApplyKeymaps();
   SyncGradient();
@@ -1224,8 +1237,7 @@ void EditorShell::Impl::Draw(UiFrame &ui, f32 ui_scale) {
   const f32 left = DrawSidebar(shell, ui);
   DrawDock(shell, ui, left);
   ImGui::PopStyleVar();
-  // The frame time is news while the game runs, and in the workspace that is about it.
-  const bool times = scene.Play() != PlayMode::Editing || workspaces[active].id == "profile";
+  const bool times = state.status_items.frame_time;
   if (status && DrawStatusBar(shell, scene, selection, times, app.Query<LogStore>(),
                               app.Query<GraphicsServices>())
                     .toggle_console) {

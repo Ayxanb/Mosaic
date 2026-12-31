@@ -318,6 +318,7 @@ void Remove(App &app) {
   app.Query<UiRegistry>()->RemovePanel(kPanel);
   // Fails only for a system that was never added.
   (void)app.MainSchedule().RemoveSystem(kStage, kSystem);
+  app.Unprovide<SceneReport>();
   // Before the viewport, whose GpuScene it uses.
   app.RemoveResource<gfx_3d::MeshAssets>();
   app.RemoveResource<Viewport>();
@@ -336,6 +337,7 @@ void Remove(App &app) {
                                       "Viewport", false, false, true));
   MOSAIC_TRY_ASSIGN(Viewport * viewport, app.EmplaceResource<Viewport>(app));
   MOSAIC_TRY(viewport->Initialize());
+  MOSAIC_TRY(app.Provide(&viewport->Report()));
   MOSAIC_TRY(app.MainSchedule().AddSystem(kStage, kSystem, [viewport](App &running) -> VoidResult {
     viewport->Update(static_cast<f32>(running.LastDeltaSeconds()));
     return {};

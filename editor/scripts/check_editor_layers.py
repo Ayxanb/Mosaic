@@ -24,6 +24,8 @@ FEATURE_MODULES = {
     "editor_play",
     "editor_profiler",
     "editor_shell",
+    "editor_rendering",
+    "editor_statistics",
     "editor_theme_studio",
     "editor_viewport",
 }
