@@ -507,8 +507,9 @@ VoidResult Scene::Initialize(const PhysicsConfig &config) {
   impl_->dynamic_obj_vs_bp = std::make_unique<DynamicObjectVsBroadPhaseLayerFilter>();
   impl_->dynamic_obj_vs_bp->Rebuild(*impl_->bp_iface, *impl_->obj_pair);
 
-  /* Temp allocator sized from PhysicsConfig (16 MiB default). */
-  impl_->temp_alloc = std::make_unique<JPH::TempAllocatorImpl>(temp_allocator_bytes);
+  /* A step that needs more than PhysicsConfig reserves takes the rest from the heap. */
+  impl_->temp_alloc =
+      std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(temp_allocator_bytes);
 
   /* Share the engine's central Chase-Lev job pool (zero extra physics threads).
    */

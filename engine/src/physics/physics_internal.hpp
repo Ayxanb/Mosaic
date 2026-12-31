@@ -214,7 +214,7 @@ struct ActiveJoint {
 
 /* Per-scene physics state */
 struct State {
-  std::unique_ptr<JPH::TempAllocatorImpl> temp_alloc;
+  std::unique_ptr<JPH::TempAllocatorImplWithMallocFallback> temp_alloc;
   std::unique_ptr<JPH::JobSystem> job_system;
   std::unique_ptr<JPH::BroadPhaseLayerInterfaceTable> bp_iface;
   std::unique_ptr<JPH::ObjectLayerPairFilterTable> obj_pair;
