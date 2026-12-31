@@ -1,5 +1,6 @@
 #include "modules/editor_assets/asset_ops.hpp"
 
+#include <algorithm>
 #include <filesystem>
 #include <functional>
 #include <set>
@@ -19,6 +20,7 @@
 #include "modules/editor_core/project.hpp"
 #include "modules/editor_core/util.hpp"
 #include "node_graph/document_files.hpp"
+#include "shader_tools/shader_build.hpp"
 
 namespace mosaic::editor {
 
@@ -204,6 +206,38 @@ struct Rewrite {
   std::string after{};
 };
 
+// Calls `visit(path, relative)` for the files of Pack #0 that are neither hidden nor built.
+template <typename Fn>
+[[nodiscard]] VoidResult ForEachProjectFile(const fs::path &root, bool with_mods, Fn &&visit) {
+  std::error_code ec;
+  for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
+    std::error_code file_ec;
+    const std::string name = Utf8(it->path().filename());
+    if (it->is_directory(file_ec)) {
+      if (name.starts_with('.') ||
+          (it.depth() == 0 && ((!with_mods && name == "mods") || name == "build" ||
+                               name.starts_with("cmake-build-")))) {
+        it.disable_recursion_pending();
+      }
+    } else if (it->is_regular_file(file_ec)) {
+      visit(it->path(), ForwardSlashes(Utf8(it->path().lexically_relative(root))));
+    }
+  }
+  if (ec) {
+    return std::unexpected(IoFail("the project cannot be searched: " + ec.message()));
+  }
+  return {};
+}
+
+[[nodiscard]] bool IsDocument(std::string_view name) {
+  return EndsWithIgnoringCase(name, ".mat.json") || EndsWithIgnoringCase(name, ".scene.json") ||
+         EndsWithIgnoringCase(name, ".prefab.json");
+}
+
+[[nodiscard]] std::string MountPrefix(const ProjectPack &pack) {
+  return pack.manifest.mount_prefix.empty() ? std::string() : pack.manifest.mount_prefix + "/";
+}
+
 // What to change in the files of Pack #0, before anything is touched.
 [[nodiscard]] Result<std::vector<Rewrite>> PlanRewrites(const ProjectManager &project,
                                                         const serialize::TypeRegistry &types,
@@ -211,48 +245,56 @@ struct Rewrite {
   std::vector<Rewrite> rewrites;
   ReferenceRewriter rewriter(rename, types);
   const ProjectPack &base = project.Packs().front();
-  const fs::path root = PathFromUtf8<fs::path>(base.path);
-  const std::string prefix =
-      base.manifest.mount_prefix.empty() ? std::string() : base.manifest.mount_prefix + "/";
-  std::error_code ec;
-  for (fs::recursive_directory_iterator it(root, ec), end; !ec && it != end; it.increment(ec)) {
-    std::error_code file_ec;
-    const std::string name = Utf8(it->path().filename());
-    if (it->is_directory(file_ec)) {
-      if (name.starts_with('.') || (it.depth() == 0 && (name == "mods" || name == "build" ||
-                                                        name.starts_with("cmake-build-")))) {
-        it.disable_recursion_pending();
-      }
-      continue;
-    }
-    const bool is_material = EndsWithIgnoringCase(name, ".mat.json");
-    if (!it->is_regular_file(file_ec) ||
-        !(is_material || EndsWithIgnoringCase(name, ".scene.json") ||
-          EndsWithIgnoringCase(name, ".prefab.json"))) {
-      continue;
-    }
-    Rewrite rewrite{.virtual_path =
-                        prefix + ForwardSlashes(Utf8(it->path().lexically_relative(root)))};
-    auto document = platform::fs::ReadTextFile(it->path(), &rewrite.before).and_then([&] {
-      return JsonValue::Parse(rewrite.before);
-    });
-    if (!document) {
-      rename.warnings.push_back("'" + rewrite.virtual_path +
-                                "' cannot be read: " + document.error().message);
-      continue;
-    }
-    if (is_material ? rewriter.Material(*document) : rewriter.Scene(*document)) {
-      rewrite.after = document->Dump(2) + "\n";
-      rewrites.push_back(std::move(rewrite));
-    }
-  }
-  if (ec) {
-    return std::unexpected(IoFail("the project cannot be searched: " + ec.message()));
-  }
+  const std::string prefix = MountPrefix(base);
+  MOSAIC_TRY(ForEachProjectFile(
+      PathFromUtf8<fs::path>(base.path), false,
+      [&](const fs::path &path, const std::string &relative) {
+        if (!IsDocument(relative)) {
+          return;
+        }
+        Rewrite rewrite{.virtual_path = prefix + relative};
+        auto document = platform::fs::ReadTextFile(path, &rewrite.before).and_then([&] {
+          return JsonValue::Parse(rewrite.before);
+        });
+        if (!document) {
+          rename.warnings.push_back("'" + rewrite.virtual_path +
+                                    "' cannot be read: " + document.error().message);
+          return;
+        }
+        const bool material = EndsWithIgnoringCase(relative, ".mat.json");
+        if (material ? rewriter.Material(*document) : rewriter.Scene(*document)) {
+          rewrite.after = document->Dump(2) + "\n";
+          rewrites.push_back(std::move(rewrite));
+        }
+      }));
   for (const std::string &name : rewriter.Unknown()) {
     rename.warnings.push_back("Components '" + name + "' name it, but their code is not loaded.");
   }
   return rewrites;
+}
+
+[[nodiscard]] bool IsOrIsInside(std::string_view path, std::string_view target) noexcept {
+  return path == target ||
+         (path.size() > target.size() && path.starts_with(target) && path[target.size()] == '/');
+}
+
+// "mods/name/textures/a.png" stands for "textures/a.png" of the project.
+[[nodiscard]] std::string_view Replaced(std::string_view relative) noexcept {
+  if (!relative.starts_with("mods/")) {
+    return relative;
+  }
+  const size_t slash = relative.find('/', 5u);
+  return slash == std::string_view::npos ? relative : relative.substr(slash + 1u);
+}
+
+[[nodiscard]] bool Includes(std::string_view source, std::string_view from,
+                            std::string_view target) {
+  const fs::path beside = PathFromUtf8<fs::path>(Replaced(from)).parent_path();
+  return std::ranges::any_of(IncludedNames(source), [&](const std::string &name) {
+    const std::string resolved =
+        ForwardSlashes(Utf8((beside / PathFromUtf8<fs::path>(name)).lexically_normal()));
+    return IsOrIsInside(resolved, target) || IsOrIsInside(name, target);
+  });
 }
 
 // The places of nodes are kept beside the project under the path of their graph.
@@ -349,6 +391,13 @@ Result<AssetRename> RenameAsset(const ProjectManager &project, const serialize::
   }
   const bool is_dir = fs::is_directory(old_disk, ec);
   MOSAIC_TRY_ASSIGN(const std::vector<Rewrite> rewrites, PlanRewrites(project, types, rename));
+  MOSAIC_TRY_ASSIGN(const std::vector<std::string> users,
+                    FindAssetUsers(project, types, old_virtual));
+  for (const std::string &user : users) {
+    if (std::ranges::find(rewrites, user, &Rewrite::virtual_path) == rewrites.end()) {
+      rename.warnings.push_back("'" + user + "' still uses the old name.");
+    }
+  }
   MOSAIC_TRY(platform::fs::CreateDirectories(new_disk.parent_path()));
   fs::rename(old_disk, new_disk, ec);
   if (ec) {
@@ -380,7 +429,44 @@ Result<AssetRename> RenameAsset(const ProjectManager &project, const serialize::
   return rename;
 }
 
-VoidResult DeleteAsset(const ProjectManager &project, std::string_view virtual_path) {
+Result<std::vector<std::string>> FindAssetUsers(const ProjectManager &project,
+                                                const serialize::TypeRegistry &types,
+                                                std::string_view virtual_path) {
+  MOSAIC_TRY(ResolvePack0Path(project, virtual_path));
+  const ProjectPack &base = project.Packs().front();
+  const std::string prefix = MountPrefix(base);
+  const std::string_view target = virtual_path.substr(prefix.size());
+  // A rename to anywhere else changes exactly the documents that name the path.
+  const AssetRename probe{.from = std::string(virtual_path), .to = std::string(virtual_path) + "~"};
+  ReferenceRewriter rewriter(probe, types);
+  std::vector<std::string> users;
+  MOSAIC_TRY(ForEachProjectFile(
+      PathFromUtf8<fs::path>(base.path), true,
+      [&](const fs::path &path, const std::string &relative) {
+        const std::string_view inside = Replaced(relative);
+        if (IsOrIsInside(relative, target)) {
+          return;
+        }
+        bool uses = inside.size() != relative.size() && IsOrIsInside(inside, target);
+        const bool shader = EndsWithIgnoringCase(relative, ".slang");
+        std::string text;
+        if (!uses && (shader || IsDocument(relative)) && platform::fs::ReadTextFile(path, &text)) {
+          if (shader) {
+            uses = Includes(text, relative, target);
+          } else if (auto document = JsonValue::Parse(text)) {
+            uses = EndsWithIgnoringCase(relative, ".mat.json") ? rewriter.Material(*document)
+                                                               : rewriter.Scene(*document);
+          }
+        }
+        if (uses) {
+          users.push_back(prefix + relative);
+        }
+      }));
+  std::ranges::sort(users);
+  return users;
+}
+
+Result<std::string> DeleteAsset(const ProjectManager &project, std::string_view virtual_path) {
   MOSAIC_TRY_ASSIGN(const std::string disk_str, ResolvePack0Path(project, virtual_path));
   const fs::path disk = PathFromUtf8<fs::path>(disk_str);
   std::error_code ec;
@@ -388,11 +474,29 @@ VoidResult DeleteAsset(const ProjectManager &project, std::string_view virtual_p
     return std::unexpected(
         Error{ErrorCategory::FileNotFound, "'" + std::string(virtual_path) + "' does not exist"});
   }
-  fs::remove_all(disk, ec);
+  const ProjectPack &base = project.Packs().front();
+  const fs::path root = PathFromUtf8<fs::path>(base.path);
+  const fs::path trash = root / ".editor" / "trash";
+  MOSAIC_TRY(platform::fs::CreateDirectories(trash));
+  // Deleted files are no part of the project, so version control leaves them out.
+  if (!fs::exists(trash / ".gitignore", ec)) {
+    constexpr std::string_view kIgnoreAll = "*\n";
+    MOSAIC_TRY(
+        platform::fs::WriteFileAtomic(trash / ".gitignore", std::as_bytes(std::span(kIgnoreAll))));
+  }
+  // A directory of its own for each deletion keeps earlier ones of the same path.
+  u32 number = 1u;
+  while (fs::exists(trash / std::to_string(number), ec)) {
+    ++number;
+  }
+  const fs::path kept = trash / std::to_string(number) /
+                        PathFromUtf8<fs::path>(virtual_path.substr(MountPrefix(base).size()));
+  MOSAIC_TRY(platform::fs::CreateDirectories(kept.parent_path()));
+  fs::rename(disk, kept, ec);
   if (ec) {
     return std::unexpected(IoFail("delete failed: " + ec.message()));
   }
-  return {};
+  return ForwardSlashes(Utf8(kept.lexically_relative(root)));
 }
 
 } // namespace mosaic::editor

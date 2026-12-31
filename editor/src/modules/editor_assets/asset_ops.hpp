@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <mosaic/base/defines.hpp>
 #include <mosaic/base/error.hpp>
@@ -37,13 +38,23 @@ class ProjectManager;
 /// Renames or moves a file or directory inside Pack #0, and changes the references to it: fields of
 /// components that name an asset, the prefab of an entity in `.scene.json` and `.prefab.json`, and
 /// the textures of `.mat.json`. Other text that happens to read the same stays. When a file cannot
-/// be written, everything is put back and the error names it. Mods and code are not looked at.
+/// be written, everything is put back and the error names it. Mods and shader includes are not
+/// changed: the warnings name those that still use the old path.
 [[nodiscard]] Result<AssetRename> RenameAsset(const ProjectManager &project,
                                               const serialize::TypeRegistry &types,
                                               std::string_view old_virtual,
                                               std::string_view new_virtual);
 
-/// Deletes a file or directory inside Pack #0. Refuses empty paths, root, and `pack.json`.
-[[nodiscard]] VoidResult DeleteAsset(const ProjectManager &project, std::string_view virtual_path);
+/// The files of the project and its mods that would miss `virtual_path`, or what is inside of it:
+/// scenes, prefabs and materials that name it, shaders that include it, and files of mods that
+/// replace it. Its own files are not listed. Sorted.
+[[nodiscard]] Result<std::vector<std::string>> FindAssetUsers(const ProjectManager &project,
+                                                              const serialize::TypeRegistry &types,
+                                                              std::string_view virtual_path);
+
+/// Moves a file or directory of Pack #0 into .editor/trash, and returns where it is now, relative
+/// to the project. Refuses empty paths, root, and `pack.json`.
+[[nodiscard]] Result<std::string> DeleteAsset(const ProjectManager &project,
+                                              std::string_view virtual_path);
 
 } // namespace mosaic::editor

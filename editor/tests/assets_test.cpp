@@ -502,6 +502,47 @@ TEST_CASE("asset_ops: create, rename with reference fixup, and delete") {
   CHECK_FALSE(fs::exists(game / "images" / "oak.png"));
   REQUIRE(DeleteAsset(project, "images").has_value());
   CHECK_FALSE(fs::exists(game / "images"));
+  // What was deleted can be had back, even when a path is deleted twice.
+  CHECK(fs::exists(game / ".editor" / "trash" / "1" / "images" / "oak.png"));
+  CHECK(fs::exists(game / ".editor" / "trash" / "2" / "images"));
+}
+
+TEST_CASE("asset_ops: the files that would miss an asset") {
+  const fs::path dir = Scratch("ops_users");
+  Write(dir / "engine" / "pack.json", R"({"id":"engine","version":"0.2.0","load_order":-100})");
+  const fs::path game = dir / "game";
+  ProjectManager project(Utf8(dir / "engine"));
+  REQUIRE(project.Create(Utf8(game), "my.game").has_value());
+  constexpr std::string_view kMaterial = R"({"schema_version": 1, "albedo_map": "tex/a.png"})";
+  Write(game / "tex" / "a.png", "png");
+  Write(game / "tex" / "note.mat.json", kMaterial);
+  Write(game / "materials" / "a.mat.json", kMaterial);
+  Write(game / "materials" / "b.mat.json", R"({"schema_version": 1})");
+  Write(game / "shaders" / "common.slang", "float One() { return 1.0; }\n");
+  Write(game / "shaders" / "lit.slang", "#include \"common.slang\"\n");
+  Write(game / "shaders" / "other.slang", "// #include \"common.slang\"\n");
+  Write(game / "mods" / "hd" / "tex" / "a.png", "png");
+  Write(game / "mods" / "hd" / "materials" / "c.mat.json", kMaterial);
+  const serialize::TypeRegistry types;
+  using Files = std::vector<std::string>;
+  const auto users = [&](std::string_view path) {
+    const auto found = FindAssetUsers(project, types, path);
+    REQUIRE(found.has_value());
+    return *found;
+  };
+
+  CHECK(users("tex/a.png") == Files{"materials/a.mat.json", "mods/hd/materials/c.mat.json",
+                                    "mods/hd/tex/a.png", "tex/note.mat.json"});
+  // What goes with a folder does not miss it.
+  CHECK(users("tex") ==
+        Files{"materials/a.mat.json", "mods/hd/materials/c.mat.json", "mods/hd/tex/a.png"});
+  CHECK(users("shaders/common.slang") == Files{"shaders/lit.slang"});
+  CHECK(users("materials/b.mat.json").empty());
+
+  const auto renamed = RenameAsset(project, types, "shaders/common.slang", "shaders/base.slang");
+  REQUIRE(renamed.has_value());
+  REQUIRE(renamed->warnings.size() == 1u);
+  CHECK(renamed->warnings[0].contains("shaders/lit.slang"));
 }
 
 TEST_CASE("a rename that cannot write a reference puts everything back") {

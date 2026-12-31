@@ -85,37 +85,6 @@ constexpr std::array<Stage, 3> kStages{{
   return out;
 }
 
-// The file names after #include, __include and import.
-[[nodiscard]] std::vector<std::string> IncludedNames(std::string_view source) {
-  const std::string text = WithoutComments(source);
-  std::vector<std::string> names;
-  for (std::string_view rest = text; !rest.empty();) {
-    const size_t end = rest.find('\n');
-    std::string_view line = Trimmed(rest.substr(0u, end));
-    rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1u);
-    const bool include = line.starts_with("#include") || line.starts_with("__include");
-    if (!include && !line.starts_with("import ")) {
-      continue;
-    }
-    const size_t name_start = line.find_first_of(" \t\"<");
-    if (name_start == std::string_view::npos) {
-      continue; // the name is not typed yet
-    }
-    line = Trimmed(line.substr(name_start));
-    if (line.starts_with('"') || line.starts_with('<')) {
-      const size_t close = line.find(line.front() == '"' ? '"' : '>', 1u);
-      if (close != std::string_view::npos) {
-        names.emplace_back(line.substr(1u, close - 1u));
-      }
-    } else {
-      std::string name(Trimmed(line.substr(0u, line.find(';'))));
-      std::ranges::replace(name, '.', '/');
-      names.push_back(name + ".slang");
-    }
-  }
-  return names;
-}
-
 [[nodiscard]] std::optional<u32> Number(std::string_view text) noexcept {
   u32 value = 0u;
   const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
@@ -177,6 +146,36 @@ constexpr std::array<Stage, 3> kStages{{
 }
 
 } // namespace
+
+std::vector<std::string> IncludedNames(std::string_view source) {
+  const std::string text = WithoutComments(source);
+  std::vector<std::string> names;
+  for (std::string_view rest = text; !rest.empty();) {
+    const size_t end = rest.find('\n');
+    std::string_view line = Trimmed(rest.substr(0u, end));
+    rest.remove_prefix(end == std::string_view::npos ? rest.size() : end + 1u);
+    const bool include = line.starts_with("#include") || line.starts_with("__include");
+    if (!include && !line.starts_with("import ")) {
+      continue;
+    }
+    const size_t name_start = line.find_first_of(" \t\"<");
+    if (name_start == std::string_view::npos) {
+      continue; // the name is not typed yet
+    }
+    line = Trimmed(line.substr(name_start));
+    if (line.starts_with('"') || line.starts_with('<')) {
+      const size_t close = line.find(line.front() == '"' ? '"' : '>', 1u);
+      if (close != std::string_view::npos) {
+        names.emplace_back(line.substr(1u, close - 1u));
+      }
+    } else {
+      std::string name(Trimmed(line.substr(0u, line.find(';'))));
+      std::ranges::replace(name, '.', '/');
+      names.push_back(name + ".slang");
+    }
+  }
+  return names;
+}
 
 std::vector<ShaderEntry> ShaderEntries(std::string_view source) {
   const std::string text = WithoutComments(source);

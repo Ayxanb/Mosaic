@@ -94,6 +94,8 @@ private:
   bool open_rename_modal_ = false;
   bool open_delete_modal_ = false;
   bool delete_is_dir_ = false;
+  std::vector<std::string> delete_users_{};   // files that would miss what is deleted
+  std::vector<std::string> delete_unsaved_{}; // titles of documents with unsaved changes
   std::string modal_target_{};
   std::array<char, 256> modal_input_{};
 };
