@@ -963,7 +963,7 @@ static void ReopenLostOutput(Runtime::Impl &impl, OutputWatch &watch) {
   std::array<ma_backend, ma_backend_null> backends;
   for (std::size_t i = 0; i < backends.size(); ++i)
     backends[i] = static_cast<ma_backend>(i);
-  if (ma_device_init_ex(backends.data(), backends.size(), &context, &config, device) == MA_SUCCESS)
+  if (ma_device_init_ex(backends.data(), ma_backend_null, &context, &config, device) == MA_SUCCESS)
     (void)ma_device_start(device);
 }
 #endif
