@@ -735,6 +735,7 @@ void AssetsPanel::Rename(std::string from, std::string to) {
           return;
         }
         selected_ = to;
+        FollowRename(*renamed);
         app->Query<UnsavedChanges>()->Renamed(*renamed);
         if (!renamed->warnings.empty()) {
           std::string text;
@@ -747,6 +748,16 @@ void AssetsPanel::Rename(std::string from, std::string to) {
                std::format("Rewrote {} file(s).", renamed->rewritten.size()));
         }
       });
+}
+
+void AssetsPanel::FollowRename(const AssetRename &rename) {
+  std::unordered_set<std::string> open;
+  for (const std::string &directory : open_) {
+    open.insert(rename.NewPath(directory));
+  }
+  open_ = std::move(open);
+  directory_ = rename.NewPath(directory_);
+  ++open_revision_;
 }
 
 void AssetsPanel::DrawModals() {

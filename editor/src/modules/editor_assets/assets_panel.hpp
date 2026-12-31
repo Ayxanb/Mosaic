@@ -17,6 +17,7 @@ class App;
 
 namespace mosaic::editor {
 
+struct AssetRename;
 class AssetLibrary;
 struct AssetSnapshot;
 class Thumbnails;
@@ -73,6 +74,8 @@ private:
   void DrawModals();
   /// Renames a file or directory and lets open documents follow. Posts a notice either way.
   void Rename(std::string from, std::string to);
+
+  void FollowRename(const AssetRename &rename);
 
   AssetLibrary &library_;
   Thumbnails &thumbnails_;
