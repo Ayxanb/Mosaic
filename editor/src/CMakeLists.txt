@@ -2,7 +2,7 @@ add_executable(mosaic_editor main.cpp)
 target_link_libraries(mosaic_editor PRIVATE editor_build_flags editor::host editor::core
   editor::assets editor::viewport editor::outliner editor::inspector editor::play
   editor::profiler editor::anim_graph editor::material editor::ai_debug editor::console
-  editor::theme_studio editor::code editor::statistics
+  editor::theme_studio editor::code editor::statistics editor::rendering
   mosaic::ai mosaic::animation mosaic::audio mosaic::input mosaic::physics
   mosaic::ui)
 

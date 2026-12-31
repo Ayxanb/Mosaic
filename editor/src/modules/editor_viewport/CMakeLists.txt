@@ -10,6 +10,7 @@ editor_add_library(viewport
     viewport.cpp
     viewport_module.cpp
     viewport_report.cpp
+    viewport_sky.cpp
   HEADERS
     editor_camera.hpp
     gizmo_math.hpp

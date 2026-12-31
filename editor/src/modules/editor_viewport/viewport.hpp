@@ -148,6 +148,10 @@ private:
   void Drop(size_t index, std::string_view path, ImVec2 mouse);
   void CreateModel(const ModelRead &read);
   void SubmitScene();
+  /// Keeps the image-based lighting in step with the environment settings and the sun.
+  void UpdateSky(f32 delta_seconds);
+  /// Null while no module provides any.
+  [[nodiscard]] const ViewSettings *Settings() const;
   void UpdateReport(f32 delta_seconds);
   /// Tells the game where it is shown and steps its UI.
   void StepGame();
@@ -195,6 +199,11 @@ private:
   gfx_3d::EntityPicker picker_{};
   std::vector<gfx_3d::GpuLight> lights_{};
   gfx_3d::DirectionalSunDesc sun_{};
+  /// Invalid while the sky that the views share is the right one.
+  gfx::ProceduralIblResources sky_light_{};
+  gfx::ProceduralSkyIblDesc sky_built_{};  ///< What sky_light_ shows.
+  gfx::ProceduralSkyIblDesc sky_wanted_{}; ///< Built once it stops changing.
+  f32 sky_stable_seconds_ = 0.0f;
   std::array<std::unique_ptr<View>, kViews> views_{};
   std::array<gfx::GraphHandle, kViews> pictures_{};
 

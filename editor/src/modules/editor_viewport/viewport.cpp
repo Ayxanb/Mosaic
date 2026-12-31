@@ -153,6 +153,7 @@ Viewport::~Viewport() {
   }
   projects_.RemoveBeforeRemount(this);
   reads_.Cancel();
+  gfx::DestroyProceduralIbl(graphics_.device, sky_light_);
   scene_.DestroyAll(graphics_.device);
 }
 
@@ -255,6 +256,7 @@ void Viewport::Update(f32 delta_seconds) {
   LoadAssets();
   StepGame();
   SubmitScene();
+  UpdateSky(delta_seconds);
   UpdateReport(delta_seconds);
   for (const auto &view : views_) {
     view->scene_view.Age(delta_seconds);
@@ -469,7 +471,11 @@ void Viewport::SubmitScene() {
   gfx_3d::EcsRenderSync::SubmitRenderables(world, scene_);
 
   // A scene without any light gets a default sun, so that a new scene is not black.
-  sun_ = {};
+  const ViewSettings *const settings = Settings();
+  const SunSettings fallback = settings != nullptr ? settings->environment.sun : SunSettings{};
+  sun_ = {.direction = SunDirection(fallback.azimuth_degrees, fallback.elevation_degrees),
+          .color = fallback.color,
+          .intensity = fallback.intensity};
   for ([[maybe_unused]] auto [entity, light] : world.View<const ecs::LightComponent>()) {
     sun_.intensity = 0.0f;
     break;
@@ -995,6 +1001,10 @@ void Viewport::Render(UiFrame &frame, size_t index, const ThemeTokens &theme, f3
   }
   input.sun = sun_;
   input.lights = lights_;
+  input.settings = Settings();
+  if (sky_light_.env_cubemap.texture) {
+    input.ibl = gfx_3d::IblInput::From(sky_light_);
+  }
   input.shading = using_game_cam ? ShadingMode::Lit : view.shading;
   // Occlusion and wireframe are for judging shapes, which a sky would only distract from.
   std::optional<BackgroundStyle> background;
@@ -1002,7 +1012,10 @@ void Viewport::Render(UiFrame &frame, size_t index, const ThemeTokens &theme, f3
                           view.shading == ShadingMode::Wireframe)) {
     background = Background(theme, view.shading);
     input.sky = false;
-    input.background = BeforeToneMapping((background->top + background->bottom) * 0.5f);
+    const f32 exposure = input.settings != nullptr && view.shading == ShadingMode::Lit
+                             ? input.settings->environment.exposure
+                             : 1.0f;
+    input.background = BeforeToneMapping((background->top + background->bottom) * 0.5f) / exposure;
   }
   std::optional<GridStyle> grid;
   if (!using_game_cam && view.shading != ShadingMode::AmbientOcclusion) {

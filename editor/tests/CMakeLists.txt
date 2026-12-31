@@ -76,6 +76,8 @@ target_compile_definitions(shell_test PRIVATE
 
 editor_add_test(scene_report_test SOURCES scene_report_test.cpp
   DEPS editor::viewport editor::core mosaic::gfx_3d)
+editor_add_test(rendering_test SOURCES rendering_test.cpp
+  DEPS editor::rendering editor::core mosaic::app mosaic::gfx_3d mosaic::physics)
 editor_add_test(models_test SOURCES models_test.cpp
   DEPS editor::viewport editor::core mosaic::assets mosaic::ecs mosaic::gfx_3d)
 editor_add_test(viewport_test SOURCES viewport_test.cpp

@@ -180,12 +180,14 @@ TEST_CASE("the shipped workspaces are the five of the editor") {
   CHECK(compose.sidebar_panels == std::vector<std::string>{"outliner", "assets"});
   CHECK(compose.center == std::vector<std::string>{"viewport"});
   CHECK(compose.right ==
-        DockRegion{.panels = {"inspector", "statistics", "memory"}, .size_px = 320.0f});
+        DockRegion{.panels = {"inspector", "renderer", "environment", "statistics", "memory"},
+                   .size_px = 320.0f});
   CHECK(compose.bottom == DockRegion{});
 
   const Workspace &lookdev = (*workspaces)[1];
   CHECK(lookdev.sidebar == SidebarMode::Rail);
-  CHECK(lookdev.right == DockRegion{.panels = {"inspector"}, .size_px = 320.0f});
+  CHECK(lookdev.right ==
+        DockRegion{.panels = {"inspector", "renderer", "environment"}, .size_px = 380.0f});
   CHECK(lookdev.bottom == DockRegion{.panels = {"material_graph"}, .fraction = 0.45f});
 
   CHECK((*workspaces)[2].bottom == DockRegion{.panels = {"anim_graph"}, .fraction = 0.6f});
@@ -217,7 +219,8 @@ TEST_CASE("mods patch and add workspaces") {
   CHECK(Ids(*workspaces) == "check compose lookdev motion world profile ");
   CHECK((*workspaces)[1].name == "Edit");
   CHECK((*workspaces)[1].right ==
-        DockRegion{.panels = {"inspector", "statistics", "memory"}, .fraction = 0.2f});
+        DockRegion{.panels = {"inspector", "renderer", "environment", "statistics", "memory"},
+                   .fraction = 0.2f});
 
   mod.Write("workspaces/broken.json", R"({ "schema_version": 1 })");
   const auto broken = LoadWorkspaces(assets);
