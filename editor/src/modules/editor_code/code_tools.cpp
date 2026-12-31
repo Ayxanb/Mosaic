@@ -61,53 +61,75 @@ template <size_t N> void SetBuf(std::array<char, N> &buf, std::string_view text)
 }
 
 [[nodiscard]] std::string ProjectPackPrefix(const ProjectManager &project) {
-  if (!project.IsOpen() || project.Packs().empty()) {
-    return "game";
-  }
   return SanitizeIdentifier(project.Packs().front().manifest.id);
 }
 
-[[nodiscard]] const char *TemplateLabel(int index) noexcept {
-  switch (static_cast<CppFileTemplate>(index)) {
-  case CppFileTemplate::SourceAndHeader:
-    return "Header + Source (.hpp / .cpp)";
-  case CppFileTemplate::HeaderOnly:
-    return "Header Only (.hpp)";
-  case CppFileTemplate::SourceOnly:
-    return "Source Only (.cpp)";
-  case CppFileTemplate::ComponentHeader:
-    return "Component Header (REFLECT)";
-  case CppFileTemplate::SystemPair:
-    return "ECS System (.hpp / .cpp)";
-  }
-  return "Header + Source (.hpp / .cpp)";
+// By CppFileTemplate.
+constexpr std::array kTemplateLabels{
+    "Header + Source (.hpp / .cpp)", "Header Only (.hpp)",       "Source Only (.cpp)",
+    "Component Header (REFLECT)",    "ECS System (.hpp / .cpp)",
+};
+
+struct DirectoryRow {
+  const char *label;
+  std::string AssetDirectories::*directory;
+};
+constexpr std::array<DirectoryRow, CodeTools::kAssetDirectories> kDirectoryRows{{
+    {"Scenes", &AssetDirectories::scenes},
+    {"Animations", &AssetDirectories::animations},
+    {"Materials", &AssetDirectories::materials},
+    {"Prefabs", &AssetDirectories::prefabs},
+    {"Shaders", &AssetDirectories::shaders},
+    {"Meshes", &AssetDirectories::meshes},
+    {"Textures", &AssetDirectories::textures},
+    {"Audio", &AssetDirectories::sounds},
+    {"Other", &AssetDirectories::other},
+}};
+
+[[nodiscard]] std::string ModuleDirectory(const ProjectConfig &config,
+                                          const ProjectModuleEntry &module) {
+  return config.ModulesDirectory() + "/" + module.name;
 }
 
+// The namespace that files in this directory begin with.
+[[nodiscard]] std::string NamespaceIn(const ProjectConfig &config, std::string_view directory) {
+  for (const ProjectModuleEntry &module : config.modules) {
+    if (directory == ModuleDirectory(config, module)) {
+      return "game::" + module.name;
+    }
+  }
+  return "game";
+}
+
+void ErrorText(const std::string &message, f32 wrap = 0.0f) {
+  if (message.empty()) {
+    return;
+  }
+  ImGui::PushTextWrapPos(wrap);
+  ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered), "%s", message.c_str());
+  ImGui::PopTextWrapPos();
+}
 } // namespace
 
-void CodeTools::OpenSettings(int tab) {
+void CodeTools::OpenSettings(SettingsTab tab) {
   settings_open_ = true;
-  active_tab_ = std::clamp(tab, 0, 2);
-  requested_tab_ = active_tab_;
+  active_tab_ = tab;
+  requested_tab_ = tab;
   SyncProjectDraft();
   SyncEditorDraft();
-  if (!detected_loaded_) {
-    RefreshDetectedEditors();
+  if (!detected_editors_) {
+    detected_editors_ = DetectInstalledCodeEditors();
   }
 }
 
 void CodeTools::OpenNewModule() {
-  if (!app_.Query<ProjectManager>()->IsOpen()) {
-    PostInfo("No project open", "Open or create a project before adding a module.");
-    return;
-  }
   const ProjectManager &project = *app_.Query<ProjectManager>();
   SetBuf(mod_name_, "gameplay");
   SetBuf(mod_id_, ProjectPackPrefix(project) + ".gameplay");
   mod_id_edited_ = false;
   SetBuf(mod_version_, "0.1.0");
   mod_load_order_ = 0;
-  mod_dep_selected_.assign(project.Config().modules.size(), 0u);
+  mod_deps_.clear();
   mod_include_component_ = true;
   mod_include_system_ = true;
   mod_open_in_editor_ = app_.Query<CodeEditorService>()->IsConfigured();
@@ -116,66 +138,28 @@ void CodeTools::OpenNewModule() {
 }
 
 void CodeTools::OpenNewCppFile(std::string_view target_dir) {
-  if (!app_.Query<ProjectManager>()->IsOpen()) {
-    PostInfo("No project open", "Open or create a project before adding C++ files.");
-    return;
-  }
-  const ProjectManager &project = *app_.Query<ProjectManager>();
-  cpp_template_ = static_cast<int>(CppFileTemplate::SourceAndHeader);
-  cpp_custom_dir_.assign(target_dir);
-  cpp_dest_index_ = 0;
-  const auto &mods = project.Config().modules;
-  if (!target_dir.empty()) {
-    bool matched = false;
-    if (target_dir == project.Config().source_dir) {
-      cpp_dest_index_ = 0;
-      matched = true;
-    } else {
-      for (size_t i = 0u; i < mods.size(); ++i) {
-        if (target_dir == project.Config().ModulesDirectory() + "/" + mods[i].name) {
-          cpp_dest_index_ = static_cast<int>(i + 1u);
-          matched = true;
-          break;
-        }
-      }
-    }
-    if (!matched) {
-      cpp_dest_index_ = static_cast<int>(mods.size() + 1u);
-    }
-  }
+  const ProjectConfig &config = app_.Query<ProjectManager>()->Config();
+  cpp_template_ = 0u;
+  cpp_directory_ = target_dir.empty() ? config.source_dir : std::string(target_dir);
   SetBuf(cpp_stem_, "NewFile");
-  if (cpp_dest_index_ > 0 && static_cast<size_t>(cpp_dest_index_ - 1) < mods.size()) {
-    SetBuf(cpp_namespace_, "game::" + mods[static_cast<size_t>(cpp_dest_index_ - 1)].name);
-  } else {
-    SetBuf(cpp_namespace_, "game");
-  }
+  SetBuf(cpp_namespace_, NamespaceIn(config, cpp_directory_));
   cpp_open_in_editor_ = app_.Query<CodeEditorService>()->IsConfigured();
   cpp_error_.clear();
   open_new_cpp_ = true;
 }
 
 void CodeTools::OpenProjectInEditor() {
-  const ProjectManager &project = *app_.Query<ProjectManager>();
-  if (!project.IsOpen()) {
+  if (!RequireCodeEditor(app_)) {
     return;
   }
-  auto *editor = app_.Query<CodeEditorService>();
-  if (!editor->IsConfigured()) {
-    PostInfo("No code editor configured",
-             "Pick an executable in Project & Code Settings > Code & Editor.");
-    OpenSettings(1);
-    return;
-  }
-  if (const VoidResult opened = editor->OpenProject(project.Root()); !opened) {
+  const std::string &root = app_.Query<ProjectManager>()->Root();
+  if (const VoidResult opened = app_.Query<CodeEditorService>()->OpenProject(root); !opened) {
     PostError("Cannot open project in code editor", opened.error().message);
   }
 }
 
 void CodeTools::InitializeProject() {
   ProjectManager &project = *app_.Query<ProjectManager>();
-  if (!project.IsOpen()) {
-    return;
-  }
   const VoidResult initialized = InitializeCodeProject(project, MakeCodeOptions());
   if (!initialized) {
     PostError("Cannot initialize C++ project", initialized.error().message);
@@ -194,19 +178,16 @@ void CodeTools::SyncProjectDraft() {
   }
   synced_project_gen_ = project.Generation();
   synced_config_rev_ = project.ConfigRevision();
-  const ProjectConfig &cfg = project.Config();
-  SetBuf(dir_scenes_, cfg.asset_dirs.scenes);
-  SetBuf(dir_animations_, cfg.asset_dirs.animations);
-  SetBuf(dir_materials_, cfg.asset_dirs.materials);
-  SetBuf(dir_prefabs_, cfg.asset_dirs.prefabs);
-  SetBuf(dir_shaders_, cfg.asset_dirs.shaders);
-  SetBuf(dir_meshes_, cfg.asset_dirs.meshes);
-  SetBuf(dir_textures_, cfg.asset_dirs.textures);
-  SetBuf(dir_sounds_, cfg.asset_dirs.sounds);
-  SetBuf(dir_other_, cfg.asset_dirs.other);
-  SetBuf(source_dir_, cfg.source_dir);
+  SetDirectoryDrafts(project.Config().asset_dirs);
+  SetBuf(source_dir_, project.Config().source_dir);
   dir_error_.clear();
   source_error_.clear();
+}
+
+void CodeTools::SetDirectoryDrafts(const AssetDirectories &directories) {
+  for (size_t i = 0u; i < kDirectoryRows.size(); ++i) {
+    SetBuf(directories_[i], directories.*kDirectoryRows[i].directory);
+  }
 }
 
 void CodeTools::SyncEditorDraft() {
@@ -221,17 +202,18 @@ void CodeTools::SyncEditorDraft() {
   SetBuf(mosaic_sdk_dir_, cfg.mosaic_sdk_dir);
 }
 
-void CodeTools::RefreshDetectedEditors() {
-  detected_editors_ = DetectInstalledCodeEditors();
-  detected_loaded_ = true;
+CodeEditorConfig CodeTools::EditorDraft() const {
+  return {.executable = editor_exe_.data(),
+          .file_args = SplitArgsLine(editor_file_args_.data()),
+          .project_args = SplitArgsLine(editor_project_args_.data()),
+          .mosaic_sdk_dir = mosaic_sdk_dir_.data()};
 }
-
 std::string CodeTools::ResolveSdkPrefix() const {
   const CodeEditorConfig &cfg = app_.Query<CodeEditorService>()->Config();
   if (!cfg.mosaic_sdk_dir.empty()) {
     return cfg.mosaic_sdk_dir;
   }
-  if (const auto *paths = app_.Query<EditorPaths>(); paths && !paths->program.empty()) {
+  if (const auto *paths = app_.Query<EditorPaths>()) {
     std::error_code ec;
     const fs::path candidate =
         (PathFromUtf8<fs::path>(paths->program) / ".." / ".." / ".." / ".sdk").lexically_normal();
@@ -249,10 +231,6 @@ CodeProjectOptions CodeTools::MakeCodeOptions() const {
 
 void CodeTools::PostError(const char *title, const std::string &message) const {
   PostNotice(app_, kNotice, NoticeLevel::Error, title, message);
-}
-
-void CodeTools::PostInfo(const char *title, const std::string &message) const {
-  PostNotice(app_, kNotice, NoticeLevel::Info, title, message);
 }
 
 void CodeTools::PostSuccess(const char *title, const std::string &message) const {
@@ -311,26 +289,22 @@ void CodeTools::DrawSettingsWindow() {
     ImGui::PopStyleColor();
     ImGui::Separator();
 
-    const int tab_req = std::exchange(requested_tab_, -1);
+    const std::optional<SettingsTab> requested = std::exchange(requested_tab_, std::nullopt);
     if (ImGui::BeginTabBar("##code_tabs")) {
-      const auto flags = [&](int idx) {
-        return tab_req == idx ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+      const auto tab = [&](SettingsTab id, const char *label, void (CodeTools::*draw)()) {
+        if (ImGui::BeginTabItem(label, nullptr,
+                                requested == id ? ImGuiTabItemFlags_SetSelected
+                                                : ImGuiTabItemFlags_None)) {
+          active_tab_ = id;
+          (this->*draw)();
+          ImGui::EndTabItem();
+        }
       };
-      if (ImGui::BeginTabItem(ICON_LC_FOLDER_OPEN "  Asset Directories", nullptr, flags(0))) {
-        active_tab_ = 0;
-        DrawAssetDirsTab();
-        ImGui::EndTabItem();
-      }
-      if (ImGui::BeginTabItem(ICON_LC_FILE_CODE_2 "  Code & Editor", nullptr, flags(1))) {
-        active_tab_ = 1;
-        DrawCodeEditorTab();
-        ImGui::EndTabItem();
-      }
-      if (ImGui::BeginTabItem(ICON_LC_BLOCKS "  Modules", nullptr, flags(2))) {
-        active_tab_ = 2;
-        DrawModulesTab();
-        ImGui::EndTabItem();
-      }
+      tab(SettingsTab::AssetDirectories, ICON_LC_FOLDER_OPEN "  Asset Directories",
+          &CodeTools::DrawAssetDirsTab);
+      tab(SettingsTab::CodeEditor, ICON_LC_FILE_CODE_2 "  Code & Editor",
+          &CodeTools::DrawCodeEditorTab);
+      tab(SettingsTab::Modules, ICON_LC_BLOCKS "  Modules", &CodeTools::DrawModulesTab);
       ImGui::EndTabBar();
     }
   }
@@ -354,7 +328,8 @@ void CodeTools::DrawAssetDirsTab() {
   const f32 footer = ImGui::GetFrameHeight() + Px(12.0f);
   if (ImGui::BeginChild("##asset_dirs_body", {0.0f, -footer}, ImGuiChildFlags_None,
                         ImGuiWindowFlags_NoBackground)) {
-    const auto row = [](const char *label, const char *id, auto &buf) {
+    const auto row = [](const char *label, std::array<char, 128> &buf) {
+      ImGui::PushID(label);
       ImGui::TableNextRow();
       ImGui::TableSetColumnIndex(0);
       ImGui::AlignTextToFramePadding();
@@ -364,7 +339,7 @@ void CodeTools::DrawAssetDirsTab() {
       ImGui::TextDisabled("assets/");
       ImGui::SameLine(0.0f, Px(2.0f));
       ImGui::SetNextItemWidth(-ImGui::GetStyle().ItemSpacing.x);
-      ImGui::InputText(id, buf.data(), buf.size());
+      ImGui::InputText("##directory", buf.data(), buf.size());
       ImGui::TableSetColumnIndex(2);
       ImGui::AlignTextToFramePadding();
       const auto norm = NormalizeAssetSubdir(buf.data());
@@ -375,45 +350,27 @@ void CodeTools::DrawAssetDirsTab() {
         const std::string resolved = norm->empty() ? "assets/" : ("assets/" + *norm + "/");
         ImGui::TextDisabled("%s", resolved.c_str());
       }
+      ImGui::PopID();
     };
-
     if (ImGui::BeginTable("##dirs_table", 3, ImGuiTableFlags_SizingStretchProp)) {
       ImGui::TableSetupColumn("Type", ImGuiTableColumnFlags_WidthFixed, Px(110.0f));
       ImGui::TableSetupColumn("Subdirectory", ImGuiTableColumnFlags_WidthStretch, 1.0f);
       ImGui::TableSetupColumn("Resolved", ImGuiTableColumnFlags_WidthStretch, 0.9f);
-      row("Scenes", "##d_scenes", dir_scenes_);
-      row("Animations", "##d_anim", dir_animations_);
-      row("Materials", "##d_mat", dir_materials_);
-      row("Prefabs", "##d_prefab", dir_prefabs_);
-      row("Shaders", "##d_shader", dir_shaders_);
-      row("Meshes", "##d_mesh", dir_meshes_);
-      row("Textures", "##d_tex", dir_textures_);
-      row("Audio", "##d_sound", dir_sounds_);
-      row("Other", "##d_other", dir_other_);
+      for (size_t i = 0u; i < kDirectoryRows.size(); ++i) {
+        row(kDirectoryRows[i].label, directories_[i]);
+      }
       ImGui::EndTable();
     }
     if (!dir_error_.empty()) {
       ImGui::Dummy({0.0f, Px(4.0f)});
-      ImGui::PushTextWrapPos(0.0f);
-      ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered), "%s",
-                         dir_error_.c_str());
-      ImGui::PopTextWrapPos();
+      ErrorText(dir_error_);
     }
   }
   ImGui::EndChild();
 
   ImGui::Separator();
   if (ImGui::Button("Reset Defaults")) {
-    const AssetDirectories def{};
-    SetBuf(dir_scenes_, def.scenes);
-    SetBuf(dir_animations_, def.animations);
-    SetBuf(dir_materials_, def.materials);
-    SetBuf(dir_prefabs_, def.prefabs);
-    SetBuf(dir_shaders_, def.shaders);
-    SetBuf(dir_meshes_, def.meshes);
-    SetBuf(dir_textures_, def.textures);
-    SetBuf(dir_sounds_, def.sounds);
-    SetBuf(dir_other_, def.other);
+    SetDirectoryDrafts({});
     dir_error_.clear();
   }
   ImGui::SameLine();
@@ -429,20 +386,12 @@ void CodeTools::DrawAssetDirsTab() {
   ImGui::SameLine();
   if (ImGui::Button("Save Directories")) {
     ProjectConfig next = project.Config();
-    next.asset_dirs.scenes = dir_scenes_.data();
-    next.asset_dirs.animations = dir_animations_.data();
-    next.asset_dirs.materials = dir_materials_.data();
-    next.asset_dirs.prefabs = dir_prefabs_.data();
-    next.asset_dirs.shaders = dir_shaders_.data();
-    next.asset_dirs.meshes = dir_meshes_.data();
-    next.asset_dirs.textures = dir_textures_.data();
-    next.asset_dirs.sounds = dir_sounds_.data();
-    next.asset_dirs.other = dir_other_.data();
+    for (size_t i = 0u; i < kDirectoryRows.size(); ++i) {
+      next.asset_dirs.*kDirectoryRows[i].directory = directories_[i].data();
+    }
     if (const VoidResult saved = project.SaveConfig(std::move(next)); !saved) {
       dir_error_ = saved.error().message;
     } else {
-      dir_error_.clear();
-      synced_config_rev_ = ~0ull;
       SyncProjectDraft();
       PostSuccess("Saved", "Asset directories updated in .editor/project.json.");
     }
@@ -450,7 +399,6 @@ void CodeTools::DrawAssetDirsTab() {
 }
 
 void CodeTools::DrawCodeEditorTab() {
-  SyncEditorDraft();
   auto *dialogs = app_.Query<FileDialogs>();
   auto *code_editor = app_.Query<CodeEditorService>();
   ProjectManager &project = *app_.Query<ProjectManager>();
@@ -483,15 +431,12 @@ void CodeTools::DrawCodeEditorTab() {
       }
     }
 
-    if (!detected_loaded_) {
-      RefreshDetectedEditors();
-    }
-    if (!detected_editors_.empty()) {
+    if (!detected_editors_->empty()) {
       ImGui::Dummy({0.0f, Px(2.0f)});
       ImGui::TextDisabled("Detected:");
       ImGui::SameLine();
       if (ImGui::BeginCombo("##detected_ed", "Pick installed editor...")) {
-        for (const DetectedCodeEditor &ed : detected_editors_) {
+        for (const DetectedCodeEditor &ed : *detected_editors_) {
           if (ImGui::Selectable(ed.name.c_str())) {
             SetBuf(editor_exe_, ed.executable);
           }
@@ -501,7 +446,7 @@ void CodeTools::DrawCodeEditorTab() {
       }
       ImGui::SameLine();
       if (ImGui::Button(ICON_LC_REFRESH_CW "##rescan_ed")) {
-        RefreshDetectedEditors();
+        detected_editors_ = DetectInstalledCodeEditors();
       }
       ImGui::SetItemTooltip("Rescan installed editors");
     }
@@ -553,8 +498,6 @@ void CodeTools::DrawCodeEditorTab() {
         if (const VoidResult saved = project.SaveConfig(std::move(next)); !saved) {
           source_error_ = saved.error().message;
         } else {
-          source_error_.clear();
-          synced_config_rev_ = ~0ull;
           SyncProjectDraft();
           PostSuccess("Saved",
                       std::format("Source directory set to '{}/'.", project.Config().source_dir));
@@ -564,26 +507,16 @@ void CodeTools::DrawCodeEditorTab() {
       if (norm) {
         ImGui::TextDisabled("Resolved: %s/   Modules: %s/modules/", norm->c_str(), norm->c_str());
       } else {
-        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered), "%s",
-                           norm.error().message.c_str());
+        ErrorText(norm.error().message);
       }
-      if (!source_error_.empty()) {
-        ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered), "%s",
-                           source_error_.c_str());
-      }
+      ErrorText(source_error_);
     }
   }
   ImGui::EndChild();
 
   ImGui::Separator();
   if (ImGui::Button("Save Editor Settings")) {
-    CodeEditorConfig cfg{
-        .executable = editor_exe_.data(),
-        .file_args = SplitArgsLine(editor_file_args_.data()),
-        .project_args = SplitArgsLine(editor_project_args_.data()),
-        .mosaic_sdk_dir = mosaic_sdk_dir_.data(),
-    };
-    if (const VoidResult saved = code_editor->SetConfig(std::move(cfg)); !saved) {
+    if (const VoidResult saved = code_editor->SetConfig(EditorDraft()); !saved) {
       PostError("Cannot save code editor settings", saved.error().message);
     } else {
       PostSuccess("Saved", "Code editor settings saved.");
@@ -592,13 +525,7 @@ void CodeTools::DrawCodeEditorTab() {
   if (project.IsOpen()) {
     ImGui::SameLine();
     if (ImGui::Button(ICON_LC_EXTERNAL_LINK "  Open Project in Editor")) {
-      CodeEditorConfig cfg{
-          .executable = editor_exe_.data(),
-          .file_args = SplitArgsLine(editor_file_args_.data()),
-          .project_args = SplitArgsLine(editor_project_args_.data()),
-          .mosaic_sdk_dir = mosaic_sdk_dir_.data(),
-      };
-      (void)code_editor->SetConfig(std::move(cfg));
+      (void)code_editor->SetConfig(EditorDraft());
       OpenProjectInEditor();
     }
   }
@@ -677,24 +604,17 @@ void CodeTools::DrawModulesTab() {
       ImGui::SameLine();
       ImGui::TextDisabled("v%s  (order %d)", mod.version.c_str(), mod.load_order);
 
-      const std::string base =
-          project.Config().ModulesDirectory() + "/" + mod.name + "/" + mod.name;
-      const std::string cpp = base + "_module.cpp";
-      const std::string hpp = base + "_module.hpp";
-      auto *code_editor = app_.Query<CodeEditorService>();
-      const auto open_file = [&](const std::string &vpath) {
-        if (!code_editor->IsConfigured()) {
-          PostInfo("No code editor configured",
-                   "Pick an executable in Project & Code Settings > Code & Editor.");
-          active_tab_ = 1;
-          requested_tab_ = 1;
+      const std::string directory = ModuleDirectory(project.Config(), mod);
+      const auto open_file = [&](const char *ending) {
+        if (!RequireCodeEditor(app_)) {
           return;
         }
-        if (const VoidResult opened = code_editor->OpenVirtualFile(project, vpath); !opened) {
+        if (const VoidResult opened = app_.Query<CodeEditorService>()->OpenVirtualFile(
+                project, directory + "/" + mod.name + ending);
+            !opened) {
           PostError("Cannot open file", opened.error().message);
         }
       };
-
       ImGui::Indent(Px(24.0f));
       if (!mod.deps.empty()) {
         std::string deps_text;
@@ -704,15 +624,15 @@ void CodeTools::DrawModulesTab() {
         ImGui::TextDisabled("deps: %s", deps_text.c_str());
       }
       if (ImGui::SmallButton(".cpp")) {
-        open_file(cpp);
+        open_file("_module.cpp");
       }
       ImGui::SameLine();
       if (ImGui::SmallButton(".hpp")) {
-        open_file(hpp);
+        open_file("_module.hpp");
       }
       ImGui::SameLine();
       if (ImGui::SmallButton("+ File")) {
-        OpenNewCppFile(project.Config().ModulesDirectory() + "/" + mod.name);
+        OpenNewCppFile(directory);
       }
       ImGui::SameLine();
       if (ImGui::SmallButton("Remove")) {
@@ -757,13 +677,14 @@ void CodeTools::DrawNewModuleModal() {
   if (!existing.empty()) {
     ImGui::Dummy({0.0f, Px(4.0f)});
     ImGui::TextDisabled("Dependencies");
-    if (mod_dep_selected_.size() != existing.size()) {
-      mod_dep_selected_.assign(existing.size(), 0u);
-    }
-    for (size_t i = 0u; i < existing.size(); ++i) {
-      bool checked = mod_dep_selected_[i] != 0u;
-      if (ImGui::Checkbox(existing[i].id.c_str(), &checked)) {
-        mod_dep_selected_[i] = checked ? 1u : 0u;
+    for (const ProjectModuleEntry &module : existing) {
+      bool checked = std::ranges::contains(mod_deps_, module.id);
+      if (ImGui::Checkbox(module.id.c_str(), &checked)) {
+        if (checked) {
+          mod_deps_.push_back(module.id);
+        } else {
+          std::erase(mod_deps_, module.id);
+        }
       }
     }
   }
@@ -774,8 +695,7 @@ void CodeTools::DrawNewModuleModal() {
   ImGui::Checkbox("Open in code editor after creation", &mod_open_in_editor_);
 
   ImGui::Dummy({0.0f, Px(4.0f)});
-  const std::string preview_dir =
-      project.Config().ModulesDirectory() + "/" + std::string(mod_name_.data());
+  const std::string preview_dir = project.Config().ModulesDirectory() + "/" + mod_name_.data();
   ImGui::TextDisabled("Will create:\n  %s/%s_module.hpp\n  %s/%s_module.cpp", preview_dir.c_str(),
                       mod_name_.data(), preview_dir.c_str(), mod_name_.data());
   if (!InspectCodeProject(project).IsInitialized()) {
@@ -784,27 +704,15 @@ void CodeTools::DrawNewModuleModal() {
         project.Config().source_dir.c_str());
   }
 
-  if (!mod_error_.empty()) {
-    ImGui::PushTextWrapPos(Px(420.0f));
-    ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered), "%s",
-                       mod_error_.c_str());
-    ImGui::PopTextWrapPos();
-  }
-
+  ErrorText(mod_error_, Px(420.0f));
   ImGui::Dummy({0.0f, Px(4.0f)});
   if (ImGui::Button("Create Module")) {
-    std::vector<std::string> deps;
-    for (size_t i = 0u; i < existing.size() && i < mod_dep_selected_.size(); ++i) {
-      if (mod_dep_selected_[i] != 0u) {
-        deps.push_back(existing[i].id);
-      }
-    }
-    CreateModuleRequest req{
+    const CreateModuleRequest req{
         .name = mod_name_.data(),
         .id = mod_id_.data(),
         .version = mod_version_.data(),
         .load_order = mod_load_order_,
-        .deps = std::move(deps),
+        .deps = mod_deps_,
         .include_component = mod_include_component_,
         .include_system = mod_include_system_,
         .initialize_code_project = true,
@@ -814,18 +722,10 @@ void CodeTools::DrawNewModuleModal() {
     if (!created) {
       mod_error_ = created.error().message;
     } else {
-      mod_error_.clear();
       RefreshAssets();
       PostSuccess("Module created", std::format("Created module '{}' ({}).", req.name, req.id));
-      if (mod_open_in_editor_ && !created->disk_paths.empty()) {
-        auto *editor = app_.Query<CodeEditorService>();
-        if (editor->IsConfigured()) {
-          if (const VoidResult opened =
-                  editor->OpenFile(project.Root(), created->disk_paths.front());
-              !opened) {
-            PostError("Cannot open in code editor", opened.error().message);
-          }
-        }
+      if (mod_open_in_editor_) {
+        OpenCreated(*created);
       }
       ImGui::CloseCurrentPopup();
     }
@@ -837,6 +737,17 @@ void CodeTools::DrawNewModuleModal() {
   ImGui::EndPopup();
 }
 
+void CodeTools::OpenCreated(const CreatedFilesResult &created) {
+  auto *editor = app_.Query<CodeEditorService>();
+  if (!editor->IsConfigured()) {
+    return;
+  }
+  const std::string &root = app_.Query<ProjectManager>()->Root();
+  if (const VoidResult opened = editor->OpenFile(root, created.disk_paths.front()); !opened) {
+    PostError("Cannot open in code editor", opened.error().message);
+  }
+}
+
 void CodeTools::DrawNewCppFileModal() {
   if (std::exchange(open_new_cpp_, false)) {
     ImGui::OpenPopup("New C++ File");
@@ -845,47 +756,34 @@ void CodeTools::DrawNewCppFileModal() {
     return;
   }
   ProjectManager &project = *app_.Query<ProjectManager>();
-  const auto &mods = project.Config().modules;
-
+  const ProjectConfig &config = project.Config();
   ImGui::SetNextItemWidth(Px(320.0f));
-  if (ImGui::BeginCombo("Template", TemplateLabel(cpp_template_))) {
-    for (int i = 0; i < 5; ++i) {
-      if (ImGui::Selectable(TemplateLabel(i), cpp_template_ == i)) {
+  if (ImGui::BeginCombo("Template", kTemplateLabels[cpp_template_])) {
+    for (size_t i = 0u; i < kTemplateLabels.size(); ++i) {
+      if (ImGui::Selectable(kTemplateLabels[i], cpp_template_ == i)) {
         cpp_template_ = i;
       }
     }
     ImGui::EndCombo();
   }
 
-  auto dest_dir_at = [&](int index) -> std::string {
-    if (index == 0) {
-      return project.Config().source_dir;
-    }
-    if (index > 0 && static_cast<size_t>(index - 1) < mods.size()) {
-      return project.Config().ModulesDirectory() + "/" + mods[static_cast<size_t>(index - 1)].name;
-    }
-    return cpp_custom_dir_.empty() ? project.Config().source_dir : cpp_custom_dir_;
-  };
-  const std::string cur_dest = dest_dir_at(cpp_dest_index_);
   ImGui::SetNextItemWidth(Px(320.0f));
-  if (ImGui::BeginCombo("Directory", cur_dest.c_str())) {
-    if (ImGui::Selectable(project.Config().source_dir.c_str(), cpp_dest_index_ == 0)) {
-      cpp_dest_index_ = 0;
-      SetBuf(cpp_namespace_, "game");
+  if (ImGui::BeginCombo("Directory", cpp_directory_.c_str())) {
+    std::vector<std::string> directories{config.source_dir};
+    for (const ProjectModuleEntry &module : config.modules) {
+      directories.push_back(ModuleDirectory(config, module));
     }
-    for (size_t i = 0u; i < mods.size(); ++i) {
-      const std::string mdir = project.Config().ModulesDirectory() + "/" + mods[i].name;
-      if (ImGui::Selectable(mdir.c_str(), cpp_dest_index_ == static_cast<int>(i + 1u))) {
-        cpp_dest_index_ = static_cast<int>(i + 1u);
-        SetBuf(cpp_namespace_, "game::" + mods[i].name);
+    if (!std::ranges::contains(directories, cpp_directory_)) {
+      directories.push_back(cpp_directory_);
+    }
+    for (const std::string &directory : directories) {
+      if (ImGui::Selectable(directory.c_str(), directory == cpp_directory_)) {
+        cpp_directory_ = directory;
+        SetBuf(cpp_namespace_, NamespaceIn(config, directory));
       }
-    }
-    if (!cpp_custom_dir_.empty() && cpp_dest_index_ == static_cast<int>(mods.size() + 1u)) {
-      ImGui::Selectable(cpp_custom_dir_.c_str(), true);
     }
     ImGui::EndCombo();
   }
-
   ImGui::SetNextItemWidth(Px(320.0f));
   if (ImGui::IsWindowAppearing()) {
     ImGui::SetKeyboardFocusHere();
@@ -896,17 +794,11 @@ void CodeTools::DrawNewCppFileModal() {
   ImGui::InputText("Namespace (optional)", cpp_namespace_.data(), cpp_namespace_.size());
   ImGui::Checkbox("Open in code editor after creation", &cpp_open_in_editor_);
 
-  if (!cpp_error_.empty()) {
-    ImGui::PushTextWrapPos(Px(420.0f));
-    ImGui::TextColored(ImGui::GetStyleColorVec4(ImGuiCol_PlotLinesHovered), "%s",
-                       cpp_error_.c_str());
-    ImGui::PopTextWrapPos();
-  }
-
+  ErrorText(cpp_error_, Px(420.0f));
   if (ImGui::Button("Create File") || enter) {
-    CreateCppFileRequest req{
+    const CreateCppFileRequest req{
         .stem = cpp_stem_.data(),
-        .directory = dest_dir_at(cpp_dest_index_),
+        .directory = cpp_directory_,
         .namespace_name = cpp_namespace_.data(),
         .tmpl = static_cast<CppFileTemplate>(cpp_template_),
         .initialize_code_project = false,
@@ -916,19 +808,11 @@ void CodeTools::DrawNewCppFileModal() {
     if (!created) {
       cpp_error_ = created.error().message;
     } else {
-      cpp_error_.clear();
       RefreshAssets();
       PostSuccess("C++ file created", std::format("Created {} file(s) in {}/.",
                                                   created->virtual_paths.size(), req.directory));
-      if (cpp_open_in_editor_ && !created->disk_paths.empty()) {
-        auto *editor = app_.Query<CodeEditorService>();
-        if (editor->IsConfigured()) {
-          if (const VoidResult opened =
-                  editor->OpenFile(project.Root(), created->disk_paths.front());
-              !opened) {
-            PostError("Cannot open in code editor", opened.error().message);
-          }
-        }
+      if (cpp_open_in_editor_) {
+        OpenCreated(*created);
       }
       ImGui::CloseCurrentPopup();
     }
@@ -950,17 +834,12 @@ void CodeTools::DrawRemoveModuleModal() {
   ProjectManager &project = *app_.Query<ProjectManager>();
   ImGui::Text("Remove module '%s' (%s)?", remove_module_name_.c_str(), remove_module_id_.c_str());
   ImGui::TextDisabled("Unregistering removes it from .editor/project.json and game_modules.hpp.");
-  if (ImGui::Button("Unregister Only")) {
-    if (const VoidResult res = RemoveProjectModule(project, remove_module_name_, false); !res) {
-      PostError("Cannot remove module", res.error().message);
-    } else {
-      RefreshAssets();
-    }
-    ImGui::CloseCurrentPopup();
-  }
+  const bool unregister = ImGui::Button("Unregister Only");
   ImGui::SameLine();
-  if (ImGui::Button("Delete Files")) {
-    if (const VoidResult res = RemoveProjectModule(project, remove_module_name_, true); !res) {
+  const bool delete_files = ImGui::Button("Delete Files");
+  if (unregister || delete_files) {
+    if (const VoidResult res = RemoveProjectModule(project, remove_module_name_, delete_files);
+        !res) {
       PostError("Cannot remove module", res.error().message);
     } else {
       RefreshAssets();

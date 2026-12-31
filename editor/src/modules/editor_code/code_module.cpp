@@ -35,7 +35,7 @@ VoidResult Deactivate(App &app) {
   }
   if (AssetHooks *hooks = app.Query<AssetHooks>()) {
     hooks->open_new_cpp_file = nullptr;
-    hooks->open_project_settings = nullptr;
+    hooks->open_editor_settings = nullptr;
   }
   if (UiRegistry *panels = app.Query<UiRegistry>()) {
     panels->RemoveOverlay(kOverlay);
@@ -72,7 +72,7 @@ VoidResult Activate(App &app) {
                               .enabled = &HasProject,
                               .needs = "Open a project first.",
                               .run = [tools](App &) -> VoidResult {
-                                tools->OpenSettings(2);
+                                tools->OpenSettings(CodeTools::SettingsTab::Modules);
                                 return {};
                               }}));
     MOSAIC_TRY(commands->Add({.id = kCommands[2],
@@ -117,7 +117,9 @@ VoidResult Activate(App &app) {
                               }}));
     if (auto *hooks = app.Query<AssetHooks>()) {
       hooks->open_new_cpp_file = [tools](const std::string &dir) { tools->OpenNewCppFile(dir); };
-      hooks->open_project_settings = [tools](int tab) { tools->OpenSettings(tab); };
+      hooks->open_editor_settings = [tools] {
+        tools->OpenSettings(CodeTools::SettingsTab::CodeEditor);
+      };
     }
     if (panels != nullptr) {
       if (app.Query<ThemeService>() == nullptr) {

@@ -402,8 +402,8 @@ bool RequireCodeEditor(App &app) {
   }
   PostNotice(app, "code_editor", NoticeLevel::Info, "No code editor configured",
              "Set an executable in Project & Code Settings.");
-  if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_project_settings) {
-    hooks->open_project_settings(1);
+  if (const auto *hooks = app.Query<AssetHooks>(); hooks && hooks->open_editor_settings) {
+    hooks->open_editor_settings();
   }
   return false;
 }
