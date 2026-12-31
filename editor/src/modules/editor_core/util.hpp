@@ -5,8 +5,10 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <mosaic/base/error.hpp>
+#include <mosaic/base/json.hpp>
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/world.hpp>
 
@@ -25,6 +27,31 @@ namespace mosaic::editor {
   std::string out(text);
   std::ranges::replace(out, '\\', '/');
   return out;
+}
+
+/// Leaves `out` as it is when the member is missing or has another type.
+inline void ReadString(JsonView object, std::string_view key, std::string &out) {
+  if (const auto member = object.Find(key)) {
+    if (const auto text = member->AsString())
+      out = *text;
+  }
+}
+
+/// The strings of an array member; `out` stays as it is without one.
+inline void ReadStrings(JsonView object, std::string_view key, std::vector<std::string> &out) {
+  const auto member = object.Find(key);
+  if (!member || !member->IsArray())
+    return;
+  out.clear();
+  for (u64 i = 0u; i < member->Size(); ++i) {
+    if (const auto text = member->At(i).AsString())
+      out.emplace_back(*text);
+  }
+}
+
+/// `entity` as a key of hash maps and sets.
+[[nodiscard]] constexpr u64 EntityKey(ecs::Entity entity) noexcept {
+  return (static_cast<u64>(entity.index) << 32u) | entity.version;
 }
 
 /// The live parent of `entity`, or InvalidEntity.

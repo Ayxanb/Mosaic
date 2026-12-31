@@ -114,7 +114,7 @@ public:
   VoidResult Revert() override {
     MOSAIC_TRY_ASSIGN(const ecs::Entity entity, Live(ctx_, id_));
     ecs::World &world = ctx_.document.World();
-    const ecs::Entity parent = detail::ParentOf(world, entity);
+    const ecs::Entity parent = ParentOf(world, entity);
     world::DestroyEntity(world, entity);
     ctx_.directory.Unbind(id_);
     if (parent.IsValid()) {
@@ -265,7 +265,7 @@ public:
 
     // Each copy goes right after its original; roots have no order to choose.
     for (size_t i = 0u; i < top.size(); ++i) {
-      const ecs::Entity parent = detail::ParentOf(world, top[i]);
+      const ecs::Entity parent = ParentOf(world, top[i]);
       if (!parent.IsValid()) {
         continue;
       }
@@ -349,7 +349,7 @@ private:
 // Computed from the authored transforms: WorldTransformComponent may be a frame behind.
 [[nodiscard]] glm::mat4 WorldMatrix(const ecs::World &world, ecs::Entity entity) {
   glm::mat4 matrix(1.0f);
-  for (; world.IsValid(entity); entity = detail::ParentOf(world, entity)) {
+  for (; world.IsValid(entity); entity = ParentOf(world, entity)) {
     if (const auto *transform = world.TryGetConst<ecs::TransformComponent>(entity)) {
       matrix = LocalMatrix(*transform) * matrix;
     }
@@ -393,12 +393,12 @@ public:
     if (parent_ != EditId::None) {
       MOSAIC_TRY_ASSIGN(parent, Live(ctx_, parent_));
     }
-    for (ecs::Entity at = parent; at.IsValid(); at = detail::ParentOf(world, at)) {
+    for (ecs::Entity at = parent; at.IsValid(); at = ParentOf(world, at)) {
       if (at == entity) {
         return std::unexpected(Invalid("an entity cannot be moved below itself"));
       }
     }
-    const ecs::Entity old_parent = detail::ParentOf(world, entity);
+    const ecs::Entity old_parent = ParentOf(world, entity);
     moved_ = old_parent != parent;
     if (!moved_) {
       return {};
@@ -448,7 +448,7 @@ public:
       MOSAIC_TRY_ASSIGN(const ecs::Entity sibling, Live(ctx_, id));
       siblings.push_back(sibling);
     }
-    const ecs::Entity parent = detail::ParentOf(world, entity);
+    const ecs::Entity parent = ParentOf(world, entity);
 
     [[maybe_unused]] const bool linked = world::TrySetParent(world, entity, old_parent);
     MOSAIC_ASSERT(linked, "the hierarchy returns to an earlier state");

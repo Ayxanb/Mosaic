@@ -1,11 +1,13 @@
 #include "modules/editor_core/command_registry.hpp"
-#include "modules/editor_core/util.hpp"
 
 #include <algorithm>
 #include <array>
 #include <utility>
 
 #include <mosaic/base/json.hpp>
+
+#include "modules/editor_core/ascii.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -130,17 +132,9 @@ constexpr auto kKeyNames = std::to_array<KeyName>({
     {Keys::Apostrophe, "'"},
 });
 
-[[nodiscard]] bool EqualsIgnoreCase(std::string_view a, std::string_view b) noexcept {
-  const auto lower = [](char c) {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-  };
-  return std::ranges::equal(a, b, {}, lower, lower);
-}
-
 } // namespace
 
 bool IsTextEditingChord(const KeyChord &chord) noexcept {
-  using input::Keys;
   if (chord.alt || (chord.key >= Keys::F1 && chord.key <= Keys::F24)) {
     return false;
   }
@@ -179,10 +173,10 @@ Result<KeyChord> ParseKeyChord(std::string_view text) {
   std::string_view rest = text;
   for (size_t plus = rest.find('+'); plus != std::string_view::npos; plus = rest.find('+')) {
     const std::string_view part = rest.substr(0u, plus);
-    bool *modifier = EqualsIgnoreCase(part, "Ctrl")    ? &chord.ctrl
-                     : EqualsIgnoreCase(part, "Shift") ? &chord.shift
-                     : EqualsIgnoreCase(part, "Alt")   ? &chord.alt
-                                                       : nullptr;
+    bool *modifier = EqualsIgnoringCase(part, "Ctrl")    ? &chord.ctrl
+                     : EqualsIgnoringCase(part, "Shift") ? &chord.shift
+                     : EqualsIgnoringCase(part, "Alt")   ? &chord.alt
+                                                         : nullptr;
     if (!modifier || *modifier) {
       return failure();
     }
@@ -190,7 +184,7 @@ Result<KeyChord> ParseKeyChord(std::string_view text) {
     rest.remove_prefix(plus + 1u);
   }
   const auto it = std::ranges::find_if(
-      kKeyNames, [rest](const KeyName &entry) { return EqualsIgnoreCase(entry.name, rest); });
+      kKeyNames, [rest](const KeyName &entry) { return EqualsIgnoringCase(entry.name, rest); });
   if (it == kKeyNames.end()) {
     return failure();
   }
@@ -399,10 +393,6 @@ VoidResult CommandRegistry::Run(App &app, std::string_view id) const {
   }
   const FocusedCommand *const focused = FindFocused(id);
   const auto run = focused ? focused->run : command->run;
-  if (!run) {
-    return std::unexpected(
-        Invalid("focused command '" + std::string(id) + "' has no run callback"));
-  }
   if (!IsEnabled(app, id)) {
     return std::unexpected(
         Invalid("command '" + std::string(id) + "' is disabled: " + WhyDisabled(app, id)));

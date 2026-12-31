@@ -23,10 +23,6 @@ using serialize::ComponentTypeDesc;
 
 using EntitySet = std::unordered_set<u64>;
 
-[[nodiscard]] u64 Key(ecs::Entity entity) noexcept {
-  return (static_cast<u64>(entity.index) << 32u) | entity.version;
-}
-
 [[nodiscard]] bool IsHierarchy(const ComponentTypeDesc &type) {
   return type.type_id == ecs::ComponentIdFor<ecs::HierarchyComponent>();
 }
@@ -45,7 +41,7 @@ u32 ToSlot(const void *user, ecs::Entity entity) {
   if (!remap.ctx->document.World().IsValid(entity)) {
     return kNoRef;
   }
-  if (remap.watched && remap.watched->contains(Key(entity))) {
+  if (remap.watched && remap.watched->contains(EntityKey(entity))) {
     remap.hit = true;
   }
   return remap.out->Ref(remap.ctx->directory.IdOf(entity));
@@ -139,7 +135,7 @@ void CollectBackRefs(const EditContext &ctx, const EntitySet &set, Snapshot &sna
       continue;
     }
     for (const ecs::Entity owner : type->entities(world)) {
-      if (set.contains(Key(owner))) {
+      if (set.contains(EntityKey(owner))) {
         continue;
       }
       const auto *component = static_cast<const u8 *>(type->get_const(world, owner));
@@ -164,9 +160,9 @@ void CollectRelations(const EditContext &ctx, const EntitySet &set, Scope scope,
       continue;
     }
     for (const ecs::Entity source : world.Entities()) {
-      const bool inside = set.contains(Key(source));
+      const bool inside = set.contains(EntityKey(source));
       for (const ecs::Entity target : world.TargetsById(relation.relation_id, source)) {
-        if (inside || (scope == Scope::Delete && set.contains(Key(target)))) {
+        if (inside || (scope == Scope::Delete && set.contains(EntityKey(target)))) {
           snapshot.relations.push_back({relation.stable_name,
                                         snapshot.Ref(ctx.directory.IdOf(source)),
                                         snapshot.Ref(ctx.directory.IdOf(target))});
@@ -193,11 +189,6 @@ u32 Snapshot::Ref(EditId id) {
     refs.push_back(id);
   }
   return it->second;
-}
-
-ecs::Entity ParentOf(const ecs::World &world, ecs::Entity entity) {
-  const auto *links = world.TryGetConst<ecs::HierarchyComponent>(entity);
-  return links ? links->parent : ecs::InvalidEntity;
 }
 
 std::vector<ecs::Entity> ChildrenOf(const ecs::World &world, ecs::Entity entity) {
@@ -236,7 +227,7 @@ Result<std::vector<ecs::Entity>> TopLevel(const EditContext &ctx, std::span<cons
     if (!world.IsValid(entity)) {
       return std::unexpected(Invalid("the entity does not exist"));
     }
-    if (set.insert(Key(entity)).second) {
+    if (set.insert(EntityKey(entity)).second) {
       given.push_back(entity);
     }
   }
@@ -246,10 +237,10 @@ Result<std::vector<ecs::Entity>> TopLevel(const EditContext &ctx, std::span<cons
   std::vector<ecs::Entity> top;
   for (const ecs::Entity entity : given) {
     ecs::Entity above = ParentOf(world, entity);
-    while (world.IsValid(above) && !set.contains(Key(above))) {
+    while (above.IsValid() && !set.contains(EntityKey(above))) {
       above = ParentOf(world, above);
     }
-    if (!world.IsValid(above)) {
+    if (!above.IsValid()) {
       top.push_back(entity);
     }
   }
@@ -302,7 +293,7 @@ Result<Snapshot> Capture(const EditContext &ctx, std::span<const ecs::Entity> to
   std::ranges::reverse(entities);
   EntitySet set;
   for (const ecs::Entity entity : entities) {
-    set.insert(Key(entity));
+    set.insert(EntityKey(entity));
   }
 
   Snapshot snapshot;
@@ -327,7 +318,7 @@ Result<Snapshot> Capture(const EditContext &ctx, std::span<const ecs::Entity> to
     EntitySet listed;
     for (const ecs::Entity entity : top) {
       const ecs::Entity parent = ParentOf(world, entity);
-      if (world.IsValid(parent) && listed.insert(Key(parent)).second) {
+      if (parent.IsValid() && listed.insert(EntityKey(parent)).second) {
         snapshot.outer.push_back(ListChildren(ctx, parent, ChildrenOf(world, parent), snapshot));
       }
     }

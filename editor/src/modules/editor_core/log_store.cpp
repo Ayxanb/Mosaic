@@ -2,21 +2,9 @@
 
 namespace mosaic::editor {
 
-LogStore::~LogStore() { Detach(); }
+LogStore::~LogStore() { logging::RemoveSink(this); }
 
-void LogStore::Attach() {
-  if (!attached_) {
-    logging::AddSink(this);
-    attached_ = true;
-  }
-}
-
-void LogStore::Detach() {
-  if (attached_) {
-    logging::RemoveSink(this);
-    attached_ = false;
-  }
-}
+void LogStore::Attach() { logging::AddSink(this); }
 
 void LogStore::Write(logging::Priority priority, std::string_view formatted_line) {
   while (!formatted_line.empty() &&
@@ -30,7 +18,6 @@ void LogStore::Write(logging::Priority priority, std::string_view formatted_line
     }
     entries_.push_back(
         {.seq = ++next_seq_, .priority = priority, .text = std::string(formatted_line)});
-    size_.store(entries_.size(), std::memory_order_relaxed);
   }
   if (priority == logging::Priority::Warning) {
     warn_count_.fetch_add(1u, std::memory_order_relaxed);
@@ -44,7 +31,6 @@ void LogStore::Clear() {
   {
     const std::scoped_lock lock(mutex_);
     entries_.clear();
-    size_.store(0u, std::memory_order_relaxed);
   }
   warn_count_.store(0u, std::memory_order_relaxed);
   error_count_.store(0u, std::memory_order_relaxed);

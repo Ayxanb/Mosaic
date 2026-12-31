@@ -15,6 +15,7 @@
 
 #include "modules/editor_core/disk_version.hpp"
 #include "modules/editor_core/entity_snapshot.hpp"
+#include "modules/editor_core/util.hpp"
 
 namespace mosaic::editor {
 
@@ -53,7 +54,7 @@ void CatchUp(ecs::World &world, const ecs::World &other) {
 [[nodiscard]] std::vector<ecs::Entity> RootsOf(const ecs::World &world) {
   std::vector<ecs::Entity> roots;
   for (const ecs::Entity entity : world.Entities()) {
-    if (!detail::ParentOf(world, entity).IsValid()) {
+    if (!ParentOf(world, entity).IsValid()) {
       roots.push_back(entity);
     }
   }
@@ -145,8 +146,6 @@ VoidResult SceneDocument::RestoreCopy(std::string_view file, std::string_view pa
   undo_.MarkUnsaved();
   return {};
 }
-
-bool SceneDocument::IsOutdated() const { return !path_.empty() && HashFile(path_) != on_disk_; }
 
 VoidResult SceneDocument::BeginPlay(std::function<void()> on_end) {
   if (edited_) {

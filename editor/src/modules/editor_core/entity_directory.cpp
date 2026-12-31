@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "modules/editor_core/util.hpp"
+
 namespace mosaic::editor {
 
 namespace {
@@ -14,19 +16,15 @@ namespace {
 
 } // namespace
 
-u64 EntityDirectory::Key(ecs::Entity entity) noexcept {
-  return (static_cast<u64>(entity.index) << 32u) | entity.version;
-}
-
 EditId EntityDirectory::IdOf(ecs::Entity entity) {
   if (!entity.IsValid()) {
     return EditId::None;
   }
-  if (const auto it = to_id_.find(Key(entity)); it != to_id_.end()) {
+  if (const auto it = to_id_.find(EntityKey(entity)); it != to_id_.end()) {
     return it->second;
   }
   const EditId id{next_++};
-  to_id_.emplace(Key(entity), id);
+  to_id_.emplace(EntityKey(entity), id);
   to_entity_.emplace(id, entity);
   return id;
 }
@@ -41,18 +39,18 @@ void EntityDirectory::Bind(EditId id, ecs::Entity entity) {
     return;
   }
   Unbind(id);
-  if (const auto it = to_id_.find(Key(entity)); it != to_id_.end()) {
+  if (const auto it = to_id_.find(EntityKey(entity)); it != to_id_.end()) {
     to_entity_.erase(it->second);
     to_id_.erase(it);
   }
   to_entity_.emplace(id, entity);
-  to_id_.emplace(Key(entity), id);
+  to_id_.emplace(EntityKey(entity), id);
   next_ = std::max(next_, static_cast<u64>(id) + 1u);
 }
 
 void EntityDirectory::Unbind(EditId id) noexcept {
   if (const auto it = to_entity_.find(id); it != to_entity_.end()) {
-    to_id_.erase(Key(it->second));
+    to_id_.erase(EntityKey(it->second));
     to_entity_.erase(it);
   }
 }

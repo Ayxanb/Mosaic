@@ -21,6 +21,7 @@ editor_add_library(core
     undo_stack.cpp
     unsaved_changes.cpp
   HEADERS
+    ascii.hpp
     asset_drag.hpp
     asset_hooks.hpp
     asset_list.hpp

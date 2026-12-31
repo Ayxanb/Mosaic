@@ -767,13 +767,13 @@ TEST_CASE("the panel with the focus takes over commands") {
                                              }}};
   Require(commands.Run(app, "edit.undo"));
   CHECK(ran == "scene");
-  commands.SetFocused(focused);
+  commands.SetFocused(&focused, focused);
   Require(commands.Run(app, "edit.undo"));
   CHECK(ran == "graph");
   can = false;
   CHECK_FALSE(commands.IsEnabled(app, "edit.undo"));
   CHECK_FALSE(commands.Run(app, "edit.undo"));
-  commands.SetFocused({});
+  commands.ClearFocused(&focused);
   Require(commands.Run(app, "edit.undo"));
   CHECK(ran == "scene");
 }

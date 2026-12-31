@@ -424,7 +424,7 @@ void CodeTools::DrawAssetDirsTab() {
   }
   ImGui::SameLine();
   if (ImGui::Button("Create Folders")) {
-    if (const VoidResult made = EnsureAssetDirectories(project); !made) {
+    if (const VoidResult made = CreateAssetDirectories(project.Root(), project.Config()); !made) {
       dir_error_ = made.error().message;
     } else {
       dir_error_.clear();

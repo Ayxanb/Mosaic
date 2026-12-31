@@ -60,8 +60,6 @@ public:
   [[nodiscard]] VoidResult WriteCopy(std::string_view file) const;
   /// Opens such a copy as the unsaved state of the scene at `path`, which may be empty.
   [[nodiscard]] VoidResult RestoreCopy(std::string_view file, std::string_view path);
-  /// Whether the file has other contents than when it was opened or saved. Reads it.
-  [[nodiscard]] bool IsOutdated() const;
   /// Changes when New or Open replaces the world.
   [[nodiscard]] u64 Generation() const noexcept { return generation_; }
 
