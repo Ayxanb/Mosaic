@@ -10,7 +10,7 @@ if(TARGET vendor::assimp)
   return()
 endif()
 
-set(MOSAIC_ASSIMP_VERSION "6.0.5")
+set(MOSAIC_ASSIMP_VERSION "6.0.6")
 include(FetchContent)
 if(NOT FETCHCONTENT_BASE_DIR)
   set(FETCHCONTENT_BASE_DIR "${CMAKE_BINARY_DIR}/_deps" CACHE PATH "FetchContent cache directory")
@@ -34,7 +34,7 @@ message(STATUS "Assimp (${MOSAIC_ASSIMP_VERSION}): configuring static library vi
 FetchContent_Declare(
   assimp
   URL            "https://github.com/assimp/assimp/archive/refs/tags/v${MOSAIC_ASSIMP_VERSION}.tar.gz"
-  URL_HASH       SHA256=edf3749559c2b7d1f758ffb66fc5bec62186221e623b7f2e8969f17ee46ecb6f
+  URL_HASH       SHA256=5f7ed412b76575621df0525a762b31da5874afff352b3a890c6308db4ac7204c
 )
 # Assimp assumes a pre-set ZLIB_FOUND denotes two bundled build targets.
 if(NOT TARGET zlibstatic)

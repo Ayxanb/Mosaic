@@ -462,6 +462,12 @@ TEST_SUITE("LoadersAndCook") {
     WriteLe32At(dds_bad_mips, 28u, 20u);
     CHECK_FALSE(mosaic::assets::DecodeDdsFromMemory(dds_bad_mips).has_value());
 
+    /* A cubemap whose faces are not square. */
+    auto dds_cube = MakeSyntheticDdsFourCc(MakeFourCc('D', 'X', 'T', '1'), 8u, 4u,
+                                           {std::vector<u8>(6u * 16u, 0u)});
+    WriteLe32At(dds_cube, 112u, 0xFE00u);
+    CHECK_FALSE(mosaic::assets::DecodeDdsFromMemory(dds_cube).has_value());
+
     /* Unsupported DXGI format. */
     const auto dds_bad_dxgi = MakeSyntheticDdsDx10(999u, 4u, 4u, 1u, 1u, std::vector<u8>(16u, 0u));
     const auto err_dxgi = mosaic::assets::DecodeDdsFromMemory(dds_bad_dxgi);
@@ -496,6 +502,19 @@ TEST_SUITE("LoadersAndCook") {
 
     CHECK_FALSE(mosaic::assets::DecodeTextureFromMemory(std::span<const u8>{}).has_value());
     CHECK_FALSE(mosaic::assets::DecodeTextureFromMemory(kInvalidBytes).has_value());
+  }
+
+  TEST_CASE("DecodeImageFromMemory accepts a PNG whose data starts with an empty chunk") {
+    constexpr std::array<u8, 12> kEmptyIdat = {0u,  0u,  0u,    0u,    'I',   'D',
+                                               'A', 'T', 0x35u, 0xAFu, 0x06u, 0x1Eu};
+    constexpr size_t kAfterHeader = 8u + 25u;
+    std::vector<u8> png(kValidPng2x2.begin(), kValidPng2x2.end());
+    png.insert(png.begin() + kAfterHeader, kEmptyIdat.begin(), kEmptyIdat.end());
+    const auto plain = mosaic::assets::DecodeImageFromMemory(kValidPng2x2, false);
+    const auto split = mosaic::assets::DecodeImageFromMemory(png, false);
+    REQUIRE(plain.has_value());
+    REQUIRE(split.has_value());
+    CHECK(split->pixels == plain->pixels);
   }
 
   TEST_CASE("DecodeImageFromMemory rejects empty and corrupt byte buffers") {

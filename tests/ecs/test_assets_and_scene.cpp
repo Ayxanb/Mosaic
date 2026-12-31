@@ -746,6 +746,73 @@ TEST_SUITE("AssetsAndScene") {
     CHECK(world2.Get<VitalityComponent>(reloaded->entities[1]).health == 100);
   }
 
+  TEST_CASE("InstantiateScene links a deep hierarchy and checks every link before the first") {
+    const mosaic::serialize::TypeRegistry registry;
+    constexpr u32 kDepth = 50'000u;
+    std::string chain = R"({"entities":[{"name":"root"})";
+    for (u32 i = 1u; i < kDepth; ++i)
+      chain += R"(,{"parent":)" + std::to_string(i - 1u) + "}";
+
+    mosaic::ecs::World world;
+    const auto deep = mosaic::scene::InstantiateSceneFromJsonText(world, chain + "]}", registry);
+    REQUIRE(deep.has_value());
+    CHECK(world.Get<mosaic::ecs::HierarchyComponent>(deep->entities.back()).parent ==
+          deep->entities[kDepth - 2u]);
+
+    mosaic::ecs::World untouched;
+    CHECK_FALSE(mosaic::scene::InstantiateSceneFromJsonText(
+                    untouched, chain + R"(,{"parent":"nobody"}]})", registry)
+                    .has_value());
+    CHECK(untouched.EntityCount() == 0u);
+    for (const std::string_view cycle :
+         {R"({"entities":[{"parent":0}]})",
+          R"({"entities":[{"parent":2},{"parent":0},{"parent":1}]})",
+          R"({"entities":[{"parent":1},{"parent":2},{"parent":1}]})"}) {
+      CAPTURE(cycle);
+      const auto rejected = mosaic::scene::InstantiateSceneFromJsonText(untouched, cycle, registry);
+      REQUIRE_FALSE(rejected.has_value());
+      CHECK(rejected.error().message.find("cycle") != std::string::npos);
+      CHECK(untouched.EntityCount() == 0u);
+    }
+
+    /* Siblings stay in the order that linking them one by one gives: the last one first. */
+    const auto family = mosaic::scene::InstantiateSceneFromJsonText(
+        untouched, R"({"entities":[{"name":"p"},{"parent":"p"},{"parent":"p"}]})", registry);
+    REQUIRE(family.has_value());
+    const auto &parent = untouched.Get<mosaic::ecs::HierarchyComponent>(family->entities[0]);
+    CHECK(parent.first_child == family->entities[2]);
+  }
+
+  TEST_CASE("ResolvePatchedJson $remove compares values and handles long lists") {
+    ScopedTempDir tmp("remove");
+    const fs::path base = tmp.Path() / "base";
+    const fs::path mod = tmp.Path() / "mod";
+    fs::create_directories(base);
+    fs::create_directories(mod);
+    const auto write = [](const fs::path &p, std::string_view text) {
+      std::ofstream(p, std::ios::binary) << text;
+    };
+    write(base / "a.json", R"({"v":[1,2.0,-3,"1",{"k":[1,true]},null,[],1]})");
+    write(mod / "a.json", R"({"v":{"$remove":[1.0,2,{"k":[1.0,true]},[]]}})");
+    std::string list = "0", removed = "1";
+    for (u32 i = 1u; i < 50'000u; ++i) {
+      list += "," + std::to_string(i);
+      removed += "," + std::to_string(i + 1u);
+    }
+    write(base / "long.json", R"({"v":[)" + list + "]}");
+    write(mod / "long.json", R"({"v":{"$remove":[)" + removed + "]}}");
+
+    mosaic::Assets assets;
+    REQUIRE(assets.MountDirectory("base", base.string(), 0).has_value());
+    REQUIRE(assets.MountDirectory("mod", mod.string(), 10).has_value());
+    const auto small = assets.ResolvePatchedJson("a.json");
+    REQUIRE(small.has_value());
+    CHECK(small->value.Dump() == R"({"v":[-3,"1",null]})");
+    const auto large = assets.ResolvePatchedJson("long.json");
+    REQUIRE(large.has_value());
+    CHECK(large->value.Dump() == R"({"v":[0]})");
+  }
+
   TEST_CASE("ResolvePatchedJson enforces mixin node budget and preserves overlay directives") {
     ScopedTempDir tmp("mixin_safety");
     const fs::path base = tmp.Path() / "base";
@@ -780,6 +847,17 @@ TEST_SUITE("AssetsAndScene") {
 
     const auto boom = assets.ResolvePatchedJson("l14.json", 64u);
     CHECK_FALSE(boom.has_value());
+
+    /* Few nodes can still hold many bytes, and each mixin that is named again is a copy. */
+    write(base / "big.json", R"({"text": ")" + std::string(4u * 1024u * 1024u, 'x') + "\"}");
+    std::string many = R"({"$mixins": ["big.json")";
+    for (int i = 1; i < 200; ++i)
+      many += R"(, "big.json")";
+    write(base / "many.json", many + "]}");
+    CHECK(assets.ResolvePatchedJson("big.json").has_value());
+    const auto heavy = assets.ResolvePatchedJson("many.json");
+    REQUIRE_FALSE(heavy.has_value());
+    CHECK(heavy.error().message.find("budget") != std::string::npos);
 
     /* A mixin named deeper in a patch leaves the directives beside it intact. */
     const auto nested = assets.ResolvePatchedJson("nested.json");

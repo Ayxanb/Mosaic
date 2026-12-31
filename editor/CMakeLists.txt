@@ -25,6 +25,16 @@ foreach(_lang IN ITEMS C CXX)
 endforeach()
 list(APPEND EDITOR_TOOLCHAIN_DEFINITIONS "EDITOR_BUILD_TYPE=\"${CMAKE_BUILD_TYPE}\"")
 
+option(EDITOR_BUILD_LIBFUZZERS
+  "Build the libFuzzer harnesses, and everything with ASan and UBSan. Needs Clang and an SDK from a sanitizer preset"
+  OFF)
+if(EDITOR_BUILD_LIBFUZZERS)
+  add_compile_options(-fsanitize=address,fuzzer-no-link -fno-omit-frame-pointer)
+  add_link_options(-fsanitize=address,undefined)
+  target_compile_options(editor_build_flags INTERFACE
+    -fsanitize=undefined -fno-sanitize-recover=all)
+endif()
+
 add_subdirectory(vendor)
 add_subdirectory(assets/shaders_slang)
 

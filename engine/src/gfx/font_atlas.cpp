@@ -7,31 +7,10 @@
 #include <limits>
 #include <utility>
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wconversion"
-#pragma clang diagnostic ignored "-Wsign-conversion"
-#pragma clang diagnostic ignored "-Wunused-function"
-#pragma clang diagnostic ignored "-Wdouble-promotion"
-#elif defined(__GNUC__)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wconversion"
-#pragma GCC diagnostic ignored "-Wsign-conversion"
-#pragma GCC diagnostic ignored "-Wunused-function"
-#endif
-
-#define STBTT_STATIC
-#define STB_TRUETYPE_IMPLEMENTATION
-#include <imstb_truetype.h>
-
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#elif defined(__GNUC__)
-#pragma GCC diagnostic pop
-#endif
-
 #include <mosaic/gfx/staging_uploader.hpp>
 #include <mosaic/rhi/rhi_device.hpp>
+
+#include "checked_truetype.hpp"
 
 namespace mosaic::gfx {
 
@@ -190,6 +169,22 @@ constexpr u32 kFallbackGlyphH = 7u;
   return cfg;
 }
 
+/* Whether a glyph can go on a page at all, before anything is allocated for it. */
+[[nodiscard]] bool FitsPage(const truetype::GlyphExtent &glyph, const FontAtlasConfig &cfg) {
+  if (glyph.width == 0)
+    return true;
+  const bool is_sdf = cfg.mode == FontRenderMode::Sdf;
+  const i64 field = is_sdf ? 2 * static_cast<i64>(cfg.sdf_padding) : 0;
+  const i64 width = glyph.width + field;
+  const i64 height = glyph.height + field;
+  const i64 border = 2 * static_cast<i64>(cfg.glyph_padding);
+  if (width + border > cfg.page_width || height + border > cfg.page_height)
+    return false;
+  /* The distance field measures every pixel against every point, at up to 25 ns each. */
+  constexpr i64 kMaxSdfWork = i64{1} << 26;
+  return !is_sdf || width * height <= kMaxSdfWork / std::max(1u, glyph.cost);
+}
+
 [[nodiscard]] u32 QuantizePhysicalSize(f32 pixel_size, f32 dpi_scale) noexcept {
   const f32 phys = std::max(1.0f, pixel_size) * std::max(0.25f, dpi_scale);
   return std::max(1u, static_cast<u32>(std::lround(phys * 4.0f)));
@@ -313,16 +308,18 @@ Result<FontAtlas> FontAtlas::CreateFromTtfMemory(std::span<const u8> ttf_bytes,
     return std::unexpected(
         Error{ErrorCategory::InvalidArgument, "FontAtlas::CreateFromTtfMemory: empty font data"});
   }
+  if (ttf_bytes.size() > truetype::kMaxFontBytes) {
+    return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                 "FontAtlas::CreateFromTtfMemory: font exceeds the size limit"});
+  }
   FontAtlas atlas;
   atlas.config_ = SanitizeConfig(cfg);
+  atlas.ttf_storage_.reserve(ttf_bytes.size() + truetype::kPaddingBytes);
   atlas.ttf_storage_.assign(ttf_bytes.begin(), ttf_bytes.end());
+  atlas.ttf_storage_.resize(ttf_bytes.size() + truetype::kPaddingBytes, 0u);
   atlas.ttf_info_blob_.resize(sizeof(stbtt_fontinfo), 0u);
   auto *info = reinterpret_cast<stbtt_fontinfo *>(atlas.ttf_info_blob_.data());
-  const int offset = stbtt_GetFontOffsetForIndex(atlas.ttf_storage_.data(), 0);
-  if (offset < 0 || stbtt_InitFont(info, atlas.ttf_storage_.data(), offset) == 0) {
-    return std::unexpected(Error{ErrorCategory::ParseFailure,
-                                 "FontAtlas::CreateFromTtfMemory: invalid TrueType data"});
-  }
+  MOSAIC_TRY(truetype::InitFont(*info, atlas.ttf_storage_));
   stbtt_GetFontVMetrics(info, &atlas.ttf_ascent_, &atlas.ttf_descent_, &atlas.ttf_line_gap_);
   atlas.has_ttf_ = true;
   return atlas;
@@ -439,8 +436,8 @@ f32 FontAtlas::Kerning(u32 cp_left, u32 cp_right, f32 pixel_size, f32 dpi_scale)
   const auto *info = reinterpret_cast<const stbtt_fontinfo *>(ttf_info_blob_.data());
   const f32 eff_dpi = std::max(0.25f, dpi_scale);
   const f32 scale = stbtt_ScaleForPixelHeight(info, std::max(1.0f, pixel_size) * eff_dpi) / eff_dpi;
-  const int kern =
-      stbtt_GetCodepointKernAdvance(info, static_cast<int>(cp_left), static_cast<int>(cp_right));
+  const int kern = stbtt_GetGlyphKernAdvance(info, truetype::FindGlyph(*info, cp_left),
+                                             truetype::FindGlyph(*info, cp_right));
   return static_cast<f32>(kern) * scale;
 }
 
@@ -512,23 +509,31 @@ const GlyphEntry *FontAtlas::ResolveGlyph(u32 codepoint, f32 pixel_size, f32 dpi
   if (has_ttf_ && ttf_info_blob_.size() == sizeof(stbtt_fontinfo)) {
     const auto *info = reinterpret_cast<const stbtt_fontinfo *>(ttf_info_blob_.data());
     const f32 scale = stbtt_ScaleForPixelHeight(info, physical_px);
+    const int glyph = truetype::FindGlyph(*info, codepoint);
     int advance_w = 0;
     int lsb = 0;
-    stbtt_GetCodepointHMetrics(info, static_cast<int>(codepoint), &advance_w, &lsb);
+    stbtt_GetGlyphHMetrics(info, glyph, &advance_w, &lsb);
     entry.advance = (static_cast<f32>(advance_w) * scale) / eff_dpi;
+
+    const auto extent =
+        truetype::CheckGlyph(*info, ttf_storage_.size() - truetype::kPaddingBytes, glyph, scale);
+    const bool is_sdf = config_.mode == FontRenderMode::Sdf;
+    if (!extent || !FitsPage(*extent, config_)) {
+      return nullptr;
+    }
+    const bool drawn = extent->width > 0;
 
     int w = 0;
     int h = 0;
     int xoff = 0;
     int yoff = 0;
     unsigned char *raw = nullptr;
-    if (config_.mode == FontRenderMode::Sdf) {
-      raw = stbtt_GetCodepointSDF(info, scale, static_cast<int>(codepoint),
-                                  static_cast<int>(config_.sdf_padding), config_.sdf_onedge_value,
-                                  config_.sdf_pixel_dist_scale, &w, &h, &xoff, &yoff);
-    } else {
-      raw = stbtt_GetCodepointBitmap(info, 0.0f, scale, static_cast<int>(codepoint), &w, &h, &xoff,
-                                     &yoff);
+    if (drawn && is_sdf) {
+      raw = stbtt_GetGlyphSDF(info, scale, glyph, static_cast<int>(config_.sdf_padding),
+                              config_.sdf_onedge_value, config_.sdf_pixel_dist_scale, &w, &h, &xoff,
+                              &yoff);
+    } else if (drawn) {
+      raw = stbtt_GetGlyphBitmap(info, 0.0f, scale, glyph, &w, &h, &xoff, &yoff);
     }
     if (raw != nullptr && w > 0 && h > 0) {
       bmp_w = static_cast<u32>(w);
@@ -541,7 +546,7 @@ const GlyphEntry *FontAtlas::ResolveGlyph(u32 codepoint, f32 pixel_size, f32 dpi
       entry.has_bitmap = true;
     }
     if (raw != nullptr) {
-      if (config_.mode == FontRenderMode::Sdf) {
+      if (is_sdf) {
         stbtt_FreeSDF(raw, nullptr);
       } else {
         stbtt_FreeBitmap(raw, nullptr);

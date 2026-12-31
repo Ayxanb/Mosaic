@@ -100,3 +100,27 @@ TEST_CASE("Relations: CommandBuffer deferred AddRelation/RemoveRelation and "
   CHECK_FALSE(world.HasRelation<ecs::ChildOf>(a, b));
   CHECK(cloned.HasRelation<ecs::ChildOf>(a, b));
 }
+
+TEST_CASE("Relations: a busy entity keeps its edges in order when another is destroyed") {
+  ecs::World world;
+  const Entity hub = world.Create();
+  std::vector<Entity> leaves;
+  for (u32 i = 0u; i < 20'000u; ++i) {
+    leaves.push_back(world.Create());
+    world.AddRelation<Targeting>(leaves.back(), hub);
+    world.AddRelation<Targeting>(hub, leaves.back());
+  }
+  world.AddRelation<Targeting>(leaves[7], hub); /* already there */
+  CHECK(std::ranges::equal(world.Sources<Targeting>(hub), leaves));
+  CHECK(std::ranges::equal(world.Targets<Targeting>(hub), leaves));
+
+  world.Destroy(leaves[3]);
+  leaves.erase(leaves.begin() + 3);
+  CHECK(std::ranges::equal(world.Sources<Targeting>(hub), leaves));
+  CHECK(std::ranges::equal(world.Targets<Targeting>(hub), leaves));
+
+  world.RemoveRelation<Targeting>(leaves[1], hub);
+  CHECK(world.HasRelation<Targeting>(hub, leaves[1]));
+  CHECK_FALSE(world.HasRelation<Targeting>(leaves[1], hub));
+  CHECK(world.Sources<Targeting>(hub).size() == leaves.size() - 1u);
+}

@@ -8,11 +8,17 @@
 #include <glm/gtc/quaternion.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <memory_resource>
 
 namespace mosaic::animation {
 
 namespace {
+
+/* The count comes from a file, and an unreachable target uses all of them every frame. */
+constexpr u32 kMaxFabrikIterations = 256u;
 
 /* Advance a normalized phase by `adv`, wrapping into [0,1) when looping or
  * clamping. */
@@ -546,7 +552,7 @@ void EvalIK(const GraphNode &n, AnimGraphContext &ctx, u32 self, const assets::S
       cfg.chain_joints.push_back(j);
     }
     cfg.target_world = ctx.GetVec3(n.target_var);
-    cfg.max_iterations = n.fabrik_iterations;
+    cfg.max_iterations = std::min(n.fabrik_iterations, kMaxFabrikIterations);
     cfg.tolerance = n.fabrik_tolerance;
     cfg.weight = w;
     (void)SolveFABRIK(skel, dst, glm::mat4(1.0f), cfg, &ctx.ik_workspace);
@@ -644,27 +650,38 @@ void Evaluate(const AnimGraphDef &def, AnimGraphContext &ctx, const assets::Skel
   std::vector<u8> &active = ctx.active_scratch;
   active.assign(def.nodes.size(), 0);
   {
-    /* Self-recursive lambda (no std::function - that heap-allocates per frame).
-     */
-    auto mark = [&](auto &&self, u32 idx) -> void {
-      if (idx >= def.nodes.size() || active[idx])
-        return;
+    /* Depth first in input order, because a state machine consumes the triggers that later ones
+       test. The stack is explicit, as the length of an input chain comes from a file; the buffer
+       spares ordinary graphs a heap allocation per frame. */
+    std::array<std::byte, 2048> buffer;
+    std::pmr::monotonic_buffer_resource memory(buffer.data(), buffer.size());
+    std::pmr::vector<u32> pending(&memory);
+    pending.reserve(buffer.size() / sizeof(u32) / 2u);
+    const auto visit = [&](u32 idx) {
+      if (idx < def.nodes.size() && !active[idx])
+        pending.push_back(idx);
+    };
+    visit(def.result_index);
+    while (!pending.empty()) {
+      const u32 idx = pending.back();
+      pending.pop_back();
+      if (active[idx])
+        continue;
       active[idx] = 1;
       const GraphNode &node = def.nodes[idx];
-      if (node.kind == NodeKind::StateMachine) {
-        UpdateSMControl(node, ctx, idx, dt, def, clips, clip_map);
-        if (const SmRuntime *sm = ctx.TrySmRuntime(idx)) {
-          self(self, SmContent(node, sm->current));
-          if (sm->transition_dur > 0.0f && sm->mode == TransitionMode::CrossFade &&
-              sm->prev != U32_MAX)
-            self(self, SmContent(node, sm->prev));
-        }
-      } else {
-        for (u32 c : node.inputs)
-          self(self, c);
+      if (node.kind != NodeKind::StateMachine) {
+        for (u64 i = node.inputs.size(); i-- > 0;)
+          visit(node.inputs[i]);
+        continue;
       }
-    };
-    mark(mark, def.result_index);
+      UpdateSMControl(node, ctx, idx, dt, def, clips, clip_map);
+      if (const SmRuntime *sm = ctx.TrySmRuntime(idx)) {
+        if (sm->transition_dur > 0.0f && sm->mode == TransitionMode::CrossFade &&
+            sm->prev != U32_MAX)
+          visit(SmContent(node, sm->prev));
+        visit(SmContent(node, sm->current)); /* on top, so it goes first */
+      }
+    }
   }
 
   for (u32 i = 0; i < def.nodes.size(); ++i) {

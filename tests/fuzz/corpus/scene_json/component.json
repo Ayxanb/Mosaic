@@ -1,0 +1,1 @@
+{"schema_version":1,"entities":[{"name":"a","components":{"fuzz.unit":{"version":1,"data":{"label":"scout","counts":[1,2,3],"tags":["x","y"],"target":"b","stance":"Guard","alive":false,"level":-4,"health":0.5,"home":[1,2,3],"facing":[1,0,0,0]}}},"relations":{"fuzz.follows":["b",1]}},{"name":"b","parent":0}]}

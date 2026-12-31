@@ -6,8 +6,10 @@
 #include <string_view>
 #include <vector>
 
+#include <mosaic/assets/assets.hpp>
 #include <mosaic/assets/mesh_loader.hpp>
 
+#include "fuzz_mem_zip.hpp"
 #include "fuzz_mutator.hpp"
 
 namespace {
@@ -29,6 +31,16 @@ const mosaic::assets::SkeletonAsset &TargetSkeleton() {
 void FuzzGltfBytes(std::span<const std::uint8_t> bytes) {
   (void)mosaic::assets::LoadMeshFromMemory(bytes, "gltf");
   (void)mosaic::assets::LoadAnimationClipsFromMemory(bytes, TargetSkeleton());
+
+  /* Only a mounted file may name others: "mesh.bin" exists, and so does the file itself. */
+  if (bytes.empty() || bytes.size() > 64u * 1024u)
+    return;
+  static constexpr std::array<std::uint8_t, 256> kExternal{};
+  const std::array<mosaic::fuzz::MemZipEntry, 2> entries{
+      {{"m/mesh.gltf", bytes}, {"m/mesh.bin", kExternal}}};
+  mosaic::Assets assets;
+  if (assets.MountZipMemory("fuzz", mosaic::fuzz::MakeStoredZip(entries), 0))
+    (void)mosaic::assets::LoadMesh(assets, "m/mesh.gltf");
 }
 
 #if !defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
@@ -56,6 +68,14 @@ constexpr std::string_view kSkinnedTriangle =
     R"({"bufferView":4,"componentType":5126,"count":1,"type":"MAT4"},)"
     R"({"bufferView":5,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},)"
     R"({"bufferView":6,"componentType":5126,"count":2,"type":"VEC3"}]})";
+
+constexpr std::string_view kExternalTriangle =
+    R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
+    R"("meshes":[{"primitives":[{"attributes":{"POSITION":0},"material":0}]}],)"
+    R"("materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],)"
+    R"("textures":[{"source":0}],"images":[{"uri":"tex/a%20b.png"}],)"
+    R"("buffers":[{"byteLength":36,"uri":"mesh.bin"}],"bufferViews":[{"buffer":0,"byteLength":36}],)"
+    R"("accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[0,0,0]}]})";
 
 /* A triangle whose positions live in the binary chunk. */
 constexpr std::string_view kGlbJson =
@@ -105,7 +125,8 @@ void RunSmokeCorpusOnce() {
   const std::vector<std::uint8_t> glb = MakeGlb(kGlbJson, positions);
   const std::vector<std::uint8_t> skinned_glb = MakeGlb(kSkinnedTriangle, {});
 
-  const std::array<std::span<const std::uint8_t>, 1> text_seeds{AsBytes(kSkinnedTriangle)};
+  const std::array<std::span<const std::uint8_t>, 2> text_seeds{AsBytes(kSkinnedTriangle),
+                                                                AsBytes(kExternalTriangle)};
   mosaic::fuzz::RunMutatedCorpus(0x474C54464A534F4Eull, text_seeds, 1u, 400u, FuzzGltfBytes);
   /* The magic and version stay intact so that mutations reach the chunk parser. */
   const std::array<std::span<const std::uint8_t>, 2> binary_seeds{glb, skinned_glb};

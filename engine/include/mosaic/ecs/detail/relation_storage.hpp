@@ -7,6 +7,7 @@
 // outgoing and incoming edges whenever an entity is destroyed.
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 #include <vector>
 
@@ -41,7 +42,7 @@ public:
       ScrubIncomingSlot(t, in_slot);
     in_slot.owner = target;
 
-    if (std::find(out_slot.peers.begin(), out_slot.peers.end(), target) != out_slot.peers.end())
+    if (Linked(out_slot, in_slot))
       return;
     out_slot.peers.push_back(target);
     in_slot.peers.push_back(source);
@@ -86,12 +87,11 @@ public:
     if (rel >= tables_.size())
       return false;
     const RelationTable &t = tables_[rel];
-    if (source.index >= t.outgoing.size())
+    if (source.index >= t.outgoing.size() || target.index >= t.incoming.size())
       return false;
     const Slot &out_slot = t.outgoing[source.index];
-    if (out_slot.owner != source)
-      return false;
-    return std::find(out_slot.peers.begin(), out_slot.peers.end(), target) != out_slot.peers.end();
+    const Slot &in_slot = t.incoming[target.index];
+    return out_slot.owner == source && in_slot.owner == target && Linked(out_slot, in_slot);
   }
 
   [[nodiscard]] std::span<const Entity> Targets(RelationId rel, Entity source) const noexcept {
@@ -148,12 +148,27 @@ private:
     std::vector<Slot> incoming;
   };
 
+  // Searches the shorter list, so that adding the edges of one busy entity stays linear.
+  [[nodiscard]] static bool Linked(const Slot &out_slot, const Slot &in_slot) noexcept {
+    const bool by_source = out_slot.peers.size() <= in_slot.peers.size();
+    const std::vector<Entity> &peers = by_source ? out_slot.peers : in_slot.peers;
+    const Entity wanted = by_source ? in_slot.owner : out_slot.owner;
+    return std::find(peers.begin(), peers.end(), wanted) != peers.end();
+  }
+
+  // From the back: a rollback destroys the newest entities first.
+  static void ErasePeer(std::vector<Entity> &peers, Entity peer) noexcept {
+    const auto it = std::find(peers.rbegin(), peers.rend(), peer);
+    if (it != peers.rend())
+      peers.erase(std::next(it).base());
+  }
+
   static void ScrubOutgoingSlot(RelationTable &t, Slot &out_slot) noexcept {
     const Entity owner = out_slot.owner;
     for (const Entity target : out_slot.peers) {
       if (target.index < t.incoming.size() && t.incoming[target.index].owner == target) {
         auto &ins = t.incoming[target.index].peers;
-        std::erase(ins, owner);
+        ErasePeer(ins, owner);
         if (ins.empty())
           t.incoming[target.index].owner = InvalidEntity;
       }
@@ -169,7 +184,7 @@ private:
     for (const Entity source : in_slot.peers) {
       if (source.index < t.outgoing.size() && t.outgoing[source.index].owner == source) {
         auto &outs = t.outgoing[source.index].peers;
-        std::erase(outs, owner);
+        ErasePeer(outs, owner);
         if (outs.empty())
           t.outgoing[source.index].owner = InvalidEntity;
       }

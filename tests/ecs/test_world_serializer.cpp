@@ -39,6 +39,10 @@ struct BossMarkerTag {
   static constexpr mosaic::ecs::StorageMode kStorageMode = mosaic::ecs::StorageMode::Sparse;
 };
 
+struct LabelComponent {
+  std::string text;
+};
+
 struct TargetingRelation {};
 struct OwnsRelation {};
 
@@ -121,6 +125,10 @@ struct LogCounter final : mosaic::logging::Sink {
 };
 
 } /* namespace */
+
+MOSAIC_REFLECT_BEGIN(LabelComponent)
+MOSAIC_REFLECT_FIELD(text)
+MOSAIC_REFLECT_END()
 
 MOSAIC_REFLECT_BEGIN(SwitchState)
 MOSAIC_REFLECT_FIELD(on)
@@ -443,6 +451,79 @@ TEST_CASE("LoadWorldFromBlob rejects cyclic, contradictory and torn hierarchies"
     src.Get<ecs::HierarchyComponent>(parent).first_child = ecs::InvalidEntity;
     CHECK(rejects(src));
   }
+  {
+    /* Neither the links nor the edges form a cycle on their own. */
+    ecs::World src;
+    const auto a = src.Create();
+    const auto b = src.Create();
+    REQUIRE(world::TrySetParent(src, a, b));
+    src.AddRelation<ecs::ChildOf>(b, a);
+    CHECK(rejects(src));
+  }
+}
+
+TEST_CASE("LoadWorldFromBlob links large hierarchies and rejects them as a whole") {
+  using namespace mosaic;
+  serialize::TypeRegistry types;
+  REQUIRE(types.RegisterRelation<OwnsRelation>("test.rel.owns").has_value());
+  constexpr u32 kCount = 50'000u;
+  ecs::World src;
+  std::vector<ecs::Entity> chain;
+  for (u32 i = 0u; i < kCount; ++i)
+    chain.push_back(src.Create());
+  for (u32 i = 1u; i < kCount; ++i) {
+    src.AddRelation<ecs::ChildOf>(chain[i], chain[i - 1u]);
+    src.AddRelation<OwnsRelation>(chain[i], chain[0]);
+  }
+  std::vector<u8> blob;
+  serialize::SaveWorldToBlob(src, types, blob);
+  ecs::World dst;
+  world::EnsureHierarchyHooks(dst);
+  REQUIRE(serialize::LoadWorldFromBlob(dst, types, blob).has_value());
+  const auto loaded = dst.Entities();
+  REQUIRE(loaded.size() == kCount);
+  u32 roots = 0u;
+  for (const ecs::Entity e : loaded)
+    roots += dst.Get<ecs::HierarchyComponent>(e).parent.IsValid() ? 0u : 1u;
+  CHECK(roots == 1u);
+
+  src.AddRelation<ecs::ChildOf>(chain[0], chain[kCount - 1u]);
+  serialize::SaveWorldToBlob(src, types, blob);
+  ecs::World rejected;
+  world::EnsureHierarchyHooks(rejected);
+  CHECK_FALSE(serialize::LoadWorldFromBlob(rejected, types, blob).has_value());
+  CHECK(rejected.EntityCount() == 0u);
+}
+
+TEST_CASE("LoadWorldFromBlob bounds what records make of one shared string") {
+  using namespace mosaic;
+  serialize::TypeRegistry types;
+  REQUIRE(types.Register<LabelComponent>("test.label", "Label", "Test").has_value());
+  constexpr u32 kRecords = 600u;
+  std::vector<u8> empty;
+  serialize::SaveWorldToBlob(ecs::World{}, types, empty);
+  const size_t after_chunks = empty.size() - 24u;
+  const auto loads = [&](size_t length) {
+    ecs::World src;
+    for (u32 i = 0u; i < kRecords; ++i)
+      src.Add<LabelComponent>(src.Create()).text.assign(i == 0u ? length : 0u, 'a');
+    std::vector<u8> blob;
+    serialize::SaveWorldToBlob(src, types, blob);
+    /* One u32 string offset per record, then an empty array blob and what follows the chunks. */
+    u8 *offsets = blob.data() + blob.size() - after_chunks - 4u - kRecords * 4u;
+    for (u32 i = 1u; i < kRecords; ++i)
+      std::memcpy(offsets + i * 4u, offsets, 4u);
+    const u64 hash = base::Fnv1a64Bytes(blob.data() + 24u, blob.size() - 24u);
+    std::memcpy(blob.data() + 16u, &hash, 8u);
+    ecs::World dst;
+    const bool loaded = serialize::LoadWorldFromBlob(dst, types, blob).has_value();
+    CHECK(dst.EntityCount() == (loaded ? kRecords : 0u));
+    dst.View<const LabelComponent>().Each(
+        [&](ecs::Entity, const LabelComponent &label) { CHECK(label.text.size() == length); });
+    return loaded;
+  };
+  CHECK(loads(1024u));
+  CHECK_FALSE(loads(1024u * 1024u));
 }
 
 TEST_CASE("Blobs with a bool byte above 1 are rejected") {

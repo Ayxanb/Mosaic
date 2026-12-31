@@ -58,7 +58,7 @@ struct CgltfFree {
 /* Parsed document plus the storage its buffers point into. */
 struct Document {
   std::vector<u8> bin;
-  std::vector<std::vector<u8>> external;
+  std::unordered_map<std::string, std::vector<u8>> external; /* by path; a node keeps its bytes */
   std::unique_ptr<cgltf_data, CgltfFree> data;
 };
 
@@ -225,12 +225,16 @@ struct Document {
     if (source.assets == nullptr) {
       return Unsupported("external buffer needs an asset source (use LoadMesh): " + path);
     }
-    MOSAIC_TRY_ASSIGN(std::vector<u8> bytes, source.assets->ReadBytes(path));
-    if (bytes.size() < buffer.size) {
+    /* Read once: any number of buffers may name the file. */
+    auto file = doc.external.find(path);
+    if (file == doc.external.end()) {
+      MOSAIC_TRY_ASSIGN(std::vector<u8> bytes, source.assets->ReadBytes(path));
+      file = doc.external.emplace(path, std::move(bytes)).first;
+    }
+    if (file->second.size() < buffer.size) {
       return Malformed("external buffer is truncated: " + path);
     }
-    doc.external.push_back(std::move(bytes));
-    buffer.data = doc.external.back().data();
+    buffer.data = file->second.data();
     buffer.data_free_method = cgltf_data_free_method_none;
   }
   if (cgltf_load_buffers(&options, &data, nullptr) != cgltf_result_success) {
