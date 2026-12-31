@@ -1,5 +1,6 @@
 #include "node_graph/graph_widgets.hpp"
 
+#include <algorithm>
 #include <cfloat>
 #include <cmath>
 
@@ -36,4 +37,17 @@ bool QuietButton(const char *label, const char *tooltip) {
   return pressed;
 }
 
+bool PickWithKeys(u32 &picked, u32 count) {
+  if (count == 0u) {
+    return false;
+  }
+  picked = std::min(picked, count - 1u);
+  if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+    picked = (picked + 1u) % count;
+  } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+    picked = (picked + count - 1u) % count;
+  }
+  return ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
+         ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false);
+}
 } // namespace mosaic::editor

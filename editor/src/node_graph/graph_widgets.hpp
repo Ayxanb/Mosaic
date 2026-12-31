@@ -17,4 +17,8 @@ void FieldLabel(const char *label);
 /// A button without a background.
 [[nodiscard]] bool QuietButton(const char *label, const char *tooltip = nullptr);
 
+/// Moves `picked` through a list of `count` items with the arrow keys. True when Enter takes it;
+/// it is in the list then.
+[[nodiscard]] bool PickWithKeys(u32 &picked, u32 count);
+
 } // namespace mosaic::editor

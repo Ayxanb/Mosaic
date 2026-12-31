@@ -22,9 +22,6 @@ using animation::TransitionDesc;
 
 namespace {
 
-template <typename T, typename U>
-using SameConst = std::conditional_t<std::is_const_v<T>, const U, U>;
-
 template <typename Asset>
 [[nodiscard]] Asset *GraphAt(Asset &root, const GraphPath &level) noexcept {
   Asset *graph = &root;
@@ -85,7 +82,7 @@ template <typename Items>
 }
 
 template <typename Items>
-[[nodiscard]] std::string FreeName(const Items &items, std::string_view base) {
+[[nodiscard]] std::string FreeNameAmong(const Items &items, std::string_view base) {
   std::string name(base);
   for (u32 number = 2u; HasName(items, name); ++number) {
     name = std::string(base) + std::to_string(number);
@@ -437,10 +434,6 @@ const GraphPlaces *FindPlaces(const GraphPlaces &root, const GraphPath &level) n
 GraphPlaces *FindPlaces(GraphPlaces &root, const GraphPath &level) noexcept {
   return PlacesAt(root, level);
 }
-bool LevelExists(const AnimGraphAsset &root, const GraphPath &level) noexcept {
-  return GraphAt(root, level) != nullptr;
-}
-
 GraphContent MakeEmptyGraph() {
   GraphContent content;
   content.asset.nodes.push_back(GraphNode{.kind = NodeKind::Result});
@@ -530,7 +523,7 @@ void RemoveLayer(GraphContent &content, const GraphPath &level, u32 node, u32 la
 u32 AddState(GraphContent &content, const GraphPath &level, glm::vec2 position) {
   GraphNode &machine = *FindMachine(content.asset, level);
   const u32 index = static_cast<u32>(machine.states.size());
-  machine.states.emplace_back(FreeName(machine.states, "State"));
+  machine.states.emplace_back(FreeNameAmong(machine.states, "State"));
   FindPlaces(content.places, level)->nodes[level.steps.back()].states.push_back(position);
   return index;
 }
@@ -604,13 +597,12 @@ u32 NestGraph(GraphContent &content, const GraphPath &level, u32 state) {
   return index;
 }
 
-std::string FreeVariableName(const AnimGraphAsset &graph, std::string_view base) {
-  return FreeName(graph.variables, base);
+std::string FreeName(std::span<const animation::AnimVar> variables, std::string_view base) {
+  return FreeNameAmong(variables, base);
 }
-std::string FreeMaskName(const AnimGraphAsset &graph, std::string_view base) {
-  return FreeName(graph.masks, base);
+std::string FreeName(std::span<const animation::BoneMask> masks, std::string_view base) {
+  return FreeNameAmong(masks, base);
 }
-
 VoidResult RenameVariable(AnimGraphAsset &graph, u32 variable, std::string_view name) {
   if (name.empty() || HasName(graph.variables, name)) {
     return std::unexpected(Invalid(name.empty() ? "a variable needs a name"
@@ -709,7 +701,7 @@ std::vector<u32> Paste(GraphContent &content, const GraphPath &level, const Grap
     const u32 base = static_cast<u32>(machine.states.size());
     for (u32 state = 0u; state < source.states.size(); ++state) {
       StateDesc copy = source.states[state];
-      copy.name = FreeName(machine.states, copy.name);
+      copy.name = FreeNameAmong(machine.states, copy.name);
       machine.states.push_back(std::move(copy));
       place.states.push_back(from_places.nodes[0].states[state] + offset);
       added.push_back(base + state);

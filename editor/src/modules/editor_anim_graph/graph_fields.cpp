@@ -92,35 +92,21 @@ void GraphFields::Commit(const char *label, u32 id, const Node &changed) {
   new_masks_.clear();
 }
 
-std::vector<AnimVar> GraphFields::VisibleVariables() const {
+template <typename T>
+std::vector<T> GraphFields::Visible(std::vector<T> AnimGraphAsset::*list) const {
   // Those of the graphs around a nested one are there when it runs, and win over its own.
-  std::vector<AnimVar> variables;
+  std::vector<T> visible;
   GraphPath level;
   for (size_t depth = 0u; depth <= document_.Level().steps.size(); depth += 2u) {
     level.steps.assign(document_.Level().steps.begin(),
                        document_.Level().steps.begin() + static_cast<std::ptrdiff_t>(depth));
-    for (const AnimVar &variable : FindGraph(document_.Asset(), level)->variables) {
-      if (std::ranges::find(variables, variable.name, &AnimVar::name) == variables.end()) {
-        variables.push_back(variable);
+    for (const T &item : FindGraph(document_.Asset(), level)->*list) {
+      if (!std::ranges::contains(visible, item.name, &T::name)) {
+        visible.push_back(item);
       }
     }
   }
-  return variables;
-}
-
-std::vector<BoneMask> GraphFields::VisibleMasks() const {
-  std::vector<BoneMask> masks;
-  GraphPath level;
-  for (size_t depth = 0u; depth <= document_.Level().steps.size(); depth += 2u) {
-    level.steps.assign(document_.Level().steps.begin(),
-                       document_.Level().steps.begin() + static_cast<std::ptrdiff_t>(depth));
-    for (const BoneMask &mask : FindGraph(document_.Asset(), level)->masks) {
-      if (std::ranges::find(masks, mask.name, &BoneMask::name) == masks.end()) {
-        masks.push_back(mask);
-      }
-    }
-  }
-  return masks;
+  return visible;
 }
 
 void GraphFields::Heading(std::string_view title) {
@@ -194,7 +180,8 @@ bool GraphFields::Variable(const char *id, std::string &value,
     value.clear();
     changed = true;
   }
-  for (const AnimVar &variable : VisibleVariables()) {
+  const std::vector<AnimVar> variables = Visible(&AnimGraphAsset::variables);
+  for (const AnimVar &variable : variables) {
     if (std::ranges::find(types, variable.type) != types.end() && !variable.name.empty() &&
         ImGui::Selectable(variable.name.c_str(), variable.name == value)) {
       value = variable.name;
@@ -203,9 +190,7 @@ bool GraphFields::Variable(const char *id, std::string &value,
   }
   ImGui::Separator();
   if (ImGui::Selectable(ICON_LC_PLUS "  New variable")) {
-    AnimGraphAsset names;
-    names.variables = VisibleVariables();
-    AnimVar created{.name = FreeVariableName(names, "variable"), .type = *types.begin()};
+    AnimVar created{.name = FreeName(variables, "variable"), .type = *types.begin()};
     value = created.name;
     new_variables_.push_back(std::move(created));
     changed = true;
@@ -214,8 +199,17 @@ bool GraphFields::Variable(const char *id, std::string &value,
   return changed;
 }
 
-bool GraphFields::Mask(const char *id, std::string &value) {
-  if (!ImGui::BeginCombo(id, value.empty() ? "Whole body" : value.c_str())) {
+bool GraphFields::Rename(std::string_view name) {
+  std::array<char, 128> buffer{};
+  std::memcpy(buffer.data(), name.data(), std::min(name.size(), buffer.size() - 1u));
+  if (ImGui::InputTextWithHint("##name", "Name", buffer.data(), buffer.size())) {
+    typed_name_ = buffer.data();
+  }
+  return ImGui::IsItemDeactivatedAfterEdit() && typed_name_ != name;
+}
+
+bool GraphFields::Mask(std::string &value) {
+  if (!ImGui::BeginCombo("##mask", value.empty() ? "Whole body" : value.c_str())) {
     return false;
   }
   bool changed = false;
@@ -223,7 +217,7 @@ bool GraphFields::Mask(const char *id, std::string &value) {
     value.clear();
     changed = true;
   }
-  const std::vector<BoneMask> masks = VisibleMasks();
+  const std::vector<BoneMask> masks = Visible(&AnimGraphAsset::masks);
   for (const BoneMask &mask : masks) {
     if (!mask.name.empty() && ImGui::Selectable(mask.name.c_str(), mask.name == value)) {
       value = mask.name;
@@ -232,9 +226,7 @@ bool GraphFields::Mask(const char *id, std::string &value) {
   }
   ImGui::Separator();
   if (ImGui::Selectable(ICON_LC_PLUS "  New mask")) {
-    AnimGraphAsset names;
-    names.masks = masks;
-    BoneMask created{.name = FreeMaskName(names, "mask")};
+    BoneMask created{.name = FreeName(masks, "mask")};
     value = created.name;
     new_masks_.push_back(std::move(created));
     changed = true;
@@ -314,7 +306,7 @@ void GraphFields::DrawNode(u32 id) {
   case NodeKind::Additive:
     weight("Weight");
     FieldLabel("Mask");
-    if (Mask("##mask", node.mask)) {
+    if (Mask(node.mask)) {
       Commit("Change Mask", id, node);
     }
     break;
@@ -335,7 +327,7 @@ void GraphFields::DrawNode(u32 id) {
       }
       animation::LayerDesc &layer = node.layers[i];
       FieldLabel("Mask");
-      if (Mask("##mask", layer.mask)) {
+      if (Mask(layer.mask)) {
         Commit("Change Layer", id, node);
       }
       FieldLabel("Weight");
@@ -732,7 +724,7 @@ void GraphFields::DrawTransition(u32 machine, u32 index) {
 void GraphFields::DrawConditions(Node &node, u32 machine, u32 index) {
   TransitionDesc &transition = node.transitions[index];
   Heading("When all of these hold");
-  const std::vector<AnimVar> variables = VisibleVariables();
+  const std::vector<AnimVar> variables = Visible(&AnimGraphAsset::variables);
   static constexpr auto kAll = {VarType::Float, VarType::Int, VarType::Bool, VarType::Trigger};
   const f32 side = ImGui::GetFrameHeight();
   const f32 gap = ImGui::GetStyle().ItemSpacing.x;
@@ -815,15 +807,8 @@ void GraphFields::DrawVariables() {
     ImGui::PushID(static_cast<int>(i));
     const f32 width = ImGui::GetContentRegionAvail().x - side - gap;
 
-    // A name is taken when the typing is done: on the way it might be that of another variable.
-    std::array<char, 128> buffer{};
-    std::memcpy(buffer.data(), variable.name.data(),
-                std::min(variable.name.size(), buffer.size() - 1u));
     ImGui::SetNextItemWidth(std::floor(width * 0.6f));
-    if (ImGui::InputTextWithHint("##name", "Name", buffer.data(), buffer.size())) {
-      typed_name_ = buffer.data();
-    }
-    if (ImGui::IsItemDeactivatedAfterEdit() && typed_name_ != variable.name) {
+    if (Rename(variable.name)) {
       Apply("Rename Variable", [&](GraphContent &content) {
         return RenameVariable(*FindGraph(content.asset, level), static_cast<u32>(i), typed_name_);
       });
@@ -912,7 +897,7 @@ void GraphFields::DrawVariables() {
   if (ImGui::Button(ICON_LC_PLUS "  Add variable")) {
     Apply("Add Variable", [&](GraphContent &content) -> VoidResult {
       AnimGraphAsset &target = *FindGraph(content.asset, level);
-      target.variables.push_back({.name = FreeVariableName(target, "variable")});
+      target.variables.push_back({.name = FreeName(target.variables, "variable")});
       return {};
     });
   }
@@ -940,13 +925,8 @@ void GraphFields::DrawMasks() {
           LastItemKey());
     };
     ImGui::PushID(static_cast<int>(i));
-    std::array<char, 128> buffer{};
-    std::memcpy(buffer.data(), mask.name.data(), std::min(mask.name.size(), buffer.size() - 1u));
     ImGui::SetNextItemWidth(-(side + gap));
-    if (ImGui::InputTextWithHint("##name", "Name", buffer.data(), buffer.size())) {
-      typed_name_ = buffer.data();
-    }
-    if (ImGui::IsItemDeactivatedAfterEdit() && typed_name_ != mask.name) {
+    if (Rename(mask.name)) {
       Apply("Rename Mask", [&](GraphContent &content) {
         return RenameMask(*FindGraph(content.asset, level), static_cast<u32>(i), typed_name_);
       });
@@ -1008,7 +988,7 @@ void GraphFields::DrawMasks() {
   if (ImGui::Button(ICON_LC_PLUS "  Add mask")) {
     Apply("Add Mask", [&](GraphContent &content) -> VoidResult {
       AnimGraphAsset &target = *FindGraph(content.asset, level);
-      target.masks.push_back({.name = FreeMaskName(target, "mask")});
+      target.masks.push_back({.name = FreeName(target.masks, "mask")});
       return {};
     });
   }

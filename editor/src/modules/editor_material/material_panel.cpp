@@ -111,9 +111,7 @@ void MaterialPanel::Report(const char *title, const VoidResult &result) const {
   if (result) {
     return;
   }
-  if (auto *notices = app_.Query<Notifications>()) {
-    notices->Post("material", NoticeLevel::Error, title, result.error().message);
-  }
+  PostNotice(app_, "material", NoticeLevel::Error, title, result.error().message);
 }
 
 std::string MaterialPanel::OfSelected() const {
@@ -174,10 +172,9 @@ VoidResult MaterialPanel::Save() {
   const ProjectManager &project = *app_.Query<ProjectManager>();
   MOSAIC_TRY(document_.Save(project));
   const auto read = gfx_3d::LoadMaterialAsset(project.Content(), document_.Path());
-  auto *notices = app_.Query<Notifications>();
-  if (notices != nullptr && read && !(*read == document_.Content().asset)) {
-    notices->Post("material", NoticeLevel::Warning, "A mod overrides some of these values",
-                  "They are saved in the project, but what the mod says is used.");
+  if (read && !(*read == document_.Content().asset)) {
+    PostNotice(app_, "material", NoticeLevel::Warning, "A mod overrides some of these values",
+               "They are saved in the project, but what the mod says is used.");
   }
   return {};
 }
@@ -259,8 +256,7 @@ void MaterialPanel::Update() {
   auto &commands = *app_.Query<CommandRegistry>();
   if (focused_ && document_.IsOpen()) {
     commands.SetFocused(this, focused_commands_);
-    holds_commands_ = true;
-  } else if (std::exchange(holds_commands_, false)) {
+  } else {
     commands.ClearFocused(this);
   }
 }
@@ -361,20 +357,12 @@ void MaterialPanel::DrawFileList() {
   SearchField("##mat_filter", "Filter materials...", file_filter_);
   ImGui::Dummy({0.0f, Px(2.0f)});
 
-  std::shared_ptr<const std::vector<std::string>> paths;
-  if (const auto *kept = app_.Query<AssetList>()) {
-    paths = kept->paths;
-  }
-  if (!paths) {
-    if (auto files = app_.Query<ProjectManager>()->Files()) {
-      paths = std::make_shared<const std::vector<std::string>>(std::move(*files));
-    }
-  }
+  const auto paths = ProjectFiles(app_);
   const std::string_view query(file_filter_.data());
   bool any_materials = false;
   bool any_shown = false;
   if (paths) {
-    for (const std::string &path : *paths) {
+    for (const std::string &path : **paths) {
       if (KindOfPath(path) != AssetKind::Material) {
         continue;
       }
@@ -447,15 +435,7 @@ void MaterialPanel::DrawAddTexturePopup() {
                                   ImGuiInputTextFlags_EnterReturnsTrue);
   ImGui::Separator();
 
-  std::shared_ptr<const std::vector<std::string>> paths;
-  if (const auto *kept = app_.Query<AssetList>()) {
-    paths = kept->paths;
-  }
-  if (!paths) {
-    if (auto files = app_.Query<ProjectManager>()->Files()) {
-      paths = std::make_shared<const std::vector<std::string>>(std::move(*files));
-    }
-  }
+  const auto paths = ProjectFiles(app_);
   const std::string_view query(tex_filter_.data());
   std::string chosen{};
   bool any_textures = false;
@@ -463,7 +443,7 @@ void MaterialPanel::DrawAddTexturePopup() {
   if (ImGui::BeginChild("##tex_list", ImVec2(0.0f, Px(220.0f)), ImGuiChildFlags_None,
                         ImGuiWindowFlags_NoBackground)) {
     if (paths) {
-      for (const std::string &path : *paths) {
+      for (const std::string &path : **paths) {
         if (KindOfPath(path) != AssetKind::Texture) {
           continue;
         }

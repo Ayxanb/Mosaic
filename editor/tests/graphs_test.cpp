@@ -542,7 +542,7 @@ TEST_CASE("renaming follows every reference") {
   Require(RenameMask(content.asset, 0u, "torso"));
   CHECK(content.asset.nodes[Find(content.asset, NodeKind::Additive)].mask == "torso");
   CHECK(content.asset.nodes[Find(content.asset, NodeKind::LayeredBlend)].layers[0].mask == "torso");
-  CHECK(FreeVariableName(content.asset, "turn") == "turn2");
+  CHECK(FreeName(content.asset.variables, "turn") == "turn2");
 }
 
 TEST_CASE("problems have a level and no false ones for nested graphs") {

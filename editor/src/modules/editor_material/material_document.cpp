@@ -85,28 +85,7 @@ VoidResult MaterialDocument::Revert(const ProjectManager &project) {
 }
 
 VoidResult MaterialDocument::Create(const ProjectManager &project, std::string_view virtual_path) {
-  if (!project.IsOpen()) {
-    return std::unexpected(Invalid("no project is open"));
-  }
-  if (!virtual_path.ends_with(kExtension) || virtual_path.size() == kExtension.size() ||
-      !IsInsideProject(virtual_path)) {
-    return std::unexpected(Invalid("the path must be inside of the project and end in .mat.json"));
-  }
-  if (project.Packs().empty()) {
-    return std::unexpected(Invalid("no project pack is mounted"));
-  }
-  const ProjectPack &base = project.Packs().front();
-  std::string_view rel = virtual_path;
-  if (const std::string &prefix = base.manifest.mount_prefix; !prefix.empty()) {
-    if (!rel.starts_with(prefix) || !rel.substr(prefix.size()).starts_with('/')) {
-      return std::unexpected(Invalid("the path must start with '" + prefix + "/'"));
-    }
-    rel.remove_prefix(prefix.size() + 1u);
-  }
-  const fs::path file = PathFromUtf8<fs::path>(base.path) / PathFromUtf8<fs::path>(rel);
-  if (platform::fs::Exists(file)) {
-    return std::unexpected(Invalid("there is already such a file"));
-  }
+  MOSAIC_TRY_ASSIGN(const fs::path file, NewDocumentFile(project, virtual_path, kExtension));
   MOSAIC_TRY_ASSIGN(const std::string text, WriteMaterialText({}, {}, {}));
   MOSAIC_TRY(WriteText(file, text));
   Start(std::string(virtual_path), {});

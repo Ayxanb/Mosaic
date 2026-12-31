@@ -177,10 +177,8 @@ void AnimGraphPanel::Report(const VoidResult &result) const {
   if (result) {
     return;
   }
-  if (auto *notices = app_.Query<Notifications>()) {
-    notices->Post("anim_graph", NoticeLevel::Error, "The graph was not changed",
-                  result.error().message);
-  }
+  PostNotice(app_, "anim_graph", NoticeLevel::Error, "The graph was not changed",
+             result.error().message);
 }
 
 ecs::AnimationGraphComponent *AnimGraphPanel::Selected() const {
@@ -217,9 +215,9 @@ void AnimGraphPanel::Open(std::string path) {
 
 void AnimGraphPanel::Reopen(const std::string &path) {
   const VoidResult opened = document_.Open(*app_.Query<ProjectManager>(), path);
-  if (auto *notices = app_.Query<Notifications>(); notices != nullptr && !opened) {
-    notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be opened",
-                  opened.error().message);
+  if (!opened) {
+    PostNotice(app_, "anim_graph", NoticeLevel::Error, "The graph cannot be opened",
+               opened.error().message);
   }
 }
 
@@ -408,18 +406,10 @@ void AnimGraphPanel::DrawFileList() {
     ImGui::Separator();
   }
 
-  std::shared_ptr<const std::vector<std::string>> paths;
-  if (const auto *kept = app_.Query<AssetList>()) {
-    paths = kept->paths;
-  }
-  if (!paths) {
-    if (auto files = project.Files()) {
-      paths = std::make_shared<const std::vector<std::string>>(std::move(*files));
-    }
-  }
+  const auto paths = ProjectFiles(app_);
   bool any = false;
   if (paths) {
-    for (const std::string &path : *paths) {
+    for (const std::string &path : **paths) {
       if (!path.ends_with(kExtension)) {
         continue;
       }
@@ -453,10 +443,8 @@ void AnimGraphPanel::DrawFileList() {
       if (created) {
         return;
       }
-      if (auto *notices = app_.Query<Notifications>()) {
-        notices->Post("anim_graph", NoticeLevel::Error, "The graph cannot be created",
-                      created.error().message);
-      }
+      PostNotice(app_, "anim_graph", NoticeLevel::Error, "The graph cannot be created",
+                 created.error().message);
     });
   }
 }
@@ -484,9 +472,7 @@ void AnimGraphPanel::DrawFileBar() {
     DrawFileList();
     ImGui::EndPopup();
   }
-  if (document_.IsOpen()) {
-    DrawPath();
-  }
+  DrawPath();
   ImGui::SameLine();
   const char *const save = ICON_LC_SAVE "  Save";
   const f32 width = ImGui::CalcTextSize(save).x + 2.0f * ImGui::GetStyle().FramePadding.x;
@@ -495,10 +481,8 @@ void AnimGraphPanel::DrawFileBar() {
   ImGui::BeginDisabled(!document_.IsDirty());
   if (QuietButton(save)) {
     if (const VoidResult saved = Save(); !saved) {
-      if (auto *notices = app_.Query<Notifications>()) {
-        notices->Post("anim_graph", NoticeLevel::Error, "The graph was not saved",
-                      saved.error().message);
-      }
+      PostNotice(app_, "anim_graph", NoticeLevel::Error, "The graph was not saved",
+                 saved.error().message);
     }
   }
   ImGui::EndDisabled();
@@ -749,19 +733,23 @@ void AnimGraphPanel::HandleEvents(const GraphCanvas::Events &events) {
     Duplicate();
   }
   if (events.opened) {
-    if (states) {
-      const GraphNode &machine = *FindMachine(document_.Asset(), level);
-      if (*events.opened < machine.states.size() &&
-          machine.states[*events.opened].sub_graph_index != U32_MAX) {
-        document_.SetLevel(level.Into(machine.states[*events.opened].sub_graph_index));
-      }
-    } else if (FindGraph(document_.Asset(), level)->nodes[*events.opened].kind ==
-               NodeKind::StateMachine) {
-      document_.SetLevel(level.Into(*events.opened));
-    }
+    Enter(*events.opened);
   }
 }
 
+void AnimGraphPanel::Enter(u32 item) {
+  const GraphPath level = document_.Level();
+  if (!level.IsMachine()) {
+    if (FindGraph(document_.Asset(), level)->nodes[item].kind == NodeKind::StateMachine) {
+      document_.SetLevel(level.Into(item));
+    }
+    return;
+  }
+  const std::vector<animation::StateDesc> &states = FindMachine(document_.Asset(), level)->states;
+  if (item < states.size() && states[item].sub_graph_index != U32_MAX) {
+    document_.SetLevel(level.Into(states[item].sub_graph_index));
+  }
+}
 void AnimGraphPanel::HandleKeys() {
   if (!canvas_.IsFocused() || ImGui::GetIO().WantTextInput) {
     return;
@@ -781,20 +769,9 @@ void AnimGraphPanel::HandleKeys() {
     document_.SetLevel(up);
   }
   if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) && canvas_.SelectedNodes().size() == 1u) {
-    const u32 sel = canvas_.SelectedNodes().front();
-    const GraphPath level = document_.Level();
-    if (level.IsMachine()) {
-      const GraphNode &machine = *FindMachine(document_.Asset(), level);
-      if (sel < machine.states.size() && machine.states[sel].sub_graph_index != U32_MAX) {
-        document_.SetLevel(level.Into(machine.states[sel].sub_graph_index));
-      }
-    } else if (FindGraph(document_.Asset(), level)->nodes[sel].kind == NodeKind::StateMachine) {
-      document_.SetLevel(level.Into(sel));
-    }
+    Enter(canvas_.SelectedNodes().front());
   }
-  // Ctrl+C / Ctrl+X / Ctrl+V are routed through CommandRegistry focused commands when focused.
 }
-
 void AnimGraphPanel::DrawJumpPopup() {
   if (std::exchange(jump_.open, false)) {
     ImGui::OpenPopup(kJumpPopup);
@@ -811,50 +788,34 @@ void AnimGraphPanel::DrawJumpPopup() {
     jump_.picked = 0u;
   }
   const GraphPath &level = document_.Level();
-  std::vector<u32> ids;
   std::vector<std::string> labels;
   if (level.IsMachine()) {
     const GraphNode &machine = *FindMachine(document_.Asset(), level);
     for (u32 i = 0u; i < machine.states.size(); ++i) {
-      ids.push_back(i);
       labels.push_back(machine.states[i].name.empty() ? std::format("State #{}", i)
                                                       : machine.states[i].name);
     }
   } else {
     const AnimGraphAsset &graph = *FindGraph(document_.Asset(), level);
-    for (u32 i = 0u; i < graph.nodes.size(); ++i) {
-      ids.push_back(i);
-      labels.push_back(std::string(NodeTitle(graph.nodes[i])));
+    for (const GraphNode &node : graph.nodes) {
+      labels.emplace_back(NodeTitle(node));
     }
   }
-  std::vector<std::string_view> views;
-  views.reserve(labels.size());
-  for (const std::string &s : labels) {
-    views.push_back(s);
-  }
+  const std::vector<std::string_view> views(labels.begin(), labels.end());
   std::vector<u32> order;
   RankByQuery(jump_.query.data(), views, order);
-  const u32 count = static_cast<u32>(order.size());
-  if (count > 0u) {
-    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-      jump_.picked = (jump_.picked + 1u) % count;
-    } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-      jump_.picked = (jump_.picked + count - 1u) % count;
-    }
-  } else {
+  if (order.empty()) {
     ImGui::TextDisabled("No matching node");
   }
   std::optional<u32> chosen;
-  for (u32 i = 0u; i < count; ++i) {
-    const u32 idx = order[i];
-    if (ImGui::Selectable(std::format("{}###jump_{}", labels[idx], ids[idx]).c_str(),
-                          i == jump_.picked)) {
-      chosen = ids[idx];
-    }
+  if (PickWithKeys(jump_.picked, static_cast<u32>(order.size()))) {
+    chosen = order[jump_.picked];
   }
-  if (count > 0u && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                     ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
-    chosen = ids[order[std::min(jump_.picked, count - 1u)]];
+  for (u32 i = 0u; i < order.size(); ++i) {
+    const u32 id = order[i];
+    if (ImGui::Selectable(std::format("{}###jump_{}", labels[id], id).c_str(), i == jump_.picked)) {
+      chosen = id;
+    }
   }
   if (chosen) {
     canvas_.FocusNode(*chosen);
@@ -875,19 +836,15 @@ void AnimGraphPanel::DrawAddList() {
   if (!ImGui::BeginPopup(kAddPopup)) {
     return;
   }
+  if (ImGui::IsWindowAppearing()) {
+    ImGui::SetKeyboardFocusHere();
+  }
   if (document_.Level().IsMachine()) {
-    if (ImGui::IsWindowAppearing()) {
-      ImGui::SetKeyboardFocusHere();
-    }
     if (ImGui::Selectable(ICON_LC_PLUS "  State")) {
       AddStateAt(add_.position, std::nullopt);
     }
     ImGui::EndPopup();
     return;
-  }
-
-  if (ImGui::IsWindowAppearing()) {
-    ImGui::SetKeyboardFocusHere();
   }
   ImGui::SetNextItemWidth(-FLT_MIN);
   if (SearchField("##query", "Add a node", add_.query)) {
@@ -909,26 +866,18 @@ void AnimGraphPanel::DrawAddList() {
   }
   std::vector<u32> order;
   RankByQuery(add_.query.data(), names, order);
-  const u32 count = static_cast<u32>(order.size());
-  if (count > 0u) {
-    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
-      add_.picked = (add_.picked + 1u) % count;
-    } else if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
-      add_.picked = (add_.picked + count - 1u) % count;
-    }
-  } else {
+  if (order.empty()) {
     ImGui::TextDisabled("No node of that name");
   }
   std::optional<NodeKind> chosen;
-  for (u32 i = 0u; i < count; ++i) {
+  if (PickWithKeys(add_.picked, static_cast<u32>(order.size()))) {
+    chosen = kinds[order[add_.picked]];
+  }
+  for (u32 i = 0u; i < order.size(); ++i) {
     const NodeKindInfo info = KindInfo(kinds[order[i]]);
     if (ImGui::Selectable(std::format("{}  {}", info.icon, info.name).c_str(), i == add_.picked)) {
       chosen = kinds[order[i]];
     }
-  }
-  if (count > 0u && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) ||
-                     ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))) {
-    chosen = kinds[order[std::min(add_.picked, count - 1u)]];
   }
   if (chosen) {
     AddFromList(*chosen);
