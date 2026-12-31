@@ -379,14 +379,6 @@ void WriteCrashReportToFd(int fd, int sig, const siginfo_t *info) noexcept {
   const size_t log_len = mosaic::logging::ReadCrashBreadcrumbs(log_buf, sizeof(log_buf));
   if (log_len > 0u)
     SafeWriteAll(fd, log_buf, log_len);
-#if defined(__GLIBC__) || defined(__APPLE__)
-  SafeWriteCStr(fd, "--- Backtrace ---\n");
-  void *frames[64];
-  const int count = ::backtrace(frames, 64);
-  if (count > 0)
-    ::backtrace_symbols_fd(frames, count, fd);
-#endif
-  SafeWriteCStr(fd, "=== END CRASH REPORT ===\n");
 }
 
 void PosixSignalHandler(int sig, siginfo_t *info, void *) {
@@ -396,14 +388,25 @@ void PosixSignalHandler(int sig, siginfo_t *info, void *) {
     for (;;)
       ::pause();
   }
-  WriteCrashReportToFd(STDERR_FILENO, sig, info);
-  if (g_crash_log_path[0] != '\0') {
-    const int fd = ::open(g_crash_log_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
-    if (fd >= 0) {
-      WriteCrashReportToFd(fd, sig, info);
-      ::close(fd);
-    }
+  const int file = g_crash_log_path[0] != '\0'
+                       ? ::open(g_crash_log_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644)
+                       : -1;
+  const int outputs[] = {file, STDERR_FILENO};
+  for (const int fd : outputs)
+    WriteCrashReportToFd(fd, sig, info);
+#if defined(__GLIBC__) || defined(__APPLE__)
+  /* Last, because the unwinder takes locks and can hang after a crash that holds one. */
+  void *frames[64];
+  const int count = ::backtrace(frames, 64);
+  for (const int fd : outputs) {
+    SafeWriteCStr(fd, "--- Backtrace ---\n");
+    ::backtrace_symbols_fd(frames, count, fd);
   }
+#endif
+  for (const int fd : outputs)
+    SafeWriteCStr(fd, "=== END CRASH REPORT ===\n");
+  if (file >= 0)
+    ::close(file);
   /* Restore default disposition and re-raise so the OS generates the core dump
      and reports the exact terminating signal. */
   struct sigaction sa = {};
@@ -438,6 +441,7 @@ void Install(const char *app_name) {
     return;
 
   const char *safe_name = (app_name != nullptr && *app_name != '\0') ? app_name : "Mosaic";
+  g_dump_dir.clear();
 
 #ifdef MOSAIC_PLATFORM_WINDOWS
 
@@ -476,10 +480,9 @@ void Install(const char *app_name) {
   MOSAIC_LOG_INFO(logcat::LogCrash, "Crash handler installed; dumps go to '{}'", g_dump_dir);
 #else
 
-  const std::filesystem::path dir =
-      PathFromUtf8<std::filesystem::path>(platform::fs::UserDataDir(safe_name)) / "crashes";
-
-  {
+  g_crash_log_path[0] = '\0';
+  if (const std::string root = platform::fs::UserDataDir(safe_name); !root.empty()) {
+    const std::filesystem::path dir = PathFromUtf8<std::filesystem::path>(root) / "crashes";
     std::error_code ec;
     std::filesystem::create_directories(dir, ec);
     if (!ec) {
