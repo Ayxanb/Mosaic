@@ -213,6 +213,38 @@ TEST_SUITE("GltfMeshLoader") {
     CHECK(paint.albedo_image->pixels[0] == 255u);
   }
 
+  TEST_CASE("A scaled node above the joints does not scale the mesh") {
+    /* The layout of characters in centimetres that were exported in metres. */
+    GlbBuilder glb;
+    AddTriangle(glb);
+    glb.Add<u16>({0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, kU16, "VEC4", 4u);
+    glb.Add<f32>({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}, kF32, "VEC4", 4u);
+    glb.Add<f32>({100, 0, 0, 0, 0, 100, 0, 0, 0, 0, 100, 0, 0, -100, 0, 1}, kF32, "MAT4", 16u);
+    const std::string body = R"("scene":0,"scenes":[{"nodes":[0]}],"nodes":[
+          {"name":"Armature","scale":[0.01,0.01,0.01],"children":[1,2]},
+          {"name":"Hips","translation":[0,100,0]},
+          {"name":"Body","mesh":0,"skin":0}],
+        "skins":[{"joints":[1],"inverseBindMatrices":5}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1,"JOINTS_0":3,
+          "WEIGHTS_0":4},"indices":2}]}])";
+    const auto mesh = LoadMeshFromMemory(PackGlb(glb.Json(body), glb.bin));
+    REQUIRE_MESSAGE(mesh.has_value(), mesh.error().message);
+    REQUIRE(mesh->skeleton.has_value());
+    const auto &skeleton = *mesh->skeleton;
+    REQUIRE(skeleton.JointCount() == 2u);
+    CHECK(mesh->vertices[1].px == 1.0f);
+    const glm::mat4 armature = skeleton.global_inverse * skeleton.local_bind_poses[0];
+    const glm::mat4 hips = armature * skeleton.local_bind_poses[1];
+    for (const glm::mat4 &bound :
+         {armature * skeleton.inverse_bind_matrices[0], hips * skeleton.inverse_bind_matrices[1]}) {
+      for (int column = 0; column < 4; ++column) {
+        for (int row = 0; row < 4; ++row) {
+          CHECK(bound[column][row] == doctest::Approx(column == row ? 1.0f : 0.0f));
+        }
+      }
+    }
+  }
+
   TEST_CASE("Skinned GLB yields a parent-first skeleton, weights and clips") {
     const auto mesh = LoadMeshFromMemory(SkinnedGlb());
     REQUIRE_MESSAGE(mesh.has_value(), mesh.error().message);
@@ -223,7 +255,7 @@ TEST_SUITE("GltfMeshLoader") {
     CHECK(skeleton.parent_indices == std::vector<i32>{-1, 0, 1});
     CHECK(skeleton.inverse_bind_matrices[2][3][1] == -1.0f);
     CHECK(skeleton.local_bind_poses[1][3][1] == 1.0f);
-    CHECK(skeleton.global_inverse[0][0] == doctest::Approx(0.5f));
+    CHECK(skeleton.global_inverse == glm::mat4(1.0f));
 
     /* Skinned vertices stay in bind space despite the scaled root. */
     CHECK(mesh->vertices[1].px == 1.0f);

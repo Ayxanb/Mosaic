@@ -901,9 +901,16 @@ struct Skeleton {
   if (synthetic_root && any_in_tree) {
     out.Add("ROOT", -1, glm::mat4(1.0f), glm::mat4(1.0f));
   }
+  /* What binds a node that no skin does: its place in the file. */
+  const auto unbind = [&](const cgltf_node *node) {
+    const glm::mat4 &world = tree.world[static_cast<size_t>(node - data.nodes)];
+    const glm::mat4 inverse =
+        std::abs(glm::determinant(world)) > 1e-12f ? glm::inverse(world) : glm::mat4(1.0f);
+    return IsFinite(inverse) ? inverse : glm::mat4(1.0f);
+  };
   const auto offset_of = [&](const cgltf_node *node) {
     const auto it = offsets.find(node);
-    return it != offsets.end() ? it->second : glm::mat4(1.0f);
+    return it != offsets.end() ? it->second : unbind(node);
   };
   for (const cgltf_node *node : tree.preorder) {
     if (needed[static_cast<size_t>(node - data.nodes)] == 0u) {
@@ -924,13 +931,6 @@ struct Skeleton {
   }
   if (out.asset.JointCount() > kMaxJoints) {
     return Unsupported("skeleton has too many joints");
-  }
-  if (!synthetic_root) {
-    const glm::mat4 root = LocalMatrix(*tree.roots.front());
-    const f32 det = glm::determinant(root);
-    if (std::abs(det) > 1e-8f && std::isfinite(det)) {
-      out.asset.global_inverse = glm::inverse(root);
-    }
   }
   return out;
 }
