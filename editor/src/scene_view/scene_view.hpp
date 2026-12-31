@@ -98,6 +98,14 @@ public:
   /// Call once per frame, outside BeginFrame and EndFrame.
   void Age(f32 delta_seconds) noexcept;
   [[nodiscard]] bool HasPipeline() const noexcept { return pipeline_.IsValid(); }
+  /// Counters of the last AddToGraph, complete once its frame has ended.
+  [[nodiscard]] const gfx_3d::Forward3DStats &Stats() const noexcept { return pipeline_.Stats(); }
+  /// What the shadow map takes on the GPU; 0 without a pipeline that draws shadows.
+  [[nodiscard]] u64 ShadowMapBytes() noexcept {
+    const auto *shadows = pipeline_.Shadows();
+    const u64 side = shadows != nullptr ? shadows->AtlasResolution() : 0u;
+    return side * side * sizeof(f32); // D32_FLOAT
+  }
 
 private:
   void AddOcclusion(gfx::FrameBuilder &frame, const gfx_3d::Forward3DTargets &targets) const;

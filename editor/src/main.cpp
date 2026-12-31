@@ -19,6 +19,7 @@
 #include "modules/editor_outliner/outliner_module.hpp"
 #include "modules/editor_play/play_module.hpp"
 #include "modules/editor_profiler/profiler_module.hpp"
+#include "modules/editor_statistics/statistics_module.hpp"
 #include "modules/editor_theme_studio/theme_studio_module.hpp"
 #include "modules/editor_viewport/viewport_module.hpp"
 
@@ -37,6 +38,7 @@ int main(int argc, char **argv) {
                            mosaic::editor::EditorInspectorModule(),
                            mosaic::editor::EditorAssetsModule(),
                            mosaic::editor::EditorProfilerModule(),
+                           mosaic::editor::EditorStatisticsModule(),
                            mosaic::editor::EditorAnimGraphModule(),
                            mosaic::editor::EditorMaterialModule(),
                            mosaic::editor::EditorAiDebugModule(),

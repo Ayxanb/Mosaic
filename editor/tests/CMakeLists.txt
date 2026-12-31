@@ -74,6 +74,8 @@ target_compile_definitions(shell_test PRIVATE
   "EDITOR_TEST_TMP=\"${CMAKE_CURRENT_BINARY_DIR}/shell_test_tmp\""
 )
 
+editor_add_test(scene_report_test SOURCES scene_report_test.cpp
+  DEPS editor::viewport editor::core mosaic::gfx_3d)
 editor_add_test(models_test SOURCES models_test.cpp
   DEPS editor::viewport editor::core mosaic::assets mosaic::ecs mosaic::gfx_3d)
 editor_add_test(viewport_test SOURCES viewport_test.cpp

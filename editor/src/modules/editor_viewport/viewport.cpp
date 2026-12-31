@@ -255,6 +255,7 @@ void Viewport::Update(f32 delta_seconds) {
   LoadAssets();
   StepGame();
   SubmitScene();
+  UpdateReport(delta_seconds);
   for (const auto &view : views_) {
     view->scene_view.Age(delta_seconds);
   }

@@ -1,0 +1,17 @@
+editor_add_library(statistics
+  SOURCES
+    statistics_module.cpp
+    statistics_panels.cpp
+  HEADERS
+    statistics_module.hpp
+    statistics_panels.hpp
+  PUBLIC_DEPS
+    mosaic::modules
+  PRIVATE_DEPS
+    editor::core
+    editor::theme
+    editor::ui
+    editor_vendor::icons
+    editor_vendor::imgui
+    mosaic::app
+)

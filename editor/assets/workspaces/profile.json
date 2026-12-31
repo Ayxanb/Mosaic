@@ -6,7 +6,7 @@
   "sidebar": "rail",
   "sidebar_panels": ["outliner", "assets"],
   "center": ["viewport"],
-  "right": { "panels": ["profiler"], "fraction": 0.55 },
+  "right": { "panels": ["profiler", "statistics", "memory"], "fraction": 0.55 },
   "bottom": { "panels": [] },
   "gradient": ["#141D26", "#1A2A38", "#1C3442"]
 }

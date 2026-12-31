@@ -19,6 +19,7 @@
 #include <mosaic/gfx_3d/gpu_scene.hpp>
 #include <mosaic/gfx_3d/mesh_assets.hpp>
 
+#include "modules/editor_core/scene_report.hpp"
 #include "modules/editor_viewport/editor_camera.hpp"
 #include "modules/editor_viewport/gizmo_math.hpp"
 #include "modules/editor_viewport/markers.hpp"
@@ -64,6 +65,9 @@ public:
   /// Where code gives its entities meshes and materials, which they name in a
   /// ecs::RenderMeshRefComponent.
   [[nodiscard]] gfx_3d::GpuScene &Scene() noexcept { return scene_; }
+
+  /// Kept up to date by Update; the module provides it on the App.
+  [[nodiscard]] SceneReport &Report() noexcept { return report_; }
 
   /// Brings the scene up to date with the world. Call once per frame, before BeginFrame.
   void Update(f32 delta_seconds);
@@ -144,6 +148,7 @@ private:
   void Drop(size_t index, std::string_view path, ImVec2 mouse);
   void CreateModel(const ModelRead &read);
   void SubmitScene();
+  void UpdateReport(f32 delta_seconds);
   /// Tells the game where it is shown and steps its UI.
   void StepGame();
   /// Creates what draws the game's 2D and UI components; false when that has failed.
@@ -201,6 +206,8 @@ private:
   Drag drag_{};
   std::optional<GizmoDrag> gizmo_drag_{};
 
+  SceneReport report_{};
+  f32 report_age_ = 1.0f; ///< Since the memory was measured; the first Update measures it.
   u64 generation_ = 0u;
   u64 world_revision_ = 0u;
   PlayMode last_play_ = PlayMode::Editing;

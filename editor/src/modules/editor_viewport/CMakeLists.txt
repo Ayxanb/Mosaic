@@ -5,13 +5,16 @@ editor_add_library(viewport
     markers.cpp
     models.cpp
     overlay_passes.cpp
+    scene_counts.cpp
     toolbar.cpp
     viewport.cpp
     viewport_module.cpp
+    viewport_report.cpp
   HEADERS
     editor_camera.hpp
     gizmo_math.hpp
     models.hpp
+    scene_counts.hpp
     viewport_module.hpp
   PUBLIC_DEPS
     editor::core
