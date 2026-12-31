@@ -627,9 +627,11 @@ bool OpenSessionFileLocked(LoggerState &s, const char *reason) {
   return true;
 }
 
-/* Not locked when the deadline passes first. */
+/* Not locked when the deadline passes first. Waits for a duration, because the
+   try_lock_until of libstdc++ 14 does not compile for a steady clock under TSan. */
 std::unique_lock<std::timed_mutex> LockSinks(LoggerState &s, Deadline deadline) {
-  return deadline ? std::unique_lock(s.sink_mutex, *deadline) : std::unique_lock(s.sink_mutex);
+  return deadline ? std::unique_lock(s.sink_mutex, *deadline - Clock::now())
+                  : std::unique_lock(s.sink_mutex);
 }
 
 void DispatchFormatted(LoggerState &s, Priority priority, std::string_view line,
