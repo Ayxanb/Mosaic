@@ -32,7 +32,7 @@ Simulation belongs in the fixed steps, which always see the same `fixed_dt`. A f
 
 ## Vocabulary
 
-Mosaic uses nine words consistently ([MANIFESTO.md](../MANIFESTO.md)). This is where each lives in the code.
+Where each of the [terms](../MANIFESTO.md#terms) lives in the code.
 
 | Word | Meaning | C++ |
 |---|---|---|
@@ -108,7 +108,7 @@ This list separates what is out of scope on purpose from what is planned. For ev
 
 - **No editor code inside `engine/`.** The engine library itself stays editor-free with zero UI-library coupling; Mosaic's first-party desktop editor lives in [`editor/`](../../editor/README.md) in this repository and builds strictly against the public Mosaic SDK.
 - **No built-in networking yet (planned).** Headless builds and `examples/dedicated_server` already provide the server simulation loop, spatial interest queries, CVars, and hot-reloadable rules; built-in transport and state replication are planned for a future release (see [Roadmap](../ROADMAP.md)).
-- **No embedded scripting VM (by design).** Gameplay is pure C++23 with development hot-reload (`ShadowCopyModuleLoader`), while mods and content packs use `.zip` + `pack.json` + RFC 7396 JSON Merge Patch ([Manifesto](../MANIFESTO.md) Axiom #7).
+- **No embedded scripting VM.** Gameplay is pure C++23 with development hot-reload (`ShadowCopyModuleLoader`), while mods and content packs use `.zip` + `pack.json` + RFC 7396 JSON Merge Patch ([design rule](../MANIFESTO.md) 7).
 - **Vulkan + Null RHI today (additional backends planned).** The renderer runs on Vulkan 1.3+ (built with the Vulkan 1.4 SDK) plus a zero-graphics Null backend. `mosaic-cook` already compiles `.slang` shaders to SPIR-V, DXIL, Metal, and HLSL for future backends.
 - **Windows and Linux CI-tested today (macOS & console ports planned).** Windows and Linux are built and verified in CI. The build accepts macOS (`AppleClang` 16+) and `editor/` includes macOS presets, but neither is built or tested in CI. Console ports do not exist yet.
 - **Before 1.0.0.** A minor release may break the source API; see [Versioning and ABI](../reference/versioning-and-abi.md). Native modules must be built with the same toolchain as the host.
