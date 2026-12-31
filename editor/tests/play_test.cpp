@@ -396,8 +396,11 @@ TEST_CASE("game library: reading game.json") {
     CHECK(bad.error().category == ErrorCategory::ParseFailure);
     CHECK(bad.error().message.find("build") != std::string::npos);
   }
-  for (const char *bad : {"", "[]", "{}", R"({"library": 3})", R"({"library": ""})",
-                          R"({"library": "C:/game.dll"})"}) {
+  for (const char *bad :
+       {"", "[]", "{}", R"({"library": 3})", R"({"library": ""})", R"({"library": "C:/game.dll"})",
+        R"({"library": "../game"})", R"({"library": "build/../../game"})",
+        R"({"library": "build\\..\\..\\game"})", R"({"library": "/game"})",
+        R"({"library": "\\\\host\\game"})"}) {
     CAPTURE(bad);
     CHECK_FALSE(ParseGameFile(bad));
   }
