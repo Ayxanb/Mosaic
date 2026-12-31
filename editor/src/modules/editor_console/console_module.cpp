@@ -43,15 +43,13 @@ VoidResult Activate(App &app) {
                                  .title = "Console",
                                  .icon = ICON_LC_TERMINAL,
                                  .area = PanelArea::Bottom,
-                                 .draw = [panel](UiFrame &frame) { panel->Draw(frame); }}));
+                                 .draw = [panel](UiFrame &) { panel->Draw(); }}));
     return commands->Add({.id = kClearCommand,
                           .title = "Clear Console",
                           .category = "View",
                           .icon = ICON_LC_TRASH_2,
                           .run = [](App &running) -> VoidResult {
-                            if (auto *store = running.Query<LogStore>()) {
-                              store->Clear();
-                            }
+                            running.Query<LogStore>()->Clear();
                             return {};
                           }});
   }();
