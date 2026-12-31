@@ -117,7 +117,8 @@ struct Section {
     return gradient;
   }
 
-  [[nodiscard]] ChartColors Chart(std::string_view key) const {
+  [[nodiscard]] ChartColors Chart() const {
+    constexpr std::string_view key = "chart";
     const JsonView colors = Get(key);
     ChartColors chart{};
     if (!colors.IsArray() || colors.Size() != chart.size()) {
@@ -292,7 +293,7 @@ Result<ThemeTokens> ParseThemeTokens(JsonView document) {
   tokens.colors.axis_y = optional("axis_y", tokens.colors.success);
   tokens.colors.axis_z = optional("axis_z", tokens.colors.axis_z);
   tokens.colors.chart =
-      colors.object.Contains("chart") ? colors.Chart("chart") : DefaultChartColors(tokens.polarity);
+      colors.object.Contains("chart") ? colors.Chart() : DefaultChartColors(tokens.polarity);
   tokens.backdrop.lights =
       backdrop.object.Contains("lights")
           ? backdrop.Gradient("lights")

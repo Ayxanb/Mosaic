@@ -144,36 +144,37 @@ void ThemeStudio::Label(const char *label) const {
   ImGui::SetNextItemWidth(-FLT_MIN);
 }
 
-void ThemeStudio::Slider(const char *label, f32 &value, f32 low, f32 high,
-                         const char *format) const {
+bool ThemeStudio::Slider(const char *label, f32 &value, f32 low, f32 high, const char *format,
+                         f32 unit) const {
   Label(label);
   ImGui::PushID(label);
-  f32 edited = value;
+  f32 edited = value * unit;
   // The number stands beside the slider, where the handle does not cover it.
   const f32 numbers = Px(kNumberWidth);
   const f32 end = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
   ImGui::SetNextItemWidth(-numbers);
-  if (ImGui::SliderFloat("##value", &edited, low, high, "",
-                         ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput) &&
-      std::isfinite(edited)) {
-    value = edited;
+  const bool moved = ImGui::SliderFloat("##value", &edited, low, high, "",
+                                        ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput) &&
+                     std::isfinite(edited);
+  if (moved) {
+    value = edited / unit;
   }
   std::array<char, 32> text{};
-  std::snprintf(text.data(), text.size(), format, static_cast<f64>(value));
+  std::snprintf(text.data(), text.size(), format, static_cast<f64>(edited));
   ImGui::SameLine(end - ImGui::CalcTextSize(text.data()).x);
   ImGui::TextUnformatted(text.data());
   ImGui::PopID();
+  return moved;
 }
 
 void ThemeStudio::Color(const char *label, glm::vec4 &color, bool with_alpha) const {
   Label(label);
   ImGui::PushID(label);
   glm::vec4 edited = color;
-  const ImGuiColorEditFlags flags =
-      with_alpha ? ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf |
-                       ImGuiColorEditFlags_DisplayHex
-                 : ImGuiColorEditFlags_NoAlpha | ImGuiColorEditFlags_DisplayHex;
-  if (ImGui::ColorEdit4("##color", &edited.x, flags)) {
+  const ImGuiColorEditFlags alpha =
+      with_alpha ? ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_AlphaPreviewHalf
+                 : ImGuiColorEditFlags_NoAlpha;
+  if (ImGui::ColorEdit4("##color", &edited.x, alpha | ImGuiColorEditFlags_DisplayHex)) {
     color = edited;
   }
   ImGui::PopID();
@@ -187,7 +188,6 @@ void ThemeStudio::Draw() {
   if (!open_) {
     return;
   }
-  scale_ = ImGui::GetStyle().FontScaleMain;
   const ThemeTokens &theme = services_.theme.Current();
   const ImVec2 display = ImGui::GetMainViewport()->Size;
   const f32 margin = Px(24.0f);
@@ -287,11 +287,7 @@ void ThemeStudio::DrawGradient(ThemeTokens &tokens) {
   DrawField(gradient);
 
   FieldColor selected = held_.value_or(ToField(gradient.stops[stop_]));
-  f32 percent = selected.brightness * 100.0f;
-  const f32 shown = percent;
-  Slider("Brightness", percent, 0.0f, 100.0f, "%.0f%%");
-  if (percent != shown) {
-    selected.brightness = percent / 100.0f;
+  if (Slider("Brightness", selected.brightness, 0.0f, 100.0f, "%.0f%%", 100.0f)) {
     // Black has no hue, so it is kept for as long as the slider is held.
     held_ = selected;
     gradient.stops[stop_] = FromField(selected);
@@ -300,9 +296,7 @@ void ThemeStudio::DrawGradient(ThemeTokens &tokens) {
   }
 
   f32 angle = std::fmod(backdrop.gradient_angle_deg + 720.0f, 360.0f);
-  const f32 angle_shown = angle;
-  Slider("Angle", angle, 0.0f, 360.0f, "%.0f\xC2\xB0");
-  if (angle != angle_shown) {
+  if (Slider("Angle", angle, 0.0f, 360.0f, "%.0f\xC2\xB0")) {
     backdrop.gradient_angle_deg = angle;
   }
   if (gradient.count == 2u) {
@@ -406,27 +400,12 @@ void ThemeStudio::DrawBackdrop(ThemeTokens &tokens) {
   if (ImGui::Combo("##effect", &effect, "Nothing\0Acrylic\0Mica\0")) {
     backdrop.os_effect = static_cast<OsBackdrop>(effect);
   }
-  f32 opacity = backdrop.tint_opacity * 100.0f;
-  const f32 opacity_shown = opacity;
-  Slider("Opacity", opacity, 0.0f, 100.0f, "%.0f%%");
-  if (opacity != opacity_shown) {
-    backdrop.tint_opacity = opacity / 100.0f;
-  }
-  f32 grain = backdrop.noise_grain * 1000.0f;
-  const f32 grain_shown = grain;
-  Slider("Grain", grain, 0.0f, 100.0f, "%.0f");
-  if (grain != grain_shown) {
-    backdrop.noise_grain = grain / 1000.0f;
-  }
+  Slider("Opacity", backdrop.tint_opacity, 0.0f, 100.0f, "%.0f%%", 100.0f);
+  Slider("Grain", backdrop.noise_grain, 0.0f, 100.0f, "%.0f", 1000.0f);
   ImGui::Checkbox("Grey without the focus", &backdrop.grey_out_inactive);
 
   Heading("Drifting light");
-  f32 intensity = backdrop.light_intensity * 100.0f;
-  const f32 intensity_shown = intensity;
-  Slider("Strength", intensity, 0.0f, 100.0f, "%.0f%%");
-  if (intensity != intensity_shown) {
-    backdrop.light_intensity = intensity / 100.0f;
-  }
+  Slider("Strength", backdrop.light_intensity, 0.0f, 100.0f, "%.0f%%", 100.0f);
   Slider("Speed", backdrop.light_speed, 0.0f, 4.0f, "%.1fx");
   constexpr std::array kLights = {"First light", "Second light", "Third light"};
   for (u32 i = 0u; i < backdrop.lights.count; ++i) {
@@ -446,12 +425,7 @@ void ThemeStudio::DrawShape(ThemeTokens &tokens) {
   Slider("Viewport corners", geometry.viewport_rounding_px, 0.0f, 32.0f, "%.0f px");
   Slider("Panel corners", geometry.panel_rounding_px, 0.0f, 32.0f, "%.0f px");
   Slider("Control corners", geometry.control_rounding_px, 0.0f, 16.0f, "%.0f px");
-  f32 density = geometry.density * 100.0f;
-  const f32 density_shown = density;
-  Slider("Room in controls", density, 60.0f, 150.0f, "%.0f%%");
-  if (density != density_shown) {
-    geometry.density = density / 100.0f;
-  }
+  Slider("Room in controls", geometry.density, 60.0f, 150.0f, "%.0f%%", 100.0f);
 }
 
 void ThemeStudio::DrawColors(ThemeTokens &tokens) {

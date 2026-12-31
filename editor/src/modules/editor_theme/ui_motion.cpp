@@ -191,8 +191,7 @@ f32 DrawKeycapBadge(ImDrawList &draw_list, ImVec2 right_center, std::string_view
   const bool dark = tokens.polarity == ThemePolarity::Dark;
   const ImU32 fill =
       ImGui::ColorConvertFloat4ToU32(VeilColor(tokens, (dark ? 0.07f : 0.06f) * alpha));
-  const ImU32 border =
-      ImGui::ColorConvertFloat4ToU32(VeilColor(tokens, (dark ? 0.14f : 0.14f) * alpha));
+  const ImU32 border = ImGui::ColorConvertFloat4ToU32(VeilColor(tokens, 0.14f * alpha));
   const ImU32 label_col =
       WithAlphaU32(tokens.colors.text_muted, tokens.colors.text_muted.a * alpha);
 
