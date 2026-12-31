@@ -29,12 +29,6 @@ constexpr int kCircleSegments = 48;
 constexpr f32 kFrustumDepth = 2.0f;
 constexpr f32 kArrowLength = 2.0f;
 
-[[nodiscard]] bool DrawsMesh(const ecs::World &world, ecs::Entity entity,
-                             const gfx_3d::GpuScene &scene) {
-  const auto *reference = world.TryGetConst<ecs::RenderMeshRefComponent>(entity);
-  return reference != nullptr && reference->visible && scene.GetMesh(reference->mesh) != nullptr;
-}
-
 [[nodiscard]] const char *Glyph(const ecs::World &world, ecs::Entity entity) {
   if (const auto *light = world.TryGetConst<ecs::LightComponent>(entity)) {
     switch (light->type) {
@@ -186,6 +180,11 @@ void DrawFrustum(const Lines &lines, const ecs::CameraComponent &view, const glm
 
 } // namespace
 
+const gfx_3d::GpuMesh *MeshOf(const ecs::World &world, ecs::Entity entity,
+                              const gfx_3d::GpuScene &scene) {
+  const auto *reference = world.TryGetConst<ecs::RenderMeshRefComponent>(entity);
+  return reference != nullptr && reference->visible ? scene.GetMesh(reference->mesh) : nullptr;
+}
 std::vector<Marker> CollectMarkers(ecs::World &world, EntityDirectory &directory,
                                    const gfx_3d::GpuScene &scene,
                                    const gfx_3d::RenderCameraDesc &camera, const glm::vec2 &size) {
@@ -203,7 +202,7 @@ std::vector<Marker> CollectMarkers(ecs::World &world, EntityDirectory &directory
     // An icon whose center is just outside still shows its edge.
     if (!pixel || pixel->x < -kChipRadius || pixel->y < -kChipRadius ||
         pixel->x > size.x + kChipRadius || pixel->y > size.y + kChipRadius ||
-        DrawsMesh(world, entity, scene)) {
+        MeshOf(world, entity, scene) != nullptr) {
       continue;
     }
     seen.push_back({glm::distance(camera.position, position), entity, position, *pixel});

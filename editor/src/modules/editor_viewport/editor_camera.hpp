@@ -30,8 +30,6 @@ public:
   [[nodiscard]] const glm::vec3 &Position() const noexcept { return position_; }
   /// Where the camera is heading.
   [[nodiscard]] const glm::vec3 &Goal() const noexcept { return goal_; }
-  [[nodiscard]] f32 Yaw() const noexcept { return yaw_; }
-  [[nodiscard]] f32 Pitch() const noexcept { return pitch_; }
   [[nodiscard]] glm::quat Rotation() const noexcept;
   [[nodiscard]] glm::vec3 Forward() const noexcept;
   [[nodiscard]] glm::vec3 Right() const noexcept;

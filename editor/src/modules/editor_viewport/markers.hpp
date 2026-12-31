@@ -28,6 +28,10 @@ struct Marker {
   const char *glyph = nullptr; ///< Of the icon font; null for a ring.
 };
 
+/// The mesh that shows for the entity, or null.
+[[nodiscard]] const gfx_3d::GpuMesh *MeshOf(const ecs::World &world, ecs::Entity entity,
+                                            const gfx_3d::GpuScene &scene);
+
 inline constexpr size_t kMaxMarkers = 500;
 
 /// The markers within the picture, the farthest first; of more than kMaxMarkers the nearest. An

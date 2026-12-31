@@ -187,16 +187,15 @@ Result<std::unique_ptr<EditCommand>> MakeMeshCollider(EditContext ctx, EditId id
     if (type == nullptr || !type->write_json) {
       return std::unexpected(Invalid("The physics components are not available"));
     }
-    std::vector<ComponentEdit> edits;
-    MOSAIC_TRY_ASSIGN(JsonValue after, ComponentJson(ctx.registry, name, value));
-    if (type->has(world, entity)) {
-      MOSAIC_TRY_ASSIGN(JsonValue before, type->write_json(world, entity));
-      edits.push_back({.id = id, .before = std::move(before), .after = std::move(after)});
-    } else {
+    const bool has = type->has(world, entity);
+    if (!has) {
       steps.push_back(MakeAddComponent(ctx, id, name));
-      MOSAIC_TRY_ASSIGN(JsonValue before, ComponentJson(ctx.registry, name, T{}));
-      edits.push_back({.id = id, .before = std::move(before), .after = std::move(after)});
     }
+    MOSAIC_TRY_ASSIGN(JsonValue before, has ? type->write_json(world, entity)
+                                            : ComponentJson(ctx.registry, name, T{}));
+    MOSAIC_TRY_ASSIGN(JsonValue after, ComponentJson(ctx.registry, name, value));
+    std::vector<ComponentEdit> edits;
+    edits.push_back({.id = id, .before = std::move(before), .after = std::move(after)});
     steps.push_back(MakeSetComponentJson(ctx, name, {}, std::move(edits)));
     return {};
   };

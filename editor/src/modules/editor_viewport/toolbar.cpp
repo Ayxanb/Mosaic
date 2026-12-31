@@ -189,11 +189,9 @@ ScreenRect DrawToolbar(const ToolbarContext &context, ImVec2 bottom_center, f32 
   }
   if (has_camera)
     pill.Separator();
-  if (has_camera &&
-      pill.Icon("free_cam", ICON_LC_NAVIGATION, free_camera,
-                Tip(commands, "Free camera", "viewport.free_camera")) &&
-      toggle_free_camera != nullptr) {
-    *toggle_free_camera = true;
+  if (has_camera && pill.Icon("free_cam", ICON_LC_NAVIGATION, free_camera,
+                              Tip(commands, "Free camera", "viewport.free_camera"))) {
+    toggle_free_camera = true;
   }
   if (!has_shading) {
     ImGui::PopStyleVar();

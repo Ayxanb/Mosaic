@@ -50,7 +50,7 @@ struct ToolbarContext {
   cvar::ICVar &sky;
   cvar::ICVar &icons;
   bool free_camera = false;
-  bool *toggle_free_camera = nullptr;
+  bool &toggle_free_camera;
 };
 
 /// The pill of one picture: gizmo mode, space, snapping and how the picture shows the scene. Its
