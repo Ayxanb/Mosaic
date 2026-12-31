@@ -1,6 +1,6 @@
 # What Mosaic Currently Supports
 
-Complete, codebase-verified inventory of everything currently implemented in **Mosaic** (`0.3.0`), followed by a clear split between **planned future capabilities** and **design non-goals**.
+Complete, codebase-verified inventory of everything currently implemented in **Mosaic** (`0.3.1`), followed by a clear split between **planned future capabilities** and **design non-goals**.
 
 For module-level targets and headers, see [Module Catalog](module-catalog.md). For architectural invariants, see [Architecture](../ARCHITECTURE.md) and [Manifesto](../MANIFESTO.md).
 
@@ -91,7 +91,7 @@ Built strictly against the installed public Mosaic SDK (`find_package(Mosaic 0.3
 
 ## 8. Planned vs. Out of Scope by Design
 
-| Area | Current Status (`0.3.0`) | Direction |
+| Area | Current Status (`0.3.1`) | Direction |
 |---|---|---|
 | **Desktop Editor** | **Supported** in `editor/` (built on public SDK) | Ongoing feature & platform expansion (see [Roadmap](../ROADMAP.md)) |
 | **Networking (Transport & Replication)** | **Not built in yet** (headless server runtime & `examples/dedicated_server` exist today) | **Planned** for a future release |

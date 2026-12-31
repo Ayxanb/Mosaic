@@ -277,6 +277,13 @@ TEST_CASE("FontAtlas rejects fonts that reach outside their file") {
     CHECK(atlas->ResolveGlyph(0xF6u, 32.0f) == nullptr);
     CHECK(atlas->ResolveGlyph('A', 32.0f) != nullptr);
   }
+  {
+    /* A component that is placed outside the 16-bit coordinates. */
+    auto atlas = FontAtlas::CreateFromTtfMemory(ReadSeedFont("component_range.ttf"));
+    REQUIRE(atlas.has_value());
+    CHECK(atlas->ResolveGlyph(0xF6u, 32.0f) == nullptr);
+    CHECK(atlas->ResolveGlyph('A', 32.0f) != nullptr);
+  }
   for (const FontRenderMode mode : {FontRenderMode::Bitmap, FontRenderMode::Sdf}) {
     /* A CFF outline has to move to its first point. */
     std::vector<u8> damaged = cff;

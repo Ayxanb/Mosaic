@@ -6,11 +6,26 @@ The format follows [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-31
+
 ### Fixed
 
 - `world::UpdateTransforms` gives children their local pose when the parent loses its transform, and moves an entity without `TransformComponent` when it gets a new parent.
 - The samples `vulkan_sandbox`, `fps_sample` and `tps_sample` turn on Vulkan validation in debug builds only. Before, release builds ran it too where the Vulkan SDK is installed.
 - Skinned glTF files with a scaled node above their joints, such as characters exported by Blender, are no longer drawn at the wrong size.
+
+### Security
+
+- Loaders reject more broken files, and take time and memory in proportion to the file. [SECURITY.md](.github/SECURITY.md) lists the limits.
+  - Animation graphs: an expanded graph has at most 65536 nodes and 256 MiB. Chains of nodes of any length load.
+  - Scenes, prefabs and world binaries: deep hierarchies and entities with very many relations load in linear time, and every link is checked before the first is made.
+  - World binaries: strings and arrays that records share may expand to 512 MiB more than the file.
+  - JSON patches: `$mixins` copy at most 512 MiB, and `$remove` takes linear time.
+  - Fonts: tables and glyph outlines are checked before stb_truetype reads them. A damaged glyph is not drawn, and neither is one that no atlas page can hold.
+  - glTF: a file that several buffers name is read once. DDS: the faces of a cubemap must be square.
+  - Editor: a shader with an unfinished `#include` line no longer ends the editor, and very large graphs, material layouts and patched arrays open.
+- Assimp is updated to 6.0.6, which limits the arrays of an FBX file to 256 MiB.
+- Fuzz harnesses for prefabs, materials, fonts, images, style sheets, text tables, key bindings, settings, shader sidecars, shader dependency files and the editor's own files.
 
 ## [0.3.0] - 2026-12-31
 
