@@ -4,17 +4,21 @@
 #include <mosaic/base/logging.hpp>
 #include <mosaic/base/reflect.hpp>
 #include <mosaic/core/profiler.hpp>
+#include <mosaic/platform/process.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace mosaic;
@@ -76,6 +80,28 @@ std::filesystem::path MakeTempLogDir(const char *tag) {
 std::string ReadAll(const std::filesystem::path &path) {
   std::ifstream in(path, std::ios::binary);
   return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+/* Holds the sink mutex from its first line on, and never returns. */
+struct StuckSink : Sink {
+  std::atomic<bool> entered{false};
+
+  void Write(Priority, std::string_view) override {
+    entered.store(true, std::memory_order_release);
+    for (;;)
+      std::this_thread::sleep_for(std::chrono::seconds(1));
+  }
+
+  void WaitUntilEntered() const {
+    while (!entered.load(std::memory_order_acquire))
+      std::this_thread::yield();
+  }
+};
+
+constexpr int kFatalHookRan = 42;
+
+void ExitOnFatal(const char *message) noexcept {
+  std::_Exit(std::string_view(message) == "fatal_marker" ? kFatalHookRan : 1);
 }
 
 std::string ReadBreadcrumbs() {
@@ -415,6 +441,74 @@ TEST_CASE("logging: crash breadcrumbs are race-free with concurrent writers and 
   CHECK(reader_ok.load());
   CHECK(reads.load() > 0u);
   CHECK(ReadBreadcrumbs().find("mt_crumb_w") != std::string::npos);
+}
+
+/* The child cases end their process, so they are skipped here and started by the case below. */
+TEST_CASE("logging child: fatal error with a stuck writer thread" * doctest::skip()) {
+  StuckSink sink;
+  AddSink(&sink);
+  SetFatalHook(ExitOnFatal);
+  MOSAIC_LOG_WARN(LogTest, "stuck_marker");
+  sink.WaitUntilEntered();
+  MOSAIC_LOG_FATAL(LogTest, "fatal_marker");
+}
+
+TEST_CASE("logging child: fatal error with a stuck writer thread and a full queue" *
+          doctest::skip()) {
+  StuckSink sink;
+  AddSink(&sink);
+  SetFatalHook(ExitOnFatal);
+  std::thread([] {
+    for (;;)
+      MOSAIC_LOG_WARN(LogTest, "stuck_marker");
+  }).detach();
+  while (GetStats().blocked_enqueues == 0u)
+    std::this_thread::yield();
+  MOSAIC_LOG_FATAL(LogTest, "fatal_marker");
+}
+
+TEST_CASE("logging child: fatal error without a writer thread" * doctest::skip()) {
+  Shutdown();
+  StuckSink sink;
+  AddSink(&sink);
+  SetFatalHook(ExitOnFatal);
+  std::thread([] { MOSAIC_LOG_WARN(LogTest, "stuck_marker"); }).detach();
+  sink.WaitUntilEntered();
+  MOSAIC_LOG_FATAL(LogTest, "fatal_marker");
+}
+
+TEST_CASE("logging child: fatal error raised by a sink" * doctest::skip()) {
+  struct FatalSink : Sink {
+    void Write(Priority, std::string_view) override { MOSAIC_LOG_FATAL(LogTest, "fatal_marker"); }
+  };
+  Shutdown();
+  FatalSink sink;
+  AddSink(&sink);
+  SetFatalHook(ExitOnFatal);
+  MOSAIC_LOG_WARN(LogTest, "nested_marker");
+}
+
+TEST_CASE("logging: a fatal error reaches the crash hook although a sink is stuck") {
+  std::vector<std::pair<std::string, platform::Process>> children;
+  for (const std::string name :
+       {"logging child: fatal error with a stuck writer thread",
+        "logging child: fatal error with a stuck writer thread and a full queue",
+        "logging child: fatal error without a writer thread",
+        "logging child: fatal error raised by a sink"}) {
+    auto child = platform::Process::Start({.program = platform::GetExecutablePath(),
+                                           .args = {"--test-case=" + name, "--no-skip"},
+                                           .capture_output = true});
+    REQUIRE(child.has_value());
+    children.emplace_back(name, std::move(*child));
+  }
+  const auto give_up = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+  for (auto &[name, child] : children) {
+    CAPTURE(name);
+    std::optional<i32> code;
+    while (!(code = child.TryWait()) && std::chrono::steady_clock::now() < give_up)
+      std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    CHECK_MESSAGE(code == kFatalHookRan, child.ReadOutput());
+  }
 }
 
 TEST_CASE("logging: MOSAIC_VERIFY failure is logged once with its location") {
