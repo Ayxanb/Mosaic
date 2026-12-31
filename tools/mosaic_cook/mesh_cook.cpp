@@ -154,14 +154,43 @@ void SetTransform(Json &node, const glm::mat4 &m) {
       nodes[static_cast<std::size_t>(parent)]["children"].push_back(j);
     }
   }
-  /* The loader derives global_inverse from the root node. */
-  const glm::mat4 root = skeleton.local_bind_poses.front();
-  const glm::mat4 expected =
-      std::abs(glm::determinant(root)) > 1e-8f ? glm::inverse(root) : glm::mat4(1.0f);
-  if (!Near(skeleton.global_inverse, expected)) {
-    return Invalid("global_inverse is not the inverse of the root bind pose");
-  }
   return nodes;
+}
+
+/* glTF has no global_inverse, so the root joint and its keys take it in. */
+[[nodiscard]] Result<assets::LoadedMesh> FoldGlobalInverse(const assets::LoadedMesh &mesh) {
+  assets::LoadedMesh out = mesh;
+  assets::SkeletonAsset &skeleton = *out.skeleton;
+  const glm::mat4 fold = std::exchange(skeleton.global_inverse, glm::mat4(1.0f));
+  const f32 scale = glm::length(glm::vec3(fold[0]));
+  if (!AllFinite(glm::value_ptr(fold), 16u) || scale < 1e-12f ||
+      skeleton.local_bind_poses.empty()) {
+    return Invalid("global_inverse cannot be applied to the root joint");
+  }
+  skeleton.local_bind_poses.front() = fold * skeleton.local_bind_poses.front();
+  const glm::mat3 turn = glm::mat3(fold) / scale;
+  const bool is_similarity = Near(glm::mat4(glm::transpose(turn) * turn), glm::mat4(1.0f)) &&
+                             glm::determinant(turn) > 0.0f;
+  for (assets::AnimationClip &clip : out.clips) {
+    for (assets::JointTrack &track : clip.tracks) {
+      if (track.joint_index != 0u) {
+        continue;
+      }
+      if (!is_similarity) {
+        return Invalid("clip '" + clip.name + "' animates a root with a skewed global_inverse");
+      }
+      for (glm::vec3 &position : track.positions) {
+        position = glm::vec3(fold * glm::vec4(position, 1.0f));
+      }
+      for (glm::quat &rotation : track.rotations) {
+        rotation = glm::normalize(glm::quat_cast(turn) * rotation);
+      }
+      for (glm::vec3 &size : track.scales) {
+        size *= scale;
+      }
+    }
+  }
+  return out;
 }
 
 struct Channel {
@@ -509,6 +538,10 @@ void AppendBytes(void *context, void *data, int size) {
 } /* namespace */
 
 Result<std::vector<u8>> EncodeGlb(const assets::LoadedMesh &mesh) {
+  if (mesh.skeleton && !Near(mesh.skeleton->global_inverse, glm::mat4(1.0f))) {
+    MOSAIC_TRY_ASSIGN(const assets::LoadedMesh folded, FoldGlobalInverse(mesh));
+    return EncodeGlb(folded);
+  }
   if (mesh.vertices.empty() && (!mesh.skeleton || mesh.clips.empty())) {
     return Invalid("nothing to write: no geometry and no animation");
   }
