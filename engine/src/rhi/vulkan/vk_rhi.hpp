@@ -151,10 +151,8 @@ public:
   VoidResult SyncMapped(NativeObject &, u64, u64, bool) override;
   Result<std::unique_ptr<NativeEncoder>> Begin(QueueType) override;
   VoidResult Record(NativeEncoder &, const Operation &, std::span<NativeObject *const>) override;
-  VoidResult Submit(QueueType, NativeEncoder *, u64, std::span<const NativeWait>,
+  VoidResult Submit(QueueType, std::span<NativeEncoder *const>, u64, std::span<const NativeWait>,
                     NativeObject *) override;
-  VoidResult SubmitBatch(QueueType, std::span<NativeEncoder *const>, u64,
-                         std::span<const NativeWait>, NativeObject *) override;
   Result<u64> Query(QueueType) override;
   Result<bool> Wait(QueueType, u64, u64) override;
   VoidResult Drain() override;
