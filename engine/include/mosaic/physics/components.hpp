@@ -150,7 +150,8 @@ namespace mosaic::ecs {
 /// geometry; games that rebuild it can remove the component before saving. Provide EITHER a
 /// compound box list (cheap, suits blocky and voxel data) OR a triangle mesh / convex
 /// hull. Boxes take precedence when both are present; a triangle mesh forces a Static body (Jolt
-/// requirement), boxes may be dynamic.
+/// requirement), boxes may be dynamic. A body without usable geometry takes no part in the
+/// simulation until Scene::QueueColliderUpdate gives it some.
 struct MeshColliderComponent {
   /// Compound of axis-aligned boxes in entity-local space (scaled by Transform at cook).
   std::vector<glm::vec3> box_centers;

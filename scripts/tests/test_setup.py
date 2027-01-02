@@ -119,6 +119,37 @@ class DownloadTests(unittest.TestCase):
         self.assertEqual(len(list((self.root / "a b").iterdir())), 2)
 
 
+class OldTarfileTests(unittest.TestCase):
+    """Python before 3.11.4 has no extraction filters."""
+
+    def extract(self, member: tarfile.TarInfo) -> list[str]:
+        with tempfile.TemporaryDirectory() as scratch:
+            archive, out = Path(scratch) / "a.tar", Path(scratch) / "out"
+            out.mkdir()
+            with tarfile.open(archive, "w") as target:
+                target.addfile(member, io.BytesIO(b"x" * member.size))
+            filters = tarfile.data_filter
+            del tarfile.data_filter
+            try:
+                with tarfile.open(archive) as source:
+                    setup.package_sdk.extract_tar(source, out)
+            finally:
+                tarfile.data_filter = filters
+            return [path.relative_to(out).as_posix() for path in out.rglob("*") if path.is_file()]
+
+    def test_extracts_a_file(self):
+        info = tarfile.TarInfo("top/a.h")
+        info.size = 1
+        self.assertEqual(self.extract(info), ["top/a.h"])
+
+    def test_refuses_to_leave_the_directory(self):
+        outside, link = tarfile.TarInfo("../a.h"), tarfile.TarInfo("top/link")
+        link.type, link.linkname = tarfile.SYMTYPE, "../../a.h"
+        for member in (outside, link):
+            with self.assertRaises(setup.package_sdk.PackageError):
+                self.extract(member)
+
+
 class ReleaseTests(unittest.TestCase):
     def test_chooses_the_sdk_of_the_system(self):
         windows = setup.choose_asset(RELEASE, "windows", "AMD64")

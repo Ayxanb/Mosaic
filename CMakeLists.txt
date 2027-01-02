@@ -42,31 +42,33 @@ if(MOSAIC_ENABLE_GFX AND MOSAIC_ENABLE_SLANG_SHADERS)
   mosaic_add_engine_slang_shaders()
 endif()
 
-# Adds an example only when every target it needs is part of this build.
-function(mosaic_add_example name)
-  foreach(_target IN LISTS ARGN)
-    if(NOT TARGET ${_target})
-      message(STATUS "Mosaic: example ${name} skipped (needs ${_target})")
-      return()
-    endif()
-  endforeach()
-  add_subdirectory(examples/${name})
-endfunction()
+if(MOSAIC_BUILD_EXAMPLES)
+  # Adds an example only when every target it needs is part of this build.
+  function(mosaic_add_example name)
+    foreach(_target IN LISTS ARGN)
+      if(NOT TARGET ${_target})
+        message(STATUS "Mosaic: example ${name} skipped (needs ${_target})")
+        return()
+      endif()
+    endforeach()
+    add_subdirectory(examples/${name})
+  endfunction()
 
-if(MOSAIC_ENABLE_SLANG_SHADERS)
-  mosaic_add_example(hello_2d mosaic_cook mosaic::ecs mosaic::gfx_2d mosaic::ui)
-  mosaic_add_example(hello_3d mosaic_cook mosaic::ecs mosaic::gfx_3d)
-  mosaic_add_example(vulkan_sandbox mosaic_cook mosaic::ecs mosaic::gfx_3d)
-  mosaic_add_example(fps_sample mosaic_cook mosaic::ai mosaic::audio mosaic::ecs mosaic::gfx_3d
-    mosaic::input mosaic::physics mosaic::scene mosaic::stats)
-  mosaic_add_example(tps_sample mosaic_cook mosaic::ai mosaic::animation mosaic::audio mosaic::ecs
-    mosaic::gfx_3d mosaic::input mosaic::physics mosaic::stats)
-endif()
-mosaic_add_example(dedicated_server mosaic::ecs mosaic::scene)
+  if(MOSAIC_ENABLE_SLANG_SHADERS)
+    mosaic_add_example(hello_2d mosaic_cook mosaic::ecs mosaic::gfx_2d mosaic::ui)
+    mosaic_add_example(hello_3d mosaic_cook mosaic::ecs mosaic::gfx_3d)
+    mosaic_add_example(vulkan_sandbox mosaic_cook mosaic::ecs mosaic::gfx_3d)
+    mosaic_add_example(fps_sample mosaic_cook mosaic::ai mosaic::audio mosaic::ecs mosaic::gfx_3d
+      mosaic::input mosaic::physics mosaic::scene mosaic::stats)
+    mosaic_add_example(tps_sample mosaic_cook mosaic::ai mosaic::animation mosaic::audio mosaic::ecs
+      mosaic::gfx_3d mosaic::input mosaic::physics mosaic::stats)
+  endif()
+  mosaic_add_example(dedicated_server mosaic::ecs mosaic::scene)
 
-if(NOT MOSAIC_ENABLE_GFX)
-  add_executable(mosaic_headless examples/headless/main.cpp)
-  target_link_libraries(mosaic_headless PRIVATE mosaic::app)
+  if(NOT MOSAIC_ENABLE_GFX)
+    add_executable(mosaic_headless examples/headless/main.cpp)
+    target_link_libraries(mosaic_headless PRIVATE mosaic::app)
+  endif()
 endif()
 if(MOSAIC_BUILD_TESTS)
   enable_testing()
@@ -138,9 +140,16 @@ mosaic_print_build_summary()
 
 if(MOSAIC_ENABLE_GFX)
   install(DIRECTORY engine/assets/shaders_slang DESTINATION "${CMAKE_INSTALL_DATADIR}/mosaic/assets")
+  # An SDK without its compiled shaders builds games that fail at start, so a missing directory is an
+  # error unless the shaders were turned off.
+  if(MOSAIC_ENABLE_SLANG_SHADERS AND MOSAIC_BUILD_TOOLS)
+    set(_shaders_optional "")
+  else()
+    set(_shaders_optional OPTIONAL)
+  endif()
   install(DIRECTORY "${PROJECT_BINARY_DIR}/bin/content/engine/assets/shaders"
     DESTINATION "${CMAKE_INSTALL_DATADIR}/mosaic/content/engine/assets"
-    OPTIONAL
+    ${_shaders_optional}
   )
 endif()
 

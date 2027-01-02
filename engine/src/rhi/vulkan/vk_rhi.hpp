@@ -53,6 +53,7 @@ struct VulkanSurface {
   const VkInstance instance;
   const window::WindowHandle window;
   VkSurfaceKHR handle = VK_NULL_HANDLE;
+  bool lost = false; /* The next swapchain of the window needs a new surface. */
 };
 struct VulkanObject final : NativeObject {
   explicit VulkanObject(VulkanBackend &owner) : owner(owner) {}

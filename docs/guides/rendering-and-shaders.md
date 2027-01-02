@@ -398,7 +398,7 @@ What the graph does for you:
 
 To shade some objects differently (water, foliage, stylized surfaces), set `GpuMaterial::custom_pipeline` to your own `rhi::PipelineHandle`, for example `ShaderPipeline::CreateMaterial(...)->Handle()`, with an optional `custom_data_slot`. `ForwardPbrPass` then draws those meshes with it, using the same `FrameUniforms` and `ForwardDrawPush`.
 
-The pipeline's formats and sample count must match the pass: by default an `R16G16B16A16_FLOAT` color target and `D32_FLOAT` depth, which is what `hdr_post` uses. With `gpu_culling` on, draws are indirect and the push constants carry no model matrix or material. The shader must check `kForwardFlagGpuDriven` and read the per-object record from the storage buffer, as `vertexMain` in `engine/assets/shaders_slang/forward_pbr.slang` does.
+The pipeline's formats and sample count must match the pass: with `hdr_post` on, a `HdrPostProcessPass::kHdrFormat` (`R11G11B10_FLOAT`) color target and `D32_FLOAT` depth. `MaterialPipelineDesc::color_formats` defaults to `R16G16B16A16_FLOAT`, so set it. With `gpu_culling` on, draws are indirect and the push constants carry no model matrix or material. The shader must check `kForwardFlagGpuDriven` and read the per-object record from the storage buffer, as `vertexMain` in `engine/assets/shaders_slang/forward_pbr.slang` does.
 
 ### Compiling `.slang` shaders in CMake
 

@@ -130,7 +130,7 @@ struct NavTileGeometry {
 };
 
 /// Supplies the triangles overlapping `tile_bounds`, which includes the border padding. Called on
-/// the thread that dispatches dirty tiles.
+/// the thread that dispatches dirty tiles. Triangles with out-of-range indices are skipped.
 using NavGeometryProvider = std::function<void(const world::AABB &tile_bounds, NavTileGeometry &)>;
 
 /// Rich waypoint returned by FindDetailedPath so agents detect off-mesh traversal.

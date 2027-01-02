@@ -29,7 +29,7 @@ inline constexpr u32 kClusterDimZ = 24u;
 inline constexpr u32 kClusterCount = kClusterDimX * kClusterDimY * kClusterDimZ;
 /// Further lights touching a cluster are dropped.
 inline constexpr u32 kMaxLightsPerCluster = 64u;
-/// Lights past this count are silently ignored.
+/// Lights past this count are ignored, with a warning in the log.
 inline constexpr u32 kMaxClusteredLights = 1024u;
 inline constexpr u32 kLightBatchSize = 64u;
 

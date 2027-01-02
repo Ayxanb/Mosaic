@@ -11,6 +11,7 @@
 #include "miniaudio.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
@@ -272,6 +273,7 @@ struct AudioFrame {
 
 struct Runtime::Impl {
   AssetsVfs vfs = {};
+  ma_log log = {}; /* outlives the context of each device that is opened */
   ma_context context = {};
   bool has_context = false;
   AudioOutput output = AudioOutput::Device;
@@ -311,11 +313,13 @@ struct Runtime::Impl {
   VoiceTable voices;
 
   Impl() {
+    (void)ma_log_init(nullptr, &log);
     for (size_t i = 0; i < kNumBuses; ++i) {
       bus_volume[i].store(1.0f, std::memory_order_relaxed);
       bus_muted[i].store(false, std::memory_order_relaxed);
     }
   }
+  ~Impl() { ma_log_uninit(&log); }
 
   /* (entity.index, entity.version) -> active sound. Owned exclusively by the
      audio thread (or the main thread once the audio thread is joined, in
@@ -868,46 +872,6 @@ static void ProcessOneShots(Runtime::Impl &impl, const std::vector<QueuedOneShot
   }
 }
 
-static void AudioThreadMain(Runtime::Impl &impl) {
-  for (;;) {
-    AudioFrame frame;
-    bool apply_frame = false;
-    std::vector<QueuedOneShot> one_shots;
-    {
-      std::unique_lock<std::mutex> lk(impl.frame_mutex);
-      /* The timeout ticks voice reaping, stops and occlusion changes. */
-      impl.frame_cv.wait_for(lk, std::chrono::milliseconds(20), [&impl] {
-        return impl.has_frame || !impl.pending_one_shots.empty() || !impl.audio_running;
-      });
-      if (!impl.audio_running)
-        break;
-      if (impl.has_frame) {
-        frame = std::move(impl.pending_frame);
-        impl.has_frame = false;
-        apply_frame = true;
-      }
-      if (!impl.pending_one_shots.empty())
-        one_shots.swap(impl.pending_one_shots);
-    }
-    if (impl.output == AudioOutput::Offline) {
-      std::lock_guard render_lock(impl.render_mutex);
-      if (apply_frame)
-        ApplyFrame(impl, frame);
-      ProcessOneShots(impl, one_shots);
-    } else {
-      if (apply_frame)
-        ApplyFrame(impl, frame);
-      ProcessOneShots(impl, one_shots);
-      ReapRetiredSounds(impl);
-    }
-    const auto sources = std::count_if(impl.sounds.begin(), impl.sounds.end(),
-                                       [](const auto &item) { return item.second->initialized; });
-    impl.active_voice_count.store(
-        static_cast<u32>(static_cast<std::size_t>(sources) + impl.active_one_shots.size()),
-        std::memory_order_relaxed);
-  }
-}
-
 #if !defined(MA_NO_DEVICE_IO)
 static void OnDeviceNotification(const ma_device_notification *notification) {
   if (!notification)
@@ -944,7 +908,111 @@ static void OnDeviceNotification(const ma_device_notification *notification) {
     break;
   }
 }
+
+struct OutputWatch {
+  u64 mix_epoch = 0;
+  std::chrono::steady_clock::time_point last_mix = std::chrono::steady_clock::now();
+  bool lost = false;
+};
+
+/* Opens the output again when it stops asking for audio, for example after a restart of the sound
+   server. The state of the device does not tell: with PulseAudio it stays started. The mixer keeps
+   its format, and its voices go on where they were. */
+static void ReopenLostOutput(Runtime::Impl &impl, OutputWatch &watch) {
+  constexpr std::chrono::seconds kTimeout{3};
+  if (impl.output != AudioOutput::Device)
+    return;
+  ma_device *device = ma_engine_get_device(&impl.engine);
+  const auto now = std::chrono::steady_clock::now();
+  if (const u64 epoch = impl.mix_epoch.load(std::memory_order_acquire); epoch != watch.mix_epoch) {
+    if (watch.lost)
+      MOSAIC_LOG_INFO(logcat::LogAudio, "Audio output is back on '{}'", device->playback.name);
+    watch = {epoch, now, false};
+    return;
+  }
+  if (now - watch.last_mix < kTimeout)
+    return;
+  /* miniaudio follows WASAPI devices itself, on a system thread. A device that failed to open has
+     no valid context. */
+  if (ma_device_get_state(device) != ma_device_state_uninitialized &&
+      device->pContext->backend == ma_backend_wasapi)
+    return;
+  if (!watch.lost)
+    MOSAIC_LOG_WARN(logcat::LogAudio, "The audio output stopped responding; opening it again");
+  watch.lost = true;
+  watch.last_mix = now;
+
+  /* The stop wakes a device thread that waits for its server, which the uninit would not. */
+  (void)ma_device_stop(device);
+  ma_device_uninit(device);
+  ma_device_config config = ma_device_config_init(ma_device_type_playback);
+  config.playback.format = ma_format_f32;
+  config.playback.channels = ma_engine_get_channels(&impl.engine);
+  config.sampleRate = ma_engine_get_sample_rate(&impl.engine);
+  config.dataCallback = [](ma_device *output, void *frames, const void *, ma_uint32 frame_count) {
+    ma_engine_read_pcm_frames(static_cast<ma_engine *>(output->pUserData), frames, frame_count,
+                              nullptr);
+  };
+  config.notificationCallback = &OnDeviceNotification;
+  config.pUserData = &impl.engine;
+  config.noPreSilencedOutputBuffer = MA_TRUE;
+  config.noClip = MA_TRUE;
+  ma_context_config context = ma_context_config_init();
+  context.pLog = &impl.log;
+  /* Every backend but the null one, which would open and end the search for a real device. */
+  std::array<ma_backend, ma_backend_null> backends;
+  for (std::size_t i = 0; i < backends.size(); ++i)
+    backends[i] = static_cast<ma_backend>(i);
+  if (ma_device_init_ex(backends.data(), ma_backend_null, &context, &config, device) == MA_SUCCESS)
+    (void)ma_device_start(device);
+}
 #endif
+
+static void AudioThreadMain(Runtime::Impl &impl) {
+#if !defined(MA_NO_DEVICE_IO)
+  OutputWatch watch;
+#endif
+  for (;;) {
+    AudioFrame frame;
+    bool apply_frame = false;
+    std::vector<QueuedOneShot> one_shots;
+    {
+      std::unique_lock<std::mutex> lk(impl.frame_mutex);
+      /* The timeout ticks voice reaping, stops and occlusion changes. */
+      impl.frame_cv.wait_for(lk, std::chrono::milliseconds(20), [&impl] {
+        return impl.has_frame || !impl.pending_one_shots.empty() || !impl.audio_running;
+      });
+      if (!impl.audio_running)
+        break;
+      if (impl.has_frame) {
+        frame = std::move(impl.pending_frame);
+        impl.has_frame = false;
+        apply_frame = true;
+      }
+      if (!impl.pending_one_shots.empty())
+        one_shots.swap(impl.pending_one_shots);
+    }
+    if (impl.output == AudioOutput::Offline) {
+      std::lock_guard render_lock(impl.render_mutex);
+      if (apply_frame)
+        ApplyFrame(impl, frame);
+      ProcessOneShots(impl, one_shots);
+    } else {
+      if (apply_frame)
+        ApplyFrame(impl, frame);
+      ProcessOneShots(impl, one_shots);
+      ReapRetiredSounds(impl);
+#if !defined(MA_NO_DEVICE_IO)
+      ReopenLostOutput(impl, watch);
+#endif
+    }
+    const auto sources = std::count_if(impl.sounds.begin(), impl.sounds.end(),
+                                       [](const auto &item) { return item.second->initialized; });
+    impl.active_voice_count.store(
+        static_cast<u32>(static_cast<std::size_t>(sources) + impl.active_one_shots.size()),
+        std::memory_order_relaxed);
+  }
+}
 
 /* Lifecycle */
 
@@ -981,6 +1049,7 @@ VoidResult Runtime::Initialize(const RuntimeConfig &config) {
   impl_->stopping.store(false, std::memory_order_release);
 
   ma_engine_config engine_cfg = ma_engine_config_init();
+  engine_cfg.pLog = &impl_->log;
   engine_cfg.pResourceManagerVFS = &impl_->vfs;
   engine_cfg.onProcess = &OnEngineProcess;
   engine_cfg.pProcessUserData = impl_.get();

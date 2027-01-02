@@ -13,10 +13,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -651,6 +653,37 @@ TEST_SUITE("PhysicsGameplay") {
     CHECK(world.Get<mosaic::ecs::MeshColliderComponent>(ground).convex);
   }
 
+  TEST_CASE("An in-memory collider without geometry is no obstacle until it gets some") {
+    using mosaic::ecs::ColliderShape;
+    mosaic::physics::Scene scene;
+    REQUIRE(scene.Initialize(16u, 1));
+    mosaic::ecs::World world;
+    const mosaic::ecs::Entity chunk = world.Create();
+    mosaic::ecs::AddTransform(world, chunk);
+    world.Add<mosaic::ecs::ColliderComponent>(chunk).shape = ColliderShape::InMemory;
+    world.Add<mosaic::ecs::MeshColliderComponent>(chunk);
+    world.Add<mosaic::ecs::RigidbodyComponent>(chunk).motion_type = mosaic::ecs::MotionType::Static;
+    mosaic::world::UpdateTransforms(world, 1u);
+
+    const auto hits_chunk = [&] {
+      mosaic::physics::RayHit hit{};
+      return scene.RayCast(glm::vec3(0.2f, 5.0f, 0.2f), glm::vec3(0.0f, -1.0f, 0.0f), 10.0f, hit);
+    };
+    scene.StepSimulation(world, 1.0f / 60.0f, 1);
+    CHECK_FALSE(hits_chunk());
+
+    auto &geometry = world.Get<mosaic::ecs::MeshColliderComponent>(chunk);
+    geometry.box_centers = {{0.0f, 0.0f, 0.0f}};
+    geometry.box_half_extents = {{1.0f, 1.0f, 1.0f}};
+    REQUIRE(scene.QueueColliderUpdate(world, chunk).has_value());
+    for (int i = 0; i < 500 && !hits_chunk(); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      scene.StepSimulation(world, 1.0f / 60.0f, 1);
+    }
+    CHECK(hits_chunk());
+    scene.Shutdown();
+  }
+
   TEST_CASE("A body lands on a floor with a mirrored scale") {
     using mosaic::ecs::ColliderShape;
     const mosaic::ecs::MeshColliderComponent mesh{.vertices = {{-5.0f, 0.0f, -5.0f},
@@ -811,6 +844,34 @@ TEST_SUITE("PhysicsGameplay") {
     CHECK(world.Get<mosaic::ecs::RigidbodyComponent>(box).body_id != ~0u);
     CHECK(world.Get<mosaic::ecs::RigidbodyComponent>(cyl).body_id != ~0u);
     scene.Shutdown();
+  }
+
+  TEST_CASE("A step that needs more temporary memory than configured still runs") {
+    mosaic::physics::PhysicsConfig config;
+    config.temp_allocator_bytes = 1u; /* raised to the smallest size, 1 MiB */
+    mosaic::physics::Scene scene;
+    REQUIRE(scene.Initialize(config));
+
+    mosaic::ecs::World world;
+    const auto add_box = [&](const glm::vec3 &position, mosaic::ecs::MotionType motion,
+                             const glm::vec3 &half_extents) {
+      const mosaic::ecs::Entity e = world.Create();
+      mosaic::ecs::AddTransform(world, e).position = position;
+      auto &col = world.Add<mosaic::ecs::ColliderComponent>(e);
+      col.shape = mosaic::ecs::ColliderShape::Box;
+      col.half_extents = half_extents;
+      world.Add<mosaic::ecs::RigidbodyComponent>(e).motion_type = motion;
+      return e;
+    };
+    add_box({0.0f, -0.5f, 0.0f}, mosaic::ecs::MotionType::Static, {50.0f, 0.5f, 50.0f});
+    const mosaic::ecs::Entity box =
+        add_box({0.0f, 0.5f, 0.0f}, mosaic::ecs::MotionType::Dynamic, glm::vec3(0.5f));
+    mosaic::world::UpdateTransforms(world, 1u);
+
+    for (int i = 0; i < 30; ++i)
+      scene.StepFixed(world, 1.0f / 60.0f);
+    CHECK(world.Get<mosaic::ecs::TransformComponent>(box).position.y ==
+          doctest::Approx(0.5f).epsilon(0.05));
   }
 
   TEST_CASE("Scene::Initialize rejects an impossible body budget") {

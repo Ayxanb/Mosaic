@@ -13,6 +13,7 @@ directory list below just avoids feeding it thousands of vendor paths.
 
 import argparse
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -82,6 +83,10 @@ def main() -> int:
     files = collect_files()
     if not files:
         print("check_format: no files found?", file=sys.stderr)
+        return 1
+
+    if shutil.which("clang-format") is None:
+        print("check_format: clang-format was not found on PATH", file=sys.stderr)
         return 1
 
     # Dry-run first in both modes so --fix can report (and touch) only the

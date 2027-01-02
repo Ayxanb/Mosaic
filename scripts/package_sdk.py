@@ -192,6 +192,21 @@ def _anonymous(info: tarfile.TarInfo) -> tarfile.TarInfo:
     return info
 
 
+def extract_tar(source: tarfile.TarFile, destination: Path) -> None:
+    """Extract with the "data" filter, or with checks of our own before Python 3.11.4, which has none."""
+    if hasattr(tarfile, "data_filter"):
+        source.extractall(destination, filter="data")
+        return
+    for member in source.getmembers():
+        name = member.name.removeprefix("./").rstrip("/")
+        if name in ("", ".") and member.isdir():
+            continue
+        linked = member.issym() and safe_link(name, member.linkname, name.split("/")[0])
+        if not safe_member(name) or not (member.isfile() or member.isdir() or linked):
+            raise PackageError(f"unsafe archive member: {member.name!r}")
+    source.extractall(destination)
+
+
 def extract_archive(archive: Path, destination: Path, top: str) -> Path:
     """Extract after checking every member, and return the extracted top directory."""
 
@@ -216,7 +231,7 @@ def extract_archive(archive: Path, destination: Path, top: str) -> Path:
                         raise PackageError(f"symbolic link leaves the SDK: {member.name}")
                 elif not member.isfile():
                     raise PackageError(f"unsupported archive member: {member.name}")
-            source.extractall(destination, filter="data")
+            extract_tar(source, destination)
     return destination / top
 
 

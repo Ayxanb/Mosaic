@@ -1113,6 +1113,7 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
   /* Pass 1: Parse and bounds-check every chunk before mutating `world`. */
   std::vector<ParsedComponentChunk> chunks;
   chunks.reserve(hdr.component_chunk_count);
+  std::vector<u32> last_owned_by(hdr.entity_count, U32_MAX); /* chunk index by owner slot */
   std::size_t cursor = 0u;
 
   for (u32 ci = 0u; ci < hdr.component_chunk_count; ++ci) {
@@ -1174,7 +1175,7 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
     chunk.owner_slots_raw = body.data() + cursor;
     cursor += static_cast<std::size_t>(owners_bytes);
 
-    /* Verify every owner slot index is in [0, hdr.entity_count). */
+    /* Each record needs a valid owner slot that no other record of the chunk has. */
     for (u32 r = 0u; r < chunk.record_count; ++r) {
       u32 slot = kInvalidSlot;
       std::memcpy(&slot, chunk.owner_slots_raw + static_cast<std::size_t>(r) * sizeof(u32),
@@ -1183,6 +1184,11 @@ Result<WorldLoadSummary> LoadWorldFromBlob(ecs::World &world, const TypeRegistry
         return std::unexpected(Error{ErrorCategory::InvalidArgument,
                                      "Component record owner slot exceeds entity count"});
       }
+      if (last_owned_by[slot] == ci) {
+        return std::unexpected(Error{ErrorCategory::InvalidArgument,
+                                     "Two component records have the same owner slot"});
+      }
+      last_owned_by[slot] = ci;
     }
 
     if (chunk.stride > 0u && chunk.record_count > (body.size() - cursor) / chunk.stride) {

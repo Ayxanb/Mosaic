@@ -147,6 +147,7 @@ struct Forward3DFrameInput {
   Forward3DHook before_hud{};
 
   /// World passes, each drawn only if its Forward3DConfig flag is set. An empty span costs nothing.
+  /// Only the first 8 water surfaces are drawn.
   std::span<const WaterSurfaceInstance> water_surfaces{};
   std::span<const GpuDecalData> decals{};
   std::span<const OutlineObject> outline_targets{};

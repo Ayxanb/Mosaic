@@ -507,8 +507,9 @@ VoidResult Scene::Initialize(const PhysicsConfig &config) {
   impl_->dynamic_obj_vs_bp = std::make_unique<DynamicObjectVsBroadPhaseLayerFilter>();
   impl_->dynamic_obj_vs_bp->Rebuild(*impl_->bp_iface, *impl_->obj_pair);
 
-  /* Temp allocator sized from PhysicsConfig (16 MiB default). */
-  impl_->temp_alloc = std::make_unique<JPH::TempAllocatorImpl>(temp_allocator_bytes);
+  /* A step that needs more than PhysicsConfig reserves takes the rest from the heap. */
+  impl_->temp_alloc =
+      std::make_unique<JPH::TempAllocatorImplWithMallocFallback>(temp_allocator_bytes);
 
   /* Share the engine's central Chase-Lev job pool (zero extra physics threads).
    */
@@ -761,8 +762,18 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     }
 
     JPH::ShapeRefC shape = MakeShape(*impl_, world, e, *col);
-    if (!shape)
-      continue;
+    const bool has_shape = shape != nullptr;
+    if (!has_shape) {
+      if (col->shape != ecs::ColliderShape::InMemory)
+        continue;
+      /* The body exists, so that QueueColliderUpdate can give it a shape, but stays out of the
+         simulation until then, as after an update to empty geometry. */
+      MOSAIC_LOG_WARN(logcat::LogPhysics,
+                      "Entity {}v{}: in-memory collider has no usable geometry; it collides with "
+                      "nothing until QueueColliderUpdate",
+                      e.index, e.version);
+      shape = new JPH::SphereShape(0.5f);
+    }
 
     /* World pose (hierarchy-aware) */
     JPH::RVec3 pos = JPH::RVec3::sZero();
@@ -808,7 +819,8 @@ void Scene::StepSimulation(ecs::World &world, f32 dt, i32 collision_steps) {
     rb.body_id = id.GetIndexAndSequenceNumber();
     impl_->bodies.push_back(id);
     SetBodySlot(impl_->body_slots, id, e);
-    impl_->add_scratch.push_back(id);
+    if (has_shape)
+      impl_->add_scratch.push_back(id);
   }
 
   /* Batch broad-phase insertion: AddBodiesPrepare parallelizes the quadtree
@@ -1233,6 +1245,7 @@ void Scene::Teleport(ecs::World &world, ecs::Entity e, const glm::vec3 &position
     impl_->characters[cc->character_id]->SetPosition(
         JPH::RVec3(position.x, position.y, position.z));
     cc->velocity = {0.0f, 0.0f, 0.0f};
+    cc->root_motion_velocity = {0.0f, 0.0f, 0.0f};
   }
 
   world::SetWorldPose(world, e, position, rotation);
