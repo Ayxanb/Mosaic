@@ -16,6 +16,8 @@
 #include <mosaic/gfx/pass.hpp>
 #include <mosaic/platform/filesystem.hpp>
 
+#include "gfx_3d_log.hpp"
+
 namespace mosaic::gfx_3d {
 
 namespace {
@@ -570,6 +572,10 @@ VoidResult ClusteredLightingPass::RecordSlot(rhi::RhiDevice &device, rhi::Comman
     uploaded_aabb = true;
   }
 
+  if (lights.size() > kMaxClusteredLights)
+    MOSAIC_LOG_EVERY_SEC(logcat::LogRender3D, ::mosaic::logging::Priority::Warning, 10u,
+                         "{} lights submitted; only the first {} are drawn", lights.size(),
+                         kMaxClusteredLights);
   const u32 max_in = static_cast<u32>(
       std::min<std::size_t>(lights.size(), static_cast<std::size_t>(kMaxClusteredLights)));
   u32 light_count = 0u;

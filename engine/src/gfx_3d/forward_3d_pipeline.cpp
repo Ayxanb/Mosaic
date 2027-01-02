@@ -10,6 +10,8 @@
 
 #include <mosaic/assets/assets.hpp>
 
+#include "gfx_3d_log.hpp"
+
 namespace mosaic::gfx_3d {
 
 namespace {
@@ -527,6 +529,10 @@ Result<gfx::GraphHandle> Forward3DPipeline::AddToGraph(gfx::FrameBuilder &frame,
           "WaterSurface",   "WaterSurface_1", "WaterSurface_2", "WaterSurface_3",
           "WaterSurface_4", "WaterSurface_5", "WaterSurface_6", "WaterSurface_7"};
       const size_t water_count = std::min(in.water_surfaces.size(), kWaterPassNames.size());
+      if (in.water_surfaces.size() > water_count)
+        MOSAIC_LOG_EVERY_SEC(logcat::LogRender3D, ::mosaic::logging::Priority::Warning, 10u,
+                             "{} water surfaces submitted; only the first {} are drawn",
+                             in.water_surfaces.size(), water_count);
       for (size_t i = 0u; i < water_count; ++i) {
         const std::string_view pass_name = kWaterPassNames[i];
         (void)water_.AddToGraph(
