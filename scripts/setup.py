@@ -191,7 +191,7 @@ def unpack(archive: Path, target: Path) -> None:
                 source.extractall(inside)
         else:
             with tarfile.open(archive) as source:
-                source.extractall(inside, filter="data")
+                package_sdk.extract_tar(source, inside)
         entries = list(inside.iterdir())
         top = entries[0] if len(entries) == 1 and entries[0].is_dir() else inside
         if target.exists():
