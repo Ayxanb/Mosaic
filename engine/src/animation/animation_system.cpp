@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <optional>
 
 #include "animation_log.hpp"
 
@@ -20,29 +21,46 @@ namespace mosaic::animation {
 
 namespace {
 
-/* Direct player: one clip, no blending. Transitions belong to the graph. */
-void DirectPlay(ecs::AnimatorComponent &anim, const assets::SkeletonAsset &skel, f32 dt,
-                Pose &out) {
+/* Direct player: one clip, no blending. Transitions belong to the graph. Returns the horizontal
+   root motion of the step, taken from the clip so that a loop or a change of clip does not count
+   as movement. */
+RootMotionDelta DirectPlay(ecs::AnimatorComponent &anim, const assets::SkeletonAsset &skel, f32 dt,
+                           Pose &out) {
   if (anim.current_clip >= anim.clips.size()) {
     FillBindPose(skel, out);
-    return;
+    return {};
   }
   const assets::AnimationClip &clip = anim.clips[anim.current_clip];
-  if (anim.playing)
-    anim.time = AdvanceClipTime(anim.time, dt * anim.speed, clip, anim.looping);
+  RootMotionDelta motion;
+  if (anim.playing) {
+    const f32 step = dt * anim.speed;
+    const f32 from = AdvanceClipTime(anim.time, 0.0f, clip, anim.looping);
+    anim.time = AdvanceClipTime(anim.time, step, clip, anim.looping);
+    const u32 root = FindRootJoint(skel);
+    if (step >= 0.0f) {
+      motion = ExtractRootMotion(skel, clip, root, from, anim.time);
+    } else {
+      /* Backwards is the inverse of the same stretch played forwards. */
+      motion = ExtractRootMotion(skel, clip, root, anim.time, from);
+      motion.translation = -motion.translation;
+      motion.rotation = glm::inverse(motion.rotation);
+    }
+    motion.translation.y = 0.0f;
+  }
   SampleClip(skel, clip, anim.time, out);
+  return motion;
 }
 
 /* Compute the root-motion delta for this entity and strip the animated root
    joint from the pose (the strip prevents the mesh root from double-moving).
    Writes only AnimatorComponent fields and the pose - never the Transform, so
-   the animator's system declaration stays cycle-free. The accurate delta comes
-   from the graph (a root_motion-flagged source already extracted it loop-aware
-   and stripped the pose); otherwise it is estimated frame-to-frame from the
-   root joint (XZ + yaw) and stripped here. Applying the delta to the Transform
-   is RootMotionSystem's job (PostUpdate stage). */
+   the animator's system declaration stays cycle-free. `known` is the loop-aware
+   delta of the direct player or of a root_motion-flagged graph source, and
+   `stripped` says that the source already stripped the pose. Without it, the
+   delta is estimated frame-to-frame from the root joint (XZ + yaw). Applying the delta to the
+   Transform is RootMotionSystem's job (PostUpdate stage). */
 void ComputeRootMotion(ecs::AnimatorComponent &anim, const assets::SkeletonAsset &skel, Pose &pose,
-                       bool from_graph, glm::vec3 graph_t, glm::quat graph_r) {
+                       const std::optional<RootMotionDelta> &known, bool stripped) {
   const u32 root = FindRootJoint(skel);
   if (root == U32_MAX || root >= pose.Size()) {
     anim.root_motion_delta = glm::vec3(0.0f);
@@ -52,32 +70,25 @@ void ComputeRootMotion(ecs::AnimatorComponent &anim, const assets::SkeletonAsset
 
   glm::vec3 d(0.0f);
   glm::quat dq(1.0f, 0.0f, 0.0f, 0.0f);
-  if (from_graph) {
-    d = graph_t;
-    dq = glm::normalize(graph_r);
+  if (known) {
+    d = known->translation;
+    dq = glm::normalize(known->rotation);
     if (dq.w < 0.0f)
       dq = -dq;
-    anim.prev_root_pos = pose[root].t; /* pose already stripped at the source */
-    anim.prev_root_rot = pose[root].r;
-    anim.has_prev_root = true;
-  } else {
-    const glm::vec3 cur = pose[root].t;
-    const glm::quat cur_rot = pose[root].r;
-    if (anim.has_prev_root) {
-      const glm::vec3 raw = cur - anim.prev_root_pos;
-      if (std::fabs(raw.x) < 1.0f && std::fabs(raw.z) < 1.0f)
-        d = glm::vec3(raw.x, 0.0f, raw.z);
-      dq = glm::normalize(cur_rot * glm::inverse(anim.prev_root_rot));
-      if (dq.w < 0)
-        dq = -dq;
-      if (std::fabs(2.0f * std::atan2(dq.y, dq.w)) > 1.0f) {
-        dq = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
-      } /* wrap */
-    }
-    anim.prev_root_pos = cur;
-    anim.prev_root_rot = cur_rot;
-    anim.has_prev_root = true;
+  } else if (anim.has_prev_root) {
+    const glm::vec3 raw = pose[root].t - anim.prev_root_pos;
+    if (std::fabs(raw.x) < 1.0f && std::fabs(raw.z) < 1.0f)
+      d = glm::vec3(raw.x, 0.0f, raw.z);
+    dq = glm::normalize(pose[root].r * glm::inverse(anim.prev_root_rot));
+    if (dq.w < 0)
+      dq = -dq;
+    if (std::fabs(2.0f * std::atan2(dq.y, dq.w)) > 1.0f) {
+      dq = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+    } /* wrap */
   }
+  anim.prev_root_pos = pose[root].t;
+  anim.prev_root_rot = pose[root].r;
+  anim.has_prev_root = true;
   anim.root_motion_delta = d;
   anim.root_motion_rotation = dq;
 
@@ -85,7 +96,7 @@ void ComputeRootMotion(ecs::AnimatorComponent &anim, const assets::SkeletonAsset
      double-move - only when the motion is actually applied to the transform,
      mirroring the old inline apply step. The graph path is stripped at source.
    */
-  if (!from_graph && (anim.apply_root_motion || anim.apply_root_rotation)) {
+  if (!stripped && (anim.apply_root_motion || anim.apply_root_rotation)) {
     if (anim.apply_root_motion) {
       const glm::vec3 bind = skel.local_bind_poses.size() > root
                                  ? glm::vec3(skel.local_bind_poses[root][3])
@@ -151,9 +162,8 @@ void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets) {
     std::swap(sk.prev_palette, sk.current_palette);
 
     Pose *pose = &scratch;
-    bool graph_rm = false;
-    glm::vec3 graph_t(0.0f);
-    glm::quat graph_r(1.0f, 0.0f, 0.0f, 0.0f);
+    std::optional<RootMotionDelta> motion;
+    bool stripped = false;
     auto *gc = world.TryGet<ecs::AnimationGraphComponent>(e);
     if (gc)
       gc->context.notifies.clear();
@@ -165,20 +175,20 @@ void UpdateAnimation(ecs::World &world, f32 dt, const Assets *assets) {
           gc->context.character_world = wt->world;
         Evaluate(*gc->def, gc->context, sk.skeleton, anim.clips, anim.playing ? dt : 0.0f);
         pose = &gc->context.output; /* the graph path never strips the pose here */
-        graph_rm = gc->context.root_motion_set;
-        graph_t = gc->context.root_translation;
-        graph_r = gc->context.root_rotation;
+        stripped = gc->context.root_motion_set;
+        if (stripped)
+          motion = {gc->context.root_translation, gc->context.root_rotation};
       } else {
         FillBindPose(sk.skeleton, scratch);
       }
     } else {
-      DirectPlay(anim, sk.skeleton, dt, scratch);
+      motion = DirectPlay(anim, sk.skeleton, dt, scratch);
     }
 
     /* Compute the delta + strip the pose root; applying it to the Transform
        happens in RootMotionSystem (PostUpdate) so the read of world
        orientation is declared and acyclic. */
-    ComputeRootMotion(anim, sk.skeleton, *pose, graph_rm, graph_t, graph_r);
+    ComputeRootMotion(anim, sk.skeleton, *pose, motion, stripped);
 
     /* Montage / slot overlays: tick + blend on top of the graph output. */
     if (gc) {

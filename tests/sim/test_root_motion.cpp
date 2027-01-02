@@ -1,7 +1,10 @@
 #include <doctest.h>
 
 #include <mosaic/animation/anim_graph.hpp>
+#include <mosaic/animation/animation_system.hpp>
+#include <mosaic/animation/components.hpp>
 #include <mosaic/animation/root_motion.hpp>
+#include <mosaic/ecs/world.hpp>
 
 #include <glm/gtc/quaternion.hpp>
 #include <glm/gtx/quaternion.hpp>
@@ -100,4 +103,36 @@ TEST_CASE("RootMotion: rotation delta is the in-clip yaw change") {
   const anim::RootMotionDelta d = anim::ExtractRootMotion(skel, clip, 0, 0.0f, 1.0f);
   const glm::vec3 v = d.rotation * glm::vec3(1, 0, 0); /* +X rotated 90° about Y -> -Z */
   CHECK(v.z == doctest::Approx(-1.0f).epsilon(0.001));
+}
+
+TEST_CASE("RootMotion: the direct player moves on across loops and changes of clip") {
+  /* A stride of 0.8 m, which a guess from two poses takes for a step back when it loops. */
+  const auto stride = [](f32 from, f32 to) {
+    assets::AnimationClip clip = MovingClip();
+    clip.tracks[0].positions = {{from, 0, 0}, {to, 0, 0}};
+    return clip;
+  };
+  ecs::World world;
+  const ecs::Entity entity = world.Create();
+  world.Add<ecs::SkeletonComponent>(entity).skeleton = OneJoint();
+  auto &player = world.Add<ecs::AnimatorComponent>(entity);
+  player.clips = {stride(0.0f, 0.8f), stride(-0.5f, 0.3f)};
+  player.apply_root_motion = true;
+
+  for (const f32 speed : {1.0f, -1.0f}) {
+    player.speed = speed;
+    for (int i = 0; i < 9; ++i) {
+      anim::UpdateAnimation(world, 0.3f);
+      CHECK(player.root_motion_delta.x == doctest::Approx(0.24f * speed).epsilon(0.01));
+    }
+  }
+
+  player.speed = 1.0f;
+  player.current_clip = 1u;
+  anim::UpdateAnimation(world, 0.1f);
+  CHECK(player.root_motion_delta.x == doctest::Approx(0.08f).epsilon(0.01));
+
+  player.playing = false;
+  anim::UpdateAnimation(world, 0.1f);
+  CHECK(player.root_motion_delta.x == doctest::Approx(0.0f));
 }
