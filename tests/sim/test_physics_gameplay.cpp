@@ -13,10 +13,12 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -649,6 +651,37 @@ TEST_SUITE("PhysicsGameplay") {
     REQUIRE(old.has_value());
     REQUIRE(type.read_json(world, ground, old->View()).has_value());
     CHECK(world.Get<mosaic::ecs::MeshColliderComponent>(ground).convex);
+  }
+
+  TEST_CASE("An in-memory collider without geometry is no obstacle until it gets some") {
+    using mosaic::ecs::ColliderShape;
+    mosaic::physics::Scene scene;
+    REQUIRE(scene.Initialize(16u, 1));
+    mosaic::ecs::World world;
+    const mosaic::ecs::Entity chunk = world.Create();
+    mosaic::ecs::AddTransform(world, chunk);
+    world.Add<mosaic::ecs::ColliderComponent>(chunk).shape = ColliderShape::InMemory;
+    world.Add<mosaic::ecs::MeshColliderComponent>(chunk);
+    world.Add<mosaic::ecs::RigidbodyComponent>(chunk).motion_type = mosaic::ecs::MotionType::Static;
+    mosaic::world::UpdateTransforms(world, 1u);
+
+    const auto hits_chunk = [&] {
+      mosaic::physics::RayHit hit{};
+      return scene.RayCast(glm::vec3(0.2f, 5.0f, 0.2f), glm::vec3(0.0f, -1.0f, 0.0f), 10.0f, hit);
+    };
+    scene.StepSimulation(world, 1.0f / 60.0f, 1);
+    CHECK_FALSE(hits_chunk());
+
+    auto &geometry = world.Get<mosaic::ecs::MeshColliderComponent>(chunk);
+    geometry.box_centers = {{0.0f, 0.0f, 0.0f}};
+    geometry.box_half_extents = {{1.0f, 1.0f, 1.0f}};
+    REQUIRE(scene.QueueColliderUpdate(world, chunk).has_value());
+    for (int i = 0; i < 500 && !hits_chunk(); ++i) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+      scene.StepSimulation(world, 1.0f / 60.0f, 1);
+    }
+    CHECK(hits_chunk());
+    scene.Shutdown();
   }
 
   TEST_CASE("A body lands on a floor with a mirrored scale") {

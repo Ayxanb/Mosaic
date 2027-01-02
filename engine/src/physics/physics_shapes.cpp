@@ -184,7 +184,7 @@ JPH::ShapeRefC PlaceShape(JPH::ShapeRefC inner, const glm::vec3 &offset,
   return result.IsValid() ? result.Get() : inner;
 }
 
-/* Create Jolt shape from a ColliderComponent. */
+/* Null for a mesh, hull or in-memory collider without usable geometry. */
 JPH::ShapeRefC MakeShape(State &state, ecs::World &world, ecs::Entity e,
                          const ecs::ColliderComponent &col) {
   using namespace JPH;
@@ -227,12 +227,6 @@ JPH::ShapeRefC MakeShape(State &state, ecs::World &world, ecs::Entity e,
   case ecs::ColliderShape::InMemory:
     if (const auto *mesh = world.TryGet<ecs::MeshColliderComponent>(e))
       inner = CookColliderGeometry(*mesh, scl);
-    if (!inner) {
-      MOSAIC_LOG_WARN(logcat::LogPhysics,
-                      "Entity {}v{}: in-memory collider has no usable geometry; using a 1 m box",
-                      e.index, e.version);
-      inner = BoxShapeSettings(Vec3::sReplicate(0.5f)).Create().Get();
-    }
     break;
   default: {
     const glm::vec3 he = glm::max(col.half_extents * abs_scl, glm::vec3(1e-4f));
@@ -243,7 +237,8 @@ JPH::ShapeRefC MakeShape(State &state, ecs::World &world, ecs::Entity e,
   }
   }
   if (!inner) {
-    if (col.shape == ecs::ColliderShape::Mesh || col.shape == ecs::ColliderShape::ConvexHull)
+    if (col.shape == ecs::ColliderShape::Mesh || col.shape == ecs::ColliderShape::ConvexHull ||
+        col.shape == ecs::ColliderShape::InMemory)
       return {};
     MOSAIC_LOG_WARN(logcat::LogPhysics,
                     "Entity {}v{}: collider shape creation failed; using a 1 m box", e.index,

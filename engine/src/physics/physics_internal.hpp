@@ -266,7 +266,8 @@ JPH::ShapeRefC CookColliderGeometry(const ecs::MeshColliderComponent &, const gl
 JPH::ShapeRefC PlaceShape(JPH::ShapeRefC inner, const glm::vec3 &offset,
                           const glm::vec3 &rotation_euler);
 
-/* Create Jolt shape from a ColliderComponent. */
+/* Create Jolt shape from a ColliderComponent. Null for a mesh, hull or in-memory collider without
+ * usable geometry. */
 JPH::ShapeRefC MakeShape(State &state, ecs::World &world, ecs::Entity e,
                          const ecs::ColliderComponent &col);
 
