@@ -705,3 +705,18 @@ TEST_CASE("TiledNavMesh takes geometry from a provider and avoids expensive area
   CHECK(filter.GetAreaCost(NavArea::Water) == doctest::Approx(50.0f));
   CHECK(northmost(filter) > 15.0f);
 }
+
+TEST_CASE("TiledNavMesh skips triangles of a provider with out-of-range indices") {
+  TiledNavMesh nm = MakeEmptyField();
+  nm.SetGeometryProvider([](const AABB &, NavTileGeometry &out) {
+    out = MakeFlatFloor(0.0f, 0.0f, 24.0f, 24.0f, 0.0f);
+    const u32 count = static_cast<u32>(out.vertices.size());
+    out.indices.insert(out.indices.begin(), {0u, 1u, count, 0u, 0x80000000u, 1u});
+    out.indices.push_back(0u); /* not a whole triangle */
+  });
+  nm.MarkAllTilesDirty();
+  nm.FlushPendingBuilds();
+  glm::vec3 nearest{0.0f};
+  REQUIRE(nm.FindNearestPoint({12.0f, 1.0f, 12.0f}, {1.0f, 2.0f, 1.0f}, nearest));
+  CHECK(nearest.y == doctest::Approx(0.0f).epsilon(0.3));
+}

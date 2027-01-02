@@ -163,6 +163,23 @@ struct CompletedTileBuild {
   CompletedTileBuild &operator=(const CompletedTileBuild &) = delete;
 };
 
+/* A provider's geometry is unchecked, and Recast reads vertices without a bounds check. */
+void DropInvalidTriangles(NavTileGeometry &geometry) {
+  const std::size_t vertex_count = geometry.vertices.size();
+  std::size_t kept = 0u;
+  for (std::size_t i = 0u; i + 2u < geometry.indices.size(); i += 3u) {
+    const u32 a = geometry.indices[i];
+    const u32 b = geometry.indices[i + 1u];
+    const u32 c = geometry.indices[i + 2u];
+    if (a >= vertex_count || b >= vertex_count || c >= vertex_count)
+      continue;
+    geometry.indices[kept++] = a;
+    geometry.indices[kept++] = b;
+    geometry.indices[kept++] = c;
+  }
+  geometry.indices.resize(kept);
+}
+
 CompletedTileBuild BuildTileWorker(const TileBuildInput &in) {
   CompletedTileBuild out;
   out.tx = in.tx;
@@ -931,6 +948,7 @@ u32 TiledNavMesh::DispatchDirtyTiles(u32 max_jobs) {
     raw_impl->in_flight_jobs.fetch_add(1u, std::memory_order_relaxed);
     raw_impl->build_counter.Submit(
         [raw_impl, in = std::move(input)](const jobsystem::JobArgs &) {
+          DropInvalidTriangles(in->geometry);
           CompletedTileBuild built = BuildTileWorker(*in);
           {
             std::lock_guard lock(raw_impl->completed_mutex);
