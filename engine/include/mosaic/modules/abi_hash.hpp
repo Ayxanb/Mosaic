@@ -31,7 +31,7 @@ constexpr u64 FnvMixU64(u64 h, u64 v) noexcept {
 
 /// Identity of everything that must match for C++ objects to cross a library boundary: compiler and
 /// version, language and standard library version, target platform, build flags affecting layout or
-/// behaviour (NDEBUG, exceptions, RTTI, sanitizers, deterministic FP, profiling, physics precision)
+/// behaviour (NDEBUG, exceptions, RTTI, sanitizers, deterministic FP, profiling)
 /// and the size of core boundary types. Equal hashes are necessary, not sufficient: engine headers
 /// that differ elsewhere are not detected.
 constexpr u64 ComputeToolchainAbiHash() noexcept {
