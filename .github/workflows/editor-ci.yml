@@ -102,7 +102,7 @@ jobs:
         env:
           PYTHONDONTWRITEBYTECODE: "1"
         run: |
-          cmake --preset win-mingw-shared-debug
+          cmake --preset win-mingw-shared-debug -DMOSAIC_BUILD_EXAMPLES=OFF
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build --preset win-mingw-shared-debug --parallel 2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

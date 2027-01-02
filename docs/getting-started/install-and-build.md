@@ -174,6 +174,7 @@ Turning a module off also turns off every module that needs it, and CMake prints
 | `MOSAIC_ENABLE_IMPORTERS` | `ON` | Assimp import of `.fbx`, `.obj` and other source formats |
 | `MOSAIC_ENABLE_FILE_WATCHER` | `ON` | File watching for asset hot reload |
 | `MOSAIC_BUILD_TESTS` | `ON` | `mosaic_tests` |
+| `MOSAIC_BUILD_EXAMPLES` | `ON` at top level | The programs in `examples/`; an SDK build does not need them |
 | `MOSAIC_BUILD_TOOLS` | `ON` | `mosaic-cook`; the graphical samples need it |
 | `MOSAIC_DETERMINISTIC_FP` | `OFF` | Strict FP contraction (`-ffp-contract=off` / `/fp:strict`) |
 | `MOSAIC_PCH` | `ON` at top level | Precompile standard library headers for first-party targets |
