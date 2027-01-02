@@ -13,6 +13,7 @@
 #include <mosaic/ecs/components_core.hpp>
 #include <mosaic/ecs/resource_context.hpp>
 #include <mosaic/ecs/world.hpp>
+#include <mosaic/ecs/world_hierarchy.hpp>
 
 using namespace mosaic;
 using mosaic::ai::BehaviorTree;
@@ -367,6 +368,43 @@ TEST_SUITE("AiStress") {
     CHECK_FALSE(after.has_line_of_sight);
     CHECK(after.time_since_seen == doctest::Approx(0.0f));
     CHECK(after.last_known_target_pos.z == doctest::Approx(8.0f));
+  }
+
+  TEST_CASE("PerceptionSystem uses world poses of sensors and targets with a parent") {
+    ecs::World world;
+    ecs::CommandBuffer commands;
+    ecs::ResourceContext resources;
+    PerceptionSystem perception_sys;
+
+    /* The body stands at x = 100 and faces +Z, so its head does too. */
+    const ecs::Entity body = world.Create();
+    auto &body_tr = world.Add<ecs::TransformComponent>(body);
+    body_tr.position = glm::vec3(100.0f, 0.0f, 0.0f);
+    body_tr.rotation = glm::angleAxis(glm::radians(180.0f), glm::vec3(0.0f, 1.0f, 0.0f));
+    const ecs::Entity head = world.Create();
+    world.Add<ecs::TransformComponent>(head).position = glm::vec3(0.0f, 1.0f, 0.0f);
+    world.Add<PerceptionComponent>(head).target_team_mask = 1u;
+    world::SetParent(world, head, body);
+
+    const ecs::Entity vehicle = world.Create();
+    world.Add<ecs::TransformComponent>(vehicle).position = glm::vec3(100.0f, 0.0f, 5.0f);
+    const ecs::Entity rider = world.Create();
+    world.Add<ecs::TransformComponent>(rider).position = glm::vec3(0.0f, 1.0f, 0.0f);
+    world.Add<PerceptionTargetComponent>(rider);
+    world::SetParent(world, rider, vehicle);
+
+    /* Close to the head only in local coordinates. */
+    const ecs::Entity decoy = world.Create();
+    world.Add<ecs::TransformComponent>(decoy).position = glm::vec3(0.0f, 1.0f, -2.0f);
+    world.Add<PerceptionTargetComponent>(decoy);
+
+    ecs::SystemContext ctx = MakeCtx(world, commands, resources, 0.1f);
+    perception_sys.Execute(ctx);
+
+    const auto &after = world.Get<PerceptionComponent>(head);
+    CHECK(after.detected_target == rider);
+    CHECK(after.has_line_of_sight);
+    CHECK(after.last_known_target_pos.x == doctest::Approx(100.0f));
   }
 
 } /* TEST_SUITE("AiStress") */

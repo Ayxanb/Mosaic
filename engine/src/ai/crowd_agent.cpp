@@ -10,6 +10,8 @@
 #include <mosaic/ai/local_avoidance.hpp>
 #include <mosaic/ai/tiled_navmesh.hpp>
 #include <mosaic/core/frame_allocator.hpp>
+#include <mosaic/ecs/components_core.hpp>
+#include <mosaic/ecs/transforms.hpp>
 
 #include "agent_math.hpp"
 
@@ -38,6 +40,16 @@ struct CellEntry {
   u64 key;
   u32 index;
 };
+
+/* The world pose of an entity whose own transform is `tr`, which is local to a parent. */
+void ResolveWorldPose(ecs::World &world, ecs::Entity entity, const ecs::TransformComponent &tr,
+                      glm::vec3 &pos, glm::quat &rot) {
+  pos = tr.position;
+  rot = tr.rotation;
+  const auto *link = world.TryGetConst<ecs::HierarchyComponent>(entity);
+  if (link != nullptr && link->parent.IsValid())
+    (void)world::GetWorldPose(world, entity, pos, rot);
+}
 
 struct TargetEntry {
   ecs::Entity entity = ecs::InvalidEntity;
@@ -268,7 +280,8 @@ ecs::SystemDescription PerceptionSystem::Describe() const {
   ecs::SystemDescription desc;
   desc.name = "mosaic.ai.perception";
   desc.phase = ecs::SystemPhase::Update;
-  desc.reads = ecs::ComponentIds<ecs::TransformComponent, PerceptionTargetComponent>();
+  desc.reads = ecs::ComponentIds<ecs::TransformComponent, ecs::WorldTransformComponent,
+                                 ecs::HierarchyComponent, PerceptionTargetComponent>();
   desc.writes = ecs::ComponentIds<PerceptionComponent>();
   desc.read_resources = ecs::ResourceIds<TiledNavMesh>();
   return desc;
@@ -284,11 +297,14 @@ void PerceptionSystem::Execute(ecs::SystemContext &ctx) {
 
   std::vector<TargetEntry> targets;
   for (auto [e, target, tr] : world.View<PerceptionTargetComponent, ecs::TransformComponent>()) {
-    if (!target.detectable || !IsFiniteVec3(tr.position))
+    if (!target.detectable)
       continue;
     TargetEntry entry;
+    glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
+    ResolveWorldPose(world, e, tr, entry.pos, rotation);
+    if (!IsFiniteVec3(entry.pos))
+      continue;
     entry.entity = e;
-    entry.pos = tr.position;
     entry.team_id = target.team_id;
     entry.noise_radius = SanitizeNonNeg(target.noise_radius, 0.0f);
     targets.push_back(entry);
@@ -299,10 +315,13 @@ void PerceptionSystem::Execute(ecs::SystemContext &ctx) {
 
   for (auto [sensor_entity, sensor, tr] :
        world.View<PerceptionComponent, ecs::TransformComponent>()) {
-    if (!IsFiniteVec3(tr.position))
+    glm::vec3 sensor_pos{0.0f};
+    glm::quat sensor_rot{1.0f, 0.0f, 0.0f, 0.0f};
+    ResolveWorldPose(world, sensor_entity, tr, sensor_pos, sensor_rot);
+    if (!IsFiniteVec3(sensor_pos))
       continue;
 
-    glm::vec3 fwd = tr.rotation * glm::vec3(0.0f, 0.0f, -1.0f);
+    glm::vec3 fwd = sensor_rot * glm::vec3(0.0f, 0.0f, -1.0f);
     const f32 fwd_len = glm::length(fwd);
     if (!std::isfinite(fwd_len) || fwd_len <= 1e-6f) {
       fwd = glm::vec3(0.0f, 0.0f, -1.0f);
@@ -330,7 +349,7 @@ void PerceptionSystem::Execute(ecs::SystemContext &ctx) {
       if ((sensor.target_team_mask & (1u << t.team_id)) == 0u)
         continue;
 
-      const glm::vec3 to_target = t.pos - tr.position;
+      const glm::vec3 to_target = t.pos - sensor_pos;
       const f32 dist_sq = glm::dot(to_target, to_target);
       if (!std::isfinite(dist_sq))
         continue;
@@ -348,7 +367,7 @@ void PerceptionSystem::Execute(ecs::SystemContext &ctx) {
       /* Occlusion test: prefer injectable physics/world raycast hook, falling
          back to TiledNavMesh::Raycast when a navmesh is attached. */
       if (seen && dist_sq > 1e-8f) {
-        const glm::vec3 ray_from = tr.position + eye_offset;
+        const glm::vec3 ray_from = sensor_pos + eye_offset;
         const glm::vec3 ray_to = t.pos + eye_offset;
         if (los_raycast) {
           if (los_raycast(ray_from, ray_to, sensor_entity, t.entity))
